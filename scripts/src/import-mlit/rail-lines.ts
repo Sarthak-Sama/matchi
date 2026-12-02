@@ -21,6 +21,11 @@ export interface ParsedRailLine {
   readonly geomWKT: string;
 }
 
+/** The id a line gets when its feature carries no explicit rail_line_id. */
+export function railLineIdFor(operator: string, nameJa: string): string {
+  return `mlit-${slug(operator)}-${slug(nameJa)}`;
+}
+
 export function parseRailLineFeature(feature: GeoJSONFeature, index: number): ParsedRailLine {
   const context = `rail-lines feature #${index}`;
   const properties = feature.properties ?? {};
@@ -47,7 +52,7 @@ export function parseRailLineFeature(feature: GeoJSONFeature, index: number): Pa
   const nameEn = nameEnRaw !== undefined ? String(nameEnRaw) : undefined;
 
   const idRaw = pickProperty(properties, LINE_ID_KEYS);
-  const railLineId = idRaw !== undefined ? String(idRaw) : `mlit-${slug(operator)}-${slug(nameJa)}`;
+  const railLineId = idRaw !== undefined ? String(idRaw) : railLineIdFor(operator, nameJa);
 
   const geomWKT = lineGeometryToMultiLineStringWKT(feature.geometry, context);
 

@@ -137,12 +137,26 @@ describe('createEngine', () => {
   it('flags a contradiction and names the item it conflicts with', () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
     e.setProfile(syntheticProfile(), times);
-    // Taps (R4: epsilon 0.02); against text items the 0.10 floor keeps p above the threshold.
     const first = e.observe({ type: 'direction', feature: 'bars', sign: 1, strength: 'strong', source: 'tap' });
     e.observe({ type: 'direction', feature: 'bars', sign: 1, strength: 'strong', source: 'tap' });
     const r = e.observe({ type: 'direction', feature: 'bars', sign: -1, strength: 'normal', source: 'tap' });
     expect(r.ok && r.surprising).toBe(true);
     expect(r.ok && first.ok && r.conflictsWith).toBeTruthy();
+  });
+
+  it('flags a typed pick among five that contradicts a strong stated preference (R4: the lapse floor does not mask it)', () => {
+    const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
+    e.setProfile(syntheticProfile(), times);
+    // The contradictor persona: "quiet is essential", then picks the liveliest card.
+    const quiet = e.observe({ type: 'magnitude', feature: 'residential_calm', tier: 'essential', strength: 'strong' });
+    e.observe({ type: 'direction', feature: 'residential_calm', sign: 1, strength: 'strong' });
+    const set = e.recommend().shortlist;
+    const calm = (x: (typeof set)[number]): number => x.breakdown.features.residential_calm + x.breakdown.features.road_rail_exposure;
+    const lively = set.reduce((lo, x) => (calm(x) < calm(lo) ? x : lo));
+    const r = e.observe({ type: 'pick_from_set', chosen: lively.localityId, set: set.map((x) => x.localityId), strength: 'normal' });
+    expect(set).toHaveLength(5);
+    expect(r).toMatchObject({ ok: true, surprising: true });
+    expect(r.ok && quiet.ok && r.conflictsWith).toBeTruthy();
   });
 
   it('snapshot and restore reproduce the recommendation', () => {

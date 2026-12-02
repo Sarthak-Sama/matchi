@@ -4,13 +4,13 @@ import type {
   Engine,
   LoggedEvidence,
   ObserveResult,
-  ProfileResult,
   Recommendation,
 } from "@tokyo/shared";
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import { ApiError } from "../application.js";
+import { applyProfile } from "../agent/profile.js";
 import type { AgentRuntime, AgentSession, Lease, SessionStore } from "../agent/session.js";
 import { SessionConflictError } from "../agent/session.js";
 import { checkAndCount } from "../agent/usage.js";
@@ -166,20 +166,8 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
       const session = await requireSession(runtime.sessions, id);
       const profile = parseOrThrow(ProfileSchema, request.body);
 
-      const { times, refused } = await runtime.computeAnchorTimes(profile.anchors, runtime.features.areas);
-      session.anchorTimes = times;
-      const engineResult = session.engine.setProfile(profile, times);
+      const result = await applyProfile(session, profile, runtime.computeAnchorTimes, runtime.features.areas);
       await runtime.sessions.save(session);
-
-      // The engine flags anchors with no vector as 'no_times'; ours carry the real reason.
-      const ours = new Set(refused.map((r) => r.anchorId));
-      const result: ProfileResult = {
-        ...engineResult,
-        refusedAnchors: [
-          ...refused,
-          ...engineResult.refusedAnchors.filter((r) => !(r.reason === "no_times" && ours.has(r.anchorId))),
-        ],
-      };
       return { result, view: buildView(session.engine) };
     }, request.log);
     reply.status(200).send(payload);

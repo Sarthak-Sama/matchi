@@ -23,6 +23,7 @@ import {
   textMatchSql,
 } from "../routes/lib/text-ranking.js";
 import type { FeatureStore } from "./feature-store.js";
+import { applyProfile } from "./profile.js";
 import type { AgentSession } from "./session.js";
 import { guardAgentSql } from "./sql-guard.js";
 
@@ -481,24 +482,12 @@ function defineTools(layouts: () => readonly string[]) {
       if (!merged.success) return fail("invalid_input", "The merged profile is not valid.", merged.error.issues);
       const profile = merged.data;
 
-      let anchorResult: Awaited<ReturnType<ComputeAnchorTimes>>;
+      let result: ProfileResult;
       try {
-        anchorResult = await ctx.computeAnchorTimes(profile.anchors, ctx.features.areas as AreaFeatures[]);
+        result = await applyProfile(ctx.session, profile, ctx.computeAnchorTimes, ctx.features.areas);
       } catch {
         return fail("anchor_times_unavailable", "Travel times could not be computed right now; the profile was not changed.");
       }
-      const { times, refused } = anchorResult;
-      ctx.session.anchorTimes = times;
-      const engineResult = engine.setProfile(profile, times);
-      // Same merge as routes/agent-direct.ts: our refusals carry the real reason.
-      const ours = new Set(refused.map((r) => r.anchorId));
-      const result: ProfileResult = {
-        ...engineResult,
-        refusedAnchors: [
-          ...refused,
-          ...engineResult.refusedAnchors.filter((r) => !(r.reason === "no_times" && ours.has(r.anchorId))),
-        ],
-      };
       return ok({
         profile: formatProfile(result.profile),
         refused_anchors: result.refusedAnchors,

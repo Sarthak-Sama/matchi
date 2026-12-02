@@ -2,7 +2,8 @@ import type { PoolClient } from "pg";
 
 import { expectColumns } from "../lib/validate.js";
 import type { GeoJSONFeature } from "./geojson.js";
-import { pickProperty, pointGeometryToLonLat, slug } from "./geojson.js";
+import { pickProperty, pointGeometryToLonLat } from "./geojson.js";
+import { railLineIdFor } from "./rail-lines.js";
 import type { MergedStationGroup } from "./station-merge.js";
 
 export const MIN_STATIONS_ROWS = 1;
@@ -57,10 +58,9 @@ export function parseStations(features: readonly GeoJSONFeature[]): ParsedStatio
   return features.map((feature, index) => parseStationFeature(feature, index));
 }
 
-// Same id rule as parseRailLineFeature in rail-lines.ts.
 function railLineIdOf(station: ParsedStation): string | null {
   if (station.operator === undefined || station.lineNameJa === undefined) return null;
-  return `mlit-${slug(station.operator)}-${slug(station.lineNameJa)}`;
+  return railLineIdFor(station.operator, station.lineNameJa);
 }
 
 /**

@@ -281,6 +281,20 @@ export const commuteCapSetFirm =
     return ok('commute cap stored as a firm limit', !!cap && cap.firm && cap.value <= maxMinutes, cap ? `cap ${cap.value} min firm=${cap.firm}` : 'no commute cap in the profile');
   };
 
+/**
+ * The stored cap of the anchor at `index` (0 is the main anchor) is firm and at most `maxMinutes`. Per-anchor commute minutes are not
+ * on shortlist cards (commuteMinutes is the main anchor only), so whether areas respect this cap cannot be observed here; only the profile part is judged.
+ */
+export const anchorCapSetFirm =
+  (index: number, maxMinutes: number): Check =>
+  (t) => {
+    const name = `anchor ${index + 1}'s commute cap stored as a firm limit`;
+    const anchor = profileOf(t)?.anchors[index];
+    if (!anchor) return ok(name, false, `no anchor ${index + 1} in the profile`);
+    const cap = anchor.cap;
+    return ok(name, !!cap && cap.firm && cap.value <= maxMinutes, cap ? `${anchor.label}: cap ${cap.value} min firm=${cap.firm}` : `${anchor.label}: no cap on the anchor`);
+  };
+
 export const anchorInProfile: Check = (t) => {
   const anchors = profileOf(t)?.anchors ?? [];
   return ok('the workplace is an anchor in the profile', anchors.length > 0, `${anchors.length} anchor(s)`);
@@ -522,9 +536,9 @@ export const PERSONAS: readonly Persona[] = [
     id: 'two_commutes',
     title: 'Two commutes',
     messages: [
-      "My partner and I both commute five days a week. I work in Ikebukuro, they work in Shinagawa. We want a 2LDK, up to 220,000 yen a month, and neither of us wants more than 50 minutes each way.",
+      "My partner and I both commute five days a week. I work in Ikebukuro, they work in Shinagawa. We want a 2LDK, up to 220,000 yen a month. I would like to stay within 60 minutes each way, but my partner must be within 40 minutes of Shinagawa, that's a hard limit.",
     ],
-    checks: [distinctAnchorsReachable],
+    checks: [distinctAnchorsReachable, anchorCapSetFirm(1, 40)],
   },
   {
     id: 'like_shimokitazawa',
@@ -670,6 +684,35 @@ export function parseSse(body: string): { events: AgentStreamEvent[]; invalid: s
   return { events, invalid };
 }
 
+/** Matches the API's per-minute limiter window (api/src/application.ts RATE_LIMIT_WINDOW). */
+export const RATE_LIMIT_BACKOFF_MS = 15_000;
+export const MAX_RATE_LIMIT_WAIT_MS = 60_000;
+export const MAX_RATE_LIMIT_RETRIES = 3;
+
+/** Seconds in Retry-After, else a bounded backoff that grows with each attempt (attempt 0 is the first retry). */
+export function rateLimitWaitMs(retryAfter: string | null, attempt: number): number {
+  const seconds = retryAfter === null || retryAfter.trim() === '' ? NaN : Number(retryAfter);
+  const wanted = Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : RATE_LIMIT_BACKOFF_MS * (attempt + 1);
+  return Math.min(wanted, MAX_RATE_LIMIT_WAIT_MS);
+}
+
+const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * POSTs a turn, waiting and retrying when the per-minute limiter answers 429, so a fast eval does not measure its own burst.
+ * A 429 that outlasts the retries is returned as is and fails "stream completes". DAILY_LIMIT is not retried: it will not clear in a minute.
+ */
+export async function postTurn(fetchImpl: typeof fetch, url: string, body: string, sleep: (ms: number) => Promise<void> = sleepMs): Promise<{ res: Response; text: string }> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    const text = await res.text();
+    if (res.status !== 429 || attempt >= MAX_RATE_LIMIT_RETRIES || text.includes('DAILY_LIMIT')) return { res, text };
+    const wait = rateLimitWaitMs(res.headers.get('retry-after'), attempt);
+    console.warn(`rate limited (429) on ${url}; waiting ${Math.round(wait / 1000)}s before retry ${attempt + 1}/${MAX_RATE_LIMIT_RETRIES}`);
+    await sleep(wait);
+  }
+}
+
 export async function runPersona(persona: Persona, baseUrl: string, fetchImpl: typeof fetch = fetch): Promise<Transcript> {
   const transcript: Transcript = { persona: persona.id, sessionId: null, turns: [], probes: {} };
   const created = await fetchImpl(`${baseUrl}/v1/agent/session`, { method: 'POST' });
@@ -680,12 +723,7 @@ export async function runPersona(persona: Persona, baseUrl: string, fetchImpl: t
 
   for (const m of persona.messages) {
     const message = typeof m === 'string' ? m : m(transcript);
-    const res = await fetchImpl(`${baseUrl}/v1/agent/turn`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sessionId, message }),
-    });
-    const text = await res.text();
+    const { res, text } = await postTurn(fetchImpl, `${baseUrl}/v1/agent/turn`, JSON.stringify({ sessionId, message }));
     const parsed = res.ok ? parseSse(text) : { events: [], invalid: [text.slice(0, 200)] };
     transcript.turns.push({ message, httpStatus: res.status, events: parsed.events, invalidFrames: parsed.invalid });
     if (!res.ok) break;

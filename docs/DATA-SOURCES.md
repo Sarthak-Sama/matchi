@@ -53,7 +53,7 @@ pnpm import:mlit    # wards and stations first — other imports reference them
 pnpm import:localities data/localities.geojson
 pnpm import:rent
 pnpm import:osm
-pnpm import:transit --gtfs <dir>   # or --from-topology
+pnpm import:transit --gtfs <dir-or-zip> [--gtfs <more>]   # or --from-topology
 pnpm derive                        # rebuild catchments, metrics, rent estimates
 ```
 

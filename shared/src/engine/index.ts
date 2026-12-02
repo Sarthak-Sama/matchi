@@ -1,7 +1,7 @@
 // createEngine: the stateful wrapper over the pure engine modules
 // (docs/plans/engine-spec.md, "Interface, defaults and tests"). The belief is
 // always prior x likelihoods of the current log, recomputed, never stored.
-import { itemEpsilon, rejuvenate, replay, samplePrior, summarizeBelief } from './belief.js';
+import { rejuvenate, replay, samplePrior, summarizeBelief } from './belief.js';
 import { bindLikelihood, likelihood, predictive, surpriseThreshold, validateEvidence } from './evidence.js';
 import { explainCompare, explainRelax, explainWhyNot } from './explain.js';
 import { buildAreaContext } from './features.js';
@@ -146,8 +146,10 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
 
       const L = new Float64Array(belief.n);
       likelihood(item, before, util, ctx, profile, L);
-      const eps = itemEpsilon(item);
-      const p = predictive(before.weights, L, eps);
+      // Surprise is judged without the lapse floor (epsilon 0): with it, p >= eps,
+      // and a text pick among 5 (threshold 0.10) could never be surprising (R4).
+      // Epsilon still governs how far the belief moves, in replay.
+      const p = predictive(before.weights, L, 0);
       const surprising = p < surpriseThreshold(item);
 
       let conflictsWith: string | undefined;
@@ -155,7 +157,7 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
         let bestGain = 0;
         for (const o of others) {
           const without = doReplay(others.filter((x) => x.id !== o.id));
-          const gain = predictive(without.weights, L, eps) - p;
+          const gain = predictive(without.weights, L, 0) - p;
           if (gain > bestGain) {
             bestGain = gain;
             conflictsWith = o.id;

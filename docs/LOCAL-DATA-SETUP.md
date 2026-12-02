@@ -61,3 +61,10 @@ pnpm import:mlit \\
 
 pnpm import:transit --from-topology
 ```
+
+With an ODPT token (`ODPT_ACCESS_TOKEN` in `.env`), use the real Tokyo Metro and Toei timetables instead. Lines the two feeds do not cover (JR, private lines) still get topology edges in the same run:
+
+```bash
+pnpm fetch:gtfs
+pnpm import:transit --gtfs data/raw/gtfs/TokyoMetro-Train-GTFS.zip --gtfs data/raw/gtfs/Toei-Train-GTFS.zip
+```

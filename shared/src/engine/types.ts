@@ -274,6 +274,7 @@ export interface EngineError {
   code: 'invalid_evidence' | 'unknown_area' | 'unknown_evidence_id' | 'profile_incomplete';
   message: string;
 }
+/** predictive: how likely the belief made this answer from a consistent user (no lapse floor); surprising when below surpriseThreshold. */
 export type ObserveResult =
   | { ok: true; id: string; predictive: number; surprising: boolean; conflictsWith?: string }
   | { ok: false; error: EngineError };
