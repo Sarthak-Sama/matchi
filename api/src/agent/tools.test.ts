@@ -129,6 +129,13 @@ describe("agent tools", () => {
     expect(pool.query).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a failed station fallback as lookup_failed, not as no match", async () => {
+    const pool: AgentPool = { query: vi.fn().mockRejectedValue(new Error("connection reset")) };
+    const { context } = ctx({ pool });
+    const r = await tools.run("lookup", { kind: "area", query: "下北沢" }, context);
+    expect(r).toMatchObject({ ok: false, error: { code: "lookup_failed" } });
+  });
+
   it("looks up stations through the pool and labels station ids", async () => {
     const pool: AgentPool = { query: vi.fn().mockResolvedValue({ rows: [{ id: "S1", nameEn: "Shibuya", nameJa: "渋谷", lat: 35.658, lon: 139.7016 }] }) };
     const { context } = ctx({ pool });

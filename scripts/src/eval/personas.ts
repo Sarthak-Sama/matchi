@@ -291,14 +291,22 @@ export const anchorCapSetFirm =
   (label: RegExp, maxMinutes: number): Check =>
   (t) => {
     const name = `the ${label.source} anchor's commute cap stored as a firm limit and respected by the shortlist`;
-    const anchor = profileOf(t)?.anchors.find((a) => label.test(a.label));
-    if (!anchor) return ok(name, false, `no anchor labelled ${label} in the profile`);
-    const cap = anchor.cap;
+    const profile = profileOf(t);
+    const anchor = profile?.anchors.find((a) => label.test(a.label));
+    if (!profile || !anchor) return ok(name, false, `no anchor labelled ${label} in the profile`);
+    // The engine reads profile.commuteCap as the cap of the first anchor when that anchor has none (anchorCaps).
+    const cap = anchor.cap ?? (anchor === profile.anchors[0] ? profile.commuteCap : undefined);
     const stored = `${anchor.label}: ${cap ? `cap ${cap.value} min firm=${cap.firm}` : 'no cap on the anchor'}`;
     if (!cap || !cap.firm || cap.value > maxMinutes) return ok(name, false, stored);
-    const over = shortlistOf(finalState(t)).filter((s) => (s.commuteMinutesByAnchor[anchor.id] ?? 0) > maxMinutes);
-    const breaches = over.map((s) => `${s.localityId} ${Math.round(s.commuteMinutesByAnchor[anchor.id]!)} min`);
-    return ok(name, over.length === 0, over.length ? `${stored}; over ${maxMinutes} min: ${breaches.join(', ')}` : stored);
+    const shortlist = shortlistOf(finalState(t));
+    if (shortlist.length === 0) return ok(name, false, `${stored}; no shortlist to judge against the cap`);
+    const breaches: string[] = [];
+    for (const s of shortlist) {
+      const minutes = s.commuteMinutesByAnchor[anchor.id];
+      if (minutes === null || minutes === undefined) continue; // unreachable or unmeasured, not over the cap
+      if (minutes > maxMinutes) breaches.push(`${s.localityId} ${Math.round(minutes)} min`);
+    }
+    return ok(name, breaches.length === 0, breaches.length ? `${stored}; over ${maxMinutes} min: ${breaches.join(', ')}` : stored);
   };
 
 export const anchorInProfile: Check = (t) => {

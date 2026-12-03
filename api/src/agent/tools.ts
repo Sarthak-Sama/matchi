@@ -427,11 +427,11 @@ function searchAreas(areas: readonly AreaFeatures[], query: string): AreaFeature
   return scored.slice(0, LOOKUP_LIMIT).map((s) => s.area);
 }
 
-/** Localities around the station best matching `query`; empty when no station matches or the search fails. */
+/** Localities around the station best matching `query`: empty when no station matches, null when the search itself failed. */
 async function areasAroundStation(
   ctx: ToolContext,
   query: string,
-): Promise<{ area: AreaFeatures; stationNameJa: string }[]> {
+): Promise<{ area: AreaFeatures; stationNameJa: string }[] | null> {
   try {
     const result = (await ctx.pool.query(LOOKUP_STATION_AREAS_SQL, [escapeLikeWildcards(query), STATION_AREAS_LIMIT])) as {
       rows: { localityId: string; stationNameJa: string }[];
@@ -441,7 +441,7 @@ async function areasAroundStation(
       return area === undefined ? [] : [{ area, stationNameJa: r.stationNameJa }];
     });
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -478,6 +478,7 @@ function defineTools(layouts: () => readonly string[]) {
         const byName = searchAreas(ctx.features.areas, query);
         if (byName.length > 0) return ok({ kind, matches: byName.map(areaMatch) });
         const viaStation = await areasAroundStation(ctx, query);
+        if (viaStation === null) return fail("lookup_failed", "The search could not be run; try again or use another kind.");
         return ok({
           kind,
           matches: viaStation.map(({ area, stationNameJa }) => ({ ...areaMatch(area), matched_via: { station: stationNameJa } })),
