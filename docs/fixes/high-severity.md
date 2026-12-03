@@ -6,7 +6,7 @@ All of it was worked on branch `feat/high-severity-fixes`. The plan (the spec) i
 
 **How the 35 are counted.** The plan's counting is authoritative: one entry per plan item. `R2+R3` is one entry. `H2` and `E11` are one plan section ("H2 + E11") but appear as two entries (E11 under Evaluation, where the persona run enforces it). `H4` and `E12` share one table and are two entries. Foundations 3, Data 9, Engine 5, Harness 4, UX 7, Evaluation 7.
 
-**Status tally:** 30 fixed, 2 fixed — needs deploy step (E1, H6), 3 blocked on input — code complete (D1, D4, D8).
+**Status tally:** 28 fixed, 3 fixed — needs deploy step (E1, H5, H6), 1 partly fixed (D3), 3 blocked on input — code complete (D1, D4, D8).
 
 ## Follow-up round (2026-12-03)
 
@@ -32,10 +32,10 @@ The first round (up to `54006d7`) left seven items in progress. The follow-up (`
 | E12 | Feedback events and "I'd live here" | fixed | d32b24a, 25e585e |
 | D1 | Timetables for Metro and Toei | blocked on input — code complete | e810140, follow-up |
 | D2 | Rail graph from line membership | fixed | e810140, 54006d7, follow-up |
-| D3 | Walking transfers and routing | fixed | e810140 |
+| D3 | Walking transfers and routing | partly fixed — waiting on D4 calibration | e810140 |
 | D4 | Calibration the engine reads | blocked on input — code complete | e810140, d667149 |
 | D5 | Uninhabited areas | fixed | e810140, d667149 |
-| D6 | Honest coverage edges | fixed | e810140, follow-up |
+| D6 | Honest coverage edges | fixed | e810140, follow-up, review fix |
 | D7 | One rent model, clamp and spread | fixed | e810140, d667149 |
 | D8 | Market-level rent | blocked on input — code complete | e810140, 54006d7 |
 | D10 | Safety data and feature | fixed | e810140, d667149, 25e585e |
@@ -46,7 +46,7 @@ The first round (up to `54006d7`) left seven items in progress. The follow-up (`
 | E8 | Per-anchor commute caps | fixed | d667149, follow-up |
 | H1 | Session lease and CAS | fixed | e884fd0, 54006d7 |
 | H2 | Area-aware grounding | fixed | e884fd0, 54006d7 |
-| H5 | Daily limits that hold on serverless | fixed | e884fd0 |
+| H5 | Daily limits that hold on serverless | fixed — needs deploy step | e884fd0 |
 | H6 | Read-only database role for query_areas | fixed — needs deploy step | e884fd0, 54006d7 |
 | UX1 | Timeline that keeps its turns | fixed | 25e585e |
 | UX2 | Typed errors | fixed | 25e585e |
@@ -147,14 +147,14 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 **Verification:** `data:validate` gained checks that the Yamanote is a closed ring (every station degree 2) and that there are no Shinkansen edges. `fallback-topology.test.ts` covers the ring closing with the MST plus the `loops` override. Both checks pass.
 
 ### D3 — Walking transfers and routing
-**Status:** fixed (as of commit 54006d7; built in e810140)
+**Status:** partly fixed — waiting on D4 calibration (built in e810140; status corrected after review)
 **Problem:** Transfers existed only between station groups within the 300 m merge radius, with zero walking time. Neighbouring stations such as Tokyo and Otemachi did not connect, and a transfer cost no walk.
 **Approach:**
 - `scripts/src/import-transit/transfer-edges.ts`: walking transfers up to 700 m, with minutes `ceil(d x 1.3 / 80)` stored in `peak_travel_minutes` on the transfer edge.
 - `shared/src/domain/transit/dijkstra.ts`: the transfer penalty becomes a parameter (default unchanged), so calibration (D4) can fit it.
 **Why this approach:** The dijkstra code already adds `travel + penalty` on a transfer edge, so putting the walk in the edge needs no routing change. Express vs local on JR is left to calibration; subway express is handled by GTFS. Deferred (not high severity): last train and street-network walking.
 **Verification:** Nakano to Shinjuku measures 14.7 min peak, 0 transfers, against a 5–7 min target. The Chūō rapid is not separated from locals in the source data.
-**Open items:** The Nakano gap closes only with per-line calibration, which needs the commute CSV (D4).
+**Open items:** Walking transfers and the transfer penalty are done; travel times are not yet right. Nakano to Shinjuku is still 2 to 3 times the target, so D3 does not meet the golden-journey gate. The gap closes only with per-line calibration, which needs the commute CSV (D4).
 
 ### D4 — Calibration the engine reads
 **Status:** blocked on input — code complete (as of the follow-up commit after 9248d2b; built in e810140 and d667149)
@@ -185,7 +185,9 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 - `api/src/agent/anchor-times.ts`: an anchor more than 3 km outside the ward union is refused with reason `outside_coverage` (`ST_DWithin` against `wards`).
 - `api/src/agent/profile.ts` `applyProfile`: computes anchor times, drops refused anchors before `engine.setProfile`, stores the times, and returns the result with the real refusal reasons merged. `tools.ts` and `agent-direct.ts` both call it. The engine is unchanged.
 **Why this approach:** The decision with the user was honest edges now; expanding past the 23 wards is a separate project. Refusing is better than a time that looks precise but sits on no data. A refused anchor is not part of the person's profile, so the engine should never see it; fixing at the input fixes display and storage and removes the `no_times` de-duplication.
-**Verification:** 936 of 937 localities now have a station (was 927). Far anchors are refused `outside_coverage`. One test in `tools.test.ts` and one in `agent-direct.test.ts`. The `out_of_coverage` persona passes 3/3 (was 1/3).
+- Review fix: `profile.commuteCap` belongs to the first anchor. When that anchor was refused, the next one moved up and inherited the cap, so a firm limit meant for Yokohama was applied to a partner's Shinagawa commute. `withAnchors` in `shared/src/engine/features.ts` now drops `commuteCap` along with a refused first anchor. The API (`profile.ts`) and the engine's own `no_times` refusal both use it.
+
+**Verification:** 936 of 937 localities now have a station (was 927). Far anchors are refused `outside_coverage`. One test in `tools.test.ts` and one in `agent-direct.test.ts`. The cap fix has a test in `tools.test.ts` and one in `recommend.test.ts`. The `out_of_coverage` persona passes 3/3 (was 1/3).
 
 ### D7 — One rent model, one clamp, honest spread
 **Status:** fixed (as of commit 54006d7; built in e810140, d667149)
@@ -311,7 +313,7 @@ Per step: when the best EVOI is near 0 the realised regret drop is also near 0 (
 **Open items:** `formatComparison` in `tools.ts` was not changed: it already nests `a` and `b` with `area_id`, and the `diff` breakdown stays in the flat pool.
 
 ### H5 — Daily limits that hold on serverless
-**Status:** fixed (as of commit 54006d7; built in e884fd0)
+**Status:** fixed — needs deploy step (built in e884fd0; status corrected after review)
 **Problem:** The per-minute limiter is in memory, so it does not hold across serverless instances. Opening new sessions bypassed the 40-turn cap, and there was no spend cap.
 **Approach:**
 - Migration `0020`: `agent_usage(day, key, turns, sessions, tokens)`.
@@ -319,7 +321,8 @@ Per step: when the best EVOI is near 0 the realised regret drop is also near 0 (
 - Config in `api/src/config.ts`: `AGENT_DAILY_TURNS_PER_IP` (200), `AGENT_DAILY_SESSIONS_PER_IP` (30), `AGENT_DAILY_TOKEN_BUDGET` (global, unset means unlimited). Over a limit: `429 DAILY_LIMIT` or `503 BUDGET_EXHAUSTED`.
 - The in-memory limiter stays for bursts.
 **Why this approach:** The database is the only state every instance shares, and it is already there, so no new service is needed.
-**Verification:** Config and usage code built; no route test for `DAILY_LIMIT` or `BUDGET_EXHAUSTED` at 54006d7. Deployment still needs `TRUST_PROXY=true` so the IP key is the real client.
+**Verification:** Config and usage code built; no route test for `DAILY_LIMIT` or `BUDGET_EXHAUSTED` yet.
+**Open items:** Deploy step: set `TRUST_PROXY=true` on Vercel. It defaults to false, and then `request.ip` is the proxy, so every user shares one daily bucket (200 turns, 30 sessions) and one busy day locks everyone out.
 
 ### H6 — Read-only database role for query_areas
 **Status:** fixed — needs deploy step (as of commit 54006d7; built in e884fd0, guard fixed in 54006d7)
@@ -543,3 +546,13 @@ Two were accepted and not changed:
 
 - **Old timetable refs:** station refs from a single-feed GTFS import made before the multi-feed change carry no `<feed>:` prefix. The importer ignores them and leaves them as unused rows. No database has any today, because the GTFS import has never run; `source='gtfs'` rows are 0 locally. Delete them by hand if a pre-change import ever ran.
 - **Feed-name prefix:** ref prefixes are matched with `startsWith("<feed>:")`, so feeds named `a` and `a:b` would read each other's refs. Feed names come from file or directory names, so this is unlikely.
+
+## Senior review (2026-12-03)
+
+A review of the whole branch accepted 32 of the 35 entries, and found one bug and two wrong statuses, all fixed here:
+
+1. D6: a refused first anchor handed `profile.commuteCap` to the next anchor. Fixed with `withAnchors`, with tests.
+2. H5 was marked fixed, but needs `TRUST_PROXY=true` on deploy. Now "fixed — needs deploy step".
+3. D3 was marked fixed, but its own measurement (14.7 min against 5–7) misses the target. Now "partly fixed", waiting on D4.
+
+The review's follow-ups (events-route hardening, early stopping, rejuvenation cost, session id in the URL, retry fallback) are medium-tier work. The full review is the doc 'Matchi Review: All Issues and High-Severity Fix Verification'.

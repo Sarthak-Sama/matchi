@@ -9,7 +9,7 @@ The durable record of fixes to the Matchi agent: what was wrong, what was built,
 Entry template, the same in every tier file:
 
     ### <ID> — <short title>
-    **Status:** open | fixed | fixed — needs deploy step | blocked on input — code complete (as of commit <sha>)
+    **Status:** open | fixed | partly fixed | fixed — needs deploy step | blocked on input — code complete (as of commit <sha>)
     **Problem:** 2–4 concrete sentences.
     **Approach:** bullets, with file paths.
     **Why this approach:** the reasoning, and the alternative rejected.
