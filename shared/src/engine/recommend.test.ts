@@ -124,6 +124,17 @@ describe('createEngine', () => {
     expect(r.missing).toEqual([]);
   });
 
+  it('drops the main commute cap with a refused first anchor', () => {
+    const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
+    const p = syntheticProfile({ commuteCap: { value: 20, firm: true } });
+    const gym = { id: 'gym', label: 'Gym', tripsPerWeek: 2, period: 'peak' as const };
+    const r = e.setProfile({ ...p, anchors: [gym, ...p.anchors] }, times);
+    expect(r.refusedAnchors.map((x) => x.anchorId)).toEqual(['gym']);
+    expect(r.profile.anchors.map((a) => a.id)).toEqual(['work']);
+    expect(r.profile.commuteCap).toBeUndefined();
+    expect(e.setProfile(p, times).profile.commuteCap).toEqual({ value: 20, firm: true });
+  });
+
   it('rejects malformed evidence and unknown areas without applying them', () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
     e.setProfile(syntheticProfile(), times);

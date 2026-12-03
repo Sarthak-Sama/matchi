@@ -242,6 +242,20 @@ export function anchorCaps(profile: Profile): (Limit | undefined)[] {
 }
 
 /**
+ * The profile without the anchors `keep` rejects. profile.commuteCap belongs to
+ * the first anchor, so it goes when that anchor goes; otherwise the next anchor
+ * would move up and inherit a cap nobody set for it.
+ */
+export function withAnchors(profile: Profile, keep: (anchor: Profile['anchors'][number]) => boolean): Profile {
+  const anchors = profile.anchors.filter(keep);
+  const first = profile.anchors[0];
+  if (first === undefined || anchors[0] === first || profile.commuteCap === undefined) return { ...profile, anchors };
+  const out: Profile = { ...profile, anchors };
+  delete out.commuteCap;
+  return out;
+}
+
+/**
  * Everything recommend/evidence need for one profile.
  *
  * - Firm limits test point estimates (E12): modelled rent against the budget,

@@ -1,3 +1,4 @@
+import { withAnchors } from "@tokyo/shared";
 import type { AreaFeatures, ComputeAnchorTimes, Profile, ProfileResult } from "@tokyo/shared";
 
 import type { AgentSession } from "./session.js";
@@ -16,7 +17,8 @@ export async function applyProfile(
 ): Promise<ProfileResult> {
   const { times, refused } = await computeAnchorTimes(profile.anchors, areas as AreaFeatures[]);
   const refusedIds = new Set(refused.map((r) => r.anchorId));
-  const accepted: Profile = { ...profile, anchors: profile.anchors.filter((a) => !refusedIds.has(a.id)) };
+  // A refused first anchor takes profile.commuteCap with it (withAnchors).
+  const accepted: Profile = withAnchors(profile, (a) => !refusedIds.has(a.id));
 
   session.anchorTimes = times;
   const engineResult = session.engine.setProfile(accepted, times);

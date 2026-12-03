@@ -11,4 +11,6 @@ export { createRng } from './engine/rng.js';
 export { createEngine, DEFAULTS } from './engine/index.js';
 // The simulation values areas for a hidden person with the engine's own area model, rent and travel-time noise included.
 export { buildAreaContext, sizeFactor } from './engine/features.js';
+// The API drops refused anchors with the same rule the engine uses.
+export { withAnchors } from './engine/features.js';
 export { noisyUtilities } from './engine/recommend.js';

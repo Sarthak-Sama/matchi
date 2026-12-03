@@ -4,7 +4,7 @@
 import { rejuvenate, replay, samplePrior, summarizeBelief } from './belief.js';
 import { bindLikelihood, likelihood, predictive, surpriseThreshold, validateEvidence } from './evidence.js';
 import { explainCompare, explainRelax, explainWhyNot } from './explain.js';
-import { buildAreaContext } from './features.js';
+import { buildAreaContext, withAnchors } from './features.js';
 import { DEFAULTS, attachNoisy, missingFacts, noiseFreeUtilities, noisyUtilities, recommend as recommendFn } from './recommend.js';
 import {
   EvidenceSchema,
@@ -104,13 +104,12 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
     rawProfile = parsed.success ? parsed.data : p;
     anchorTimes = times;
     refused = [];
-    const kept = rawProfile.anchors.filter((a) => {
+    profile = withAnchors(rawProfile, (a) => {
       const v = Object.prototype.hasOwnProperty.call(times, a.id) ? times[a.id] : undefined;
       if (v && v.length === areas.length) return true;
       refused.push({ anchorId: a.id, reason: 'no_times', message: `No travel times for anchor ${a.label || a.id}; it is ignored` });
       return false;
     });
-    profile = { ...rawProfile, anchors: kept };
     rebuild();
   };
 

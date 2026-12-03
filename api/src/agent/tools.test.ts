@@ -184,6 +184,23 @@ describe("agent tools", () => {
     expect(r).toMatchObject({ ok: true, result: { refused_anchors: [refused], profile: { anchors: [{ id: "anchor_1" }] } } });
   });
 
+  it("set_profile drops the main commute cap when the first anchor is refused", async () => {
+    const refused = { anchorId: "anchor_1", reason: "outside_coverage" as const, message: "too far" };
+    const computeAnchorTimes = vi.fn(async () => ({ times: { anchor_2: [10, 20] }, refused: [refused] }));
+    const { context, engine } = ctx({ computeAnchorTimes });
+    await tools.run(
+      "set_profile",
+      {
+        commuteCap: { value: 30, firm: true },
+        anchors: [{ label: "Yokohama office", stationId: "S9", tripsPerWeek: 5 }, { label: "partner", stationId: "S1", tripsPerWeek: 5 }],
+      },
+      context,
+    );
+    const stored = engine.snapshot().profile;
+    expect(stored.anchors.map((a) => a.id)).toEqual(["anchor_2"]);
+    expect(stored.commuteCap).toBeUndefined();
+  });
+
   it("set_profile reports a typed error when anchor times fail", async () => {
     const { context } = ctx({ computeAnchorTimes: vi.fn().mockRejectedValue(new Error("graph")) });
     const r = await tools.run("set_profile", { anchors: [{ label: "x", stationId: "S1", tripsPerWeek: 1 }] }, context);
