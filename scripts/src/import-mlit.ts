@@ -11,7 +11,12 @@ import type { ParsedRailLine } from "./import-mlit/rail-lines.js";
 import { MIN_RAIL_LINES_ROWS, parseRailLines } from "./import-mlit/rail-lines.js";
 import type { MergedStationGroup } from "./import-mlit/station-merge.js";
 import { mergeStations } from "./import-mlit/station-merge.js";
-import { MIN_STATIONS_ROWS, parseStations, replaceStationLineMembers } from "./import-mlit/stations.js";
+import {
+  applyStationRomanization,
+  MIN_STATIONS_ROWS,
+  parseStations,
+  replaceStationLineMembers,
+} from "./import-mlit/stations.js";
 import type { ParsedWard } from "./import-mlit/wards.js";
 import { assertTokyoWards, MIN_WARDS_ROWS, parseWards } from "./import-mlit/wards.js";
 import type { ParsedZoningArea } from "./import-mlit/zoning.js";
@@ -186,7 +191,15 @@ async function upsertStations(
   groups: readonly MergedStationGroup[],
   sourceUpdatedAt: Date | null,
 ): Promise<number> {
-  for (const g of groups) {
+  const { groups: romanized, missing } = applyStationRomanization(groups);
+  if (missing.length > 0) {
+    console.warn(
+      `import:mlit — no romanization for ${missing.length} station name(s), name_en left ` +
+        `Japanese: ${missing.join(", ")}. Regenerate with pnpm build:station-romanization, ` +
+        `or add them to scripts/src/import-mlit/station-romanization-model.json.`,
+    );
+  }
+  for (const g of romanized) {
     await client.query(
       `INSERT INTO station_groups (station_group_id, name_ja, name_en, aliases, point, source, source_updated_at)
        VALUES ($1, $2, $3, '{}', ST_SetSRID(ST_GeomFromText($4), 4326), $5, $6)

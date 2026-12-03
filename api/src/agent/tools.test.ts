@@ -116,6 +116,18 @@ describe("agent tools", () => {
     expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: "L1", names: { untrusted_text: { name_en: "Ebisu" } } }] } });
   });
 
+  it("matches area names across hyphen, space and macron romanization variants", async () => {
+    const romaji = [area("L3", "Yotsuya-Honshiocho"), area("L4", "Ōimachi")];
+    const { context } = ctx({ features: { areas: romaji, areaIndex: new Map(romaji.map((a, i) => [a.locality_id, i])) } });
+    for (const [query, id] of [["yotsuyahonshiocho", "L3"], ["Yotsuya Honshiocho", "L3"], ["oimachi", "L4"], ["Ōimachi", "L4"]] as const) {
+      const r = await tools.run("lookup", { kind: "area", query }, context);
+      expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: id }] } });
+    }
+    // A punctuation-only query has an empty key and must not match everything.
+    const none = await tools.run("lookup", { kind: "area", query: "..." }, context);
+    expect(none).toMatchObject({ ok: true, result: { matches: [] } });
+  });
+
   it("falls back to localities around the matching station when no locality name matches", async () => {
     const pool: AgentPool = {
       query: vi.fn().mockResolvedValue({ rows: [{ localityId: "L2", stationNameJa: "下北沢" }, { localityId: "gone", stationNameJa: "下北沢" }] }),

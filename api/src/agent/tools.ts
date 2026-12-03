@@ -18,6 +18,7 @@ import { z } from "zod";
 import type { DbPool } from "../db.js";
 import {
   escapeLikeWildcards,
+  romanizedKey,
   similarityScoreSql,
   STATION_GROUP_MATCH_COLUMNS,
   textMatchSql,
@@ -372,7 +373,7 @@ const LOOKUP_STATION_AREAS_SQL = `
   LIMIT $2
 `;
 
-const POI_MATCH_COLUMNS = { text: ["p.name", "p.name_en"], arrays: ["p.aliases"] } as const;
+const POI_MATCH_COLUMNS = { text: ["p.name", "p.name_en"], romanized: ["p.name_en"], arrays: ["p.aliases"] } as const;
 const LOOKUP_PLACES_SQL = `
   SELECT kind, id, "nameEn", "nameJa", category, lat, lon
   FROM (
@@ -411,16 +412,21 @@ const point = (lat: number, lon: number) => ({
 
 function searchAreas(areas: readonly AreaFeatures[], query: string): AreaFeatures[] {
   const q = query.normalize("NFKC").toLowerCase();
+  const qKey = romanizedKey(query);
   const fields = (a: AreaFeatures) =>
     [a.name_en, a.name_ja, a.ward_name_en, a.ward_name_ja].map((s) => (s ?? "").normalize("NFKC").toLowerCase());
+  // English names also compare by romanized key; an empty key (Japanese-only query) must not match everything.
+  const keyOf = (name: string | null | undefined) => (qKey === "" ? undefined : romanizedKey(name ?? ""));
   const scored: { area: AreaFeatures; score: number }[] = [];
   for (const area of areas) {
     const [en, ja, wardEn, wardJa] = fields(area);
+    const enKey = keyOf(area.name_en);
+    const wardEnKey = keyOf(area.ward_name_en);
     let score = -1;
-    if (en === q || ja === q) score = 3;
-    else if (en!.startsWith(q) || ja!.startsWith(q)) score = 2;
-    else if (en!.includes(q) || ja!.includes(q)) score = 1;
-    else if (wardEn!.includes(q) || wardJa!.includes(q)) score = 0;
+    if (en === q || ja === q || enKey === qKey) score = 3;
+    else if (en!.startsWith(q) || ja!.startsWith(q) || enKey?.startsWith(qKey)) score = 2;
+    else if (en!.includes(q) || ja!.includes(q) || enKey?.includes(qKey)) score = 1;
+    else if (wardEn!.includes(q) || wardJa!.includes(q) || wardEnKey?.includes(qKey)) score = 0;
     if (score >= 0) scored.push({ area, score });
   }
   scored.sort((a, b) => b.score - a.score || a.area.locality_id.localeCompare(b.area.locality_id));

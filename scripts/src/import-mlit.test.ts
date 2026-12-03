@@ -9,7 +9,11 @@ import { parseFeatureCollection } from "./import-mlit/geojson.js";
 import { classifyLandUseCategory, parseLandPrices } from "./import-mlit/land-prices.js";
 import { parseRailLineFeature, parseRailLines } from "./import-mlit/rail-lines.js";
 import { mergeStations, normalizeStationName } from "./import-mlit/station-merge.js";
-import { parseStations } from "./import-mlit/stations.js";
+import {
+  applyStationRomanization,
+  parseStations,
+  romanizedStationName,
+} from "./import-mlit/stations.js";
 import { MIN_WARDS_ROWS, parseWards } from "./import-mlit/wards.js";
 import { classifyZoningCategory, parseZoningAreas } from "./import-mlit/zoning.js";
 import type { ImportMlitArgs, MlitImportResult } from "./import-mlit.js";
@@ -91,6 +95,20 @@ describe("stations parsing + merging", () => {
 
     expect(merged?.lat).toBeCloseTo((35.658 + 35.6583) / 2, 4);
     expect(merged?.lon).toBeCloseTo((139.7016 + 139.702) / 2, 4);
+  });
+
+  it("applies the romanization table to name_en, keeps stationGroupId, and reports misses", () => {
+    expect(romanizedStationName("下北沢")).toBe("Shimo-Kitazawa");
+
+    const groups = mergeStations(
+      parseStations(parseFeatureCollection(fixture("stations.geojson"), "stations")),
+    );
+    const { groups: romanized, missing } = applyStationRomanization(groups);
+
+    expect(romanized.map((g) => g.stationGroupId)).toEqual(groups.map((g) => g.stationGroupId));
+    expect(romanized.find((g) => g.nameJa === "新宿")?.nameEn).toBe(romanizedStationName("新宿"));
+    // 渋谷駅 carries the 駅 suffix, so it has no table entry and no source English name.
+    expect(missing).toEqual(["渋谷駅"]);
   });
 
   it("normalizeStationName strips a trailing 駅 / Station suffix so they match", () => {

@@ -1,4 +1,6 @@
 import { fileURLToPath } from "node:url";
+import type { Pool } from "pg";
+
 import { createPool } from "./lib/db.js";
 
 interface Check {
@@ -6,6 +8,8 @@ interface Check {
   readonly sql: string;
   readonly expect: (value: number) => boolean;
   // Warn and skip, rather than fail, while the count of this query is zero.
+  // Appended to the failure message, so a failing count shows what to look at.
+  readonly examplesSql?: string;
   readonly skipWhenEmpty?: { readonly sql: string; readonly reason: string };
 }
 
@@ -98,6 +102,13 @@ const checks: readonly Check[] = [
     expect: (n) => n === 0,
   },
   {
+    label: "romanized station names (name_en with no Latin letters)",
+    sql: "SELECT count(*)::int AS value FROM station_groups WHERE name_en !~ '[A-Za-z]'",
+    expect: (n) => n === 0,
+    examplesSql:
+      "SELECT name_ja AS example FROM station_groups WHERE name_en !~ '[A-Za-z]' ORDER BY name_ja LIMIT 5",
+  },
+  {
     label: "Yamanote line is a closed ring (stations not at degree 2)",
     sql: `WITH members AS (
             SELECT e.from_station_group_id AS station, count(DISTINCT e.to_station_group_id) AS degree
@@ -129,6 +140,13 @@ const checks: readonly Check[] = [
   },
 ];
 
+async function describeFailure(pool: Pool, check: Check, value: number): Promise<string> {
+  const message = `${check.label}: ${String(value)}`;
+  if (check.examplesSql === undefined) return message;
+  const { rows } = await pool.query<{ example: string }>(check.examplesSql);
+  return `${message} (e.g. ${rows.map((r) => r.example).join(", ")})`;
+}
+
 export async function runDataValidation(): Promise<void> {
   const pool = createPool();
   try {
@@ -143,7 +161,7 @@ export async function runDataValidation(): Promise<void> {
       }
       const { rows } = await pool.query<{ value: number }>(check.sql);
       const value = Number(rows[0]?.value ?? NaN);
-      if (!check.expect(value)) failures.push(`${check.label}: ${String(value)}`);
+      if (!check.expect(value)) failures.push(await describeFailure(pool, check, value));
       else console.log(`data:validate — ok: ${check.label} (${String(value)})`);
     }
     if (failures.length > 0)

@@ -1,11 +1,11 @@
 /**
  * Backfills `station_groups.name_en` from the committed station romanization table.
  *
- * The MLIT N02 dataset carries no English station-name column at all, so `import:mlit`
- * falls back to the Japanese name and every station reads as Japanese in the UI. This
- * fills that gap without re-importing: `name_en` is a display field, nothing in scoring
- * or the transit graph reads it, so an UPDATE of one column is sufficient and avoids the
- * cascade a re-import would cause.
+ * The MLIT N02 dataset carries no English station-name column. `import:mlit` now applies
+ * the same table when it writes station groups; this script repairs databases imported
+ * before that, or after the table gains entries, without re-importing: `name_en` is a
+ * display and search field that nothing in scoring or the transit graph reads, so an
+ * UPDATE of one column is sufficient and avoids the cascade a re-import would cause.
  *
  * Fails before writing if any station in the database has no entry in the table, so a
  * half-romanized station list is not possible.
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
 import { createPool } from "./lib/db.js";
-import { STATION_ROMANIZATION } from "./import-mlit/station-romanization.js";
+import { romanizedStationName } from "./import-mlit/stations.js";
 
 export interface StationBackfillResult {
   readonly considered: number;
@@ -24,14 +24,13 @@ export interface StationBackfillResult {
 }
 
 export async function backfillStationNames(pool: Pool): Promise<StationBackfillResult> {
-  const byJa = new Map(STATION_ROMANIZATION.map((entry) => [entry.ja, entry.en]));
 
   const { rows } = await pool.query<{ station_group_id: string; name_ja: string }>(
     `SELECT station_group_id, name_ja FROM station_groups ORDER BY station_group_id`,
   );
   if (rows.length === 0) throw new Error("no station groups found — run import:mlit first");
 
-  const missing = [...new Set(rows.filter((r) => !byJa.has(r.name_ja)).map((r) => r.name_ja))];
+  const missing = [...new Set(rows.filter((r) => romanizedStationName(r.name_ja) === undefined).map((r) => r.name_ja))];
   if (missing.length > 0) {
     throw new Error(
       `no romanization for ${String(missing.length)} station name(s): ${missing.sort().join(", ")}. ` +
@@ -45,7 +44,7 @@ export async function backfillStationNames(pool: Pool): Promise<StationBackfillR
     await client.query("BEGIN");
     let updated = 0;
     for (const row of rows) {
-      const nameEn = byJa.get(row.name_ja);
+      const nameEn = romanizedStationName(row.name_ja);
       // Unreachable: the missing check above already rejected any unmapped name.
       if (nameEn === undefined) throw new Error(`unmapped station ${row.name_ja}`);
       const { rowCount } = await client.query(

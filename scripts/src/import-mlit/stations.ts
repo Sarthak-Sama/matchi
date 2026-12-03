@@ -5,6 +5,7 @@ import type { GeoJSONFeature } from "./geojson.js";
 import { pickProperty, pointGeometryToLonLat } from "./geojson.js";
 import { railLineIdFor } from "./rail-lines.js";
 import type { MergedStationGroup } from "./station-merge.js";
+import { STATION_ROMANIZATION } from "./station-romanization.js";
 
 export const MIN_STATIONS_ROWS = 1;
 
@@ -56,6 +57,38 @@ export function parseStationFeature(feature: GeoJSONFeature, index: number): Par
 
 export function parseStations(features: readonly GeoJSONFeature[]): ParsedStation[] {
   return features.map((feature, index) => parseStationFeature(feature, index));
+}
+
+const ROMANIZED_BY_JA: ReadonlyMap<string, string> = new Map(
+  STATION_ROMANIZATION.map((entry) => [entry.ja, entry.en]),
+);
+
+export function romanizedStationName(nameJa: string): string | undefined {
+  return ROMANIZED_BY_JA.get(nameJa);
+}
+
+export interface RomanizedStationGroups {
+  readonly groups: MergedStationGroup[];
+  // Japanese names with no table entry and no English name from the source.
+  readonly missing: string[];
+}
+
+/**
+ * MLIT N02 has no English name column, so the merged groups carry the Japanese name
+ * in nameEn. The reviewed table fills it in here, at write time, so stationGroupId
+ * (which is slugged from the merge-time nameEn) stays stable across imports.
+ */
+export function applyStationRomanization(
+  groups: readonly MergedStationGroup[],
+): RomanizedStationGroups {
+  const missing = new Set<string>();
+  const romanized = groups.map((group) => {
+    const nameEn = romanizedStationName(group.nameJa);
+    if (nameEn !== undefined) return { ...group, nameEn };
+    if (!/[A-Za-z]/.test(group.nameEn)) missing.add(group.nameJa);
+    return group;
+  });
+  return { groups: romanized, missing: [...missing].sort() };
 }
 
 function railLineIdOf(station: ParsedStation): string | null {

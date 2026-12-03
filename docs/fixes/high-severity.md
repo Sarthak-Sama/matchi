@@ -480,9 +480,32 @@ Not one of the original 35; the count above is unchanged.
 **Problem:** The `lookup` tool with kind "area" matched only locality names. 下北沢 is a station and neighbourhood name, but the localities are 北沢 and 代沢, so it returned nothing. The model then spent 3 to 5 lookups, and in 2 of 5 runs it gave up or hit the 6-calls-per-turn budget before recording `like_area` (persona `like_shimokitazawa`).
 **Approach:**
 - `api/src/agent/tools.ts`: when the in-memory locality name search finds nothing, one SQL query (`LOOKUP_STATION_AREAS_SQL`, `areasAroundStation`) takes the best-matching station, using the same text ranking as kind "station". It returns up to 3 localities containing the station or within 800 m (PostGIS `ST_DWithin` on locality geometry), nearest first, marked `matched_via: {station}`. The result shape is otherwise unchanged.
-**Why this approach:** Locality polygons give the containing locality exactly. The fallback runs only on a miss, so normal lookups never touch the database, and a database failure returns an empty list as before.
+**Why this approach:** Locality polygons give the containing locality exactly. The fallback runs only on a miss, so normal lookups never touch the database. A database failure returns `lookup_failed`, like the other lookups (changed after review).
 **Verification:** 下北沢 returns 北沢, 代田 and 代沢; 北沢 is unchanged. One new test in `tools.test.ts`. `like_shimokitazawa` 5/5.
-**Open items:** The romaji "Shimokitazawa" still returns nothing, because `station_groups.name_en` holds Japanese text. The station data has no romaji; see `docs/station-romanization-uncertain.md`.
+**Open items:** none. Romaji queries such as "Shimokitazawa" were fixed by H2b.
+
+### H2b — Romaji names never matched
+**Status:** fixed (as of the romaji commit after 913a426)
+**Problem:** Two separate causes.
+- **Names lost on import.** `import:mlit` wrote the Japanese name into `station_groups.name_en`, because MLIT N02 has no English column. The reviewed table `scripts/src/import-mlit/station-romanization.ts` (487 entries, from Wikidata, Japan Post and hand review) was applied only by a separate `backfill:station-names` step. Re-running the import without it silently turned every station back to Japanese, and nothing detected it. Locally, 492 of 492 stations had `name_en` = `name_ja`.
+- **Exact-spelling matching.** Even with romaji present, matching compared raw spellings. Official forms use hyphens and macrons ("Shimo-Kitazawa", "Sangen-Jaya", "Ōimachi"), so what people type ("Shimokitazawa", "Sangenjaya", "Jiyuugaoka", "Kouenji") missed.
+
+**Approach:**
+- `scripts/src/import-mlit/stations.ts`: `romanizedStationName` and `applyStationRomanization`. `import:mlit` applies the table when it writes station groups. Misses keep the Japanese name and are listed in one warning; the import never fails on them. `stationGroupId` is unchanged.
+- `scripts/src/data-validate.ts`: a new check fails when any station's `name_en` has no Latin letters, and prints up to 5 examples.
+- `scripts/src/backfill-station-names.ts`: now uses the same lookup. It is kept for databases imported before this change.
+- `api/src/routes/lib/text-ranking.ts`: one search key, `romanizedKey` in JS and `romanizedKeySql` in SQL (built with `translate()`, no extension needed). The key lowercases, folds macrons and accents, drops everything except a–z and 0–9, and folds long vowels (ou and oo to o, uu to u). It applies only to the `*_en` columns marked `romanized`: station `name_en`, place `name_en`, and area `name_en` and `ward_name_en`. Japanese columns match as before. An empty key (a Japanese-only query) is excluded.
+
+**Why this approach:** applying the table at write time means the import can't undo it, and the validate check catches it if it recurs. The same key on both sides makes spelling variants compare equal without an alias list to maintain. The key is only matched against, never shown, so folding a genuine "ou" across a morpheme boundary costs at most an extra match.
+
+**Verification:**
+- Local backfill: 492 updated, none missing. `data:validate` reports 0 stations without romaji.
+- Local API `/v1/stations`: Shimokitazawa, "shimo kitazawa", Sangenjaya, Oimachi, Jiyuugaoka, Koenji, Kouenji, Ochanomizu, Takadanobaba and 下北沢 all return the right station first.
+- Tests: key unit tests for each variant, a check that the JS and SQL keys agree, and a romaji variant in `tools.test.ts`.
+
+**Open items:**
+- The SQL key folds only the accented vowels romaji uses. Other accented letters (for example ñ) are dropped in SQL but folded in JS. That doesn't matter for Japanese place names.
+- Prod was not checked, by rule. Run `pnpm data:validate` there, and `pnpm backfill:station-names` if the check fails.
 
 ## Deviations from the plan
 
