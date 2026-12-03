@@ -207,6 +207,11 @@ export function formatRecommendation(rec: Recommendation, ctx: ToolContext): Rec
       rent_label: rentLabel(areaById(ctx, item.localityId)),
       commute_minutes: finiteOrNull(item.commuteMinutes, roundMinutes),
       commute_label: "estimated one-way minutes to the main anchor",
+      commute_minutes_by_anchor: Object.entries(item.commuteMinutesByAnchor).map(([anchorId, minutes]) => ({
+        anchor_id: anchorId,
+        minutes: finiteOrNull(minutes, roundMinutes),
+        label: "estimated one-way minutes to this anchor",
+      })),
       monthly_travel_hours: finiteOrNull(item.monthlyTravelHours, roundHours),
       monthly_travel_label: "estimated hours of travel per month",
       chance_best_percent: toPercent(item.pBest),
@@ -348,6 +353,25 @@ const LOOKUP_STATIONS_SQL = `
   LIMIT $2
 `;
 
+// Many neighbourhood names people use (下北沢, 自由が丘) are station names, not locality names: fall back to the
+// localities containing or within 800 m of the best-matching station.
+const STATION_AREAS_LIMIT = 3;
+const STATION_AREAS_RADIUS_M = 800;
+const LOOKUP_STATION_AREAS_SQL = `
+  WITH best AS (
+    SELECT sg.name_ja, sg.point
+    FROM public.station_groups sg
+    WHERE ${textMatchSql(STATION_GROUP_MATCH_COLUMNS, "$1")}
+    ORDER BY ${similarityScoreSql(STATION_GROUP_MATCH_COLUMNS, "$1")} DESC, sg.name_en ASC
+    LIMIT 1
+  )
+  SELECT l.locality_id AS "localityId", best.name_ja AS "stationNameJa"
+  FROM best
+  JOIN public.localities l ON ST_DWithin(l.geom::geography, best.point::geography, ${STATION_AREAS_RADIUS_M})
+  ORDER BY ST_Distance(l.geom::geography, best.point::geography), l.locality_id
+  LIMIT $2
+`;
+
 const POI_MATCH_COLUMNS = { text: ["p.name", "p.name_en"], arrays: ["p.aliases"] } as const;
 const LOOKUP_PLACES_SQL = `
   SELECT kind, id, "nameEn", "nameJa", category, lat, lon
@@ -403,6 +427,24 @@ function searchAreas(areas: readonly AreaFeatures[], query: string): AreaFeature
   return scored.slice(0, LOOKUP_LIMIT).map((s) => s.area);
 }
 
+/** Localities around the station best matching `query`; empty when no station matches or the search fails. */
+async function areasAroundStation(
+  ctx: ToolContext,
+  query: string,
+): Promise<{ area: AreaFeatures; stationNameJa: string }[]> {
+  try {
+    const result = (await ctx.pool.query(LOOKUP_STATION_AREAS_SQL, [escapeLikeWildcards(query), STATION_AREAS_LIMIT])) as {
+      rows: { localityId: string; stationNameJa: string }[];
+    };
+    return result.rows.flatMap((r) => {
+      const area = areaById(ctx, r.localityId);
+      return area === undefined ? [] : [{ area, stationNameJa: r.stationNameJa }];
+    });
+  } catch {
+    return [];
+  }
+}
+
 // ---------- Tool definitions ----------
 
 const AreaIdSchema = z.string().min(1).max(100);
@@ -427,13 +469,19 @@ function defineTools(layouts: () => readonly string[]) {
     schema: z.object({ kind: z.enum(["area", "station", "place"]), query: z.string().min(1).max(100) }).strict(),
     async run({ kind, query }, ctx) {
       if (kind === "area") {
-        const matches = searchAreas(ctx.features.areas, query).map((a) => ({
+        const areaMatch = (a: AreaFeatures) => ({
           area_id: a.locality_id,
           ward_code: a.ward_code,
           names: areaNames(a),
           point: point(a.lat, a.lon),
-        }));
-        return ok({ kind, matches });
+        });
+        const byName = searchAreas(ctx.features.areas, query);
+        if (byName.length > 0) return ok({ kind, matches: byName.map(areaMatch) });
+        const viaStation = await areasAroundStation(ctx, query);
+        return ok({
+          kind,
+          matches: viaStation.map(({ area, stationNameJa }) => ({ ...areaMatch(area), matched_via: { station: stationNameJa } })),
+        });
       }
       try {
         const sql = kind === "station" ? LOOKUP_STATIONS_SQL : LOOKUP_PLACES_SQL;

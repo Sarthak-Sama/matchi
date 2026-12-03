@@ -351,6 +351,8 @@ export interface ShortlistItem {
   rentYen: number;
   /** One-way minutes to the main anchor; null with no anchor. */
   commuteMinutes: number | null;
+  /** One-way minutes to each profile anchor by anchor id (E8); null where the area has no finite time to it. */
+  commuteMinutesByAnchor: Record<string, number | null>;
   monthlyTravelHours: number;
   pBest: number;
   regretYen: number;

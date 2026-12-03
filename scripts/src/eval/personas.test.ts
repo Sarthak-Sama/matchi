@@ -52,6 +52,7 @@ const card = (id: string, over: Partial<ShortlistItem> = {}): ShortlistItem => {
     safety: null,
     rentYen: 60000,
     commuteMinutes: 20,
+    commuteMinutesByAnchor: {},
     monthlyTravelHours: 30,
     pBest: 0.2,
     regretYen: 0,
@@ -188,17 +189,40 @@ describe('persona checks', () => {
     expect(distinctAnchorsReachable(t([card('a')], [{ reason: 'unknown_station' }])).status).toBe('fail');
   });
 
-  it('two commutes: the second anchor carries its own firm cap', () => {
-    const anchor = (id: string, cap?: object) => ({ id, label: id, stationId: `st-${id}`, tripsPerWeek: 5, period: 'peak', ...(cap ? { cap } : {}) });
+  it('two commutes: the Shinagawa anchor carries its own firm cap', () => {
+    const anchor = (id: string, label: string, cap?: object) => ({ id, label, stationId: `st-${id}`, tripsPerWeek: 5, period: 'peak', ...(cap ? { cap } : {}) });
     const t = (anchors: object[]) => tr([turn([st(state({ profile: { anchors } })), done])]);
-    expect(anchorCapSetFirm(1, 40)(t([anchor('a1'), anchor('a2', { value: 40, firm: true })])).status).toBe('pass');
-    expect(anchorCapSetFirm(1, 40)(t([anchor('a1'), anchor('a2', { value: 35, firm: true })])).status).toBe('pass');
-    expect(anchorCapSetFirm(1, 40)(t([anchor('a1'), anchor('a2', { value: 40, firm: false })])).status).toBe('fail');
-    expect(anchorCapSetFirm(1, 40)(t([anchor('a1'), anchor('a2', { value: 60, firm: true })])).status).toBe('fail');
-    expect(anchorCapSetFirm(1, 40)(t([anchor('a1'), anchor('a2')])).status).toBe('fail');
-    // a cap on the main anchor only (or the older profile-level cap) does not count for the second anchor
-    expect(anchorCapSetFirm(1, 40)(t([anchor('a1', { value: 40, firm: true }), anchor('a2')])).status).toBe('fail');
-    expect(anchorCapSetFirm(1, 40)(t([anchor('a1', { value: 40, firm: true })])).status).toBe('fail');
+    const check = anchorCapSetFirm(/shinagawa|品川/i, 40);
+    const office = anchor('a1', 'My office - Ikebukuro');
+    expect(check(t([office, anchor('a2', 'Partner - Shinagawa', { value: 40, firm: true })])).status).toBe('pass');
+    expect(check(t([office, anchor('a2', '品川', { value: 35, firm: true })])).status).toBe('pass');
+    expect(check(t([office, anchor('a2', 'Partner - Shinagawa', { value: 40, firm: false })])).status).toBe('fail');
+    expect(check(t([office, anchor('a2', 'Partner - Shinagawa', { value: 60, firm: true })])).status).toBe('fail');
+    expect(check(t([office, anchor('a2', 'Partner - Shinagawa')])).status).toBe('fail');
+    // the order the anchors were stored in does not matter
+    expect(check(t([anchor('a1', 'Partner - Shinagawa', { value: 40, firm: true }), anchor('a2', 'My office - Ikebukuro', { value: 60, firm: false })])).status).toBe('pass');
+    expect(check(t([anchor('a1', 'My office - Ikebukuro', { value: 40, firm: true }), anchor('a2', 'Partner - Shinagawa', { value: 60, firm: false })])).status).toBe('fail');
+    // a cap on the other anchor only does not count
+    expect(check(t([anchor('a1', 'Partner - Shinagawa'), anchor('a2', 'My office - Ikebukuro', { value: 40, firm: true })])).status).toBe('fail');
+    const none = check(t([office]));
+    expect(none.status).toBe('fail');
+    expect(none.detail).toMatch(/no anchor labelled/);
+  });
+
+  it('two commutes: shortlisted areas must respect the Shinagawa anchor cap', () => {
+    const anchors = [
+      { id: 'a1', label: 'My office - Ikebukuro', stationId: 'st-n', tripsPerWeek: 5, period: 'peak' },
+      { id: 'a2', label: 'Partner - Shinagawa', stationId: 'st-s', tripsPerWeek: 5, period: 'peak', cap: { value: 40, firm: true } },
+    ];
+    const t = (shortlist: ShortlistItem[]) => tr([turn([st(state({ profile: { anchors }, shortlist })), done])]);
+    const to = (id: string, minutes: number | null) => card(id, { commuteMinutesByAnchor: { a1: 90, a2: minutes } });
+    const check = anchorCapSetFirm(/shinagawa|品川/i, 40);
+    expect(check(t([to('x', 40), to('y', 25), to('z', null)])).status).toBe('pass');
+    const failed = check(t([to('x', 25), to('y', 41)]));
+    expect(failed.status).toBe('fail');
+    expect(failed.detail).toMatch(/y 41 min/);
+    // the other anchor's minutes are not held to the Shinagawa cap
+    expect(check(t([card('x', { commuteMinutesByAnchor: { a1: 55, a2: 30 } })])).status).toBe('pass');
   });
 
   it('like an area but cheaper', () => {

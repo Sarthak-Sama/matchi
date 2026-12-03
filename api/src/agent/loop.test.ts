@@ -14,7 +14,7 @@ const REC: Recommendation = {
   shortlist: [
     {
       localityId: "L1", nameEn: "Ebisu", nameJa: "恵比寿", wardNameEn: "Shibuya", lat: 35.65, lon: 139.71, nearestStation: null, safety: null, rentYen: 82_340,
-      commuteMinutes: 23.4, monthlyTravelHours: 16.3, pBest: 0.4567, regretYen: 1_234, role: null,
+      commuteMinutes: 23.4, commuteMinutesByAnchor: {}, monthlyTravelHours: 16.3, pBest: 0.4567, regretYen: 1_234, role: null,
       breakdown: { rent: -82_340, timeCost: -10_000, features: {} as never, budgetPenalty: 0, capPenalty: 0, total: -92_340 },
       vsMedian: { rent: 0, timeCost: 0, features: {} as never, budgetPenalty: 0, capPenalty: 0, total: 0 },
       confidence: { rent: "near_price_point", landValueNearestM: 100, access: "high", commuteBandMinutes: 4, lateReturnNotCovered: false },
@@ -146,6 +146,7 @@ describe("runTurn", () => {
     expect(retry.tools).toBeUndefined();
     const lastMsg = retry.messages.at(-1)!;
     expect(lastMsg.role === "user" && lastMsg.content).toMatch(/¥95,000/);
+    expect(lastMsg.role === "user" && lastMsg.content).toMatch(/No tools are available/);
   });
 
   it("drops sentences that still fail after the retry", async () => {

@@ -23,7 +23,7 @@ const REC: Recommendation = {
   shortlist: [
     {
       localityId: "L1", nameEn: "Ebisu", nameJa: "恵比寿", wardNameEn: "Shibuya", lat: 35.65, lon: 139.71, nearestStation: null, safety: null, rentYen: 82_340,
-      commuteMinutes: 23.4, monthlyTravelHours: 16.27, pBest: 0.4567, regretYen: 1234, role: null,
+      commuteMinutes: 23.4, commuteMinutesByAnchor: { a1: 23.4, a2: null }, monthlyTravelHours: 16.27, pBest: 0.4567, regretYen: 1234, role: null,
       breakdown: { rent: -82_340, timeCost: -10_000, features: {} as never, budgetPenalty: 0, capPenalty: 0, total: -92_340 },
       vsMedian: { rent: 0, timeCost: 0, features: {} as never, budgetPenalty: 0, capPenalty: 0, total: 0 },
       confidence: { rent: "near_price_point", landValueNearestM: 100, access: "high", commuteBandMinutes: 3.6, lateReturnNotCovered: false },
@@ -116,6 +116,19 @@ describe("agent tools", () => {
     expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: "L1", names: { untrusted_text: { name_en: "Ebisu" } } }] } });
   });
 
+  it("falls back to localities around the matching station when no locality name matches", async () => {
+    const pool: AgentPool = {
+      query: vi.fn().mockResolvedValue({ rows: [{ localityId: "L2", stationNameJa: "下北沢" }, { localityId: "gone", stationNameJa: "下北沢" }] }),
+    };
+    const { context } = ctx({ pool });
+    const r = await tools.run("lookup", { kind: "area", query: "下北沢" }, context);
+    expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: "L2", matched_via: { station: "下北沢" } }] } });
+    expect((r as { result: { matches: unknown[] } }).result.matches).toHaveLength(1);
+    // A locality-name hit never touches the pool.
+    await tools.run("lookup", { kind: "area", query: "ebi" }, context);
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
+
   it("looks up stations through the pool and labels station ids", async () => {
     const pool: AgentPool = { query: vi.fn().mockResolvedValue({ rows: [{ id: "S1", nameEn: "Shibuya", nameJa: "渋谷", lat: 35.658, lon: 139.7016 }] }) };
     const { context } = ctx({ pool });
@@ -137,6 +150,19 @@ describe("agent tools", () => {
     await tools.run("set_profile", { commuteCap: { value: 40, firm: false } }, context);
     expect(engine.profile).toMatchObject({ layout: "1LDK", budget: { value: 100_000 }, commuteCap: { value: 40 } });
     expect(await tools.run("set_profile", { layout: "9LDK" }, context)).toMatchObject({ ok: false, error: { code: "unknown_layout" } });
+  });
+
+  it("set_profile keeps a refused anchor out of the engine's profile and reports the reason", async () => {
+    const refused = { anchorId: "anchor_2", reason: "unknown_station" as const, message: "no such station" };
+    const computeAnchorTimes = vi.fn(async () => ({ times: { anchor_1: [10, 20] }, refused: [refused] }));
+    const { context, engine } = ctx({ computeAnchorTimes });
+    const r = await tools.run(
+      "set_profile",
+      { anchors: [{ label: "office", stationId: "S1", tripsPerWeek: 5 }, { label: "nowhere", stationId: "??", tripsPerWeek: 1 }] },
+      context,
+    );
+    expect(engine.snapshot().profile.anchors.map((a) => a.id)).toEqual(["anchor_1"]);
+    expect(r).toMatchObject({ ok: true, result: { refused_anchors: [refused], profile: { anchors: [{ id: "anchor_1" }] } } });
   });
 
   it("set_profile reports a typed error when anchor times fail", async () => {

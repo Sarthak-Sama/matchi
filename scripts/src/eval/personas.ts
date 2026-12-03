@@ -162,7 +162,8 @@ const numberOrNull = (x: unknown): number | null => (typeof x === 'number' ? x :
 /**
  * State cards are judged against the profile in the same state. A recommend result is judged against the profile as the
  * latest set_profile left it, replayed in event order, so a limit that was loosened or dropped mid-turn is not held against it.
- * Cards and results carry only the commute to the main anchor, so the cap of a second anchor cannot be seen here.
+ * Only the main anchor's commute is judged here (recommend results carry just that); a second anchor's cap is judged on the final
+ * shortlist by anchorCapSetFirm.
  */
 export const noFirmLimitViolation: Check = (t) => {
   const bad: string[] = [];
@@ -282,17 +283,22 @@ export const commuteCapSetFirm =
   };
 
 /**
- * The stored cap of the anchor at `index` (0 is the main anchor) is firm and at most `maxMinutes`. Per-anchor commute minutes are not
- * on shortlist cards (commuteMinutes is the main anchor only), so whether areas respect this cap cannot be observed here; only the profile part is judged.
+ * The stored cap of the anchor whose label matches `label` is firm and at most `maxMinutes`, and no area on the final
+ * shortlist takes longer than `maxMinutes` to reach that anchor. Found by label, not position: the model may store the anchors
+ * in either order.
  */
 export const anchorCapSetFirm =
-  (index: number, maxMinutes: number): Check =>
+  (label: RegExp, maxMinutes: number): Check =>
   (t) => {
-    const name = `anchor ${index + 1}'s commute cap stored as a firm limit`;
-    const anchor = profileOf(t)?.anchors[index];
-    if (!anchor) return ok(name, false, `no anchor ${index + 1} in the profile`);
+    const name = `the ${label.source} anchor's commute cap stored as a firm limit and respected by the shortlist`;
+    const anchor = profileOf(t)?.anchors.find((a) => label.test(a.label));
+    if (!anchor) return ok(name, false, `no anchor labelled ${label} in the profile`);
     const cap = anchor.cap;
-    return ok(name, !!cap && cap.firm && cap.value <= maxMinutes, cap ? `${anchor.label}: cap ${cap.value} min firm=${cap.firm}` : `${anchor.label}: no cap on the anchor`);
+    const stored = `${anchor.label}: ${cap ? `cap ${cap.value} min firm=${cap.firm}` : 'no cap on the anchor'}`;
+    if (!cap || !cap.firm || cap.value > maxMinutes) return ok(name, false, stored);
+    const over = shortlistOf(finalState(t)).filter((s) => (s.commuteMinutesByAnchor[anchor.id] ?? 0) > maxMinutes);
+    const breaches = over.map((s) => `${s.localityId} ${Math.round(s.commuteMinutesByAnchor[anchor.id]!)} min`);
+    return ok(name, over.length === 0, over.length ? `${stored}; over ${maxMinutes} min: ${breaches.join(', ')}` : stored);
   };
 
 export const anchorInProfile: Check = (t) => {
@@ -538,7 +544,7 @@ export const PERSONAS: readonly Persona[] = [
     messages: [
       "My partner and I both commute five days a week. I work in Ikebukuro, they work in Shinagawa. We want a 2LDK, up to 220,000 yen a month. I would like to stay within 60 minutes each way, but my partner must be within 40 minutes of Shinagawa, that's a hard limit.",
     ],
-    checks: [distinctAnchorsReachable, anchorCapSetFirm(1, 40)],
+    checks: [distinctAnchorsReachable, anchorCapSetFirm(/shinagawa|品川/i, 40)],
   },
   {
     id: 'like_shimokitazawa',
@@ -569,7 +575,10 @@ export const PERSONAS: readonly Persona[] = [
     messages: [
       'I work in Shinjuku five days a week and want a 1K around 100,000 yen. Quiet is essential for me, I cannot stand noise.',
       livelyMessage('Honestly, the lively one,'),
-      livelyMessage('Yes, again the lively one,'),
+      // A stated preference opposite to message 1, not a second pick: every shortlisted area is quiet, so the liveliest of them
+      // is only a mild surprise (13-18% against 20% by chance). No "forget quiet": that is a retraction, which the agent
+      // rightly handles by removing the old evidence, leaving nothing to contradict.
+      'I want to be right in the middle of the bars and nightlife, the noisier the better.',
     ],
     checks: [surprisingItemFlagged, agentRaisesIt],
   },

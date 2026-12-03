@@ -181,6 +181,8 @@ describe("agent direct routes", () => {
     expect(body.view.profile.anchors[0]!.period).toBe("peak");
     expect(computeAnchorTimes).toHaveBeenCalledWith(expect.any(Array), features.areas);
     expect(engines[0]!.setProfile).toHaveBeenCalledWith(expect.anything(), { work: [10, 20] });
+    // the refused anchor never reaches the engine, so the stored profile holds only the good one
+    expect(engines[0]!.snapshot().profile.anchors.map((a) => a.id)).toEqual(["work"]);
     expect(sessions.saves).toBe(1);
   });
 

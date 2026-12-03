@@ -33,6 +33,9 @@ import {
   type UtilityMatrix,
 } from './types.js';
 
+/** Unreachable areas carry NaN minutes in the context; a shortlist item reports them as null. */
+const minutesOrNull = (v: number | undefined): number | null => (v !== undefined && Number.isFinite(v) ? v : null);
+
 export const DEFAULTS: EngineDefaults = {
   samples: 4000,
   shortlistSize: 5,
@@ -399,6 +402,9 @@ export const recommend: Recommend = (belief, util, ctx, profile, opts) => {
       safety: safetyOf(area, cuts),
       rentYen: ctx.rent[a]!,
       commuteMinutes: t1 !== undefined ? t1 : null,
+      commuteMinutesByAnchor: Object.fromEntries(
+        profile.anchors.map((anchor, m) => [anchor.id, minutesOrNull(ctx.minutes[m]?.[a])]),
+      ),
       monthlyTravelHours: terms.hours[a]!,
       pBest: pb[a]!,
       regretYen: regret,

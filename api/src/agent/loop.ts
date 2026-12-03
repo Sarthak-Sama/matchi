@@ -116,7 +116,9 @@ function dropSentences(text: string, unmatched: readonly Figure[]): string {
 function correctionMessage(unmatched: readonly Figure[]): string {
   return (
     `Your reply contains figures that are not in this turn's tool results: ${unmatched.map((f) => f.raw).join(", ")}. ` +
-    "Rewrite the reply using only figures copied exactly from the tool results, or leave those figures out."
+    "Rewrite the reply using only figures copied exactly from the tool results, or leave those figures out. " +
+    // Earlier tool calls are still in the history, so without this the model answers with another call written as text.
+    "No tools are available for this rewrite: answer in plain text for the person only, with no tool calls or function syntax."
   );
 }
 
