@@ -18,11 +18,21 @@ function getApp(): Promise<FastifyInstance> {
       maxConnections: config.DATABASE_POOL_MAX,
       idleTimeoutMs: config.DATABASE_POOL_IDLE_TIMEOUT_MS,
     });
-    const graphs = await reloadGraph(pool);
-    const app = buildApp({ config, pool, graphs });
-    await app.ready();
-    return app;
-  })();
+    let app: FastifyInstance | undefined;
+    try {
+      const graphs = await reloadGraph(pool);
+      app = buildApp({ config, pool, graphs });
+      await app.ready();
+      return app;
+    } catch (error) {
+      await Promise.allSettled([app?.close(), pool.end()]);
+      throw error;
+    }
+  })().catch((error) => {
+    // Let the next request retry after a temporary database failure.
+    appPromise = undefined;
+    throw error;
+  });
   return appPromise;
 }
 
