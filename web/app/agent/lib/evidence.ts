@@ -58,6 +58,34 @@ export function dislikeArea(item: ShortlistItem): Evidence {
   return { type: "dislike_area", area: item.localityId, strength: "normal", quote: `not ${areaName(item)}` };
 }
 
+/** One-tap reasons after "Not for me", each read as the evidence it names. */
+export type Reason = "too_expensive" | "too_far" | "too_noisy" | "too_quiet";
+
+export const REASON_LABELS: Record<Reason, string> = {
+  too_expensive: "Too expensive",
+  too_far: "Too far",
+  too_noisy: "Too noisy",
+  too_quiet: "Too quiet",
+};
+
+export function reasonEvidence(reason: Reason): Evidence {
+  switch (reason) {
+    case "too_expensive":
+      return cheaper();
+    case "too_far":
+      return closer();
+    case "too_noisy":
+      return quieter();
+    case "too_quiet":
+      return featureDirection("bars", 1);
+  }
+}
+
+/** Hide: the same dislike, said firmly. The card is also hidden on the page. */
+export function hideArea(item: ShortlistItem): Evidence {
+  return { ...dislikeArea(item), strength: "strong" };
+}
+
 /** Tapping a card: prefer it over the neighbouring card (the next one down; the last prefers over the one above). */
 export function preferOverNeighbour(list: readonly ShortlistItem[], index: number): Evidence | null {
   const item = list[index];

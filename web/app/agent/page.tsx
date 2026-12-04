@@ -5,7 +5,7 @@ import type { ShortlistItem } from "./lib/types";
 import { presentReply } from "./lib/reply";
 import { useAgent } from "./lib/useAgent";
 import { useRankChanges } from "./lib/useRankChanges";
-import { friendlyText, hasBrief } from "./lib/derive";
+import { hasBrief } from "./lib/derive";
 import { shortlistText } from "./lib/share";
 import { AgentHeader } from "./components/AgentHeader";
 import { AreaSheet } from "./components/AreaSheet";
@@ -155,7 +155,7 @@ export default function AgentPage() {
           {agent.sessionError ? (
             <div role="alert" className="p-5 sm:p-8">
               <h2 className="font-serif text-3xl">I couldn’t reach the guide.</h2>
-              <p className="my-4 text-sm text-ink-muted">{friendlyText(agent.sessionError)}</p>
+              <p className="my-4 text-sm text-ink-muted">{agent.sessionError}</p>
               <button className={btn} onClick={() => void agent.startSession()}>
                 Try again
               </button>

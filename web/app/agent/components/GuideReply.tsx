@@ -19,28 +19,37 @@ import {
   type NumericColumn,
 } from "../lib/markdown";
 
-import { presentReply, type QuickChoice } from "../lib/reply";
+import { aboutFigures, presentReply, type QuickChoice } from "../lib/reply";
+import { JaText } from "./JaText";
 
 // ---------- Inline ----------
 
 // Figures in prose get tabular, slightly heavier ink so the eye can scan them.
-const PROSE_FIGURE =
-  /(?:¥\s*)?\d[\d,]*(?:\.\d+)?\s*(?:万円?|円|yen\b|minutes?\b|mins?\b|分|hours?\b|hrs?\b|時間|%|percent\b)/gi;
+const PROSE_FIGURE = new RegExp(
+  [
+    String.raw`(?:(?:about|around|roughly|approximately)\s+|[~≈]\s*)?(?:`,
+    String.raw`¥\s*\d[\d,]*(?:\.\d+)?(?:\s*[–-]\s*¥?\s*\d[\d,]*)?(?:\s*(?:yen\b|円))?`,
+    String.raw`|\d[\d,]*(?:\.\d+)?(?:\s*[–-]\s*\d[\d,]*(?:\.\d+)?)?\s*(?:万円?|円|yen\b|minutes?\b|mins?\b|分|hours?\b|hrs?\b|時間|%|percent\b)`,
+    ")",
+  ].join(""),
+  "gi",
+);
 
 function withFigures(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
+  const plain = (s: string) => out.push(<JaText key={`${key}-t${n++}`} text={s} />);
   for (const m of text.matchAll(PROSE_FIGURE)) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) plain(text.slice(last, m.index));
     out.push(
       <span key={`${key}-f${n++}`} className="tnum font-semibold whitespace-nowrap text-ink">
-        {m[0]}
+        {aboutFigures(m[0])}
       </span>,
     );
     last = m.index + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) plain(text.slice(last));
   return out;
 }
 
@@ -131,7 +140,7 @@ function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }
                           />
                         )}
                         <span className="block font-serif text-[15px] leading-tight text-ink">
-                          {primary}
+                          <JaText text={primary} />
                         </span>
                         {secondary && (
                           <span className="block text-[11px] leading-tight text-ink-muted">
@@ -158,7 +167,7 @@ function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }
                       <span
                         className={`tnum whitespace-nowrap ${isBest ? "font-semibold text-moss" : "text-ink"}`}
                       >
-                        {cell.replace(/\*\*/g, "")}
+                        {aboutFigures(cell.replace(/\*\*/g, ""))}
                       </span>
                       <span
                         aria-hidden
@@ -505,6 +514,7 @@ export function GuideReply({
   disabled,
   inactive,
   selected,
+  hasInlineQuestion,
 }: {
   text: string;
   choices?: QuickChoice[];
@@ -512,12 +522,14 @@ export function GuideReply({
   disabled?: boolean;
   inactive?: boolean;
   selected?: string;
+  /** QuestionTurn already asks the next question, so the reply's own is dropped. */
+  hasInlineQuestion?: boolean;
 }) {
   const {
     body,
     question,
     choices: cards,
-  } = useMemo(() => presentReply(text, choices), [text, choices]);
+  } = useMemo(() => presentReply(text, choices, hasInlineQuestion), [text, choices, hasInlineQuestion]);
   const headline = isHeadline(body[0]);
 
   return (
@@ -549,11 +561,11 @@ export function GuideReply({
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0">
                       <span className="block font-serif text-[21px] leading-[1.2] text-ink">
-                        {c.title ?? c.label}
+                        <JaText text={c.title ?? c.label} />
                       </span>
                       {c.sublabel && (
                         <span className="mt-1 block text-[11px] leading-snug text-ink-muted">
-                          {c.sublabel}
+                          <JaText text={c.sublabel} />
                         </span>
                       )}
                     </span>

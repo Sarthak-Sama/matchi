@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import type { DataStatus } from "@tokyo/shared";
 import { getJson } from "../../../lib/api";
 import { formatSourceDate } from "../../../lib/format";
-import { yen } from "../lib/format";
+import { yen, yenSigned } from "../lib/format";
 import { btn } from "./ui";
-import type { ExcludedSummary, RelaxOption } from "../lib/types";
+import { FEATURE_LABELS, type ExcludedSummary, type FeatureKey, type RelaxOption } from "../lib/types";
 
 const EXCLUDED_LABELS: Record<keyof ExcludedSummary, string> = {
   nullRent: "No rent data",
@@ -16,6 +16,13 @@ const EXCLUDED_LABELS: Record<keyof ExcludedSummary, string> = {
   overCommuteCapFirm: "Over the firm commute cap",
   uninhabited: "Almost no residents",
 };
+
+/** What the best area would be worth after the change, in the same monthly yen as an area's total. */
+function bestAfter(o: RelaxOption): string {
+  return o.bestAfterYen === null
+    ? "no area fits even then"
+    : `your best match would then come to ${yenSigned(o.bestAfterYen)} a month overall`;
+}
 
 export function RelaxList({
   options,
@@ -36,7 +43,7 @@ export function RelaxList({
               className={`${btn} w-full justify-between text-left`}
               disabled={disabled || o.areasGained === 0}
               onClick={() => onApply(o)}
-              title={`Up to ${yen(o.yenGained)} a month gained${o.binding ? "; this is the limiting constraint" : ""}`}
+              title={`Up to ${yen(o.yenGained)} a month gained; ${bestAfter(o)}${o.binding ? "; this is the limiting constraint" : ""}`}
             >
               <span>
                 Allow up to {o.limit === "budget" ? yen(o.newValue) : `${o.newValue} min`}
@@ -49,7 +56,7 @@ export function RelaxList({
                 ? `Budget up to ${yen(o.newValue)}`
                 : `Commute cap up to ${o.newValue} min`}
               : {o.areasGained} more area{o.areasGained === 1 ? "" : "s"}, up to {yen(o.yenGained)}
-              /mo gained
+              /mo gained; {bestAfter(o)}
               {o.binding ? " (this limit is binding)" : ""}
             </>
           )}
@@ -84,24 +91,45 @@ export function Excluded({ excluded }: { excluded: ExcludedSummary }) {
   );
 }
 
+type FeatureSource = NonNullable<DataStatus["featureSources"]>[number];
+
 /** Where the figures come from and how old they are, from the same endpoint as the /find page's vintages. */
 export function DataSources() {
   const [sources, setSources] = useState<DataStatus["sources"]>([]);
+  const [features, setFeatures] = useState<FeatureSource[]>([]);
+  const [stale, setStale] = useState(false);
   useEffect(() => {
     let active = true;
     getJson<DataStatus>("/v1/data-status")
       .then((status) => {
-        if (active) setSources(status.sources.filter((s) => s.status === "success"));
+        if (!active) return;
+        setSources(status.sources.filter((s) => s.status === "success"));
+        setFeatures(status.featureSources ?? []);
+        setStale(status.stale === true);
       })
       .catch(() => undefined); // The footer is informational; hide it when unavailable.
     return () => {
       active = false;
     };
   }, []);
-  if (sources.length === 0) return null;
+  if (sources.length === 0 && features.length === 0) return null;
   return (
     <details className="mt-6 border-t border-line pt-3 text-[11px] text-ink-muted">
       <summary className="min-h-11 cursor-pointer leading-[2.75rem]">Sources and data dates</summary>
+      {stale && <p className="pb-2">This data may be out of date.</p>}
+      {features.length > 0 && (
+        <ul className="space-y-1 pb-2" aria-label="Where each figure comes from">
+          {features.map((f) => (
+            <li key={f.feature} className="flex justify-between gap-3">
+              <span>{FEATURE_LABELS[f.feature as FeatureKey] ?? f.feature}</span>
+              <span className="tnum text-right">
+                {f.source}, {formatSourceDate(f.vintage)}
+                {f.confidence ? `, ${f.confidence} confidence` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="space-y-1 pb-2">
         {sources.map((s) => (
           <li key={s.source} className="flex justify-between gap-3">

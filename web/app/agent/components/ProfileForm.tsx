@@ -1,4 +1,5 @@
 "use client";
+import { JaText } from "./JaText";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { LAYOUT_IDS, LAYOUTS, type PlaceSuggestion, type PlacesResponse } from "@tokyo/shared";
 import { getJson } from "../../../lib/api";
@@ -10,7 +11,6 @@ import {
 } from "../lib/profile";
 import type { ProfileResult } from "../lib/types";
 import type { AgentController } from "../lib/useAgent";
-import { friendlyText } from "../lib/derive";
 import { btnPrimary, linkBtn } from "./ui";
 const field = "field-control mt-2 min-h-11 w-full px-3 text-base";
 export function ProfileForm({
@@ -123,7 +123,9 @@ export function ProfileForm({
             </label>
             {form.anchor ? (
               <div className="mt-2 flex items-center justify-between gap-3 border border-moss bg-paper-soft px-3 text-sm">
-                <span className="min-w-0 break-words">{form.anchor.label}</span>
+                <span className="min-w-0 break-words">
+                  <JaText text={form.anchor.label} />
+                </span>
                 <button
                   type="button"
                   className={`${linkBtn} min-h-11 shrink-0`}
@@ -204,9 +206,13 @@ export function ProfileForm({
                             className="block min-h-11 w-full px-3 py-2 text-left text-sm hover:bg-sage"
                           >
                             {place.name}
-                            {place.nameJa && place.nameJa !== place.name
-                              ? ` (${place.nameJa})`
-                              : ""}
+                            {place.nameJa && place.nameJa !== place.name && (
+                              <>
+                                {" ("}
+                                <span lang="ja">{place.nameJa}</span>
+                                {")"}
+                              </>
+                            )}
                             <span className="ml-2 text-xs text-ink-muted">
                               {place.kind === "station" ? "station" : (place.category ?? "place")}
                             </span>
@@ -343,7 +349,7 @@ export function ProfileForm({
             <p>{pr.feasibleCount} areas fit your limits.</p>
             {pr.refusedAnchors.map((r) => (
               <p key={r.anchorId} className="text-brick">
-                Place not accepted: {friendlyText(r.message)}
+                Place not accepted: {r.message}
               </p>
             ))}
             {!!pr.missing.length && (

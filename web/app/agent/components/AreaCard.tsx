@@ -1,18 +1,27 @@
 "use client";
-import { areaName, dislikeArea, likeArea } from "../lib/evidence";
-import { chanceLabel, matchStrength, whyLine } from "../lib/derive";
-import { aboutYen, percent } from "../lib/format";
+import type { ComponentProps } from "react";
+import { areaName } from "../lib/evidence";
+import {
+  chanceLabel,
+  matchLabel,
+  minutesRangeLabel,
+  rentRangeLabel,
+  tradeoffLine,
+  whyLine,
+} from "../lib/derive";
+import { percent } from "../lib/format";
 import type { AreaSafety, ShortlistItem } from "../lib/types";
 import type { AgentController } from "../lib/useAgent";
 import { AreaMapLink } from "./AreaMapLink";
-import { btn, linkBtn } from "./ui";
+import { FeedbackBar } from "./FeedbackBar";
+import { linkBtn } from "./ui";
 export function AreaFacts({ item }: { item: ShortlistItem }) {
   return (
     <dl className="tnum mt-3 flex flex-wrap gap-x-6 gap-y-2">
       <div>
         <dt className="sr-only">Estimated monthly rent</dt>
         <dd className="text-lg font-medium">
-          {aboutYen(item.rentYen)} <span className="text-xs font-normal text-ink-muted">/mo</span>
+          {rentRangeLabel(item.rentRange)} <span className="text-xs font-normal text-ink-muted">/mo</span>
           <span className="block text-[11px] font-normal text-ink-muted">
             Modelled, not a listing
           </span>
@@ -23,12 +32,16 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
         <dd className="text-lg font-medium">
           {item.commuteMinutes === null ? (
             <>
-              — <span className="text-xs font-normal text-ink-muted">add a destination</span>
+              —{" "}
+              <span className="text-xs font-normal text-ink-muted">
+                Ranked without a commute yet
+              </span>
             </>
           ) : (
             <>
-              {Math.round(item.commuteMinutes)}{" "}
-              <span className="text-xs font-normal text-ink-muted">min</span>
+              {item.commuteRange
+                ? minutesRangeLabel(item.commuteRange)
+                : `${Math.round(item.commuteMinutes)} min`}
             </>
           )}
         </dd>
@@ -67,6 +80,32 @@ export function SafetyChips({ safety }: { safety: AreaSafety | null }) {
   );
 }
 
+/** Add this area to the side-by-side view (at most three). */
+export function CompareToggle({
+  selected,
+  disabled,
+  onToggle,
+}: {
+  selected: boolean;
+  disabled: boolean;
+  onToggle(): void;
+}) {
+  return (
+    <label
+      className={`flex min-h-11 items-center gap-2 text-xs ${disabled && !selected ? "text-ink-muted" : ""}`}
+    >
+      <input
+        type="checkbox"
+        checked={selected}
+        disabled={disabled && !selected}
+        onChange={onToggle}
+        className="size-4 accent-moss"
+      />
+      Compare
+    </label>
+  );
+}
+
 export function AreaCard({
   item,
   index,
@@ -74,26 +113,42 @@ export function AreaCard({
   agent,
   onDetails,
   delta,
+  tags = [],
+  pinned,
+  onFeedback,
+  compare,
 }: {
   item: ShortlistItem;
+  /** Position in the shortlist; -1 for a pinned area that has since left it. */
   index: number;
   list: readonly ShortlistItem[];
   agent: AgentController;
   onDetails: () => void;
   delta?: number | "New";
+  /** Pareto readings this area stands for ("Cheapest", "Closest", "Balanced alternative"). */
+  tags?: string[];
+  pinned: boolean;
+  onFeedback: ComponentProps<typeof FeedbackBar>["onFeedback"];
+  compare: ComponentProps<typeof CompareToggle>;
 }) {
-  const strength = matchStrength(item.pBest);
+  const why = whyLine(item, list);
+  const tradeoff = list[0] ? tradeoffLine(item, list[0]) : "";
   return (
     <>
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="label-utility mb-2 text-[10px] text-ink-muted">
-            <span className="font-mono">{index + 1}</span>
+            <span className="font-mono">{index < 0 ? "Pinned" : index + 1}</span>
             {index === 0 ? " · Top pick" : ""}
           </p>
           <h3 className="font-serif text-[1.35rem] leading-tight">{areaName(item)}</h3>
           <p className="mt-1 text-xs text-ink-muted">
-            {item.nameJa !== areaName(item) ? `${item.nameJa} · ` : ""}
+            {item.nameJa !== areaName(item) && (
+              <>
+                <span lang="ja">{item.nameJa}</span>
+                {" · "}
+              </>
+            )}
             {item.wardNameEn}
           </p>
         </div>
@@ -105,6 +160,15 @@ export function AreaCard({
           </span>
         )}
       </div>
+      {tags.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Other ways to read the answer">
+          {tags.map((tag) => (
+            <li key={tag} className="border border-moss px-1.5 py-0.5 text-[11px] text-moss">
+              {tag}
+            </li>
+          ))}
+        </ul>
+      )}
       <AreaFacts item={item} />
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
         {item.nearestStation && (
@@ -115,42 +179,29 @@ export function AreaCard({
         <AreaMapLink item={item} sessionId={agent.sessionId} />
       </div>
       <SafetyChips safety={item.safety} />
-      <p className="mt-3 text-[13px] leading-relaxed">{whyLine(item, list)}</p>
+      <p className="mt-3 text-[13px] leading-relaxed">{why}</p>
+      {tradeoff && tradeoff !== why && (
+        <p className="mt-1 text-xs text-ink-muted">Against the top pick: {tradeoff}</p>
+      )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div
-          className="flex items-center gap-2 text-[11px] text-moss"
+        <p
+          className="text-[11px] text-moss"
           title={`Chance this is your best fit: ${chanceLabel(item.pBest)}`}
         >
-          <span
-            role="img"
-            aria-label={`Chance this is your best fit: ${chanceLabel(item.pBest)}`}
-            className="flex gap-0.5"
-          >
-            {[0, 1, 2, 3].map((n) => (
-              <span key={n} className={`size-1.5 ${n < strength.steps ? "bg-moss" : "bg-line"}`} />
-            ))}
-          </span>
-          {strength.label}
-        </div>
+          {matchLabel(item, list)}
+        </p>
         {(item.confidence.rent !== "near_price_point" || item.confidence.access === "low") && (
           <span className="text-[11px] text-ink-muted">Rough estimate</span>
         )}
       </div>
-      <div className="mt-3 grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-        <button
-          className={btn}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <FeedbackBar
+          item={item}
+          onFeedback={onFeedback}
+          pinned={pinned}
           disabled={agent.busy || agent.streaming}
-          onClick={() => void agent.addEvidence([likeArea(item)])}
-        >
-          ♥ Love it
-        </button>
-        <button
-          className={btn}
-          disabled={agent.busy || agent.streaming}
-          onClick={() => void agent.addEvidence([dislikeArea(item)])}
-        >
-          Not for me
-        </button>
+        />
+        <CompareToggle {...compare} />
         <button
           className={`${linkBtn} min-h-11 px-1 text-right`}
           onClick={onDetails}

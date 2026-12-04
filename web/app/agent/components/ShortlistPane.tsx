@@ -2,10 +2,13 @@
 import { useEffect, useState } from "react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import type { AgentController } from "../lib/useAgent";
-import { confidenceMeter, hasBrief, plainParam } from "../lib/derive";
+import { confidenceMeter, hasBrief, paretoTags, plainParam } from "../lib/derive";
 import { trackAreaOnce } from "../lib/areaEvents";
 import { makeNameOf } from "../lib/evidence";
+import type { ShortlistItem } from "../lib/types";
+import { useCompare, MAX_COMPARE } from "../lib/useCompare";
 import { AreaCard } from "./AreaCard";
+import { CompareView } from "./CompareView";
 import { YourBrief } from "./YourBrief";
 import { DataSources, RelaxList } from "./Shortlist";
 import { ShortlistMap } from "./ShortlistMap";
@@ -36,8 +39,25 @@ export function ShortlistPane({
   const ready = hasBrief(profile);
   const meter = rec ? confidenceMeter(rec) : null;
   const names = makeNameOf(rec?.shortlist ?? []);
-  const visibleCount = expanded ? (rec?.shortlist.length ?? 0) : COLLAPSED_COUNT;
-  const visibleIds = (rec?.shortlist ?? []).slice(0, visibleCount).map((s) => s.localityId);
+  const compare = useCompare();
+  const shortlist = rec?.shortlist ?? [];
+  // A pinned area shows its live card while it is still on the shortlist, else its snapshot.
+  const pinnedRow = agent.pinned.map((snap) => {
+    const rank = shortlist.findIndex((s) => s.localityId === snap.localityId);
+    return { item: shortlist[rank] ?? snap, rank };
+  });
+  const hiddenOnList = agent.hiddenIds.filter((id) => shortlist.some((s) => s.localityId === id));
+  const pinnedIds = new Set(agent.pinned.map((p) => p.localityId));
+  const rest = shortlist
+    .map((item, rank) => ({ item, rank }))
+    .filter(({ item }) => !agent.hiddenIds.includes(item.localityId) && !pinnedIds.has(item.localityId));
+  const comparing = [...shortlist, ...agent.pinned].filter(
+    (s, i, all) =>
+      compare.selected.includes(s.localityId) &&
+      all.findIndex((o) => o.localityId === s.localityId) === i,
+  );
+  const visibleCount = expanded ? rest.length : COLLAPSED_COUNT;
+  const visibleIds = rest.slice(0, visibleCount).map(({ item }) => item.localityId);
   const visibleKey = visibleIds.join(",");
   useEffect(() => {
     visibleKey
@@ -45,6 +65,26 @@ export function ShortlistPane({
       .filter(Boolean)
       .forEach((id, rank) => trackAreaOnce("impression", agent.sessionId, id, { rank: rank + 1 }));
   }, [visibleKey, agent.sessionId]);
+  function card(item: ShortlistItem, rank: number) {
+    return (
+      <AreaCard
+        item={item}
+        index={rank}
+        list={shortlist}
+        agent={agent}
+        onDetails={() => onArea(item.localityId)}
+        delta={deltas[item.localityId]}
+        tags={rec ? paretoTags(rec.pareto, item.localityId) : []}
+        pinned={pinnedIds.has(item.localityId)}
+        onFeedback={(kind, reason) => void agent.giveFeedback(item, kind, reason)}
+        compare={{
+          selected: compare.selected.includes(item.localityId),
+          disabled: compare.selected.length >= MAX_COMPARE,
+          onToggle: () => compare.toggle(item.localityId),
+        }}
+      />
+    );
+  }
   return (
     <div className={`transition-opacity motion-reduce:transition-none ${busy ? "opacity-60" : ""}`} aria-busy={busy}>
       <p className="sr-only" aria-live="polite">
@@ -71,6 +111,9 @@ export function ShortlistPane({
             {meter.caption}
           </div>
         </div>
+      )}
+      {ready && !profile?.anchors.length && (
+        <p className="mt-3 text-xs text-ink-muted">Ranked without a commute yet.</p>
       )}
       {agent.busy && rec && (
         <div
@@ -110,40 +153,49 @@ export function ShortlistPane({
       ) : (
         <>
           <YourBrief agent={agent} onDetails={onDetails} />
-          {rec && rec.shortlist.length > 0 && (
+          {comparing.length > 1 && (
+            <div className="mt-4">
+              <CompareView agent={agent} items={comparing} onClear={compare.clear} />
+            </div>
+          )}
+          {pinnedRow.length > 0 && (
+            <ul className="mt-4 space-y-3" aria-label="Pinned areas">
+              {pinnedRow.map(({ item, rank }) => (
+                <li
+                  key={item.localityId}
+                  data-testid="shortlist-card"
+                  className="border border-line-strong bg-paper-soft p-4"
+                >
+                  {card(item, rank)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {rec && rest.length > 0 && (
             <>
               <LayoutGroup>
                 <ul
                   aria-busy={agent.busy}
-                  className={`space-y-3 ${agent.busy ? "opacity-60" : ""}`}
+                  className={`space-y-3 ${pinnedRow.length ? "mt-3" : ""} ${agent.busy ? "opacity-60" : ""}`}
                 >
-                  {rec.shortlist.map((item, i) => (
+                  {rest.map(({ item, rank }, i) => (
                     <motion.li
                       layout={reduced ? false : "position"}
                       transition={{ duration: reduced ? 0 : 0.36, ease: [0.22, 0.61, 0.36, 1] }}
                       hidden={!expanded && i >= COLLAPSED_COUNT}
                       key={item.localityId}
                       data-testid="shortlist-card"
-                      className={`border border-line bg-paper-soft p-4 ${i === 0 ? "border-t-2 border-t-ink" : ""}`}
+                      className={`border border-line bg-paper-soft p-4 ${rank === 0 ? "border-t-2 border-t-ink" : ""}`}
                     >
-                      <AreaCard
-                        item={item}
-                        index={i}
-                        list={rec.shortlist}
-                        agent={agent}
-                        onDetails={() => onArea(item.localityId)}
-                        delta={deltas[item.localityId]}
-                      />
+                      {card(item, rank)}
                     </motion.li>
                   ))}
                 </ul>
               </LayoutGroup>
               <div className="flex flex-wrap items-center justify-between gap-x-4">
-                {rec.shortlist.length > COLLAPSED_COUNT ? (
+                {rest.length > COLLAPSED_COUNT ? (
                   <button className={`${linkBtn} min-h-11`} onClick={() => setExpanded(!expanded)}>
-                    {expanded
-                      ? "Show fewer"
-                      : `Show ${rec.shortlist.length - COLLAPSED_COUNT} more`}
+                    {expanded ? "Show fewer" : `Show ${rest.length - COLLAPSED_COUNT} more`}
                   </button>
                 ) : (
                   <span />
@@ -152,6 +204,11 @@ export function ShortlistPane({
                   {showMap ? "Hide map" : "Show on map"}
                 </button>
               </div>
+              {hiddenOnList.length > 0 && (
+                <button className={`${linkBtn} min-h-11`} onClick={() => hiddenOnList.forEach(agent.unhide)}>
+                  Show {hiddenOnList.length} hidden
+                </button>
+              )}
               {showMap && (
                 <ShortlistMap
                   shortlist={rec.shortlist}

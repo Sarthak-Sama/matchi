@@ -10,6 +10,7 @@ import { ExternalLinkIcon } from "../../components/icons";
 import { AreaMapLink } from "./AreaMapLink";
 import { AreaFacts, SafetyChips } from "./AreaCard";
 import { ExplanationBody } from "./ExplanationTurn";
+import { useCompare, MAX_COMPARE } from "../lib/useCompare";
 import { Sheet } from "./Sheet";
 import { btn, linkBtn } from "./ui";
 export function AreaSheet({
@@ -22,7 +23,7 @@ export function AreaSheet({
   onClose: () => void;
 }) {
   const [all, setAll] = useState(false);
-  const [compareId, setCompareId] = useState("");
+  const { selected, toggle } = useCompare();
   const [chosen, setChosen] = useState(false);
   const openedId = item?.localityId;
   useEffect(() => {
@@ -50,8 +51,11 @@ export function AreaSheet({
     : [];
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
   const c = current?.confidence;
+  const picked = !!current && selected.includes(current.localityId);
   return (
-    <Sheet open={!!item} onClose={onClose} title={current ? areaName(current) : "Area details"}>
+    <Sheet open={!!item} onClose={onClose} title={current ? areaName(current) : "Area details"}
+      titleLang={current && current.nameJa === areaName(current) ? "ja" : undefined}
+    >
       {current && c && (
         <div className="space-y-6">
           <div>
@@ -62,6 +66,11 @@ export function AreaSheet({
               </p>
               <AreaMapLink item={current} sessionId={agent.sessionId} />
             </div>
+            {current.nameJa !== areaName(current) && (
+              <p lang="ja" className="mt-1 text-sm text-ink-muted">
+                {current.nameJa}
+              </p>
+            )}
             <AreaFacts item={current} />
             <SafetyChips safety={current.safety} />
             <p className="mt-3 text-sm leading-relaxed">{whyLine(current, list)}</p>
@@ -171,62 +180,19 @@ export function AreaSheet({
                 Why isn’t this #1?
               </button>
             )}
-            <form
-              className="flex flex-wrap gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (compareId) void agent.compare(current.localityId, compareId);
-              }}
+            <button
+              className={`${btn} w-full`}
+              aria-pressed={picked}
+              disabled={!picked && selected.length >= MAX_COMPARE}
+              onClick={() => toggle(current.localityId)}
             >
-              <label className="sr-only" htmlFor="area-compare">
-                Compare with another area
-              </label>
-              <select
-                id="area-compare"
-                className="field-control min-h-11 min-w-0 flex-1 px-2 text-sm"
-                value={compareId}
-                onChange={(e) => setCompareId(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
-                  const choices = [
-                    "",
-                    ...list
-                      .filter((s) => s.localityId !== current.localityId)
-                      .map((s) => s.localityId),
-                  ];
-                  const position = choices.indexOf(compareId);
-                  const next =
-                    e.key === "ArrowDown"
-                      ? Math.min(position + 1, choices.length - 1)
-                      : e.key === "ArrowUp"
-                        ? Math.max(position - 1, 0)
-                        : e.key === "Home"
-                          ? 0
-                          : e.key === "End"
-                            ? choices.length - 1
-                            : null;
-                  if (next !== null) {
-                    e.preventDefault();
-                    setCompareId(choices[next] ?? "");
-                  }
-                }}
-              >
-                <option value="">Compare with…</option>
-                {list
-                  .filter((s) => s.localityId !== current.localityId)
-                  .map((s) => (
-                    <option key={s.localityId} value={s.localityId}>
-                      {areaName(s)}
-                    </option>
-                  ))}
-              </select>
-              <button
-                className={btn}
-                disabled={disabled || !compareId || !list.some((s) => s.localityId === compareId)}
-              >
-                Compare
-              </button>
-            </form>
+              {picked ? "Remove from comparison" : "Add to comparison"}
+            </button>
+            {selected.length >= 2 && (
+              <p className="text-xs text-ink-muted">
+                {selected.length} areas picked. Close this to see them side by side.
+              </p>
+            )}
           </div>
           {agent.explanation && (
             <div className="border-t border-line pt-4 text-sm leading-relaxed" aria-live="polite">

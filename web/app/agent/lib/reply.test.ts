@@ -48,6 +48,16 @@ describe("guide choice presentation", () => {
     expect(reply.body[0]?.kind).toBe("table");
   });
 
+  it("drops the trailing question when the page asks it inline, but keeps the cards' reply", () => {
+    const reply = presentReply("Budget noted.\n\nWhat is your monthly budget?", [], true);
+    expect(reply.question).toBeNull();
+    expect(reply.body).toHaveLength(1);
+  });
+
+  it("keeps the trailing question when nothing else asks it", () => {
+    expect(presentReply("Budget noted.\n\nWhat is your monthly budget?", [], false).question).not.toBeNull();
+  });
+
   it("keeps ordinary free-text questions without an engine choice set", () => {
     const reply = presentReply("Which of these fits best?", []);
     expect(reply.question).not.toBeNull();

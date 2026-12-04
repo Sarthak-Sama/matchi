@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { LAYOUT_IDS, LAYOUTS } from "@tokyo/shared";
-import { answersFor, makeNameOf } from "../lib/evidence";
+import { answersFor, describeEvidence, makeNameOf } from "../lib/evidence";
 import { buildProfile, formFromProfile, type ProfileForm } from "../lib/profile";
-import { hasBrief } from "../lib/derive";
+import { confidenceMeter, hasBrief } from "../lib/derive";
 import { aboutYen, yen } from "../lib/format";
 import type { AgentController } from "../lib/useAgent";
 import { GuideTurn } from "./Chat";
@@ -70,13 +70,13 @@ export function QuestionTurn({
       ) : rec?.shouldStop ? (
         <GuideTurn>
           <p>
-            I think I’ve got you. Love or reject a few to fine-tune, or open any area for the
-            details.
+            {confidenceMeter(rec).caption} Love or reject a few to fine-tune, or open any area for
+            the details.
           </p>
         </GuideTurn>
       ) : (
         q &&
-        (q.kind === "profile_fact" || !hideAreaChoices) && (
+        (q.kind === "profile_fact" || q.kind === "clarify_conflict" || !hideAreaChoices) && (
           <GuideTurn>
             {q.kind === "profile_fact" ? (
               <>
@@ -158,6 +158,28 @@ export function QuestionTurn({
                     {error}
                   </p>
                 )}
+              </>
+            ) : q.kind === "clarify_conflict" ? (
+              <>
+                <p>Those two don’t quite fit together. Which did you mean?</p>
+                <div className="mt-3 grid gap-2 font-sans">
+                  {[
+                    [q.itemId, q.conflictsWith],
+                    [q.conflictsWith, q.itemId],
+                  ].map(([keepId, dropId]) => {
+                    const kept = agent.view?.evidence.find((e) => e.id === keepId);
+                    return (
+                      <button
+                        key={keepId}
+                        className={`${btn} items-start py-3 text-left`}
+                        disabled={disabled}
+                        onClick={() => void agent.resolveConflict(keepId!, dropId!)}
+                      >
+                        Keep “{kept ? (kept.quote ?? describeEvidence(kept, names)) : keepId}”
+                      </button>
+                    );
+                  })}
+                </div>
               </>
             ) : (
               <>

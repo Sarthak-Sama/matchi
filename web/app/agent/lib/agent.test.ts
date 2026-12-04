@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { EvidenceSchema } from "../../../../shared/src/engine/types";
+import { streamTurn, turnIdFor } from "./client";
 import { comparisonRows, describeWhyNot } from "./explain";
 import {
   answersFor,
@@ -146,5 +147,26 @@ describe("explanations", () => {
       diff: { ...zero, rent: 5000, features: { ...features, bars: -100 } } as never,
     });
     expect(rows.map((r) => r.term)).toEqual(["rent", "timeCost", "bars"]);
+  });
+});
+
+describe("turn ids", () => {
+  it("are new per send and reused on a resend of the same message", () => {
+    const first = turnIdFor(null, "hello", false);
+    expect(turnIdFor(first, "hello", true)).toBe(first);
+    expect(turnIdFor(first, "hello", false).turnId).not.toBe(first.turnId);
+    expect(turnIdFor(first, "different", true).turnId).not.toBe(first.turnId);
+  });
+
+  it("travel in the turn request body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    for await (const _ of streamTurn("s1", "hello", "turn-1")) void _;
+    vi.unstubAllGlobals();
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
+      sessionId: "s1",
+      message: "hello",
+      turnId: "turn-1",
+    });
   });
 });

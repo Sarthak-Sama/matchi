@@ -4,15 +4,18 @@ import { motion, useReducedMotion } from "motion/react";
 import type { ChatErrorInfo } from "../lib/errors";
 import type { AgentController, ChatMessage, TimelineItem } from "../lib/useAgent";
 import { cheaper, closer, quieter } from "../lib/evidence";
-import { friendlyText, hasBrief } from "../lib/derive";
+import { hasBrief } from "../lib/derive";
 import { ExplanationBody } from "./ExplanationTurn";
 import { GuideReply } from "./GuideReply";
+import { showsInlineQuestion } from "../lib/reply";
 import { btn, btnPrimary, linkBtn } from "./ui";
 
+// Starters fill the draft for the person to finish; they carry no invented specifics.
 const starters = [
-  "I work near Shibuya five days a week, budget about ¥150,000, and I hate noise.",
-  "I study at Hongo-sanchome, get home late, and want it cheap.",
-  "Two office days in Otemachi. I want a park nearby and good food.",
+  "I work near ",
+  "My budget is about ¥",
+  "I get home late and I can’t stand ",
+  "I want a park nearby and ",
 ];
 export function GuideTurn({ children }: { children: ReactNode }) {
   return (
@@ -65,14 +68,19 @@ function TimelineEntry({
       }
     >
       {m.role === "user" ? (
-        <p className="whitespace-pre-wrap">{friendlyText(m.text)}</p>
+        <p className="whitespace-pre-wrap">{m.text}</p>
       ) : (
         <GuideTurn>
           <GuideReply
-            text={friendlyText(m.text)}
+            text={m.text}
             choices={m.choices}
             selected={agent.messages.find((next) => next.id > m.id && next.role === "user")?.text}
             inactive={m.id !== lastGuideId || agent.messages.at(-1)?.role === "user"}
+            hasInlineQuestion={
+              m.id === lastGuideId &&
+              agent.messages.at(-1)?.role === "assistant" &&
+              showsInlineQuestion(agent.view)
+            }
             onChoose={onChoose}
             disabled={disabled}
           />
@@ -175,6 +183,13 @@ export function Chat({
       input.style.height = `${Math.min(input.scrollHeight, 132)}px`;
     }
   }, [draft]);
+  function fillDraft(text: string) {
+    setDraft(text);
+    const input = inputRef.current;
+    input?.focus();
+    // The caret goes after the starter once React has put the text in the box.
+    requestAnimationFrame(() => input?.setSelectionRange(text.length, text.length));
+  }
   function submit(e: FormEvent) {
     e.preventDefault();
     if (disabled || !draft.trim()) return;
@@ -226,13 +241,10 @@ export function Chat({
                       <button
                         key={text}
                         disabled={disabled}
-                        onClick={() => {
-                          nearBottom.current = true;
-                          void agent.sendMessage(text);
-                        }}
+                        onClick={() => fillDraft(text)}
                         className="flex min-h-14 items-center justify-between gap-4 border border-line bg-paper-soft px-4 py-3 text-left text-[13px] leading-relaxed hover:border-ink disabled:opacity-50"
                       >
-                        <span>{text}</span>
+                        <span>{text.trim()}…</span>
                         <span aria-hidden="true" className="text-vermilion-deep">
                           ↗
                         </span>

@@ -9,12 +9,15 @@ export function Sheet({
   open,
   onClose,
   title,
+  titleLang,
   children,
   shortlist = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  /** Language of the title when it is not the page language, e.g. "ja". */
+  titleLang?: string;
   children: ReactNode;
   shortlist?: boolean;
 }) {
@@ -75,7 +78,7 @@ export function Sheet({
         className="flex h-full flex-col border-l border-line bg-paper"
       >
         <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-4">
-          <h2 ref={heading} tabIndex={-1} id={id} className="font-serif text-2xl">
+          <h2 ref={heading} tabIndex={-1} id={id} lang={titleLang} className="font-serif text-2xl">
             {title}
           </h2>
           <button

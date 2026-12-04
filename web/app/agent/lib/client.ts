@@ -9,6 +9,7 @@ import type {
   Profile,
   ProfileResult,
   RelaxOption,
+  Strength,
   WhyNot,
 } from "./types";
 
@@ -100,6 +101,19 @@ export const agentApi = {
       "DELETE",
       `/v1/agent/evidence/${encodeURIComponent(evidenceId)}?sessionId=${encodeURIComponent(id)}`,
     ),
+  /** UX11: the same evidence id re-observed at another strength. */
+  setEvidenceStrength: (id: string, evidenceId: string, strength: Strength) =>
+    send<{ result: ObserveResult; view: AgentStateView }>(
+      "PUT",
+      `/v1/agent/session/${encodeURIComponent(id)}/evidence/${encodeURIComponent(evidenceId)}`,
+      { strength },
+    ),
+  /** R14: keep one of two conflicting statements; the other is removed. */
+  resolveConflict: (id: string, keepId: string, dropId: string) =>
+    send<ViewResponse>("POST", `/v1/agent/session/${encodeURIComponent(id)}/resolve-conflict`, {
+      keepId,
+      dropId,
+    }),
   recommend: (id: string, k?: number) =>
     send<ViewResponse>(
       "POST",
@@ -138,6 +152,17 @@ function inactivityGuard(parent: AbortSignal | undefined, ms: number) {
   return { signal: controller.signal, poke, stop: () => clearTimeout(timer) };
 }
 
+/** The last turn sent: a resend of the same text keeps its id so the server replays the stored reply (H11). */
+export interface SentTurn {
+  message: string;
+  turnId: string;
+}
+
+export function turnIdFor(last: SentTurn | null, message: string, resend: boolean): SentTurn {
+  if (resend && last && last.message === message) return last;
+  return { message, turnId: crypto.randomUUID() };
+}
+
 /**
  * POST /v1/agent/turn and yield the SSE events as they arrive. A non-2xx status,
  * a missing body, a dropped or stalled connection becomes a synthetic `error`
@@ -146,6 +171,7 @@ function inactivityGuard(parent: AbortSignal | undefined, ms: number) {
 export async function* streamTurn(
   sessionId: string,
   message: string,
+  turnId: string,
   signal?: AbortSignal,
 ): AsyncGenerator<AgentStreamEvent> {
   const guard = inactivityGuard(signal, STREAM_INACTIVITY_MS);
@@ -156,7 +182,7 @@ export async function* streamTurn(
       response = await fetch(`${apiBaseUrl()}/v1/agent/turn`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({ sessionId, message }),
+        body: JSON.stringify({ sessionId, message, turnId }),
         signal: guard.signal,
       });
     } catch {

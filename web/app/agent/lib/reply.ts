@@ -1,6 +1,7 @@
 import type { AgentStateView } from "./types";
 import { plainText, splitName, splitQuestion, parseBlocks, type Block } from "./markdown";
 import { aboutYen, yen } from "./format";
+import { hasBrief } from "./derive";
 
 export interface QuickChoice {
   /** Japanese name. Also the key that matches a row in the model's comparison table. */
@@ -53,8 +54,37 @@ function tradeoffChoices(q: { yen: number; minutes: number }): QuickChoice[] {
   ].map((c) => ({ ...c, sublabel: null, metrics: [] }));
 }
 
-/** Consolidate only a matching comparison; unrelated tables and extra facts survive. */
-export function presentReply(text: string, choices: QuickChoice[] = []) {
+/** True when QuestionTurn renders the engine's next question under the reply. */
+export function showsInlineQuestion(view: AgentStateView | null): boolean {
+  const rec = view?.recommendation;
+  return (
+    hasBrief(view?.profile) && !!rec && rec.shortlist.length > 0 && !rec.shouldStop && !!rec.nextQuestion
+  );
+}
+
+const YEN_FIGURE =
+  /(?:(?:about|around|roughly|approximately)\s+|[~≈]\s*)?(¥\s*)?(\d[\d,]*)(?:\s*[–-]\s*(?:¥\s*)?(\d[\d,]*))?(\s*(?:yen\b|円))?/gi;
+/** Rent-sized amounts only; smaller yen figures (trade-offs, fees) stay exact. */
+const ROUNDING_FLOOR = 10_000;
+
+/** Display only: "63,000 yen" becomes "about ¥63k", as on the cards. Grounding has already passed. */
+export function aboutFigures(text: string): string {
+  return text.replace(YEN_FIGURE, (match, mark, lo, hi, unit) => {
+    if (!mark && !unit) return match;
+    const low = Number(lo.replace(/,/g, ""));
+    const high = hi ? Number(hi.replace(/,/g, "")) : null;
+    if (Math.max(low, high ?? 0) < ROUNDING_FLOOR) return match;
+    if (high === null) return aboutYen(low);
+    return `${aboutYen(low)}–${Math.round(high / 1000).toLocaleString("en-US")}k`;
+  });
+}
+
+/**
+ * Consolidate only a matching comparison; unrelated tables and extra facts survive.
+ * With an inline question on the page, the model's trailing question is dropped so
+ * the turn asks one thing (unless the reply carries the choice cards itself).
+ */
+export function presentReply(text: string, choices: QuickChoice[] = [], hasInlineQuestion = false) {
   const { body, question } = splitQuestion(parseBlocks(text));
   const asksAboutChoices =
     question &&
@@ -68,7 +98,7 @@ export function presentReply(text: string, choices: QuickChoice[] = []) {
   const showChoices =
     choices.length > 0 &&
     (!!asksAboutChoices || !!genericChoice || (!!question && hasChoiceTable) || !question);
-  if (!showChoices) return { body, question, choices: [] };
+  if (!showChoices) return { body, question: hasInlineQuestion ? null : question, choices: [] };
   let enriched = choices;
   const filtered = body.filter((b) => {
     if (b.kind !== "table" || !matchingTable(b, choices)) return true;

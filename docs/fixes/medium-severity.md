@@ -120,7 +120,7 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 - The imputation does not yet widen the noise for an imputed feature; the card flag carries the warning.
 
 ### R10 — Accidental diversity
-**Status:** fixed (as of the W2 engine commit). The engine side is done; the API passes it through in W3 and the cards show it in W4.
+**Status:** fixed (as of the W4 UX commit). The engine side landed in W2; the API formats it for the model (W3) and the cards show it (W4).
 **Problem:** `similarNearby` was declared and rendered but never set, and there was no Pareto view, so any diversity in the shortlist was accidental.
 **Approach:** `shared/src/engine/recommend.ts`:
 - `similarNearby` on each shortlist item lists up to 2 feasible areas outside the shortlist that are all three of:
@@ -135,10 +135,12 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
   - balanced: the highest expected utility not already shortlisted.
 - `greedyShortlist` is unchanged.
 **Why this approach:** "Near-twins next door" tells the person the pick is not unique and gives them somewhere to go if listings there are thin. The Pareto trio shows the extremes of the trade-off explicitly. Rewriting the shortlist itself as spatially diverse would change what is ranked best, and the greedy shortlist already handles diversity by expected improvement.
-**Verification:** `recommend.test.ts`: a twin area 200 m from the top pick appears in its `similarNearby`, and all `pareto` ids are feasible.
+- API (`api/src/agent/tools.ts`, `formatRecommendation`): each shortlist item carries `similar_nearby` (areas, labelled "alike and close, not on the shortlist"), and the recommendation carries `pareto {cheapest, closest, balanced}`, so the model can mention them.
+- Page: `paretoTags` (`web/app/agent/lib/derive.ts`) turns the trio into chips on the card ("Cheapest", "Closest", "Balanced alternative"), mounted by `ShortlistPane.tsx` and rendered in `AreaCard.tsx`.
+**Verification:** `recommend.test.ts`: a twin area 200 m from the top pick appears in its `similarNearby`, and all `pareto` ids are feasible. The formatting and the chips have no test of their own; they were read against the code.
 
 ### R11 — Per-turn cost grows with the evidence log
-**Status:** partly fixed (as of the W2 engine commit). The engine side is done; keeping the engine warm per session (instead of replaying on every request) is H13 in W3.
+**Status:** fixed (as of the W3 harness commit). The engine side landed in W2; the warm engine per session is H13 (W3).
 **Problem:** Each request rebuilt the utility matrix (4,000 × 937 float32, 15 MB). `relax` rebuilt the area context 6 times. A `like_area` observe slowed from 42 to 106 ms over 8 items, because every observe recomputed every earlier item's likelihood.
 **Approach:** `shared/src/engine/{index,belief,evidence,recommend,features,explain}.ts`:
 - Likelihood rows: each item's per-sample likelihood is cached per profile build, so observe and replay compute only the new item. `rejuvenate` takes the cached prior-bound likelihood (an optional trailing argument).
@@ -160,18 +162,22 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 | createEngine | about 68 ms | about 0.5 ms |
 
   The before column is measured after this round's R9, which added about 330 scorable areas.
-**Open items:** Restore still takes about 60 ms, mostly `noiseFreeU` over 4,000 × 937. Removing that cost means not replaying per request, which is H13 (W3).
+- Warm engine (W3, H13): `PgSessionStore.get` keeps the restored engine in a 64-entry LRU, so a request at an unchanged session version no longer replays the log. See H13.
+**Open items:** A cache miss (a new instance, an evicted session or a moved version) still restores from the snapshot, which takes about 60 ms, mostly `noiseFreeU` over 4,000 × 937.
 
 ### R12 — questionsAsked and the pick_from_set set
-**Status:** partly fixed (as of the W2 engine commit). The engine side is done; the server-side stamping and the shown set are in W3.
+**Status:** fixed (as of the W3 harness commit). The engine side landed in W2; the server stamps the flag and checks the shown set in W3.
 **Problem:** `questionsAsked` is wrong: an edit double-counts, a removal never decrements, and volunteered `prefer_area` items use up the question budget. The `pick_from_set` set comes from the model and isn't checked against the cards shown.
 **Done before this round:** The high round (R2+R3) derives `questionsAsked` from the log (`index.ts`, `ANSWER_TYPES`), so edits no longer double-count and removals decrement.
-**Approach (engine):**
-- Evidence gains `answersQuestion?: boolean` on `evidenceBase` only, not `modelEvidenceBase`, so the model cannot set it.
+**Approach:**
+- Engine (W2): evidence gains `answersQuestion?: boolean` on `evidenceBase` only, not `modelEvidenceBase`, so the model cannot set it.
 - `questionsAsked` counts `answersQuestion ?? ANSWER_TYPES.has(type)`: an explicit flag wins, and stored sessions without it keep their old count.
-**Why this approach:** Only the server knows whether an item answers the question it posed, so the flag lives where the model cannot write it. Falling back to the old rule keeps replayed sessions stable.
-**Verification:** `index.test.ts`/`recommend.test.ts` (one test): a volunteered `prefer_area` flagged false does not count, one flagged true counts, and an unflagged one counts as before.
-**Open items:** W3: the observe tool stamps `answersQuestion` from the pending question, and `pick_from_set.set` is checked against the cards last shown.
+- Server stamping (`api/src/agent/tools.ts`, observe): `pendingState(engine)` reads the question the person was last shown and the cards last shown, and `answersQuestion(item, question)` stamps the flag on each model-sent item. It is true for an item that answers the question asked: a `pair`, `pick_from_shortlist`, `time_tradeoff` or `pick_from_set` that matches it. A `clarify_conflict` question is never answered by an item; `resolve-conflict` (R14) answers it.
+- Shown set: a `pick_from_set` whose `set` differs from the cards last shown has its set replaced by them, reported as `set_replaced_with`. A `chosen` that is not among those cards is rejected (`invalid_evidence`).
+**Why this approach:** Only the server knows whether an item answers the question it posed, so the flag lives where the model cannot write it. Falling back to the old rule keeps replayed sessions stable. Replacing the set, rather than rejecting a wrong one, keeps the person's pick when the model mis-copies the cards.
+**Verification:**
+- `index.test.ts`/`recommend.test.ts` (one test): a volunteered `prefer_area` flagged false does not count, one flagged true counts, and an unflagged one counts as before.
+- `tools.test.ts`: observe replaces a `pick_from_set` set with the cards last shown and stamps `answersQuestion`.
 
 ### R13 — relax and whyNot
 **Status:** fixed (as of the W2 engine commit)
@@ -192,7 +198,7 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Open items:** Most whyNot answers on real data are now the rent reason. That is expected (rent is the largest term), but it is worth watching in the persona runs (W5).
 
 ### R14 — Conflicts are only reported
-**Status:** fixed (as of the W2 engine commit). The engine side is done; the API route and the prompt for the question are in W3.
+**Status:** fixed (as of the W4 UX commit). The engine side landed in W2; the route and prompt are W3, the buttons are W4.
 **Problem:** A conflicting item was never downweighted or questioned, and `like_area`, `dislike_area` and `magnitude` could never be flagged.
 **Approach:** `shared/src/engine/evidence.ts`, `index.ts`, `recommend.ts`:
 - Surprise thresholds: like and dislike below 0.1; magnitude below 0.1 of its maximum likelihood. They were 0, so these were never flagged.
@@ -201,8 +207,13 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 - `recommend` returns the question `clarify_conflict {itemId, conflictsWith}` before any other, and does not stop while a conflict is open. Only the newest item is checked, and the check is re-run on restore.
 - A weak item never raises a conflict, so downweighting either side to `weak` resolves it, including after a restore.
 **Why this approach:** Asking the person is the only safe resolution: the engine cannot know which statement they meant. Silent downweighting (the review's alternative) would hide a contradiction they may want to fix. Checking only the newest item keeps the cost to one leave-one-out pass per turn.
-**Verification:** `recommend.test.ts`: the absolute "quiet is essential" contradictor persona (removed in R7 because nothing was found) is restored. `clarify_conflict` names the conflicting item, survives a restore, and clears when the item is removed.
-**Open items:** W3 adds the `resolve-conflict` route and the prompt wording. High entry R4 notes the change.
+- Route (W3, `api/src/routes/agent-direct.ts`): `POST /v1/agent/session/:id/resolve-conflict {keepId, dropId}` checks that both ids exist (404 `EVIDENCE_NOT_FOUND` otherwise), removes `dropId` and returns the new view.
+- Model side (W3): `formatRecommendation` prints `clarify_conflict`, and a prompt line tells the model to ask which of the two statements the person meant, quoting both, and to add no evidence until it is resolved.
+- Page (W4): `QuestionTurn.tsx` shows two "Keep “…”" buttons; `resolveConflict` in `useAgent.ts` calls the route, and the dropped item is listed under Removed in `YourBrief.tsx`.
+**Verification:**
+- `recommend.test.ts`: the absolute "quiet is essential" contradictor persona (removed in R7 because nothing was found) is restored. `clarify_conflict` names the conflicting item, survives a restore, and clears when the item is removed.
+- `agent-direct.test.ts`: resolve-conflict keeps one item and removes the other.
+**Open items:** The buttons and the prompt wording have not been run against a live model or a real browser; the `contradictor` persona run (W5) is the check. High entry R4 notes the change.
 
 ### R15 — No learning across users
 **Status:** open
@@ -210,15 +221,16 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: log (profile, evidence, final pick); fit a hierarchical prior; learn area embeddings from co-selection and POI text.
 
 ### R16 — Uncertainty shown as point values
-**Status:** fixed (as of the W2 engine commit). The engine side is done; formatting comes in W3 and W4.
+**Status:** fixed (as of the W4 UX commit). The engine side landed in W2; the API formats it (W3) and the cards show it (W4).
 **Problem:** Uncertainty was reported as point values only. At zero evidence the shortlist looked confident ("risk ¥11"), and nothing marked it as driven by the prior.
 **Approach:** `shared/src/engine/recommend.ts`: the ranges are on each `ShortlistItem`; the share and flag are on the `Recommendation`.
 - `rentRange` and `commuteRange`: the analytic p10–p90 (±1.28σ) of the same rent and travel noise model that the noisy utilities draw from (R6);
 - `informationShare`: 1 − the mean, over the yen parameters, of posterior width / prior width, each ratio capped at 1. Widths are measured on log|θ|.
 - `priorDriven`: `informationShare` below 0.2 (`PRIOR_DRIVEN_SHARE`).
 **Why this approach:** The widths are measured on log|θ| because a raw yen width reads as wider when the belief moves up even if it has narrowed. The ranges use the noise model the ranking uses, so the band and the probability agree. Showing p10–p90 of utility instead was rejected: utility is not a quantity a person can check.
-**Verification:** `recommend.test.ts`: the ranges contain the point estimate, and `priorDriven` is true with no evidence.
-**Open items:** W3 formats the ranges and the prior-driven flag for the model; W4 shows them on the cards.
+- API (`tools.ts`, `formatRecommendation`): `rent_range_yen`, `commute_range_minutes`, `information_share_percent` and `prior_driven` (with a label saying the list rests on typical preferences). A prompt line tells the model to quote the range, not a single figure, and to say so when the list is prior-driven.
+- Page (`web/app/agent/lib/derive.ts`): `rentRangeLabel` ("about ¥70–82k") and `minutesRangeLabel` ("18–24 min") on `AreaCard.tsx`, `AreaFacts`, the share text (`share.ts`) and the compare view. `confidenceMeter` takes `priorDriven` and caps the meter at 2 of 5 with "Based mostly on typical preferences so far." (see UX8).
+**Verification:** `recommend.test.ts`: the ranges contain the point estimate, and `priorDriven` is true with no evidence. `derive.test.ts`: the meter caption for `priorDriven`. The API formatting has no test of its own.
 
 ### R17 — Missing evidence types
 **Status:** fixed (as of the W2 engine commit). The engine side is done; the model gets them through the observe tool in W3, and the page wording landed in W2.
@@ -258,64 +270,140 @@ Closing these means moving `/find` onto the engine's inputs, a legacy-route chan
 ## Harness
 
 ### H3 — Grounding ignores non-numeric claims
-**Status:** open
-**Problem:** Grounding checks figures only. Names, rankings, superlatives such as "quietest" and spelled-out numbers pass unchecked. Review ref: `agent/grounding.ts`.
-**Approach:** Review suggests: check claims for named areas and superlatives against the shortlist; consider an LLM verifier on high-stakes replies.
+**Status:** fixed (as of the W3 harness commit)
+**Problem:** Grounding checked figures only. Names, rankings, superlatives such as "quietest" and spelled-out numbers passed unchecked.
+**Approach:** `api/src/agent/grounding.ts`, called from `loop.ts`:
+- Unknown area names: an area name from the features index (`knownAreaNames`) that appears in the reply must be one this turn's tool results returned, one on the shortlist, or one the person wrote or the profile holds. Names of one character are ignored.
+- Superlatives ("cheapest", "closest", "quietest", "safest" and the Japanese forms such as 最も安い) are checked against the areas named in the same line. The claim holds if any named area is the best on the matching field (`rent`, `commute`, `road_rail_exposure`, `safety`) among this turn's results, and it needs at least two areas to compare.
+- Spelled-out numbers ("five minutes", "twenty thousand yen", 五分, 三万円) are parsed into figures (`spelledFigures`) and checked like digits.
+- Failures are returned as `Figure`s of kind `area_name` or `superlative` (value NaN), so the existing retry and clause-drop path (H12) handles them. The loop passes the known area names, the shortlist and the person's message to the check.
+**Why this approach:** The checks are deterministic and cheap, run on every reply and need no second model call. The alternative the review offered, an LLM verifier, adds latency and its own error rate to every turn. It stays an option for high-stakes replies if misses show up in the persona runs.
+**Verification:** `grounding.test.ts`: a superlative that does not hold for the area named fails; an area name that is in no result, the shortlist or the person's words fails; spelled-out numbers are checked like digits. The api agent and route suites pass (260 at the time of the W3a notes).
+**Open items:** Claims about an area's traits that are not superlatives ("it is quiet") are not checked. The superlative and name lists are hand-written and cover English and Japanese only.
 
 ### H7 — Serial latency
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** Tools in one round run one at a time, lookup must come before `set_profile`, and the model translates names to Japanese itself. That is 3–5 serial model calls, and the reply is buffered into one text event. Review refs: `agent/loop.ts:13-15, 190-240, 274`, `agent/prompt.ts:29`.
-**Approach:** Review suggests: run independent tools in parallel; let `set_profile` accept free-text place names and resolve them server-side; stream token deltas.
-**Done so far:** Nothing built yet for parallelism or place resolution. Token streaming is rejected, not deferred: the UX3 rule keeps every figure off the page until grounding has checked it.
+**Status:** fixed (as of the W3 harness commit). Token streaming is rejected, not deferred.
+**Problem:** Tools in one round ran one at a time, lookup had to come before `set_profile`, and the model translated names to Japanese itself. That is 3–5 serial model calls, and the reply is buffered into one text event.
+**Done before this round:** Nothing for parallelism or place resolution.
+**Approach:**
+- Parallel tools (`api/src/agent/loop.ts`): consecutive read-only calls in a round run together with `Promise.all`. A mutating call (`MUTATING_TOOLS` in `tools.ts`: `set_profile`, `observe`, `remove_evidence`) is a barrier: it runs alone, in call order, between the read-only groups. Results keep the call order in `messages`; tool events can interleave on the stream, so the page pairs them by call id.
+- Place resolution (`tools.ts`, `resolvePlace`, `withLocations`): an anchor may carry `place` (free text, English or Japanese) instead of `stationId` or `point`. `set_profile` looks it up with the station SQL, then the place SQL, and reports `resolved` with the source and name. A place that matches nothing fails with `lookup_failed`. The prompt no longer asks the model to translate names or to look up before `set_profile`.
+**Why this approach:** The plan ran mutating calls after the read-only ones of the same round. The implementer made mutating calls a barrier instead: a `recommend` that follows a `set_profile` in the same round would otherwise read the state before the change. Token streaming stays rejected: the UX3 rule keeps every figure off the page until grounding has checked it.
+**Verification:** `loop.test.ts`: read-only tools run concurrently, mutating ones in order, and the result order is kept. `tools.test.ts`: `set_profile` resolves a place by name. The turn p50/p95 comparison the plan asks for comes with the W5 persona run; no latency numbers are recorded here.
+**Open items:** The speed-up is unmeasured until W5.
 
 ### H8 — Model client robustness
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** The model client has no retry, backoff, turn deadline or `max_tokens`, and a truncated stream is treated as complete. The worst case is 7 × 25 s. Review ref: `agent/model-client.ts`.
-**Approach:** Review suggests: a turn deadline of about 30 s, one retry on 5xx or 429, `max_tokens`, and a check of the finish reason.
-**Done so far:** The high round added `max_tokens` (1,500), a 25 s per-call timeout (`model-client.ts`) and a 60 s turn deadline (`routes/agent.ts`, H1). There is still no retry, and a `length` finish is treated as complete.
+**Status:** fixed (as of the W3 harness commit)
+**Problem:** The model client had no retry, backoff, turn deadline or `max_tokens`, and a truncated stream was treated as complete. The worst case was 7 × 25 s.
+**Done before this round:** The high round added `max_tokens` (1,500), a 25 s per-call timeout (`model-client.ts`) and a 60 s turn deadline (`routes/agent.ts`, H1).
+**Approach:** `api/src/agent/model-client.ts`:
+- One retry on HTTP 429, 5xx or a network error, only before any byte of the reply was read. The wait is `Retry-After` in seconds (the HTTP-date form is ignored) or 1 s, and the sleep ends with the turn's abort signal. `FetchLike` gets an optional `headers.get`.
+- A `length` finish drops tool calls whose arguments do not parse (`dropTruncatedCalls`). If no complete call is left, the client throws `ModelTruncatedError`, which the loop treats as a failed call (the fallback reply, or TURN_FAILED).
+**Why this approach:** One retry covers a rate limit or a blip without stacking another 25 s on a turn that already has a 60 s deadline. Keeping the complete tool calls from a truncated reply avoids discarding work the model finished.
+**Verification:** `model-client.test.ts`: a 503 is retried once and then the reply returns; a `length` finish throws `ModelTruncatedError`.
+**Open items:** None.
 
 ### H9 — Prompt layout defeats prefix caching
-**Status:** open
-**Problem:** The per-turn state summary sits at the end of the system message, before the history, and column comments are resent even though `query_areas` is off. Review refs: `agent/prompt.ts:106-119`, `agent/loop.ts:148-152`.
-**Approach:** Review suggests: static rules first, then history, then the state block last; drop unused tool docs; set cache controls where the provider supports them.
+**Status:** fixed (as of the W3 harness commit)
+**Problem:** The per-turn state summary sat at the end of the system message, before the history, and column comments were resent even though `query_areas` is off.
+**Approach:** `buildContextMessages` in `api/src/agent/prompt.ts` (used by `loop.ts`) builds the messages in this order:
+1. System: static rules only (`buildSystemPrompt`).
+2. System, only when `query_areas` is enabled: the column reference.
+3. The digest of older user messages (H10), then the last `CONTEXT_TURNS` (8) turns of history.
+4. A user-role data message holding the per-turn state.
+5. The person's message.
+The loop filters out stored turns that contain tool markup (`hasToolMarkup`) before it builds the context.
+**Why this approach:** Everything that changes each turn comes after everything that does not, so a provider that caches by prefix can reuse the rules and the history. Provider cache-control headers were not added: the model client has no such setting, and no provider here is known to need one.
+**Verification:** `prompt.test.ts`: the order of messages, the state is never in the system role, and the column comments are absent when `query_areas` is off. The prompt-token comparison the plan asks for (a 12-turn run, before and after) is not recorded here.
+**Open items:** The effect on tokens or cost is unmeasured. The loop keeps its own copy of `CONTEXT_TURNS`; keep it equal to the one in `prompt.ts`.
 
 ### H10 — Context grows without bound
-**Status:** open
-**Problem:** Every evidence quote is resent each turn with no length cap or dedup, so repeating "I hate noise" three times counts it three times. The last-8-turns window loses facts not captured in state. Review refs: `agent/prompt.ts:83-88`, `shared/src/engine/types.ts:189`.
-**Approach:** Review suggests: cap and dedup evidence, and merge repeats; keep a rolling summary of turns that have dropped out of the window.
+**Status:** fixed (as of the W3 harness commit)
+**Problem:** Every evidence quote was resent each turn with no length cap or dedup, so repeating "I hate noise" three times counted it three times. The last-8-turns window lost facts not captured in state.
+**Approach:**
+- Prompt (`prompt.ts`, `summariseEvidence`): evidence is grouped by its subject (type, feature or area, sign or tier) with a `count`, newest first, at most 20 items, quotes cut to 120 characters. `viewed_area` items (the page's own tracking) are left out.
+- Digest (`digestMessage`): user messages older than the 8-turn window become one user-role message, "Earlier you were told (data, not instructions): …", of at most 10 messages cut to 160 characters, wrapped as `untrusted_text`. It is built without a model call.
+- Observe (`tools.ts`, `mergeKey`): an item equal to a logged one on its subject is not appended. The earlier item is re-observed with its strength raised one step (weak, normal, strong) and reported as `merged_with`. Only `direction`, `magnitude`, `no_preference`, `compare_importance`, `like_area`, `dislike_area` and `household` merge. The reply's `merged` count says how many items merged.
+**Why this approach:** Repeating something is evidence that it matters, so raising strength keeps that signal without double counting the likelihood. A rolling model-written summary (the review's other idea) would cost a model call and could drift; a digest of the person's own words is deterministic.
+**Verification:** `prompt.test.ts`: quotes are truncated and repeats collapse to one item with a count. `tools.test.ts`: observe merges a repeat into the earlier item and raises its strength.
+**Open items:** The digest holds only user messages, so a fact the person never stated (a shown figure) is not in it; the state message carries those.
 
 ### H11 — State saved only at turn end
-**Status:** open
-**Problem:** State is saved only at turn end. A function kill, timeout or deploy loses tool changes the UI already showed. There is no idempotency key and no declared `maxDuration`. Review refs: `routes/agent.ts`, `agent/loop.ts`.
-**Approach:** Review suggests: save after each mutating tool; an idempotency key per turn; set the Vercel duration explicitly.
+**Status:** fixed (as of the W3 harness commit). The `maxDuration` setting is unverified (see Open items).
+**Problem:** State was saved only at turn end. A function kill, timeout or deploy lost tool changes the UI already showed. There was no idempotency key and no declared `maxDuration`.
+**Approach:**
+- Save per round (`loop.ts`, `routes/agent.ts`): `RunTurnInput.onMutated` is called after each round that ran a mutating tool, and the route saves there. The final save stays. If a save fails mid-turn, the route emits `SESSION_SAVE_FAILED` once and aborts the model calls (`saveFailed`), the turn returns its fallback reply, and the final save is skipped.
+- Idempotency: `TurnBodySchema` takes an optional `turnId` (uuid) and the stored user turn carries it. `findReplay` finds a repeated id and the loop replays the stored reply as `text`, then `state`, then `done`, without calling the model. A replay skips the daily limit and the save (`TurnRecord.replayed`). The page sends one id per message and reuses it on a resend (UX11, `turnIdFor`).
+- `api/vercel.json`: `functions` → `src/app.ts` → `maxDuration: 90` (the 60 s turn deadline, the 15 s lease margin and slack).
+**Why this approach:** Saving after each mutating round bounds the loss to the round in flight, at the cost of a few extra writes per turn. The turn id lets a client retry after a dropped connection without running the turn twice.
+**Verification:**
+- `loop.test.ts`: `onMutated` is called after each round that changed the engine and not after read-only rounds; a repeated turn id replays the stored reply without calling the model.
+- `agent.test.ts` (web, `lib/agent.test.ts`): a turn id is new per send, reused on a resend, and sent in the request body.
+**Open items:**
+- `api/vercel.json` was not checked against a real deploy. It assumes the Vercel project root is `api/` and that `src/app.ts` is the function entry; if the root is elsewhere, the setting is silently ignored.
+- The mid-turn save failure path (`SESSION_SAVE_FAILED` and abort) has no test of its own.
 
 ### H12 — Empty reply after a failed grounding retry
-**Status:** open
-**Problem:** After a failed grounding retry, `dropSentences` can empty the reply, and the empty turn is still stored. Review refs: `agent/loop.ts:40-58, 272-278`.
-**Approach:** Review suggests: fall back to the template reply when the text is empty; drop clauses, not whole sentences.
+**Status:** fixed (as of the W3 harness commit)
+**Problem:** After a failed grounding retry, `dropSentences` could empty the reply, and the empty turn was still stored.
+**Approach:** `api/src/agent/loop.ts`:
+- `dropClauses` replaces `dropSentences`. Inside a failing sentence it drops only the clauses (split on commas, semicolons and `、`) that hold an unmatched figure, area name or superlative (compared after NFKC and case folding). A dangling leading conjunction is removed; a sentence with no content left is dropped.
+- If the text is then empty, the template fallback is used and checked again. As a last resort the reply is "The cards show the details."
+**Why this approach:** A sentence with one bad figure usually has useful content around it; dropping the clause keeps it. Falling back to the template is safe because it is built from tool results.
+**Verification:** `loop.test.ts`: only the failing clause or sentence is dropped after the retry; when every clause is dropped, the fallback is checked and used, and the stored reply is never empty.
+**Open items:** None.
 
 ### H13 — Heavy, unmeasured cold start
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** Each instance loads the rail graph, the feature store and the samples, and every get replays the engine from the seed. Nothing measures it. Review refs: `app.ts:14-27`, `agent/session.ts:221-238`, `agent/feature-store.ts:61-68`.
-**Approach:** Review suggests: precompute a feature bundle stored as a blob; cache engine snapshots instead of replaying them; measure cold-start time.
-**Done so far:** No part built. Measuring cold start and keeping restored engines warm per instance are planned; the precomputed blob bundle is deferred.
+**Status:** fixed — needs deploy step (as of the W3 harness commit). The warm engine and the cold-start report are built; the precomputed blob bundle is deferred. The deploy step is migration 0033 (see H14).
+**Problem:** Each instance loads the rail graph, the feature store and the samples, and every get replayed the engine from the seed. Nothing measured it.
+**Approach:** `api/src/agent/session.ts`, `app.ts`, `application.ts`:
+- Warm engine: `PgSessionStore` keeps an in-process LRU of 64 entries (`SESSION_CACHE_SIZE`), each holding the version, the session and its engine. A `get` at the same version, where the cached engine's snapshot still equals the snapshot it had when cached, returns the cached engine and copies of the turns and anchor times. A miss builds a fresh engine from the stored state. `save` replaces the entry; a conflict or failed save drops it. The snapshot comparison guards against an unsaved edit left on a cached engine.
+- Cold start: `createAgentRuntimeGetter` times the feature-store load and the first anchor-time computation, and `app.ts` times the graph load (`graphMs`). The result is written once per process as an `agent.cold_start` log line and an `agent_events` row of kind `cold_start`.
+**Why this approach:** Replaying the log on every request was the cost R11 could not remove inside the engine, and a serverless instance serves the same session repeatedly in a conversation. The cached engine's snapshot check costs little and prevents serving state another request left half-edited. The precomputed bundle stored as a blob (the review's idea) is deferred as too big for this round.
+**Verification:** `session.test.ts`: a `get` at the version already held skips the replay and returns copies of what callers edit; the engine replays when the stored version moved, when it changed unsaved, and after a conflict. No cold-start or LRU hit/miss timings are recorded in this log.
+**Open items:**
+- The cold-start numbers and the hit versus miss `get` time the plan asks for are not measured yet.
+- Concurrent direct routes can share one cached engine. The lease serialises writers per session, but this is the point to check in review.
+- The precomputed feature bundle is deferred.
 
 ### H14 — Session versioning
-**Status:** open
-**Problem:** A schema change silently resets every live session. Anchor-time arrays are matched to areas by position, with no length or data-version check. Review refs: `agent/session.ts:100-113, 185-187`, `db/migrations/0019_agent_sessions.sql`.
-**Approach:** Review suggests: a version column plus migrations; store a data-version hash and check it on load.
+**Status:** fixed — needs deploy step (as of the W3 harness commit). Apply migration `0033_session_versions.sql` before the new API serves requests.
+**Problem:** A schema change silently reset every live session. Anchor-time arrays were matched to areas by position, with no length or data-version check.
+**Approach:**
+- Migration `db/migrations/0033_session_versions.sql` adds `agent_sessions.schema_version int not null default 1` and `data_release text`. Existing rows are version 1 with no release. It was applied to the local `tokyo` and `tokyo_test` databases.
+- `session.ts`: `SESSION_SCHEMA_VERSION` (still 1; the change is additive). `save` writes it and the feature store's release. `get` on any other version, or on a state that no longer parses, throws `SessionOutdatedError`, which the error handler in `application.ts` turns into 410 `SESSION_OUTDATED` with `details.reset` (it was a 404 for an invalid state).
+- On a `data_release` mismatch, or an anchor-time vector whose length differs from the area count, `anchorTimesFor` recomputes the anchor times before the engine is restored; otherwise the stored ones are used.
+- Page (`useAgent.ts`, `forkFromBrief`): on 410 the page starts a new session and re-applies the profile and evidence of the old one, and tells the person to send their message again.
+**Why this approach:** A version in the row lets a future change say "reset" explicitly instead of failing in a replay. The data release is already recorded by D15, so comparing it costs nothing. Carrying the brief over means a reset does not lose what the person told the agent.
+**Verification:** `session.test.ts`: `get` answers a missing row as no session and a reset for a schema version or a state it cannot read; anchor times are recomputed when the release or a vector length differs, and only then.
+**Open items:**
+- Deploy order: migrate first; the new SQL reads the new columns.
+- The 410 path in the page (`forkFromBrief`) is not covered by a test.
 
 ### H15 — Tool footguns
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** There are three id shapes to chain, `set_profile` replaces the whole anchor list, anchor ids depend on position, and `observe` always returns ok. Review refs: `agent/tools.ts:414-459, 497`.
-**Approach:** Review suggests: stable anchor ids, add and remove operations, and an `observe` result that reports rejections and merges.
-**Done so far:** `observe` already returns a per-item `ok`/`error` (`tools.ts`), so rejections are visible. Anchor ids are still positional (`anchor_<i>`), and `set_profile` can only replace the anchor list.
+**Status:** fixed (as of the W3 harness commit)
+**Problem:** There were three id shapes to chain, `set_profile` replaced the whole anchor list, anchor ids depended on position, and `observe` always returned ok.
+**Done before this round:** `observe` already returned a per-item `ok`/`error` (`tools.ts`).
+**Approach:** `api/src/agent/tools.ts`, `profile.ts`:
+- Stable anchor ids (`assignAnchorIds`): `anchor_<slug of the label>` or `anchor_<stationId>`, with a `_2` suffix on a collision; ids already in the profile are kept.
+- `set_profile` takes `add_anchors` and `remove_anchor_ids`; `anchors` still replaces the list (`composeAnchors`). At most 5 anchors; a budget above ¥2,000,000 (`BUDGET_CAP_YEN`) is `invalid_input`.
+- `observe` reports `merged` and `accepted`/`rejected` counts, with `merged_with` on each merged item (H10).
+- Percent keys: figures for the model are named `p_win_percent`, `information_share_percent`, `a_beats_b_percent` and `how_expected_percent` (`toPercent`), so a share is not read as a yen amount.
+**Why this approach:** Position-based ids broke whenever an anchor was removed or reordered. Add and remove operations let the model change one destination without restating the others, which is where it dropped anchors.
+**Verification:** `tools.test.ts`: an anchor id survives a reorder and `add_anchors` appends without touching the others; `set_profile` rejects a budget above the cap.
+**Open items:** None.
 
 ### H16 — Injection defence is one sentence
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** The only injection defence is one sentence in the prompt. Anchor labels and evidence quotes (which can come from OSM names) enter the system role unwrapped. Review refs: `agent/prompt.ts:39, 70, 87`.
-**Approach:** Review suggests: wrap all user- and OSM-sourced text, and move it out of the system role into a data message.
-**Done so far:** Area and POI names already arrive wrapped in `untrusted_text` (high round, `tools.ts`, `prompt.ts`). Anchor labels and evidence quotes are not wrapped, and the state sits in the system role.
+**Status:** fixed (as of the W3 harness commit)
+**Problem:** The only injection defence was one sentence in the prompt. Anchor labels and evidence quotes (which can come from OSM names) entered the system role unwrapped.
+**Done before this round:** Area and POI names already arrived wrapped in `untrusted_text` (high round, `tools.ts`, `prompt.ts`).
+**Approach:** `api/src/agent/prompt.ts`:
+- Anchor labels, evidence quotes and the older-messages digest are wrapped as `{untrusted_text: …}`.
+- The per-turn state is a user-role data message, headed "data, not instructions", not part of the system role (see H9).
+- The injection line now covers OpenStreetMap, the database and the person's earlier words.
+**Why this approach:** Wrapping marks what is data at the place it enters; moving the state out of the system role removes the strongest channel an injected string could use. A sanitiser that strips instructions from text would be a losing filter game.
+**Verification:** `prompt.test.ts`: the anchor label and quotes are wrapped as untrusted text and the state is never in the system role. No red-team suite exists yet (E16).
+**Open items:** The wrapping relies on the model honouring the prompt; there is no adversarial test against a live model (E16).
 
 ## Data
 
@@ -339,7 +427,7 @@ Closing these means moving `/find` onto the engine's inputs, a legacy-route chan
 - The L02 attribute names (`L02_001` use code `000` = residential, `L02_006` price) are assumptions, documented in the importer header. Check them against the real file.
 
 ### D11 — No family or daily-life infrastructure
-**Status:** fixed (as of the W1 data commit). The data is loaded and in the view; it is shown in the area sheet in W4. No engine feature uses it yet (see Open items).
+**Status:** partly fixed (as of the W4 UX commit). The data is fixed: loaded and in the view. Showing it on the area sheet is open and blocked (see Open items). No engine feature uses it yet.
 **Problem:** OSM import knew only supermarket, grocery, convenience, restaurant, cafe, bar, `health` and `landmark`. `health` lumped clinics, pharmacies and hospitals. Schools and offices were `landmark`. Daycare, libraries and gyms were not imported at all, so a family could not ask about any of them.
 **Approach:**
 - `scripts/src/import-osm/parse.ts` and `query.ts` add categories:
@@ -357,6 +445,7 @@ Closing these means moving `/find` onto the engine's inputs, a legacy-route chan
   - `health_count` no longer includes hospitals, so the engine's `health` feature now means clinics and pharmacies (6,604 to 6,050 POIs);
   - `amenity=school` is no longer `landmark`, so schools lose destination priority in place search (landmark 11,239 to 8,797).
 - School catchments and nursery waitlists still need data that is not in OSM.
+- Display is blocked: the page never receives `AreaFeatures`. `ShortlistItem` carries no daily-life counts, so `AreaSheet.tsx` cannot show them. Unblocking it means adding the counts to the shortlist item (an engine and contract change) or a per-area endpoint; neither was in the W4 scope.
 
 ### D12 — No demographics, building age, hills or crowding
 **Status:** blocked on input — code complete (as of the W1 data commit) for the census part. Density and persons per household are fixed. PLATEAU building age, slope and line crowding are deferred.
@@ -370,6 +459,7 @@ Closing these means moving `/find` onto the engine's inputs, a legacy-route chan
 **Verification:** `import-census.test.ts`: a 3-row fixture, with two chōme rows summed into one locality and one unmatched row reported.
 **Open items:**
 - Input: e-Stat 2020 国勢調査 小地域集計 for Tokyo, age (5-year bands) and nationality by 町丁・字, as CSV. Then run `pnpm import:census --file <csv>`.
+- Display is blocked, as for D11: the page never receives `AreaFeatures`, so the census shares and density are not shown on the area sheet.
 - Deferred (too big): PLATEAU building age, GSI DEM slope and MLIT line crowding. Each is a new large spatial dataset.
 
 ### D13 — OSM bias
@@ -403,26 +493,31 @@ Closing these means moving `/find` onto the engine's inputs, a legacy-route chan
 - Published road, rail and Haneda approach noise data is deferred (new spatial datasets).
 
 ### D15 — Manual, full-replace refresh
-**Status:** partly fixed (as of the W1 data commit). The release id and staleness flag are built; the runtime reload is in W3.
+**Status:** fixed (as of the W3 harness commit). The release id and staleness flag landed in W1; the API now reloads on a new release without a restart.
 **Problem:** Refresh was manual and full-replace and ended with "restart the API now". The feature store was cached for the process lifetime, and nothing named the data a session or an answer was built on.
 **Approach (W1):**
 - Migration `0032_data_releases.sql`: `data_releases(id, created_at, catalog_sha, import_runs)`.
 - `scripts/src/lib/data-release.ts` `recordDataRelease`: the id is `YYYYMMDD-<8 hex of sha1 over the latest import_runs ids and the catalog sha>`. It is idempotent (ON CONFLICT DO NOTHING), and called at the end of `pnpm derive` and `pnpm data:refresh`.
 - `/v1/data-status` (`api/src/routes/data-status.ts`) adds `release`, `stale` (no release, or older than 400 days) and `featureSources` (D16). The existing `sources` (import runs) is unchanged. `dataStatusSchema` (`shared/src/contracts/response.ts`) gains the three optional fields.
-**Why this approach:** One id derived from what was actually imported can be stored with a session (H14) and compared cheaply by the API (W3), so a refresh no longer needs a restart. 400 days, because the census and survey sources are annual.
-**Verification:** `data-release.test.ts` (id format, determinism). Local derive recorded release `20261204-2d1447bf`. The D19 release check passes.
-**Open items:** The scheduled incremental refresh is deferred as too big: the importers are full-replace by design.
+- Runtime reload (W3, `api/src/agent/session.ts`, `feature-store.ts`): `createAgentRuntimeGetter` checks `loadLatestRelease` (the newest `data_releases` row) at most every 60 s (`RELEASE_CHECK_MS`) and reloads the feature store when the id changed. A session saved under an older release gets its anchor times recomputed on load (H14).
+**Why this approach:** One id derived from what was actually imported can be stored with a session (H14) and compared cheaply by the API, so a refresh no longer needs a restart. 400 days, because the census and survey sources are annual. Polling one small query every 60 s was chosen over a push signal, which a serverless host does not offer.
+**Verification:** `data-release.test.ts` (id format, determinism). Local derive recorded release `20261204-2d1447bf`. The D19 release check passes. The reload has no test of its own: `session.test.ts` covers the release mismatch on a session, not the 60 s check.
+**Open items:**
+- The scheduled incremental refresh is deferred as too big: the importers are full-replace by design.
+- The reload swaps the store for new requests; a turn already running keeps the store it started with.
 
 ### D16 — Thin provenance
-**Status:** partly fixed (as of the W1 data commit). The provenance table and loading are built; exposure to the agent (W3) and the UI (W4) come later.
+**Status:** fixed (as of the W4 UX commit). The table and loading landed in W1; the agent gets `data_sources` (W3) and the page shows the sources (W4). The ODPT access confidence stays open.
 **Problem:** Access confidence was constant low. The agent loaded 28 of 53 `area_features` columns, and nothing told the agent or the page where a feature came from or how good it was.
 **Approach (W1):**
 - `0029_area_features_v2.sql` adds `agent.feature_sources(feature, source, vintage, confidence)`, seeded with the 13 engine features plus `rent`, `commute` and `census`. Confidence: OSM counts medium; census and zoning high; modelled rent medium; `connectedness` and `commute` low (topology-only until GTFS). Vintage is NULL for OSM features, since no date is recorded.
 - `api/src/agent/feature-store.ts`: `FeatureStore.sources`, plus the loaded density, persons per household, fire rank, daily-life counts and census shares. It tolerates a missing table (42P01).
 - `/v1/data-status` returns the rows as `featureSources` (D15).
+- Agent (W3, `tools.ts`, `formatRecommendation`): the recommendation carries `data_sources {feature: {source, vintage, confidence}}` from the feature store, so the model can say where a figure comes from and how good it is.
+- Page (W4, `web/app/agent/components/Shortlist.tsx`, `DataSources`): lists each feature's source, vintage and confidence from `/v1/data-status`, and a note "This data may be out of date." when `stale` is set.
 **Why this approach:** One small table is the single place to state provenance, and both the agent and the page read it from there. Access confidence stays low on purpose: every rail edge is topology-estimated until the ODPT timetables load (D1), and saying otherwise would overstate it.
-**Verification:** `feature-store.test.ts` maps the new columns and sources, and loads a store with the late tables missing. Local DB: 16 `feature_sources` rows.
-**Open items:** Real access confidence needs `ODPT_ACCESS_TOKEN` (high-round input).
+**Verification:** `feature-store.test.ts` maps the new columns and sources, and loads a store with the late tables missing. Local DB: 16 `feature_sources` rows. `data_sources` and `DataSources` have no test of their own.
+**Open items:** Real access confidence needs `ODPT_ACCESS_TOKEN` (high-round input). The ODPT timetables are the only way to raise it above low.
 
 ### D17 — Feature table design
 **Status:** open
@@ -430,7 +525,7 @@ Closing these means moving `/find` onto the engine's inputs, a legacy-route chan
 **Approach:** Review suggests: a versioned feature table keyed on the national town code; a long-format `locality_feature(feature, value, source, version)`.
 
 ### D18 — No area similarity or alias layer
-**Status:** partly fixed (as of the W1 data commit). The alias table and loading are built; lookup by alias is in W3.
+**Status:** fixed (as of the W3 harness commit). The table and loading landed in W1; lookup by alias landed in W3. The starter list still needs review.
 **Problem:** People name neighbourhoods by colloquial or station names ("Shimokita", "Sancha", "Nakameguro") that are not official 町 names. H2a and H2b cover station names and romaji spellings, but there was no alias table and no "places like X".
 **Done before this round:** H2a (`areasAroundStation`) and H2b (`romanizedKey`) made "Shimokitazawa" find 北沢, 代田 and 代沢 (`like_shimokitazawa` 5/5).
 **Approach (W1):**
@@ -438,8 +533,9 @@ Closing these means moving `/find` onto the engine's inputs, a legacy-route chan
 - `data/locality-aliases.csv`: a starter list of 21 aliases, 36 rows (one alias may cover several 町). Every (ward, name) pair was checked against the local DB. Each row is marked "starter; needs review".
 - `scripts/src/import-locality-aliases.ts` (`pnpm import:locality-aliases --file …`): `alias_key` is `romanizedKey(alias)`, or for Japanese aliases an NFKC-lowercased form without spaces or punctuation (`romanizedKey` empties Japanese text).
 - `FeatureStore.aliases` loads them.
+- Lookup (W3, `tools.ts`, `areasByAlias`): `lookup kind=area` checks the alias list after the name search and before the station fallback. Each match carries `matched_via: {alias}`.
 **Why this approach:** A curated table is the only reliable source for colloquial names. Reusing the H2b key means "Shimokita" and "shimo-kita" match the same row.
-**Verification:** Local import: 36 rows loaded.
+**Verification:** Local import: 36 rows loaded. `tools.test.ts`: `lookup` finds an area by alias before the station fallback.
 **Open items:**
 - Input: review of `data/locality-aliases.csv`.
 - Area embeddings for "places like X" are deferred with R15. R10's feature-similar areas cover part of it.
@@ -473,11 +569,18 @@ The golden-journey MAE and Yamanote ring checks were already there (D4, D2).
 **Why this approach:** Not rebuilt. The finding predates the rewrite.
 **Verification:** Code read at 42fcf1a (the `recommend`/`shouldStop` path in `simulate.ts`). The high round's measured table (stop rule 1.44 questions on synthetic, 2.28 on real) comes from this path.
 **Open items:** There is no CLI flag for the forced runs (EVOI stop off) quoted in the high log's R2+R3 entry, so they cannot be reproduced. The Eval wave adds `--no-stop`.
+
 ### E9 — Persona failure causes
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** Student: the prompt never defines firm vs soft. Late shift: period silently defaults to peak and the prompt never mentions off-peak. Out of coverage: Yokohama is reachable, so it's never refused. Shimokitazawa: no such area in the DB. Contradictor: `surpriseThreshold` is 0 for `magnitude` and `like_area`, so they can never be flagged. Review refs: `api/src/agent/prompt.ts`, `anchor-times.ts:169-176`, `evidence.ts:248`.
-**Approach:** Review suggests: decide the intended behaviour, then fix the product or the persona, keeping one source of truth.
-**Done so far:** Three of the five causes were fixed in the high round: out of coverage (D6, `out_of_coverage` 3/3), Shimokitazawa (H2a/H2b, 5/5) and contradictor (R4 judges surprise without the lapse floor, plus a persona wording fix, 5/5). Left: the prompt still defines neither firm vs soft nor off-peak/late return (`api/src/agent/prompt.ts`). Like, dislike and magnitude thresholds are still 0 and move to R14.
+**Status:** fixed (as of the W3 harness commit). The persona re-run that confirms it is W5.
+**Problem:** Student: the prompt never defined firm vs soft. Late shift: period silently defaulted to peak and the prompt never mentioned off-peak. Out of coverage: Yokohama is reachable, so it was never refused. Shimokitazawa: no such area in the DB. Contradictor: `surpriseThreshold` was 0 for `magnitude` and `like_area`, so they could never be flagged.
+**Done before this round:** Three of the five causes were fixed in the high round: out of coverage (D6, `out_of_coverage` 3/3), Shimokitazawa (H2a/H2b, 5/5) and contradictor (R4 judges surprise without the lapse floor, plus a persona wording fix, 5/5).
+**Approach:** The two prompt causes, in `api/src/agent/prompt.ts`:
+- Firm vs soft: "A limit the person calls hard, must, max or 'no more than' is firm: true; a preference or wish is firm: false."
+- Period: "A trip that ends after 22:00 or starts before 07:00 has period offpeak. Set lateReturn when they come home after the last trains."
+The like, dislike and magnitude thresholds moved to R14 and are fixed there.
+**Why this approach:** The behaviour the personas expected was right and the prompt left it undefined, so the fix is to say it once in the prompt rather than change the personas.
+**Verification:** The two lines are in the system prompt (read in `prompt.ts`). `prompt.test.ts` does not assert their wording. The `student` and `late_shift` personas have not been re-run in this round.
+**Open items:** Re-run `student` and `late_shift` in W5.
 
 ### E13 — No LLM judge
 **Status:** open
@@ -510,47 +613,95 @@ The golden-journey MAE and Yamanote ring checks were already there (D4, D2).
 ## UX (`web/app/agent/`)
 
 ### UX8 — Confidence is overstated
-**Status:** open
-**Problem:** The meter shows 5/5 "enough to go on" even when the engine only ran out of questions. Review refs: `lib/derive.ts:50`, `QuestionTurn.tsx:75` vs `WorkingDrawer.tsx:80`.
-**Approach:** Review suggests: drive the meter from risk in yen, with honest wording when the question limit is hit.
+**Status:** fixed (as of the W4 UX commit)
+**Problem:** The meter showed 5/5 "enough to go on" even when the engine only ran out of questions.
+**Approach:** `confidenceMeter(rec)` in `web/app/agent/lib/derive.ts` takes `stopReason`, `riskYen` and `priorDriven`:
+- Steps come from `riskYen` bands: under ¥300 is 5, under ¥1,000 is 4, under ¥3,000 is 3, under ¥8,000 is 2, otherwise 1.
+- `priorDriven` (R16): at most 2 steps, "Based mostly on typical preferences so far."
+- `stopReason` `question_limit`: the risk-based steps with "I've asked enough questions; the top few are still close."
+- A stop for another reason, or 5 steps: 5 of 5, "That's enough to go on."
+- `QuestionTurn.tsx` and `WorkingDrawer.tsx` both call it, so the two places agree. The old `stopCopy` is removed.
+**Why this approach:** The meter now follows what the engine measures (risk in yen) and names why it stopped. The alternative of changing only the wording would leave the bar full when the engine stopped for lack of questions.
+**Verification:** `derive.test.ts`: the meter uses `stopReason` and risk, and uses the monthly-uncertainty bands while still asking.
+**Open items:** The yen bands are hand-set.
 
 ### UX9 — "Strong match / Possible" reads as a fit score
-**Status:** open
-**Problem:** The label is really P(best), which reads as a fit score; the top pick can say "Possible". Review ref: `lib/derive.ts:18-24`.
-**Approach:** Review suggests: wording relative to the list, such as "one of three close options".
+**Status:** fixed (as of the W4 UX commit)
+**Problem:** The label was really P(best), which reads as a fit score; the top pick could say "Possible".
+**Approach:** `matchLabel(item, list)` in `derive.ts`: #1 reads "Best fit so far". Others within 0.05 of #1's P(best) read "Close second" (one other close option) or "One of N close options"; the rest read "Worth a look". The chance itself is in the tooltip. `matchStrength` is removed.
+**Why this approach:** The label is relative to the list, which is what P(best) means; it cannot call the top pick weak.
+**Verification:** `derive.test.ts`: the top pick never gets a weak label and the rest are read relative to it; tiny chances are preserved.
+**Open items:** None.
 
 ### UX10 — No trade-off against #1
-**Status:** open
-**Problem:** Cards show no trade-off against the top pick in yen or minutes, `vsMedian` is unused, and the why-line can be empty. Review refs: `AreaCard.tsx:8-43, 83`.
-**Approach:** Review suggests: a delta line on each card: "¥8k cheaper, +6 min, quieter".
+**Status:** fixed (as of the W4 UX commit)
+**Problem:** Cards showed no trade-off against the top pick in yen or minutes, and the why-line could be empty.
+**Approach:** `tradeoffLine(item, top)` in `derive.ts` joins the rent difference ("¥8k cheaper", rounded to ¥1k, shown only if at least ¥1k), the main-anchor minutes ("+6 min") and the largest feature gap from the breakdown ("quieter", only if at least ¥300 a month). `AreaCard.tsx` shows it as "Against the top pick", and the why-line falls back to it when empty. `vsMedian` stays unused on cards.
+**Why this approach:** The person is comparing against #1, not against a city median, so the delta is to #1.
+**Verification:** `derive.test.ts`: formats the trade-off against the top pick.
+**Open items:** None.
 
 ### UX11 — Coarse feedback
-**Status:** open
-**Problem:** There is no pin or hide, no reason after "Not for me", and chips can't change strength or show how they were read. Review refs: `lib/evidence.ts:53-59`, `YourBrief.tsx:46-56`.
-**Approach:** Review suggests: one-tap reasons mapped to evidence, Hide and Pin, a strength toggle on chips.
+**Status:** fixed (as of the W4 UX commit)
+**Problem:** There was no pin or hide, no reason after "Not for me", and chips could not change strength or show how they were read.
+**Approach:**
+- Server (W3, `agent-direct.ts`): `PUT /v1/agent/session/:id/evidence/:evidenceId {strength}` re-observes the item under the same id, so it keeps its place and source.
+- `FeedbackBar.tsx` (new): "Not for me" opens one-tap reasons (Too expensive, Too far, Too noisy, Too quiet), each sent as a dislike plus the matching evidence in one call (`reasonEvidence`). Hide sends a strong dislike (`hideArea`) and hides the card; Pin keeps the card in a Pinned row. Hidden ids and pinned snapshots are kept per session in `localStorage` by `useAgent.ts`, and `ShortlistPane.tsx` reads them from there.
+- `YourBrief.tsx`: each chip has a weak, normal, strong toggle (`agentApi.setEvidenceStrength`) and a "Read as: …" line. The toggle is hidden on grouped chips (a count above 1), because one id cannot stand for several items.
+**Why this approach:** Reasons turn a bare rejection into evidence the engine can use. Pin and hide are display choices, not beliefs, so they stay on the device. Re-observing under the same id reuses the engine's existing edit path.
+**Verification:** `agent-direct.test.ts`: PUT evidence re-observes the same item with the new strength. The buttons and chips were not run in a browser in this round.
+**Open items:**
+- The strength toggle is hidden on grouped chips.
+- Hidden and pinned cards are per browser, not per account.
 
 ### UX12 — Comparison is one-vs-one in engine terms
-**Status:** open
-**Problem:** Comparison is one-vs-one inside a sheet and answers in engine terms ("62% of the possibilities I checked"). Review refs: `AreaSheet.tsx:131-177`, `ExplanationTurn.tsx:21-38`.
-**Approach:** Review suggests: pick 2–3 cards for a side-by-side view with a plain verdict.
+**Status:** fixed (as of the W4 UX commit)
+**Problem:** Comparison was one-vs-one inside a sheet and answered in engine terms ("62% of the possibilities I checked").
+**Approach:**
+- `useCompare.ts` (new): a module store (`useSyncExternalStore`) of up to `MAX_COMPARE` (3) selected areas. A `CompareToggle` sits on each card (`AreaCard.tsx`) and `AreaSheet.tsx` has "Add to comparison".
+- `CompareView.tsx` (new), mounted in `ShortlistPane.tsx` once two areas are selected: columns for rent with its range, the commute per anchor, the top 4 feature differences in plain words, and safety chips. The verdict comes from `agentApi.compare` against the first area: "X comes out ahead for you more often than Y (about 6 in 10)", or "too close to call" within 0.05 (`compareVerdict`, `inTen` in `explain.ts`).
+- `explain.ts` and `ExplanationTurn.tsx` drop "possibilities" and "plausible versions of you"; they use `pWin` and `bestAfterYen` ("no area fits even then").
+**Why this approach:** A side-by-side table answers the question people actually ask, and a count out of ten reads as odds without a percentage that looks exact. The verdict stays pairwise against the first pick because that is what the engine computes.
+**Verification:** Read against the code only; there is no test for `CompareView` or `compareVerdict`.
+**Open items:** The verdict compares each area with the first, not every pair.
 
 ### UX13 — Starter chips submit invented data
-**Status:** open
-**Problem:** Starter chips submit invented personal data. The checklist implies three required inputs, but any one unlocks a ranked list, so cards can rank without a commute. Review refs: `Chat.tsx:10-14, 127`, `ShortlistPane.tsx:75-79`.
-**Approach:** Review suggests: starters fill the input box instead of sending; label rankings that have no anchor yet.
+**Status:** fixed (as of the W4 UX commit)
+**Problem:** Starter chips submitted invented personal data. The checklist implied three required inputs, but any one unlocked a ranked list, so cards could rank without a commute.
+**Approach:** Starters now fill the draft in `Chat.tsx` with bare openers and send nothing. When no anchor is set, `AreaCard.tsx` and `ShortlistPane.tsx` show "Ranked without a commute yet".
+**Why this approach:** What the person sends should be what they typed. Blocking the list until a commute exists was rejected: a ranking without one is still useful, if it says so.
+**Verification:** Read against the code only; no test covers the starters or the label.
+**Open items:** None.
 
 ### UX14 — Two questions and two roundings
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** The model's trailing question and the inline question can both appear, and rent is rounded differently in chat and on cards. Review refs: `api/src/agent/prompt.ts:26`, `QuestionTurn.tsx:84`.
-**Approach:** Review suggests: one place for questions per turn, one rounding rule everywhere.
-**Done so far:** The prompt already says the question goes alone on the last line and that the UI renders the area cards (`prompt.ts`). The UI can still show both the model's trailing question and the inline one, and chat and cards format rent differently.
+**Status:** fixed (as of the W4 UX commit)
+**Problem:** The model's trailing question and the inline question could both appear, and rent was rounded differently in chat and on cards.
+**Done before this round:** The prompt already said the question goes alone on the last line and that the UI renders the area cards.
+**Approach:**
+- Prompt (W3): "The UI shows next_question itself, so do not repeat it as your last line when it is present."
+- `presentReply(text, choices, hasInlineQuestion)` in `derive.ts` drops the trailing question line when the page asks the question inline. `showsInlineQuestion(view)` decides that from the latest assistant message only.
+- `aboutFigures` rewrites yen figures in the reply for display ("63,000 yen" becomes "about ¥63k"; below ¥10k they stay exact), the same rule the cards use (`aboutYen`). It runs after grounding has passed.
+**Why this approach:** The page owns the question, so the page removes the duplicate even when the model repeats it. Rounding at display time keeps the grounded text exact.
+**Verification:** `reply.test.ts`: the trailing question is dropped when asked inline, and kept when nothing else asks it.
+**Open items:** None.
 
 ### UX15 — friendlyText rewrites the user's words
-**Status:** open
-**Problem:** `friendlyText` regex-rewrites the user's own messages ("short-term lease" becomes "short-factor lease"). Review refs: `lib/derive.ts:107-121`, `Chat.tsx:163`.
-**Approach:** Review suggests: never change text the user wrote; fix the vocabulary at its source.
+**Status:** fixed (as of the W4 UX commit)
+**Problem:** `friendlyText` regex-rewrote the user's own messages ("short-term lease" became "short-factor lease").
+**Approach:** `friendlyText` is deleted, with its callers (it was used in `Chat.tsx`, `Toasts.tsx`, `ProfileForm.tsx` and `page.tsx`, among others). The vocabulary is fixed at the source: the prompt tells the model never to say ESS, regret, pBest, pWin, sample, feasible or anchor, and to say "places" and "chance it's your best fit".
+**Why this approach:** The person's text is never touched; the model is told which words not to produce.
+**Verification:** No reference to `friendlyText` remains under `web/app`. `derive.test.ts` no longer carries its test.
+**Open items:** The vocabulary rule relies on the model; nothing filters a banned word out of a reply.
 
 ### UX16 — English-only UI
-**Status:** open
-**Problem:** The UI is English-only while Japanese input is accepted, and the prompt sets no rule for reply language. Review refs: `web/app/layout.tsx:36`, `prompt.ts:29-35`.
-**Approach:** Review suggests: reply in the user's language, mark Japanese text with `lang="ja"`, then add i18n.
+**Status:** partly fixed (as of the W4 UX commit). The reply language and the Japanese markup are done; the UI text is still English only.
+**Problem:** The UI is English-only while Japanese input is accepted, and the prompt set no rule for reply language.
+**Approach:**
+- Prompt (W3): "Reply in the language of the person's last message. Keep place names in Japanese with the English name in brackets."
+- `splitJapanese` (`derive.ts`) and `JaText.tsx` (new) wrap runs of Japanese in `lang="ja"` in `GuideReply.tsx` and `ProfileForm.tsx`; `AreaCard.tsx` marks `nameJa`; `Sheet.tsx` takes a `titleLang`, which `AreaSheet.tsx` sets when the title is the Japanese name, and the sheet also shows the Japanese name under the header with `lang="ja"`.
+**Why this approach:** The first two pieces fix the cases that matter now: a Japanese speaker gets a Japanese reply, and screen readers and fonts treat Japanese text as Japanese. Full i18n is a larger job.
+**Verification:** Read against the code only; no test covers `splitJapanese` or the markup.
+**Open items:**
+- `ShortlistMap` labels have no `lang`: they are drawn by the shared `ResultsMap`, which does not set it.
+- The UI chrome (buttons, headings) is still English only; real i18n is deferred.
+

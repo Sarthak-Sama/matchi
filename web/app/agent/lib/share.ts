@@ -1,15 +1,16 @@
 import { googleMapsUrl } from "../../../lib/format";
-import { whyLine } from "./derive";
+import { minutesRangeLabel, rentRangeLabel, whyLine } from "./derive";
 import { areaName } from "./evidence";
-import { aboutYen } from "./format";
 import type { ShortlistItem } from "./types";
 
 function describe(item: ShortlistItem, index: number, list: readonly ShortlistItem[]): string {
   const name = item.nameJa === areaName(item) ? item.nameJa : `${areaName(item)} (${item.nameJa})`;
   const commute =
-    item.commuteMinutes === null ? "" : `, ${Math.round(item.commuteMinutes)} min one way`;
+    item.commuteMinutes === null
+      ? ""
+      : `, ${item.commuteRange ? minutesRangeLabel(item.commuteRange) : `${Math.round(item.commuteMinutes)} min`} one way`;
   return [
-    `${index + 1}. ${name}: ${aboutYen(item.rentYen)} a month (modelled, not a listing)${commute}`,
+    `${index + 1}. ${name}: ${rentRangeLabel(item.rentRange)} a month (modelled, not a listing)${commute}`,
     `   ${whyLine(item, list)}`.trimEnd(),
     `   ${googleMapsUrl(item.lat, item.lon)}`,
   ]

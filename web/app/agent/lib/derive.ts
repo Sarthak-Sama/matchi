@@ -1,6 +1,7 @@
 import {
   FEATURE_LABELS,
   PARAM_LABELS,
+  type FeatureKey,
   type LoggedEvidence,
   type ParamKey,
   type Recommendation,
@@ -18,12 +19,18 @@ export function plainParam(param: ParamKey): string {
           ? PARAM_LABELS[param].toLowerCase()
           : FEATURE_LABELS[param].toLowerCase();
 }
-export function matchStrength(pBest: number) {
-  if (pBest >= 0.35) return { label: "Strong match", steps: 4 };
-  if (pBest >= 0.15) return { label: "Good match", steps: 3 };
-  if (pBest >= 0.05) return { label: "Possible", steps: 2 };
-  if (pBest > 0) return { label: "Long shot", steps: 1 };
-  return { label: "Outside chance", steps: 0 };
+/** Cards within this much of #1's chance of being best read as close options. */
+const CLOSE_PBEST_GAP = 0.05;
+/** A feature gap smaller than this (yen a month of value) is not worth a word on the card. */
+const MIN_FEATURE_GAP_YEN = 300;
+
+/** The label is relative to the list: pBest is a chance of being best, not a fit score. */
+export function matchLabel(item: ShortlistItem, list: readonly ShortlistItem[]): string {
+  const top = list[0];
+  if (!top || item.localityId === top.localityId) return "Best fit so far";
+  const close = list.filter((s) => s.pBest >= top.pBest - CLOSE_PBEST_GAP).length;
+  if (item.pBest < top.pBest - CLOSE_PBEST_GAP) return "Worth a look";
+  return close <= 2 ? "Close second" : `One of ${close} close options`;
 }
 /** Keep a tiny positive probability honest instead of rounding it down to zero. */
 export function chanceLabel(value: number): string {
@@ -46,31 +53,74 @@ export function whyLine(item: ShortlistItem, list: readonly ShortlistItem[]): st
     list.every((s) => s.commuteMinutes !== null && s.commuteMinutes >= item.commuteMinutes!)
   )
     line += " Shortest ride.";
-  return line.trim();
+  return line.trim() || tradeoffLine(item, list[0] ?? item);
 }
-export function confidenceMeter(rec: Pick<Recommendation, "riskYen" | "shouldStop">) {
+const FEATURE_GAP_WORDS: Partial<Record<FeatureKey, [better: string, worse: string]>> = {
+  residential_calm: ["quieter", "livelier"],
+  road_rail_exposure: ["less road and rail noise", "more road and rail noise"],
+  station_walk: ["closer to the station", "farther from the station"],
+};
+function featureGapWord(feature: FeatureKey, better: boolean): string {
+  const words = FEATURE_GAP_WORDS[feature];
+  if (words) return better ? words[0] : words[1];
+  return `${better ? "better" : "weaker"} ${FEATURE_LABELS[feature].toLowerCase()}`;
+}
+/** How an area differs from the top pick: "¥8k cheaper, +6 min, quieter". Empty for the top pick itself. */
+export function tradeoffLine(item: ShortlistItem, top: ShortlistItem): string {
+  if (item.localityId === top.localityId) return "";
+  const parts: string[] = [];
+  const rentK = Math.round(Math.abs(item.rentYen - top.rentYen) / 1000);
+  if (rentK > 0) parts.push(`¥${rentK}k ${item.rentYen < top.rentYen ? "cheaper" : "pricier"}`);
+  if (item.commuteMinutes !== null && top.commuteMinutes !== null) {
+    const minutes = Math.round(item.commuteMinutes - top.commuteMinutes);
+    if (minutes !== 0) parts.push(`${minutes > 0 ? "+" : "−"}${Math.abs(minutes)} min`);
+  }
+  const gaps = (Object.keys(item.breakdown.features) as FeatureKey[])
+    .map((k) => ({ k, gap: item.breakdown.features[k] - top.breakdown.features[k] }))
+    .filter(({ gap }) => Math.abs(gap) >= MIN_FEATURE_GAP_YEN)
+    .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+  if (gaps[0]) parts.push(featureGapWord(gaps[0].k, gaps[0].gap > 0));
+  return parts.join(", ");
+}
+/** "about ¥70–82k": rent is modelled, so it is shown as the range it could plausibly fall in. */
+export function rentRangeLabel([lo, hi]: readonly [number, number]): string {
+  const [a, b] = [Math.round(lo / 1000), Math.round(hi / 1000)];
+  return a === b ? `about ¥${a}k` : `about ¥${a}–${b}k`;
+}
+/** "18–24 min" */
+export function minutesRangeLabel([lo, hi]: readonly [number, number]): string {
+  const [a, b] = [Math.round(lo), Math.round(hi)];
+  return a === b ? `${a} min` : `${a}–${b} min`;
+}
+const PARETO_LABELS = { cheapest: "Cheapest", closest: "Closest", balanced: "Balanced alternative" } as const;
+/** R10: the other readings of the answer that this area stands for. */
+export function paretoTags(pareto: Recommendation["pareto"], localityId: string): string[] {
+  return (Object.keys(PARETO_LABELS) as (keyof typeof PARETO_LABELS)[])
+    .filter((k) => pareto[k] === localityId)
+    .map((k) => PARETO_LABELS[k]);
+}
+export function confidenceMeter(
+  rec: Pick<Recommendation, "riskYen" | "shouldStop" | "stopReason"> & { priorDriven?: boolean },
+) {
   // Monthly uncertainty thresholds: ¥300 / ¥1,000 / ¥3,000 / ¥8,000. These describe learning, not data quality.
-  const steps = rec.shouldStop
-    ? 5
-    : rec.riskYen < 300
-      ? 5
-      : rec.riskYen < 1000
-        ? 4
-        : rec.riskYen < 3000
-          ? 3
-          : rec.riskYen < 8000
-            ? 2
-            : 1;
-  const caption = rec.shouldStop
-    ? "That’s enough to go on."
-    : steps === 5
-      ? "I know you well"
-      : steps === 4
-        ? "Getting a clear picture"
-        : steps === 3
-          ? "Getting to know your week"
-          : "Still getting to know you";
-  return { steps, caption };
+  const bandSteps =
+    rec.riskYen < 300 ? 5 : rec.riskYen < 1000 ? 4 : rec.riskYen < 3000 ? 3 : rec.riskYen < 8000 ? 2 : 1;
+  // R16: a belief that has barely moved off the prior is not "known", whatever the risk says.
+  if (rec.priorDriven)
+    return { steps: Math.min(bandSteps, 2), caption: "Based mostly on typical preferences so far." };
+  if (rec.stopReason === "question_limit")
+    return {
+      steps: bandSteps,
+      caption: "I’ve asked enough questions; the top few are still close.",
+    };
+  if (rec.shouldStop || bandSteps === 5) return { steps: 5, caption: "That’s enough to go on." };
+  const caption =
+    bandSteps === 4
+      ? "Getting a clear picture"
+      : bandSteps === 3
+        ? "Getting to know your week"
+        : "Still getting to know you";
+  return { steps: bandSteps, caption };
 }
 export function groupEvidence(items: readonly LoggedEvidence[]) {
   const groups = new Map<string, { item: LoggedEvidence; count: number }>();
@@ -105,20 +155,4 @@ export function hasBrief(
     !!profile &&
     !!(profile.anchors.length || profile.budget || profile.commuteCap || profile.layout)
   );
-}
-/** Display-only vocabulary cleanup, including model replies; no numbers or underlying data change. */
-export function friendlyText(text: string): string {
-  return text
-    .replace(/effective sample|\bESS\b/gi, "sample size")
-    .replace(/\bregret\b/gi, "cost if I’ve misread you")
-    .replace(/\bpBest\b/gi, "match strength")
-    .replace(/\blambda(?:_b)?\b/gi, "budget importance")
-    .replace(/\bgamma\b/gi, "commute limit importance")
-    .replace(/\bfeasible\b/gi, "matching")
-    .replace(/\bevidence\b/gi, "preferences")
-    .replace(/\banchors?\b/gi, "destination")
-    .replace(/\blocality id\b/gi, "area")
-    .replace(/\bprice points?\b/gi, "listing prices")
-    .replace(/\bterms?\b/gi, "factors")
-    .replace(/firm limit/gi, "hard limit");
 }

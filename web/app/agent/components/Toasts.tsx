@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { friendlyText } from "../lib/derive";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 export interface LocalToast {
   id: number;
@@ -36,7 +35,7 @@ function Toast({
       transition={{ duration: reduced ? 0 : 0.2 }}
       className={`pointer-events-auto flex items-center gap-3 border p-3 text-sm ${error ? "border-brick/40 bg-warning" : "border-line-strong bg-paper-soft"}`}
     >
-      <span className="min-w-0 flex-1">{friendlyText(text)}</span>
+      <span className="min-w-0 flex-1">{text}</span>
       {undo && (
         <button className="min-h-11 underline" onClick={undo}>
           Undo
