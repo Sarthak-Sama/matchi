@@ -10,7 +10,7 @@ import type {
 import { buildView } from "../routes/agent-direct.js";
 import type { Figure } from "./grounding.js";
 import type { GroundingResult } from "./grounding.js";
-import { TOOL_MARKUP, checkGrounding, hasToolMarkup } from "./grounding.js";
+import { TOOL_MARKUP, checkGrounding, hasToolMarkup, knownAreaNames, systemPromptLeak } from "./grounding.js";
 import type {
   ChatMessage,
   ModelClient,
@@ -18,15 +18,14 @@ import type {
   ModelResponse,
   ModelToolCall,
 } from "./model-client.js";
-import { buildSystemPrompt } from "./prompt.js";
+import { buildContextMessages } from "./prompt.js";
+import type { AgentSession } from "./session.js";
 import type { AgentTools, ToolContext, ToolResult } from "./tools.js";
 import { MUTATING_TOOLS, toPercent } from "./tools.js";
 
 export const MAX_TOOL_CALLS_PER_TURN = 6;
 /** Including the one grounding retry: up to 6 tool-phase calls plus 1 retry. */
 export const MAX_MODEL_CALLS_PER_TURN = 7;
-/** Turns (user + assistant exchanges) kept verbatim in context. */
-export const CONTEXT_TURNS = 8;
 export const MAX_TURNS_PER_SESSION = 40;
 
 export interface ModelCallRecord {
@@ -58,6 +57,8 @@ export interface TurnRecord {
   /** The request id. */
   traceId: string;
   ms: number;
+  /** The turn id was already answered: the stored reply was sent and no model ran. */
+  replayed: boolean;
   outcome: TurnOutcome;
   modelCalls: ModelCallRecord[];
   toolCalls: ToolCallRecord[];
@@ -79,6 +80,18 @@ export interface RunTurnInput {
   signal?: AbortSignal;
   /** Where the detail of a failed turn goes; the page only ever sees a typed code. */
   onError?: (err: unknown) => void;
+  /** Client-chosen id; a repeat of an answered one replays the stored reply. */
+  turnId?: string;
+  /** After each round that changed the engine, so the route can save before the next model call. */
+  onMutated?: () => Promise<void>;
+}
+
+/** The stored assistant reply for a turn id answered earlier, if any. */
+export function findReplay(turns: AgentSession["turns"], turnId: string | undefined): string | undefined {
+  if (turnId === undefined) return undefined;
+  const at = turns.findIndex((t) => t.role === "user" && t.turnId === turnId);
+  const reply = at === -1 ? undefined : turns[at + 1];
+  return reply?.role === "assistant" ? reply.content : undefined;
 }
 
 function sentenceAround(text: string, raw: string): string {
@@ -90,20 +103,48 @@ function toFailures(text: string, unmatched: readonly Figure[]): GroundingFailur
   return unmatched.map((f) => ({ figure: f.raw, context: sentenceAround(text, f.raw) }));
 }
 
-/** Second miss: drop the sentences carrying unmatched figures; the cards still show. */
-function dropSentences(text: string, unmatched: readonly Figure[]): string {
+const SENTENCE_END = /(?<=[.!?。！？])\s*/;
+// A comma inside a number ("¥85,000") has no space after it, so it never splits.
+const CLAUSE_END = /(?<=[,;]\s+)|(?<=[，、；])/;
+const TRAILING_PUNCTUATION = /[\s,;，、；]+$/;
+const LEADING_CONJUNCTION = /^(?:and|but|while|so|or|though|whereas)\s+/i;
+
+/** One sentence without the clauses that carry an unmatched figure; "" when nothing is left. */
+function dropClausesIn(sentence: string, bad: (s: string) => boolean): string {
+  if (!bad(sentence)) return sentence;
+  const clauses = sentence.split(CLAUSE_END);
+  const kept = clauses.filter((c) => !bad(c));
+  if (kept.length === 0) return "";
+  const end = /[.!?。！？]$/.exec(sentence.trim())?.[0] ?? "";
+  let joined = kept.join("").replace(TRAILING_PUNCTUATION, "");
+  if (kept[0] !== clauses[0]) {
+    joined = joined.replace(LEADING_CONJUNCTION, "");
+    joined = joined.charAt(0).toUpperCase() + joined.slice(1);
+  }
+  return joined + end;
+}
+
+/**
+ * Second miss: drop only the clauses carrying unmatched figures or claims; the
+ * cards still show. A sentence loses its failing clauses, not the whole sentence.
+ */
+function dropClauses(text: string, unmatched: readonly Figure[]): string {
   // Figures are found in the NFKC form of the reply, so compare in that form:
   // full-width "￥８５，０００" in the text is "¥85,000" in f.raw.
-  const bad = (s: string) => unmatched.some((f) => s.normalize("NFKC").includes(f.raw));
+  const bad = (s: string) => {
+    const normalized = s.normalize("NFKC").toLowerCase();
+    return unmatched.some((f) => normalized.includes(f.raw.toLowerCase()));
+  };
   // Line by line so Markdown structure survives: a table row or list item with
-  // an unmatched figure goes whole; prose lines lose only those sentences.
+  // an unmatched figure goes whole; prose lines lose only those clauses.
   return text
     .split("\n")
     .map((line) => {
       if (/^\s*(?:\||[-*•]\s|\d+[.)]\s)/.test(line)) return bad(line) ? null : line;
       const kept = line
-        .split(/(?<=[.!?。！？])\s*/)
-        .filter((s) => !bad(s))
+        .split(SENTENCE_END)
+        .map((s) => dropClausesIn(s, bad))
+        .filter((s) => s !== "")
         .join(" ");
       return line.trim() !== "" && kept.trim() === "" ? null : kept;
     })
@@ -113,10 +154,13 @@ function dropSentences(text: string, unmatched: readonly Figure[]): string {
     .trim();
 }
 
+/** Last resort when even the fallback has nothing left to say; the cards carry the answer. */
+const EMPTY_REPLY = "The cards show the details.";
+
 function correctionMessage(unmatched: readonly Figure[]): string {
   return (
-    `Your reply contains figures that are not in this turn's tool results: ${unmatched.map((f) => f.raw).join(", ")}. ` +
-    "Rewrite the reply using only figures copied exactly from the tool results, or leave those figures out. " +
+    `Your reply contains figures or claims that are not in this turn's tool results: ${unmatched.map((f) => f.raw).join(", ")}. ` +
+    "Rewrite the reply using only figures, area names and comparisons copied exactly from the tool results, or leave them out. " +
     // Earlier tool calls are still in the history, so without this the model answers with another call written as text.
     "No tools are available for this rewrite: answer in plain text for the person only, with no tool calls or function syntax."
   );
@@ -129,14 +173,9 @@ export function sanitizeReply(text: string): { text: string; flagged: boolean } 
   return { text: text.slice(0, at).trim(), flagged: true };
 }
 
-const messageOf = (t: { role: string; content: string }): ChatMessage =>
-  t.role === "assistant"
-    ? { role: "assistant", content: t.content }
-    : { role: "user", content: t.content };
-
 /** Stored assistant turns that still carry markup (sessions polluted earlier) are left out of context. */
-const isMessages = (turns: readonly { role: string; content: string }[]): ChatMessage[] =>
-  turns.filter((t) => !(t.role === "assistant" && hasToolMarkup(t.content))).map(messageOf);
+const cleanTurns = (turns: AgentSession["turns"]): AgentSession["turns"] =>
+  turns.filter((t) => !(t.role === "assistant" && hasToolMarkup(t.content)));
 
 function areaName(ctx: ToolContext, view: AgentStateView, id: string): string | null {
   const item = view.recommendation?.shortlist.find((s) => s.localityId === id);
@@ -211,6 +250,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
   const record: TurnRecord = {
     traceId: input.traceId,
     ms: 0,
+    replayed: false,
     outcome: "ok",
     modelCalls: [],
     toolCalls: [],
@@ -232,6 +272,13 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     },
   };
   try {
+    const replay = findReplay(session.turns, input.turnId);
+    if (replay !== undefined) {
+      record.replayed = true;
+      if (replay !== "") emit({ type: "text", delta: replay });
+      emit({ type: "state", state: buildView(session.engine) });
+      return record;
+    }
     const userTurns = session.turns.filter((t) => t.role === "user").length;
     if (userTurns >= MAX_TURNS_PER_SESSION) {
       record.outcome = "TURN_LIMIT";
@@ -245,18 +292,14 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
 
     const before = buildView(session.engine);
     const snapshot = session.engine.snapshot();
-    const messages: ChatMessage[] = [
-      {
-        role: "system",
-        content: buildSystemPrompt({
-          view: before,
-          questionsAsked: snapshot.questionsAsked,
-          columnComments: input.columnComments,
-        }),
-      },
-      ...isMessages(session.turns.slice(-CONTEXT_TURNS * 2)),
-      { role: "user", content: input.message },
-    ];
+    const messages: ChatMessage[] = buildContextMessages({
+      view: before,
+      questionsAsked: snapshot.questionsAsked,
+      turns: cleanTurns(session.turns),
+      message: input.message,
+      columnComments: input.columnComments,
+      queryAreasEnabled: ctx.queryAreasEnabled,
+    });
 
     const toolResults: unknown[] = [];
     let toolCallsUsed = 0;
@@ -302,6 +345,22 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
       return result;
     };
 
+    // Calls run in the order the model wrote them, except that a run of
+    // read-only calls goes concurrently: a mutating call is a barrier, so a
+    // later read still sees its change. Results keep the call order.
+    const runRound = async (calls: readonly ModelToolCall[]): Promise<ToolResult[]> => {
+      const results: ToolResult[] = [];
+      for (let i = 0; i < calls.length; ) {
+        let end = i + 1;
+        if (!MUTATING_TOOLS.has(calls[i]!.name)) {
+          while (end < calls.length && !MUTATING_TOOLS.has(calls[end]!.name)) end++;
+        }
+        results.push(...(await Promise.all(calls.slice(i, end).map((call) => runOne(call)))));
+        i = end;
+      }
+      return results;
+    };
+
     // Tool phase: up to MAX - 1 model calls, keeping one for the grounding retry.
     // Tools are always offered. If the last tool-phase call still asks for tools,
     // they are not run and the turn ends on the fallback reply.
@@ -332,8 +391,9 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
         const toolMessages: ChatMessage[] = [];
         let stale = false;
         let mutated = false;
-        for (const call of response.toolCalls) {
-          const result = await runOne(call);
+        const results = await runRound(response.toolCalls);
+        for (const [i, call] of response.toolCalls.entries()) {
+          const result = results[i]!;
           if (result.ok && MUTATING_TOOLS.has(call.name)) {
             stale = true;
             mutated = true;
@@ -364,6 +424,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
         if (mutated) {
           emit({ type: "state", state: buildView(session.engine) });
           stateSent = true;
+          await input.onMutated?.();
         }
         messages.push(assistant, ...toolMessages);
       }
@@ -391,12 +452,21 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
       record.markupLeaked ||= clean.flagged;
       text = clean.flagged || clean.text === "" ? useFallback() : clean.text;
     }
+    const knownAreas = knownAreaNames(ctx.features.areas);
+    const shortlist = after.recommendation?.shortlist.map((s) => s.localityId) ?? [];
+    const systemPrompt = messages[0]?.role === "system" ? messages[0].content : undefined;
+    const ground = (reply: string): GroundingResult =>
+      checkGrounding({
+        ...(systemPrompt === undefined ? {} : { systemPrompt }),
+        reply,
+        toolResults: [...toolResults, ...extraFigures],
+        profile: profile(),
+        knownAreas,
+        shortlist,
+        userMessage: input.message,
+      });
     let checkedText = text;
-    let check = checkGrounding({
-      reply: text,
-      toolResults: [...toolResults, ...extraFigures],
-      profile: profile(),
-    });
+    let check = ground(text);
     record.firstGrounding = groundingRecord(check);
     record.markupLeaked ||= check.markup;
     if (!check.pass && extraFigures.length === 0) {
@@ -420,16 +490,30 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
         }
         text = retryText ?? useFallback();
         checkedText = text;
-        check = checkGrounding({
-          reply: text,
-          toolResults: [...toolResults, ...extraFigures],
-          profile: profile(),
-        });
+        check = ground(text);
+      }
+    }
+    if (!check.pass) {
+      text = dropClauses(text, check.unmatched);
+      // A leak split across clauses can survive the cut; nothing of it may be sent.
+      if (systemPrompt !== undefined && systemPromptLeak(text, systemPrompt) !== null) text = "";
+      if (text === "") {
+        // Never store or send an empty reply: the state-built fallback, checked again.
+        if (extraFigures.length === 0) {
+          text = useFallback();
+          checkedText = text;
+          check = ground(text);
+          if (!check.pass) text = dropClauses(text, check.unmatched);
+        }
+        if (text === "") {
+          text = EMPTY_REPLY;
+          checkedText = text;
+          check = { pass: true, markup: false };
+        }
       }
     }
     record.finalGrounding = groundingRecord(check);
     record.markupLeaked ||= check.markup;
-    if (!check.pass) text = dropSentences(text, check.unmatched);
 
     // The state went out right after the last change; a turn that changed nothing still ends with one.
     if (!stateSent) emit({ type: "state", state: after });
@@ -442,7 +526,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     });
 
     session.turns.push(
-      { role: "user", content: input.message },
+      { role: "user", content: input.message, ...(input.turnId !== undefined ? { turnId: input.turnId } : {}) },
       { role: "assistant", content: text },
     );
   } catch (err) {

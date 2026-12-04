@@ -1,4 +1,4 @@
-import { EvidenceSchema, ProfileSchema } from "@tokyo/shared";
+import { EvidenceSchema, ProfileSchema, StrengthSchema } from "@tokyo/shared";
 import type {
   AgentStateView,
   Engine,
@@ -35,6 +35,11 @@ const CompareBodySchema = z.object({ a: z.string().min(1), b: z.string().min(1) 
 const CreateSessionBodySchema = z.object({ fromId: z.string().min(1).max(100).optional() });
 const SessionParamsSchema = z.object({ id: z.string().min(1) });
 const EvidenceParamsSchema = z.object({ id: z.string().min(1) });
+const EditEvidenceParamsSchema = z.object({ id: z.string().min(1), evidenceId: z.string().min(1) });
+const EditEvidenceBodySchema = z.object({ strength: StrengthSchema });
+const ResolveConflictBodySchema = z
+  .object({ keepId: z.string().min(1), dropId: z.string().min(1) })
+  .refine((b) => b.keepId !== b.dropId, { message: "keepId and dropId must differ" });
 const EvidenceQuerySchema = z.object({ sessionId: z.string().min(1) });
 
 async function requireSession(sessions: SessionStore, id: string): Promise<AgentSession> {
@@ -43,6 +48,12 @@ async function requireSession(sessions: SessionStore, id: string): Promise<Agent
     throw new ApiError(404, "SESSION_NOT_FOUND", `Unknown session "${id}"`);
   }
   return session;
+}
+
+function findEvidence(session: AgentSession, evidenceId: string): LoggedEvidence {
+  const item = session.engine.snapshot().evidence.find((e) => e.id === evidenceId);
+  if (item === undefined) throw new ApiError(404, "EVIDENCE_NOT_FOUND", `Unknown evidence "${evidenceId}" in this session`);
+  return item as LoggedEvidence;
 }
 
 const BUSY_MESSAGE = "Another request is using this session; try again in a moment.";
@@ -195,6 +206,35 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
         throw new ApiError(404, "EVIDENCE_NOT_FOUND", `Unknown evidence "${id}" in this session`);
       }
       session.engine.removeEvidence(id);
+      await sessions.save(session);
+      return { view: buildView(session.engine) };
+    }, request.log);
+    reply.status(200).send(payload);
+  });
+
+  // UX11: the same id is an edit, so the item keeps its place in the log and its source.
+  app.put("/v1/agent/session/:id/evidence/:evidenceId", async (request, reply) => {
+    const { id, evidenceId } = parseOrThrow(EditEvidenceParamsSchema, request.params);
+    const { strength } = parseOrThrow(EditEvidenceBodySchema, request.body);
+    const payload = await withLease(id, async ({ sessions }) => {
+      const session = await requireSession(sessions, id);
+      const item = findEvidence(session, evidenceId);
+      const result = session.engine.observe({ ...item, strength });
+      await sessions.save(session);
+      return { result, view: buildView(session.engine) };
+    }, request.log);
+    reply.status(200).send(payload);
+  });
+
+  // R14: the person says which of two conflicting statements holds; the other is removed.
+  app.post("/v1/agent/session/:id/resolve-conflict", async (request, reply) => {
+    const { id } = parseOrThrow(SessionParamsSchema, request.params);
+    const { keepId, dropId } = parseOrThrow(ResolveConflictBodySchema, request.body);
+    const payload = await withLease(id, async ({ sessions }) => {
+      const session = await requireSession(sessions, id);
+      findEvidence(session, keepId);
+      findEvidence(session, dropId);
+      session.engine.removeEvidence(dropId);
       await sessions.save(session);
       return { view: buildView(session.engine) };
     }, request.log);

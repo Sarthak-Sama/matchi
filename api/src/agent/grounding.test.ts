@@ -102,3 +102,42 @@ describe("checkGrounding", () => {
     expect(run("The cheapest option is ¥82,000.").pass).toBe(true);
   });
 });
+
+describe("claims", () => {
+  const areaResults = [
+    {
+      shortlist: [
+        { area_id: "a", names: { untrusted_text: { name_en: "Nakano", name_ja: "中野" } }, rent_yen: 82000, commute_minutes: 24 },
+        { area_id: "b", names: { untrusted_text: { name_en: "Koenji", name_ja: "高円寺" } }, rent_yen: 95000, commute_minutes: 31 },
+      ],
+    },
+  ];
+  const knownAreas = [
+    { name: "Nakano", areaId: "a" },
+    { name: "Koenji", areaId: "b" },
+    { name: "Ogikubo", areaId: "c" },
+  ];
+  const run = (reply: string) => checkGrounding({ reply, toolResults: areaResults, knownAreas });
+
+  it("fails a superlative that does not hold for the area named", () => {
+    expect(run("Nakano is the cheapest.").pass).toBe(true);
+    expect(run("Koenji is the cheapest.")).toMatchObject({ pass: false, unmatched: [{ raw: "cheapest", kind: "superlative" }] });
+  });
+
+  it("fails an area name that is in no result, the shortlist or the person's words", () => {
+    expect(run("Ogikubo is also nice.")).toMatchObject({ pass: false, unmatched: [{ raw: "Ogikubo", kind: "area_name" }] });
+    expect(checkGrounding({ reply: "Ogikubo is also nice.", toolResults: areaResults, knownAreas, shortlist: ["c"] }).pass).toBe(true);
+    expect(checkGrounding({ reply: "Ogikubo is also nice.", toolResults: areaResults, knownAreas, userMessage: "what about Ogikubo?" }).pass).toBe(true);
+  });
+
+  it("checks spelled-out numbers like digits", () => {
+    expect(extractFigures("about five minutes and twenty thousand yen")).toMatchObject([
+      { value: 5, unit: "minutes" },
+      { value: 20000, unit: "yen" },
+    ]);
+    expect(extractFigures("徒歩五分")).toMatchObject([{ value: 5, unit: "minutes" }]);
+    expect(check("It is five minutes away.").pass).toBe(false);
+    expect(check("It is twenty-four minutes away.").pass).toBe(true);
+  });
+});
+

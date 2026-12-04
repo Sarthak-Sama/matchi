@@ -168,28 +168,28 @@ describe("agent tools", () => {
     );
     expect(r.ok).toBe(true);
     expect(computeAnchorTimes.mock.invocationCallOrder[0]!).toBeLessThan(engine.setProfile.mock.invocationCallOrder[0]!);
-    expect(context.session.anchorTimes).toEqual({ anchor_1: [10, 20] });
+    expect(context.session.anchorTimes).toEqual({ anchor_office: [10, 20] });
     await tools.run("set_profile", { commuteCap: { value: 40, firm: false } }, context);
     expect(engine.profile).toMatchObject({ layout: "1LDK", budget: { value: 100_000 }, commuteCap: { value: 40 } });
     expect(await tools.run("set_profile", { layout: "9LDK" }, context)).toMatchObject({ ok: false, error: { code: "unknown_layout" } });
   });
 
   it("set_profile keeps a refused anchor out of the engine's profile and reports the reason", async () => {
-    const refused = { anchorId: "anchor_2", reason: "unknown_station" as const, message: "no such station" };
-    const computeAnchorTimes = vi.fn(async () => ({ times: { anchor_1: [10, 20] }, refused: [refused] }));
+    const refused = { anchorId: "anchor_nowhere", reason: "unknown_station" as const, message: "no such station" };
+    const computeAnchorTimes = vi.fn(async () => ({ times: { anchor_office: [10, 20] }, refused: [refused] }));
     const { context, engine } = ctx({ computeAnchorTimes });
     const r = await tools.run(
       "set_profile",
       { anchors: [{ label: "office", stationId: "S1", tripsPerWeek: 5 }, { label: "nowhere", stationId: "??", tripsPerWeek: 1 }] },
       context,
     );
-    expect(engine.snapshot().profile.anchors.map((a) => a.id)).toEqual(["anchor_1"]);
-    expect(r).toMatchObject({ ok: true, result: { refused_anchors: [refused], profile: { anchors: [{ id: "anchor_1" }] } } });
+    expect(engine.snapshot().profile.anchors.map((a) => a.id)).toEqual(["anchor_office"]);
+    expect(r).toMatchObject({ ok: true, result: { refused_anchors: [refused], profile: { anchors: [{ id: "anchor_office" }] } } });
   });
 
   it("set_profile drops the main commute cap when the first anchor is refused", async () => {
-    const refused = { anchorId: "anchor_1", reason: "outside_coverage" as const, message: "too far" };
-    const computeAnchorTimes = vi.fn(async () => ({ times: { anchor_2: [10, 20] }, refused: [refused] }));
+    const refused = { anchorId: "anchor_yokohama_office", reason: "outside_coverage" as const, message: "too far" };
+    const computeAnchorTimes = vi.fn(async () => ({ times: { anchor_partner: [10, 20] }, refused: [refused] }));
     const { context, engine } = ctx({ computeAnchorTimes });
     await tools.run(
       "set_profile",
@@ -200,7 +200,7 @@ describe("agent tools", () => {
       context,
     );
     const stored = engine.snapshot().profile;
-    expect(stored.anchors.map((a) => a.id)).toEqual(["anchor_2"]);
+    expect(stored.anchors.map((a) => a.id)).toEqual(["anchor_partner"]);
     expect(stored.commuteCap).toBeUndefined();
   });
 
@@ -216,6 +216,59 @@ describe("agent tools", () => {
     expect(r).toMatchObject({ ok: true, result: { items: [{ id: "ev1", how_expected_percent: 63, surprising: false }] } });
     expect(await tools.run("remove_evidence", { id: "zzz" }, context)).toMatchObject({ ok: false, error: { code: "unknown_evidence_id" } });
     expect(await tools.run("remove_evidence", { id: "ev1" }, context)).toMatchObject({ ok: true });
+  });
+
+  it("keeps an anchor id across a reorder, and add_anchors appends without touching the others", async () => {
+    const { context, engine } = ctx();
+    const office = { label: "Office", stationId: "S1", tripsPerWeek: 5 };
+    const gym = { label: "Gym", stationId: "S2", tripsPerWeek: 2 };
+    await tools.run("set_profile", { anchors: [office, gym] }, context);
+    expect(engine.snapshot().profile.anchors.map((a) => a.id)).toEqual(["anchor_office", "anchor_gym"]);
+    await tools.run("set_profile", { anchors: [gym, office] }, context);
+    expect(engine.snapshot().profile.anchors.map((a) => a.id)).toEqual(["anchor_gym", "anchor_office"]);
+    await tools.run("set_profile", { add_anchors: [{ ...office, stationId: "S3" }], remove_anchor_ids: ["anchor_gym"] }, context);
+    expect(engine.snapshot().profile.anchors.map((a) => a.id)).toEqual(["anchor_office", "anchor_office_2"]);
+  });
+
+  it("set_profile resolves a place by name and rejects a budget above the cap", async () => {
+    const pool: AgentPool = { query: vi.fn().mockResolvedValue({ rows: [{ id: "S9", nameEn: "Shinjuku", nameJa: "新宿", lat: 35.69, lon: 139.7 }] }) };
+    const { context, engine } = ctx({ pool });
+    const r = await tools.run("set_profile", { anchors: [{ label: "work", place: "新宿", tripsPerWeek: 5 }] }, context);
+    expect(r).toMatchObject({ ok: true, result: { resolved: [{ from: "新宿", station_id: "S9" }] } });
+    expect(engine.snapshot().profile.anchors[0]).toMatchObject({ stationId: "S9" });
+    const high = await tools.run("set_profile", { budget: { value: 2_000_001, firm: true } }, context);
+    expect(high).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  });
+
+  it("observe merges a repeat into the earlier item and raises its strength", async () => {
+    const { context, engine } = ctx();
+    const item = { type: "direction", feature: "green_space", sign: 1, quote: "parks" };
+    await tools.run("observe", { items: [{ ...item, strength: "weak" }] }, context);
+    const r = await tools.run("observe", { items: [item] }, context);
+    expect(r).toMatchObject({ ok: true, result: { accepted: 1, rejected: 0, merged: 1, items: [{ merged_with: "ev1" }] } });
+    expect(engine.observe).toHaveBeenLastCalledWith(expect.objectContaining({ id: "ev1", strength: "normal" }));
+  });
+
+  it("observe replaces a pick_from_set set with the cards last shown and stamps answersQuestion", async () => {
+    const { context, engine } = ctx();
+    const card = (id: string) => ({ ...REC.shortlist[0]!, localityId: id });
+    engine.recommend.mockReturnValue({
+      ...REC,
+      shortlist: [card("L1"), card("L2"), card("L3")],
+      nextQuestion: { kind: "pick_from_shortlist", set: ["L1", "L2", "L3"] },
+    });
+    const r = await tools.run("observe", { items: [{ type: "pick_from_set", chosen: "L2", set: ["L2", "L9"] }] }, context);
+    expect(r).toMatchObject({ ok: true, result: { items: [{ ok: true, set_replaced_with: ["L1", "L2", "L3"] }] } });
+    expect(engine.observe).toHaveBeenCalledWith(expect.objectContaining({ set: ["L1", "L2", "L3"], answersQuestion: true, source: "text" }));
+  });
+
+  it("looks up an area by alias before the station fallback", async () => {
+    const pool: AgentPool = { query: vi.fn() };
+    const aliases = [{ aliasKey: "shimokita", alias: "Shimokita", localityId: "L2" }];
+    const { context } = ctx({ pool, features: { areas: AREAS, areaIndex: new Map(AREAS.map((a, i) => [a.locality_id, i])), aliases } });
+    const r = await tools.run("lookup", { kind: "area", query: "Shimo-kita" }, context);
+    expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: "L2", matched_via: { alias: "Shimokita" } }] } });
+    expect(pool.query).not.toHaveBeenCalled();
   });
 
   it("recommend rounds rent, minutes and probabilities and labels every figure", async () => {
@@ -240,7 +293,7 @@ describe("agent tools", () => {
   it("why_not and compare refuse unknown areas", async () => {
     const { context } = ctx();
     expect(await tools.run("why_not", { area_id: "L9" }, context)).toMatchObject({ ok: false, error: { code: "unknown_area" } });
-    expect(await tools.run("why_not", { area_id: "L2" }, context)).toMatchObject({ ok: true, result: { kind: "dominated", gap_yen: 4_300 } });
+    expect(await tools.run("why_not", { area_id: "L2" }, context)).toMatchObject({ ok: true, result: { kind: "dominated", gap_yen: 4_300, p_win_percent: 10 } });
     expect(await tools.run("compare", { a: "L1", b: "L1" }, context)).toMatchObject({ ok: false, error: { code: "same_area" } });
     expect(await tools.run("compare", { a: "L1", b: "L2" }, context)).toMatchObject({ ok: true, result: { a_beats_b_percent: 60 } });
   });

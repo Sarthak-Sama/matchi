@@ -153,7 +153,8 @@ describe("POST /v1/agent/turn", () => {
     const { app, session } = testApp(TURN_STEPS, save);
     const res = await app.inject({ method: "POST", url: "/v1/agent/turn", payload: { sessionId: "s1", message: "parks" } });
     await app.close();
-    expect(save).toHaveBeenCalledTimes(1);
+    // Once after the mutating round, once at the end.
+    expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenCalledWith(session);
     expect(turnsAtSave).toBe(2);
     expect(evidenceAtSave).toBe(1);
@@ -181,10 +182,10 @@ describe("POST /v1/agent/turn", () => {
     await app.close();
     expect(res.statusCode).toBe(200);
     const events = parseSse(res.body);
-    expect(events.slice(-2)).toEqual([
-      expect.objectContaining({ type: "error", code: "SESSION_SAVE_FAILED" }),
-      { type: "done" },
-    ]);
+    // The mid-turn save failed: one error, and no second save attempt at the end.
+    expect(events.filter((e) => e.type === "error")).toEqual([expect.objectContaining({ code: "SESSION_SAVE_FAILED" })]);
+    expect(events.at(-1)).toEqual({ type: "done" });
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it("streams a grounding failure, the one retry and the outcome", async () => {

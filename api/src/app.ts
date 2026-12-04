@@ -20,8 +20,9 @@ function getApp(): Promise<FastifyInstance> {
     });
     let app: FastifyInstance | undefined;
     try {
+      const graphStarted = Date.now();
       const graphs = await reloadGraph(pool);
-      app = buildApp({ config, pool, graphs });
+      app = buildApp({ config, pool, graphs, graphMs: Date.now() - graphStarted });
       await app.ready();
       return app;
     } catch (error) {

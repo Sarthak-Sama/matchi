@@ -6,7 +6,8 @@ import { createScriptedModel, readChatStream } from "./model-client.js";
 import type { ScriptedStep } from "./model-client.js";
 import type { AgentSession } from "./session.js";
 import { createAgentTools } from "./tools.js";
-import type { ToolContext } from "./tools.js";
+import type { AgentTools, ToolContext } from "./tools.js";
+import type { RunTurnInput } from "./loop.js";
 
 const AREAS = [{ locality_id: "L1" }, { locality_id: "L2" }] as AreaFeatures[];
 
@@ -54,7 +55,7 @@ function stubEngine() {
   return Object.defineProperty(e, "profile", { get: () => state.profile }) as typeof e & { readonly profile: Profile };
 }
 
-function setup(steps: ScriptedStep[], turns: AgentSession["turns"] = []) {
+function setup(steps: ScriptedStep[], turns: AgentSession["turns"] = [], tools: AgentTools = createAgentTools(() => ["1LDK"])) {
   const engine = stubEngine();
   const session: AgentSession = { id: "s1", seed: 1, engine, anchorTimes: {}, turns };
   const toolContext: ToolContext = {
@@ -69,15 +70,16 @@ function setup(steps: ScriptedStep[], turns: AgentSession["turns"] = []) {
   };
   const model = createScriptedModel(steps);
   const events: AgentStreamEvent[] = [];
-  const run = (message: string) =>
+  const run = (message: string, extra: Partial<RunTurnInput> = {}) =>
     runTurn({
       traceId: "trace-1",
       message,
       model,
-      tools: createAgentTools(() => ["1LDK"]),
+      tools,
       toolContext,
       columnComments: { rent_per_sqm_yen: "Modelled rent per square metre, yen" },
       emit: (e) => events.push(e),
+      ...extra,
     });
   return { engine, session, model, events, run };
 }
@@ -90,6 +92,7 @@ const OBSERVE_CALL = {
   name: "observe",
   input: { items: [{ type: "direction", feature: "green_space", sign: 1, quote: "I like parks" }] },
 };
+const FALLBACK = "Ebisu is the strongest match so far, with a 46% chance of being best. The cards show the details.";
 const GROUNDED = "Ebisu leads: modelled rent ¥82,000, about 23 minutes to the office, a 46% chance of being best.";
 
 describe("runTurn", () => {
@@ -120,10 +123,11 @@ describe("runTurn", () => {
       { role: "user", content: "I work in Shibuya, budget 100k, I like parks" },
       { role: "assistant", content: GROUNDED },
     ]);
-    // System prompt carries the state summary and column comments.
-    const system = t.model.requests[0]!.messages[0]!;
-    expect(system.role === "system" && system.content).toMatch(/untrusted_text/);
-    expect(system.role === "system" && system.content).toMatch(/rent_per_sqm_yen: Modelled rent/);
+    // Static rules first, the state as a data message, the person's message last; no column reference while query_areas is off.
+    const sent = t.model.requests[0]!.messages;
+    expect(sent[0]).toMatchObject({ role: "system", content: expect.stringMatching(/untrusted_text/) });
+    expect(sent.some((m) => m.role === "system" && /rent_per_sqm_yen/.test(m.content ?? ""))).toBe(false);
+    expect(sent.at(-1)).toEqual({ role: "user", content: "I work in Shibuya, budget 100k, I like parks" });
   });
 
   it("does not add a recommend when the model already called it after the change", async () => {
@@ -152,15 +156,89 @@ describe("runTurn", () => {
     expect(lastMsg.role === "user" && lastMsg.content).toMatch(/No tools are available/);
   });
 
-  it("drops sentences that still fail after the retry", async () => {
+  it("drops only the failing clause or sentence after the retry", async () => {
     const t = setup([
       { toolCalls: [{ name: "recommend", input: {} }] },
       { text: "Rent is ¥95,000." },
-      { text: "Ebisu has a 46% chance of being best. Rent is ¥91,000." },
+      { text: "Ebisu has a 46% chance of being best, and rent is ¥91,000. Rent elsewhere is ¥70,000." },
     ]);
     await t.run("hi");
     expect(t.events.find((e) => e.type === "text")).toEqual({ type: "text", delta: "Ebisu has a 46% chance of being best." });
-    expect(t.events.filter((e) => e.type === "grounding").at(-1)).toMatchObject({ pass: false, failures: [{ figure: "¥91,000" }] });
+    expect(t.events.filter((e) => e.type === "grounding").at(-1)).toMatchObject({ pass: false, failures: [{ figure: "¥91,000" }, { figure: "¥70,000" }] });
+  });
+
+  it("never stores an empty reply: when every clause is dropped the fallback is checked and used", async () => {
+    const t = setup([
+      { toolCalls: [{ name: "recommend", input: {} }] },
+      { text: "Rent is ¥95,000." },
+      { text: "Rent is ¥91,000." },
+    ]);
+    await t.run("hi");
+    expect(t.events.find((e) => e.type === "text")).toEqual({ type: "text", delta: FALLBACK });
+    expect(t.events.filter((e) => e.type === "grounding").at(-1)).toEqual({ type: "grounding", pass: true, failures: [] });
+    expect(t.session.turns.at(-1)).toEqual({ role: "assistant", content: FALLBACK });
+  });
+
+  it("runs read-only tools concurrently, mutating ones in order, and keeps result order", async () => {
+    const log: string[] = [];
+    const slow = (name: string) => async (): Promise<{ ok: true; result: unknown }> => {
+      log.push(`start:${name}`);
+      await new Promise((r) => setTimeout(r, 15));
+      log.push(`end:${name}`);
+      return { ok: true, result: {} };
+    };
+    const fake: AgentTools = {
+      specs: [],
+      run: (name, raw) => slow(`${name}:${String((JSON.parse(raw as string) as { q?: string }).q ?? "")}`)(),
+    };
+    const t = setup(
+      [
+        {
+          toolCalls: [
+            { id: "a", name: "lookup", input: { q: "1" } },
+            { id: "b", name: "lookup", input: { q: "2" } },
+            { id: "c", name: "set_profile", input: { q: "3" } },
+            { id: "d", name: "lookup", input: { q: "4" } },
+          ],
+        },
+        { text: "Done." },
+      ],
+      [],
+      fake,
+    );
+    await t.run("go");
+    // Both lookups start before either ends.
+    expect(log.slice(0, 2)).toEqual(["start:lookup:1", "start:lookup:2"]);
+    expect(log.slice(4, 6)).toEqual(["start:set_profile:3", "end:set_profile:3"]);
+    expect(log.indexOf("start:lookup:4")).toBeGreaterThan(log.indexOf("end:set_profile:3"));
+    const toolIds = t.model.requests[1]!.messages.filter((m) => m.role === "tool").map((m) => m.role === "tool" && m.tool_call_id);
+    expect(toolIds).toEqual(["a", "b", "c", "d", expect.stringMatching(/^harness_recommend/)]);
+  });
+
+  it("calls onMutated after each round that changed the engine, not after read-only rounds", async () => {
+    const onMutated = vi.fn(async () => undefined);
+    const t = setup([
+      { toolCalls: [{ name: "relax", input: {} }] },
+      { toolCalls: [PROFILE_CALL] },
+      { toolCalls: [OBSERVE_CALL] },
+      { text: GROUNDED },
+    ]);
+    await t.run("go", { onMutated });
+    expect(onMutated).toHaveBeenCalledTimes(2);
+  });
+
+  it("replays the stored reply for a repeated turn id without calling the model", async () => {
+    const history: AgentSession["turns"] = [
+      { role: "user", content: "parks", turnId: "t-1" },
+      { role: "assistant", content: "Noted." },
+    ];
+    const t = setup([{ text: "should not be used" }], history);
+    const record = await t.run("parks", { turnId: "t-1" });
+    expect(record.replayed).toBe(true);
+    expect(t.model.requests).toHaveLength(0);
+    expect(t.events.map((e) => e.type)).toEqual(["text", "state", "done"]);
+    expect(t.events[0]).toEqual({ type: "text", delta: "Noted." });
+    expect(t.session.turns).toEqual(history);
   });
 
   it("caps tool calls per turn and keeps the last 8 turns of context", async () => {
@@ -170,12 +248,13 @@ describe("runTurn", () => {
     await t.run("go");
     const results = t.events.filter((e) => e.type === "tool_result");
     expect(results.filter((e) => e.type === "tool_result" && e.ok)).toHaveLength(MAX_TOOL_CALLS_PER_TURN);
-    expect(results.at(-1)).toMatchObject({ ok: false, result: { code: "budget_exceeded" } });
+    expect(results.filter((e) => e.type === "tool_result" && !e.ok)).toMatchObject([{ result: { code: "budget_exceeded" } }, { result: { code: "budget_exceeded" } }]);
     // Tools stay on offer; the budget error is what stops the extra calls.
     expect(t.model.requests[1]!.tools).toBeDefined();
     const first = t.model.requests[0]!.messages;
-    expect(first).toHaveLength(1 + 16 + 1);
-    expect(first[1]).toEqual({ role: "user", content: "m4" });
+    // system, digest of the 4 older turns, the last 16 turns, state, message.
+    expect(first).toHaveLength(1 + 1 + 16 + 1 + 1);
+    expect(first[2]).toEqual({ role: "user", content: "m4" });
   });
 
   it("turns a model failure into an error event followed by done", async () => {
@@ -189,7 +268,6 @@ describe("runTurn", () => {
   });
 
   const DSML = "Let me check. <｜DSML｜ function_calls><｜DSML｜ invoke name=\"lookup\"><｜DSML｜ parameter name=\"query\">代田</｜DSML｜ parameter></｜DSML｜ invoke></｜DSML｜ function_calls>";
-  const FALLBACK = "Ebisu is the strongest match so far, with a 46% chance of being best. The cards show the details.";
   const noMarkup = (events: AgentStreamEvent[]) =>
     events.filter((e) => e.type === "text").every((e) => e.type === "text" && !/[｜＜]|<|DSML/.test(e.delta));
 

@@ -236,6 +236,32 @@ describe("agent direct routes", () => {
     expect(noSession.statusCode).toBe(400);
   });
 
+  it("PUT evidence re-observes the same item with the new strength", async () => {
+    const { app, engines } = build();
+    const id = await newSession(app);
+    const added = await app.inject({ method: "POST", url: `/v1/agent/session/${id}/evidence`, payload: { items: [{ type: "like_area", area: "a" }] } });
+    const evId = (added.json() as { results: { id: string }[] }).results[0]!.id;
+    const res = await app.inject({ method: "PUT", url: `/v1/agent/session/${id}/evidence/${evId}`, payload: { strength: "strong" } });
+    expect(res.statusCode).toBe(200);
+    expect(engines[0]!.observe).toHaveBeenLastCalledWith(expect.objectContaining({ id: evId, type: "like_area", strength: "strong" }));
+    const missing = await app.inject({ method: "PUT", url: `/v1/agent/session/${id}/evidence/nope`, payload: { strength: "weak" } });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it("resolve-conflict keeps one item and removes the other", async () => {
+    const { app } = build();
+    const id = await newSession(app);
+    const added = await app.inject({
+      method: "POST",
+      url: `/v1/agent/session/${id}/evidence`,
+      payload: { items: [{ type: "like_area", area: "a" }, { type: "dislike_area", area: "a" }] },
+    });
+    const [keep, drop] = (added.json() as { results: { id: string }[] }).results.map((r) => r.id) as [string, string];
+    const res = await app.inject({ method: "POST", url: `/v1/agent/session/${id}/resolve-conflict`, payload: { keepId: keep, dropId: drop } });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { view: { evidence: { id: string }[] } }).view.evidence.map((e) => e.id)).toEqual([keep]);
+  });
+
   it("rejects malformed evidence with 400", async () => {
     const { app } = build();
     const id = await newSession(app);

@@ -251,8 +251,14 @@ export function featureSources(rows: readonly FeatureSourceRow[]): Record<string
   );
 }
 
+/** Id of the latest data release, or null before migration 0032 or when none is recorded. */
+export async function loadLatestRelease(pool: DbPool): Promise<string | null> {
+  const rows = await rowsOrEmpty<{ id: string }>(pool, RELEASE_SQL);
+  return rows[0]?.id ?? null;
+}
+
 export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
-  const [areaResult, paramResult, commentResult, commuteResult, curveResult, bandResult, sourceRows, aliasRows, releaseRows] =
+  const [areaResult, paramResult, commentResult, commuteResult, curveResult, bandResult, sourceRows, aliasRows, release] =
     await Promise.all([
       pool.query(AREA_FEATURES_SQL) as Promise<{ rows: AreaFeatures[] }>,
       pool.query(MODEL_PARAMS_SQL) as Promise<{ rows: { key: string; value: number }[] }>,
@@ -264,7 +270,7 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
       pool.query(RENT_BANDS_SQL) as Promise<{ rows: WardRentBand[] }>,
       rowsOrEmpty<FeatureSourceRow>(pool, FEATURE_SOURCES_SQL),
       rowsOrEmpty<{ alias_key: string; alias: string; locality_id: string }>(pool, ALIASES_SQL),
-      rowsOrEmpty<{ id: string }>(pool, RELEASE_SQL),
+      loadLatestRelease(pool),
     ]);
 
   const areas = areaResult.rows;
@@ -294,6 +300,6 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
     areaIndex,
     sources: featureSources(sourceRows),
     aliases: aliasRows.map((r) => ({ aliasKey: r.alias_key, alias: r.alias, localityId: r.locality_id })),
-    release: releaseRows[0]?.id ?? null,
+    release,
   };
 }

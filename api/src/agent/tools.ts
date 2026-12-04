@@ -2,15 +2,21 @@
 // typed error results instead of exceptions (docs/plans/agent-harness-plan.md, "Tools").
 import { AnchorSchema, FeatureKeySchema, LimitSchema, ModelEvidenceSchema, ProfileSchema } from "@tokyo/shared";
 import type {
+  Anchor,
   AreaFeatures,
   BeliefSummary,
   Breakdown,
   ComputeAnchorTimes,
   Comparison,
+  Engine,
+  Evidence,
+  LoggedEvidence,
+  NextQuestion,
   Profile,
   ProfileResult,
   Recommendation,
   RelaxOption,
+  Strength,
   WhyNot,
 } from "@tokyo/shared";
 import { z } from "zod";
@@ -24,7 +30,7 @@ import {
   textMatchSql,
 } from "../routes/lib/text-ranking.js";
 import type { FeatureStore } from "./feature-store.js";
-import { applyProfile } from "./profile.js";
+import { applyProfile, assignAnchorIds } from "./profile.js";
 import type { AgentSession } from "./session.js";
 import { guardAgentSql } from "./sql-guard.js";
 
@@ -37,7 +43,8 @@ export interface AgentPool extends DbPool {
 
 export interface ToolContext {
   session: AgentSession;
-  features: Pick<FeatureStore, "areas" | "areaIndex">;
+  /** sources (D16) and aliases (D18) are optional so a partial store still works. */
+  features: Pick<FeatureStore, "areas" | "areaIndex"> & Partial<Pick<FeatureStore, "sources" | "aliases">>;
   computeAnchorTimes: ComputeAnchorTimes;
   pool: AgentPool;
   /** AGENT_QUERY_AREAS === "1". */
@@ -192,12 +199,52 @@ function formatRelax(options: readonly RelaxOption[]): Record<string, unknown>[]
         : { minutes: roundMinutes(o.newValue), label: "new one-way commute cap" },
     areas_gained: { count: o.areasGained, unit: "areas", label: "areas that become feasible" },
     yen_gained: { yen: roundYen(o.yenGained), label: "expected gain in value per month" },
+    best_after_yen:
+      o.bestAfterYen === null
+        ? null
+        : { yen: roundYen(o.bestAfterYen), label: "expected value per month of the best area after this change" },
     binding: o.binding,
   }));
 }
 
+/** A logged item for the model: its type and fields, the person's words as untrusted_text. */
+function evidenceBrief(ctx: ToolContext, id: string): Record<string, unknown> {
+  const item = ctx.session.engine.snapshot().evidence.find((e) => e.id === id);
+  if (item === undefined) return { id };
+  const { type, strength, quote, ...rest } = item as LoggedEvidence & Record<string, unknown>;
+  const fields = omit(rest as Record<string, unknown>, ["id", "source", "answersQuestion"]);
+  return { id, type, strength, details: fields, ...(quote ? { quote: { untrusted_text: quote } } : {}) };
+}
+
+function formatQuestion(nq: NextQuestion | null, ctx: ToolContext): unknown {
+  if (nq === null) return null;
+  switch (nq.kind) {
+    case "pair":
+      return {
+        kind: "pair",
+        a: areaRef(ctx, nq.a),
+        b: areaRef(ctx, nq.b),
+        a_beats_b_percent: toPercent(nq.pABeatsB),
+        a_beats_b_label: "chance the first area beats the second",
+      };
+    case "pick_from_shortlist":
+      return { kind: "pick_from_shortlist", set: nq.set.map((id) => areaRef(ctx, id)) };
+    case "clarify_conflict":
+      return {
+        kind: "clarify_conflict",
+        label: "two of the person's statements pull against each other; ask which one holds",
+        item: evidenceBrief(ctx, nq.itemId),
+        conflicts_with: evidenceBrief(ctx, nq.conflictsWith),
+      };
+    default:
+      return nq;
+  }
+}
+
+const refOrNull = (ctx: ToolContext, id: string | null) => (id === null ? null : areaRef(ctx, id));
+
 export function formatRecommendation(rec: Recommendation, ctx: ToolContext): Record<string, unknown> {
-  const nq = rec.nextQuestion;
+  const sources = ctx.features.sources;
   return {
     shortlist: rec.shortlist.map((item) => ({
       area_id: item.localityId,
@@ -206,8 +253,20 @@ export function formatRecommendation(rec: Recommendation, ctx: ToolContext): Rec
       },
       rent_yen: roundRent(item.rentYen),
       rent_label: rentLabel(areaById(ctx, item.localityId)),
+      rent_range_yen: {
+        low: roundRent(item.rentRange[0]),
+        high: roundRent(item.rentRange[1]),
+        label: "low and high ends of the likely monthly rent",
+      },
       commute_minutes: finiteOrNull(item.commuteMinutes, roundMinutes),
       commute_label: "estimated one-way minutes to the main anchor",
+      commute_range_minutes: item.commuteRange
+        ? {
+            low: roundMinutes(item.commuteRange[0]),
+            high: roundMinutes(item.commuteRange[1]),
+            label: "low and high ends of the likely one-way minutes to the main anchor",
+          }
+        : null,
       commute_minutes_by_anchor: Object.entries(item.commuteMinutesByAnchor).map(([anchorId, minutes]) => ({
         anchor_id: anchorId,
         minutes: finiteOrNull(minutes, roundMinutes),
@@ -228,28 +287,29 @@ export function formatRecommendation(rec: Recommendation, ctx: ToolContext): Rec
         commute_band_minutes: roundMinutes(item.confidence.commuteBandMinutes),
         commute_band_label: "plus or minus on the commute estimate",
         late_return_not_covered: item.confidence.lateReturnNotCovered,
+        imputed: item.confidence.imputed,
+        imputed_label: "features with no data for this area, filled in with a typical value",
       },
-      ...(item.similarNearby ? { similar_nearby: item.similarNearby } : {}),
+      ...(item.similarNearby?.length
+        ? { similar_nearby: item.similarNearby.map((id) => areaRef(ctx, id)), similar_nearby_label: "alike and close, not on the shortlist" }
+        : {}),
     })),
     feasible_count: { count: rec.feasibleCount, unit: "areas", label: "areas within your firm limits" },
     value_at_risk_yen: roundYen(rec.riskYen),
     value_at_risk_label: "expected yen per month lost by stopping now",
     should_stop: rec.shouldStop,
     stop_reason: rec.stopReason,
-    next_question:
-      nq === null
-        ? null
-        : nq.kind === "pair"
-          ? {
-              kind: "pair",
-              a: areaRef(ctx, nq.a),
-              b: areaRef(ctx, nq.b),
-              a_beats_b_percent: toPercent(nq.pABeatsB),
-              a_beats_b_label: "chance the first area beats the second",
-            }
-          : nq.kind === "pick_from_shortlist"
-            ? { kind: "pick_from_shortlist", set: nq.set.map((id) => areaRef(ctx, id)) }
-            : nq,
+    next_question: formatQuestion(rec.nextQuestion, ctx),
+    pareto: {
+      cheapest: refOrNull(ctx, rec.pareto.cheapest),
+      closest: refOrNull(ctx, rec.pareto.closest),
+      balanced: refOrNull(ctx, rec.pareto.balanced),
+      label: "other readings of the answer: lowest rent, shortest travel, best all-round value",
+    },
+    information_share_percent: toPercent(rec.informationShare),
+    information_share_label: "how much the answers so far have narrowed down what the person wants",
+    prior_driven: rec.priorDriven,
+    ...(rec.priorDriven ? { prior_driven_label: "the shortlist rests mostly on typical preferences, not on this person's answers" } : {}),
     excluded: { ...rec.excluded, unit: "areas", label: "areas excluded, by first reason" },
     ...(rec.relax ? { relax: formatRelax(rec.relax) } : {}),
     ...(rec.alternative
@@ -260,6 +320,13 @@ export function formatRecommendation(rec: Recommendation, ctx: ToolContext): Rec
             weight_percent: toPercent(rec.alternative.weight),
             weight_label: "share of the belief under which this area wins",
           },
+        }
+      : {}),
+    ...(sources && Object.keys(sources).length > 0
+      ? {
+          data_sources: Object.fromEntries(
+            Object.entries(sources).map(([feature, s]) => [feature, { source: s.source, vintage: s.vintage, confidence: s.confidence }]),
+          ),
         }
       : {}),
   };
@@ -318,12 +385,24 @@ function formatWhyNot(w: WhyNot, ctx: ToolContext): Record<string, unknown> {
         ...base,
         term: w.term,
         factor: Math.round(w.factor * 10) / 10,
-        factor_label: "multiplier on that term needed to make it the top pick",
+        factor_label:
+          w.term === "rent"
+            ? "share of its rent that would remain if it were cheap enough to be the top pick"
+            : "multiplier on that term needed to make it the top pick",
         gap_yen: roundYen(w.gapYen),
         gap_label: "yen per month behind the top pick",
+        p_win_percent: toPercent(w.pWin),
+        p_win_label: "chance this area beats the top pick",
       };
     case "dominated":
-      return { kind: w.kind, ...base, gap_yen: roundYen(w.gapYen), gap_label: "yen per month behind the top pick" };
+      return {
+        kind: w.kind,
+        ...base,
+        gap_yen: roundYen(w.gapYen),
+        gap_label: "yen per month behind the top pick",
+        p_win_percent: toPercent(w.pWin),
+        p_win_label: "chance this area beats the top pick",
+      };
   }
 }
 
@@ -433,6 +512,47 @@ function searchAreas(areas: readonly AreaFeatures[], query: string): AreaFeature
   return scored.slice(0, LOOKUP_LIMIT).map((s) => s.area);
 }
 
+/**
+ * The key of public.locality_aliases.alias_key. Same rule as aliasKey() in scripts/src/import-locality-aliases.ts
+ * (copied: the API cannot import from scripts): romanizedKey for Latin text, else NFKC-lowercased letters and digits.
+ */
+const aliasKeyOf = (alias: string): string =>
+  romanizedKey(alias) || alias.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+function areasByAlias(ctx: ToolContext, query: string): { area: AreaFeatures; alias: string }[] {
+  const key = aliasKeyOf(query);
+  if (key === "") return [];
+  const found = new Map<string, { area: AreaFeatures; alias: string }>();
+  for (const row of ctx.features.aliases ?? []) {
+    const area = row.aliasKey === key && !found.has(row.localityId) ? areaById(ctx, row.localityId) : undefined;
+    if (area !== undefined) found.set(row.localityId, { area, alias: row.alias });
+  }
+  return [...found.values()].slice(0, LOOKUP_LIMIT);
+}
+
+interface ResolvedPlace {
+  from: string;
+  station_id?: string;
+  place_id?: string;
+  name: { untrusted_text: { name_en: string | null; name_ja: string | null } };
+}
+
+/** H7: the first station or place matching free text, as an anchor location. null: no match. Throws when the search fails. */
+async function resolvePlace(
+  ctx: ToolContext,
+  from: string,
+): Promise<{ location: Pick<Anchor, "stationId" | "point">; resolved: ResolvedPlace } | null> {
+  const like = escapeLikeWildcards(from);
+  let rows = ((await ctx.pool.query(LOOKUP_STATIONS_SQL, [like, 1])) as { rows: LookupRow[] }).rows;
+  if (rows.length === 0) rows = ((await ctx.pool.query(LOOKUP_PLACES_SQL, [like, 1])) as { rows: LookupRow[] }).rows;
+  const row = rows[0];
+  if (row === undefined) return null;
+  const name = { untrusted_text: { name_en: row.nameEn, name_ja: row.nameJa } };
+  return row.kind === "poi"
+    ? { location: { point: { lat: row.lat, lon: row.lon } }, resolved: { from, place_id: row.id, name } }
+    : { location: { stationId: row.id }, resolved: { from, station_id: row.id, name } };
+}
+
 /** Localities around the station best matching `query`: empty when no station matches, null when the search itself failed. */
 async function areasAroundStation(
   ctx: ToolContext,
@@ -455,16 +575,159 @@ async function areasAroundStation(
 
 const AreaIdSchema = z.string().min(1).max(100);
 
-const ProfileAnchorInputSchema = AnchorSchema.extend({ id: z.string().min(1).optional() });
+/** Monthly rent budgets above this are rejected as a likely slip (approved cap). */
+const BUDGET_CAP_YEN = 2_000_000;
+const MAX_ANCHORS = 5;
+
+// `place` is free text (English or Japanese) that set_profile resolves to a station or place (H7).
+const ProfileAnchorInputSchema = AnchorSchema.extend({
+  id: z.string().min(1).optional(),
+  place: z.string().min(1).max(100).optional(),
+});
+type AnchorInput = z.output<typeof ProfileAnchorInputSchema>;
 const SetProfileInputSchema = z
   .object({
-    anchors: z.array(ProfileAnchorInputSchema).max(5).optional(),
+    anchors: z.array(ProfileAnchorInputSchema).max(MAX_ANCHORS).optional(),
+    add_anchors: z.array(ProfileAnchorInputSchema).max(MAX_ANCHORS).optional(),
+    remove_anchor_ids: z.array(z.string().min(1)).max(MAX_ANCHORS).optional(),
     layout: z.string().min(1).optional(),
     budget: LimitSchema.optional(),
     commuteCap: LimitSchema.optional(),
     enoughMultipliers: z.partialRecord(FeatureKeySchema, z.number().positive()).optional(),
   })
   .strict();
+
+/** Replaces each anchor's `place` with the station id or point it resolves to. */
+async function withLocations(
+  ctx: ToolContext,
+  anchors: readonly AnchorInput[],
+): Promise<{ anchors: Omit<AnchorInput, "place">[]; resolved: ResolvedPlace[] } | ToolResult> {
+  try {
+    const looked = await Promise.all(anchors.map((a) => (a.place === undefined ? null : resolvePlace(ctx, a.place))));
+    const missing = anchors.findIndex((a, i) => a.place !== undefined && looked[i] === null);
+    if (missing >= 0) {
+      return fail("lookup_failed", `No station or place matches "${anchors[missing]!.place}"; try another spelling or the Japanese name.`);
+    }
+    return {
+      anchors: anchors.map((a, i) => ({ ...omit(a, ["place"]), ...looked[i]?.location })),
+      resolved: looked.flatMap((l) => (l === null ? [] : [l.resolved])),
+    };
+  } catch {
+    return fail("lookup_failed", "The place search could not be run; try again or use a station id from lookup.");
+  }
+}
+
+/** replace, remove, then add (H15); added anchors get ids that do not collide with the ones kept. */
+async function composeAnchors(
+  ctx: ToolContext,
+  input: { anchors?: AnchorInput[]; add_anchors?: AnchorInput[]; remove_anchor_ids?: string[] },
+  current: readonly Anchor[],
+): Promise<{ anchors: Anchor[]; resolved: ResolvedPlace[] } | ToolResult> {
+  const replaced = input.anchors ? await withLocations(ctx, input.anchors) : null;
+  if (replaced && "ok" in replaced) return replaced;
+  const added = input.add_anchors ? await withLocations(ctx, input.add_anchors) : null;
+  if (added && "ok" in added) return added;
+
+  let kept: Anchor[] = replaced ? assignAnchorIds(replaced.anchors) : [...current];
+  const unknown = (input.remove_anchor_ids ?? []).filter((id) => !kept.some((a) => a.id === id));
+  if (unknown.length > 0) {
+    return fail("invalid_input", `No anchor with id ${unknown.join(", ")}.`, { anchor_ids: kept.map((a) => a.id) });
+  }
+  kept = kept.filter((a) => !input.remove_anchor_ids?.includes(a.id));
+  const anchors = [...kept, ...(added ? assignAnchorIds(added.anchors, kept.map((a) => a.id)) : [])];
+  if (anchors.length > MAX_ANCHORS) return fail("invalid_input", `A profile holds at most ${String(MAX_ANCHORS)} anchors.`);
+  return { anchors, resolved: [...(replaced?.resolved ?? []), ...(added?.resolved ?? [])] };
+}
+
+// ---------- observe: merging repeats (H10) and the pending question (R12) ----------
+
+type ModelEvidence = z.output<typeof ModelEvidenceSchema>;
+const NEXT_STRENGTH: Record<Strength, Strength> = { weak: "normal", normal: "strong", strong: "strong" };
+
+/** Items equal on this key are one statement said twice. null: the type is never merged. */
+function mergeKey(e: Evidence): string | null {
+  switch (e.type) {
+    case "direction":
+      return `direction|${e.feature}|${String(e.sign)}`;
+    case "magnitude":
+      return `magnitude|${e.feature}|${e.tier}`;
+    case "no_preference":
+      return `no_preference|${e.feature}`;
+    case "compare_importance":
+      return `compare_importance|${e.more}|${e.less}`;
+    case "like_area":
+    case "dislike_area":
+      return `${e.type}|${e.area}`;
+    case "household":
+      return `household|${String(e.kids)}|${String(e.pets)}|${String(e.car)}`;
+    default:
+      return null;
+  }
+}
+
+const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
+  new Set(a).size === new Set(b).size && a.every((id) => b.includes(id));
+
+/** What the person was last asked, and the cards they last saw. Read once, before the batch changes either. */
+function pendingState(engine: Engine): { question: NextQuestion | null; shown: string[] | null } {
+  try {
+    const rec = engine.recommend();
+    return { question: rec.nextQuestion, shown: rec.shortlist.map((s) => s.localityId) };
+  } catch {
+    return { question: null, shown: null };
+  }
+}
+
+/** True when the item is the answer to the question the person was shown. A conflict question is answered by resolve-conflict, never by an item. */
+function answersQuestion(item: ModelEvidence, q: NextQuestion | null): boolean {
+  if (q === null) return false;
+  switch (q.kind) {
+    case "pair":
+      return item.type === "prefer_area" && sameSet([item.a, item.b], [q.a, q.b]);
+    case "pick_from_shortlist":
+      return item.type === "pick_from_set" && sameSet(item.set, q.set);
+    case "time_tradeoff":
+      return item.type === "time_tradeoff";
+    default:
+      return false;
+  }
+}
+
+function observeItem(engine: Engine, original: ModelEvidence, pending: ReturnType<typeof pendingState>): Record<string, unknown> {
+  let item = original;
+  let shownSet: string[] | undefined;
+  // The set must be the cards the person saw, not what the model remembers.
+  if (item.type === "pick_from_set" && pending.shown && pending.shown.length >= 2 && !sameSet(item.set, pending.shown)) {
+    if (!pending.shown.includes(item.chosen)) {
+      return {
+        ok: false,
+        type: item.type,
+        error: { code: "invalid_evidence", message: "chosen must be one of the cards last shown.", shown: pending.shown },
+      };
+    }
+    shownSet = pending.shown;
+    item = { ...item, set: shownSet };
+  }
+  const key = mergeKey({ ...item, source: "text" });
+  const existing = key === null ? undefined : engine.snapshot().evidence.find((e) => mergeKey(e) === key);
+  const r = engine.observe(
+    existing
+      ? { ...existing, strength: NEXT_STRENGTH[existing.strength ?? "normal"] }
+      : { ...item, source: "text", answersQuestion: answersQuestion(item, pending.question) },
+  );
+  if (!r.ok) return { ok: false, type: item.type, error: r.error };
+  return {
+    ok: true,
+    id: r.id,
+    type: item.type,
+    how_expected_percent: toPercent(r.predictive),
+    how_expected_label: "chance the current belief gave this answer",
+    surprising: r.surprising,
+    conflicts_with: r.conflictsWith ?? null,
+    ...(existing ? { merged_with: existing.id, merged_label: "said before: the earlier item was strengthened, none added" } : {}),
+    ...(shownSet ? { set_replaced_with: shownSet, set_replaced_label: "the set is the cards last shown" } : {}),
+  };
+}
 
 function defineTools(layouts: () => readonly string[]) {
   const lookup: ToolDef<z.ZodType<{ kind: "area" | "station" | "place"; query: string }>> = {
@@ -483,6 +746,10 @@ function defineTools(layouts: () => readonly string[]) {
         });
         const byName = searchAreas(ctx.features.areas, query);
         if (byName.length > 0) return ok({ kind, matches: byName.map(areaMatch) });
+        const byAlias = areasByAlias(ctx, query);
+        if (byAlias.length > 0) {
+          return ok({ kind, matches: byAlias.map(({ area, alias }) => ({ ...areaMatch(area), matched_via: { alias } })) });
+        }
         const viaStation = await areasAroundStation(ctx, query);
         if (viaStation === null) return fail("lookup_failed", "The search could not be run; try again or use another kind.");
         return ok({
@@ -512,9 +779,11 @@ function defineTools(layouts: () => readonly string[]) {
     description:
       "Store facts about the person's life: anchors (places they travel to, each with a station id from lookup " +
       "or a point, trips per week, peak or offpeak, and an optional cap: one-way minutes to that anchor, firm or not), " +
-      "layout, budget (monthly yen, firm or not), commute cap (one-way minutes to the first anchor, firm or not; " +
-      "same as the first anchor's cap), and per-feature 'enough' multipliers. Partial updates: " +
-      "fields left out keep their value; anchors, when given, replace the list (the first is the main anchor).",
+      "layout, budget (monthly yen, firm or not, at most 2,000,000), commute cap (one-way minutes to the first anchor, " +
+      "firm or not; same as the first anchor's cap), and per-feature 'enough' multipliers. Partial updates: " +
+      "fields left out keep their value; anchors, when given, replace the list (the first is the main anchor); " +
+      "add_anchors appends and remove_anchor_ids removes by id. An anchor may carry place (free text, English or " +
+      "Japanese) instead of a station id or point: it is looked up for you and reported in resolved.",
     schema: SetProfileInputSchema,
     async run(input, ctx) {
       const engine = ctx.session.engine;
@@ -522,11 +791,22 @@ function defineTools(layouts: () => readonly string[]) {
       if (input.layout !== undefined && !layouts().includes(input.layout)) {
         return fail("unknown_layout", `Unknown layout "${input.layout}".`, { allowed: layouts() });
       }
+      if (input.budget && input.budget.value > BUDGET_CAP_YEN) {
+        return fail(
+          "invalid_input",
+          `A monthly budget above ${String(BUDGET_CAP_YEN)} yen is not accepted; check the figure with the person.`,
+          { max_yen: BUDGET_CAP_YEN },
+        );
+      }
+      let anchorUpdate: { anchors: Anchor[]; resolved: ResolvedPlace[] } | null = null;
+      if (input.anchors || input.add_anchors || input.remove_anchor_ids) {
+        const composed = await composeAnchors(ctx, input, current.anchors);
+        if ("ok" in composed) return composed;
+        anchorUpdate = composed;
+      }
       const merged = ProfileSchema.safeParse({
         ...current,
-        ...(input.anchors
-          ? { anchors: input.anchors.map((a, i) => ({ ...a, id: a.id ?? `anchor_${String(i + 1)}` })) }
-          : {}),
+        ...(anchorUpdate ? { anchors: anchorUpdate.anchors } : {}),
         ...(input.layout !== undefined ? { layout: input.layout } : {}),
         ...(input.budget ? { budget: input.budget } : {}),
         ...(input.commuteCap ? { commuteCap: input.commuteCap } : {}),
@@ -546,6 +826,7 @@ function defineTools(layouts: () => readonly string[]) {
       return ok({
         profile: formatProfile(result.profile),
         refused_anchors: result.refusedAnchors,
+        ...(anchorUpdate && anchorUpdate.resolved.length > 0 ? { resolved: anchorUpdate.resolved } : {}),
         feasible_count: { count: result.feasibleCount, unit: "areas", label: "areas within your firm limits" },
         missing: result.missing,
       });
@@ -559,23 +840,20 @@ function defineTools(layouts: () => readonly string[]) {
     description:
       "Record what the person values as evidence items. Each item has a type, its fields, a strength " +
       "(weak for hedged remarks, strong only for explicit repeated statements) and the quote it came from. " +
-      "Area ids must come from lookup or a tool result.",
+      "Area ids must come from lookup or a tool result. Saying the same thing again strengthens the earlier item " +
+      "(merged_with) instead of adding one.",
     schema: observeSchema,
     run({ items }, ctx) {
-      const results = items.map((item) => {
-        const r = ctx.session.engine.observe({ ...item, source: "text" });
-        if (!r.ok) return { ok: false, type: item.type, error: r.error };
-        return {
-          ok: true,
-          id: r.id,
-          type: item.type,
-          how_expected_percent: toPercent(r.predictive),
-          how_expected_label: "chance the current belief gave this answer",
-          surprising: r.surprising,
-          conflicts_with: r.conflictsWith ?? null,
-        };
+      const engine = ctx.session.engine;
+      const pending = pendingState(engine);
+      const results = items.map((item) => observeItem(engine, item, pending));
+      const accepted = results.filter((r) => r["ok"] === true).length;
+      return ok({
+        items: results,
+        accepted,
+        rejected: results.length - accepted,
+        merged: results.filter((r) => r["merged_with"] !== undefined).length,
       });
-      return ok({ items: results });
     },
   };
 
@@ -745,4 +1023,9 @@ export function createAgentTools(layouts: () => readonly string[], options: { qu
       }
     },
   };
+}
+
+/** A copy of `obj` without `keys`. */
+function omit<T extends object, K extends keyof T>(obj: T, keys: readonly K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(obj).filter(([k]) => !(keys as readonly PropertyKey[]).includes(k))) as Omit<T, K>;
 }

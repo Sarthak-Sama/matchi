@@ -9,7 +9,7 @@ import { ZodError } from "zod";
 
 import { createEngine } from "@tokyo/shared";
 
-import { createAgentRuntimeGetter } from "./agent/session.js";
+import { SessionOutdatedError, createAgentRuntimeGetter } from "./agent/session.js";
 import type { Config } from "./config.js";
 import { createPool } from "./db.js";
 import type { DbPool } from "./db.js";
@@ -29,6 +29,8 @@ export interface AppDeps {
   config: Config;
   pool: DbPool;
   graphs: TransitGraphs;
+  /** How long the entrypoint spent loading `graphs`, for the cold-start report. */
+  graphMs?: number;
 }
 
 export class ApiError extends Error {
@@ -122,6 +124,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return;
     }
 
+    if (err instanceof SessionOutdatedError) {
+      reply.status(410).send({ error: { code: "SESSION_OUTDATED", message: err.message, details: { reset: err.reset } } });
+      return;
+    }
+
     request.log.error({ err }, "unhandled error");
     reply.status(500).send({
       error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" },
@@ -136,7 +143,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerNeighborhoodRoute(instance, deps);
     registerLocalityRoute(instance, deps);
     registerDataStatusRoute(instance, deps);
-    const getAgentRuntime = createAgentRuntimeGetter(deps, createEngine);
+    const getAgentRuntime = createAgentRuntimeGetter(deps, createEngine, {
+      log: app.log,
+      ...(deps.graphMs !== undefined && { graphMs: deps.graphMs }),
+    });
     registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool, agentReadPool });
     registerAgentEventsRoute(instance, { pool: deps.pool });

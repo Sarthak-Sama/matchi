@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { ApiError } from "../application.js";
 import type { TurnRecord } from "../agent/loop.js";
-import { runTurn } from "../agent/loop.js";
+import { findReplay, runTurn } from "../agent/loop.js";
 import type { ModelClient } from "../agent/model-client.js";
 import { createModelClientFromEnv } from "../agent/model-client.js";
 import type { AgentRuntime, AgentSession } from "../agent/session.js";
@@ -33,6 +33,8 @@ export interface AgentRouteDeps {
 const TurnBodySchema = z.object({
   sessionId: z.string().min(1).max(100),
   message: z.string().min(1).max(4000),
+  /** Client-chosen per message; a retry of an answered turn replays its reply. */
+  turnId: z.uuid().optional(),
 });
 
 /** No turn runs longer than this; the abort reaches the model calls. */
@@ -79,7 +81,7 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
     (deps.queryAreasEnabled ?? process.env["AGENT_QUERY_AREAS"] === "1") && deps.agentReadPool !== undefined;
 
   app.post("/v1/agent/turn", { config: { rateLimit: TURN_RATE_LIMIT } }, async (request, reply) => {
-    const { sessionId, message } = parseOrThrow(TurnBodySchema, request.body);
+    const { sessionId, message, turnId } = parseOrThrow(TurnBodySchema, request.body);
 
     const stream = new PassThrough();
     const emit = (event: AgentStreamEvent): void => {
@@ -116,14 +118,17 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
       const found = await runtime.sessions.get(sessionId);
       if (found === undefined) throw new ApiError(404, "SESSION_NOT_FOUND", `Unknown session "${sessionId}"`);
       session = found;
-      await enforceDailyLimit(deps.pool, request.ip, "turn");
+      // A replay costs no model call, so it does not count against the day's limit.
+      if (findReplay(session.turns, turnId) === undefined) await enforceDailyLimit(deps.pool, request.ip, "turn");
     } catch (err) {
       await releaseLease(runtime.sessions, sessionId, lease, request.log);
       throw err;
     }
 
     const tools = createAgentTools(() => Object.keys(runtime.features.params.layoutAreaSqm), { queryAreasEnabled });
-    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(TURN_DEADLINE_MS)]);
+    // Stops the turn when a save fails mid-way: more model calls would only add to what cannot be saved.
+    const saveFailed = new AbortController();
+    const signal = AbortSignal.any([abort.signal, saveFailed.signal, AbortSignal.timeout(TURN_DEADLINE_MS)]);
 
     sendStream();
     // runTurn ends with `done`. It is held back until the session is saved, so
@@ -131,6 +136,22 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
     // and the save finishes before the response ends (a serverless instance
     // may be frozen once it has). The save runs on every path: success, error,
     // abort and fallback; tools may have changed the engine on any of them.
+    // It also runs after each round that changed the engine, so a killed
+    // function loses at most the round in flight.
+    const save = async (): Promise<void> => {
+      if (saveFailed.signal.aborted) return;
+      try {
+        await runtime.sessions.save(session);
+      } catch (err) {
+        request.log.error({ err, sessionId, conflict: err instanceof SessionConflictError }, "agent session save failed");
+        emit({
+          type: "error",
+          code: "SESSION_SAVE_FAILED",
+          message: "This turn could not be saved; the next message may not see it.",
+        });
+        saveFailed.abort();
+      }
+    };
     const turnEmit = (event: AgentStreamEvent): void => {
       if (event.type !== "done") emit(event);
     };
@@ -140,6 +161,7 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
         record = await runTurn({
           traceId: request.id,
           message,
+          ...(turnId !== undefined ? { turnId } : {}),
           model,
           tools,
           toolContext: {
@@ -153,22 +175,15 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
           columnComments: runtime.features.columnComments,
           emit: turnEmit,
           signal,
+          onMutated: save,
           onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
         });
       } catch (err) {
         // runTurn reports its own failures as events; this is a last resort.
         request.log.error({ err, sessionId }, "agent turn threw");
       } finally {
-        try {
-          await runtime.sessions.save(session);
-        } catch (err) {
-          request.log.error({ err, sessionId, conflict: err instanceof SessionConflictError }, "agent session save failed");
-          emit({
-            type: "error",
-            code: "SESSION_SAVE_FAILED",
-            message: "This turn could not be saved; the next message may not see it.",
-          });
-        }
+        // A replayed turn changed nothing; a failed mid-turn save already reported itself.
+        if (record?.replayed !== true) await save();
         await releaseLease(runtime.sessions, sessionId, lease, request.log);
         emit({ type: "done" });
         if (record !== undefined) {

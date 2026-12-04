@@ -62,7 +62,20 @@ export interface ModelClient {
 export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal },
-) => Promise<{ ok: boolean; status: number; body: ReadableStream<Uint8Array> | null }>;
+) => Promise<{
+  ok: boolean;
+  status: number;
+  body: ReadableStream<Uint8Array> | null;
+  headers?: { get(name: string): string | null };
+}>;
+
+/** The reply hit max_tokens before it was complete (H8); the loop treats the call as failed. */
+export class ModelTruncatedError extends Error {
+  constructor() {
+    super("model reply was cut off at the token limit");
+    this.name = "ModelTruncatedError";
+  }
+}
 
 export interface OpenAiCompatibleOptions {
   baseUrl: string;
@@ -77,6 +90,46 @@ const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_TIMEOUT_MS = 25_000;
 /** Bounds a runaway reply; a grounded turn answer is far shorter. */
 const MAX_COMPLETION_TOKENS = 1_500;
+const DEFAULT_RETRY_DELAY_MS = 1_000;
+
+const isRetryableStatus = (status: number): boolean => status === 429 || status >= 500;
+
+/** Retry-After in seconds; the HTTP-date form is ignored. */
+function retryDelayMs(headers: { get(name: string): string | null } | undefined): number {
+  const seconds = Number(headers?.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 : DEFAULT_RETRY_DELAY_MS;
+}
+
+/** Resolves after `ms`, or early (rejecting) when the signal aborts. */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** A length finish: calls whose arguments were cut off are dropped; with nothing usable left the call failed. */
+function dropTruncatedCalls(result: StreamResult): StreamResult {
+  const parses = (call: ModelToolCall): boolean => {
+    try {
+      JSON.parse(call.arguments);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const toolCalls = result.toolCalls.filter(parses);
+  if (toolCalls.length === 0) throw new ModelTruncatedError();
+  return { ...result, toolCalls };
+}
 
 interface StreamDelta {
   content?: string | null;
@@ -161,9 +214,10 @@ export async function readChatStream(
 export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): ModelClient {
   const fetchImpl = options.fetchImpl ?? (fetch as unknown as FetchLike);
   const url = `${options.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return {
     async complete(request) {
-      const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      const timeout = AbortSignal.timeout(timeoutMs);
       const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
       const body: Record<string, unknown> = {
         model: options.model,
@@ -195,21 +249,40 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
         }));
       }
       const startedAt = Date.now();
-      const response = await fetchImpl(url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "text/event-stream",
-          authorization: `Bearer ${options.apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal,
-      });
-      if (!response.ok || response.body === null) {
-        // The status only: provider error bodies can echo request content.
-        throw new Error(`model request failed with HTTP ${String(response.status)}`);
+      const send = () =>
+        fetchImpl(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "text/event-stream",
+            authorization: `Bearer ${options.apiKey}`,
+          },
+          body: JSON.stringify(body),
+          signal,
+        });
+      // One retry on 429, 5xx or a network error, only before any byte of the stream was read.
+      const remainingMs = () => timeoutMs - (Date.now() - startedAt);
+      let response: Awaited<ReturnType<typeof send>> | undefined;
+      let delayMs = DEFAULT_RETRY_DELAY_MS;
+      try {
+        response = await send();
+        if (isRetryableStatus(response.status)) delayMs = retryDelayMs(response.headers);
+      } catch (error) {
+        if (signal.aborted) throw error;
       }
-      const result = await readChatStream(response.body, request.onText);
+      if (response === undefined || isRetryableStatus(response.status)) {
+        const wait = Math.min(delayMs, remainingMs());
+        if (wait > 0) {
+          await sleep(wait, signal);
+          response = await send();
+        }
+      }
+      if (response === undefined || !response.ok || response.body === null) {
+        // The status only: provider error bodies can echo request content.
+        throw new Error(`model request failed with HTTP ${String(response?.status ?? 0)}`);
+      }
+      const streamed = await readChatStream(response.body, request.onText);
+      const result = streamed.finishReason === "length" ? dropTruncatedCalls(streamed) : streamed;
       return { ...result, ms: Date.now() - startedAt };
     },
   };
