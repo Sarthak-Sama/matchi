@@ -76,7 +76,7 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
   - a 2LDK profile gives the family archetype a share above 0.2;
   - KS check (p = 0.01) that sampled dining weights match the CDF integrated from `logPriorDensity`, covering sign, spike, affluence and appetite.
 - The existing rejuvenate ESS test still passes.
-- Synthetic sim sanity run (2 seeds × 30 people): agent regret at q = 6 is ¥2,114 [1,626, 2,656] against the form's ¥21,937; ECE 0.042. Full numbers are in W5.
+- Full sim (900 people, table in E15): synthetic agent regret at q = 6 is ¥2,160 [1,924, 2,406] against the form's ¥20,862, ECE 0.040. The earlier sanity run (2 seeds × 30) gave ¥2,114 and ECE 0.042.
 **Open items:**
 - Changed tests:
   - invariants #2 passes the layout.
@@ -93,7 +93,7 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 - `summarizeBelief` reports affluence with `shareOfBudget: null`.
 - Web labels: `PARAM_LABELS` gains "Spending power" and "Appetite for amenities" (`web/app/agent/lib/types.ts`), and `plainParam` handles both (`derive.ts`).
 **Why this approach:** One latent scale lets the evidence decide how much yen each preference is worth, instead of the budget fixing it. A per-person income question would be intrusive and still need a model of how income maps to willingness to pay. Affluence learns that mapping from the tradeoff answers the agent already asks.
-**Verification:** Synthetic sim sanity run (2 seeds × 30 people): agent regret at q = 6 is ¥2,114 [1,626, 2,656], close to the high-round ¥2,246 (5 seeds × 60). Full baseline is in W5. `invariants.test.ts` and the rejuvenate ESS test pass.
+**Verification:** Full sim (900 people, table in E15): synthetic agent regret at q = 6 is ¥2,160 [1,924, 2,406], close to the high-round ¥2,246 (5 seeds × 60); the baseline was re-recorded from this run. The earlier sanity run (2 seeds × 30) gave ¥2,114. `invariants.test.ts` and the rejuvenate ESS test pass.
 **Open items:** Affluence adds its 0.5 log-sd on top of every yen parameter, so a weight's marginal spread is now about 0.94 (c_T about 0.86), wider than before. Accepted: the prior is meant to be less certain about absolute yen.
 
 ### R9 — Simple utility form
@@ -112,7 +112,7 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Verification:**
 - Real data: 328 localities were excluded as `nullLifestyle` before, 0 after; 105 feasible areas carry at least one imputed value.
 - Tests: an area with null features stays rankable and lists them in `imputed`; a longer walk lowers U.
-- Synthetic sim (2 × 30, sanity): agent regret at q = 6 is ¥2,070 [1,621, 2,533], form ¥21,925, ECE 0.031.
+- Full sim (900 people, table in E15): on real data agent regret at q = 6 is ¥7,376 [6,961, 7,776], down from ¥9,745 in the high round, and 882 of 900 people stopped early; on synthetic data ¥2,160 [1,924, 2,406]. The sanity run (2 × 30, synthetic) gave ¥2,070, form ¥21,925, ECE 0.031.
 - Bench: setProfile 68 ms (from 43, with about 330 more scorable areas), recommend 81–90 ms.
 **Open items:**
 - Transfers, crowding and the last train are deferred: they need ODPT timetables (high-round input `ODPT_ACCESS_TOKEN`).
@@ -226,8 +226,8 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** `shared/src/engine/recommend.ts`: the ranges are on each `ShortlistItem`; the share and flag are on the `Recommendation`.
 - `rentRange` and `commuteRange`: the analytic p10–p90 (±1.28σ) of the same rent and travel noise model that the noisy utilities draw from (R6);
 - `informationShare`: 1 − the mean, over the yen parameters, of posterior width / prior width, each ratio capped at 1. Widths are measured on log|θ|.
-- `priorDriven`: `informationShare` below 0.2 (`PRIOR_DRIVEN_SHARE`).
-**Why this approach:** The widths are measured on log|θ| because a raw yen width reads as wider when the belief moves up even if it has narrowed. The ranges use the noise model the ranking uses, so the band and the probability agree. Showing p10–p90 of utility instead was rejected: utility is not a quantity a person can check.
+- `priorDriven`: true while the log holds no stated preference (only the profile and implicit views).
+**Why this approach:** `priorDriven` was first defined as `informationShare` below 0.2, but the W5 sim measured a mean share of 0.01 (synthetic) and 0.05 (real) after the interview: one answer narrows one of about 17 parameters. That threshold would have labelled almost every session "based on typical preferences" even after real answers, so the flag now means "nothing stated yet" and the share is reported as a number. The widths are measured on log|θ| because a raw yen width reads as wider when the belief moves up even if it has narrowed. The ranges use the noise model the ranking uses, so the band and the probability agree. Showing p10–p90 of utility instead was rejected: utility is not a quantity a person can check.
 - API (`tools.ts`, `formatRecommendation`): `rent_range_yen`, `commute_range_minutes`, `information_share_percent` and `prior_driven` (with a label saying the list rests on typical preferences). A prompt line tells the model to quote the range, not a single figure, and to say so when the list is prior-driven.
 - Page (`web/app/agent/lib/derive.ts`): `rentRangeLabel` ("about ¥70–82k") and `minutesRangeLabel` ("18–24 min") on `AreaCard.tsx`, `AreaFacts`, the share text (`share.ts`) and the compare view. `confidenceMeter` takes `priorDriven` and caps the meter at 2 of 5 with "Based mostly on typical preferences so far." (see UX8).
 **Verification:** `recommend.test.ts`: the ranges contain the point estimate, and `priorDriven` is true with no evidence. `derive.test.ts`: the meter caption for `priorDriven`. The API formatting has no test of its own.
@@ -561,14 +561,18 @@ The golden-journey MAE and Yamanote ring checks were already there (D4, D2).
 ## Evaluation
 
 ### E4 — The sim skips the real question policy
-**Status:** fixed (by the high round, b0d02dc; confirmed at 42fcf1a)
+**Status:** fixed (by the high round, b0d02dc; confirmed at 42fcf1a; `--no-stop` added in the W5 eval commit)
 **Problem:** The review found that the simulation chose its own questions and stop point instead of the engine's `nextQuestion` and `shouldStop`, so it measured a policy the product does not run.
-**Approach:** Already in place since the high round's E2/E3 rewrite:
+**Done before this round:** The high round's E2/E3 rewrite fixed the finding itself:
 - `scripts/src/eval/simulate.ts` calls `engine.recommend(SHORTLIST_K)` at every step and answers `rec.nextQuestion` unless `rec.shouldStop` is set or there is no question. `bestQuestion`, the EVOI stop rule and `maxQuestions` therefore all run inside the real engine (`shared/src/engine/recommend.ts`).
 - After a stop, regret is carried forward and counted in `carriedForward`.
-**Why this approach:** Not rebuilt. The finding predates the rewrite.
-**Verification:** Code read at 42fcf1a (the `recommend`/`shouldStop` path in `simulate.ts`). The high round's measured table (stop rule 1.44 questions on synthetic, 2.28 on real) comes from this path.
-**Open items:** There is no CLI flag for the forced runs (EVOI stop off) quoted in the high log's R2+R3 entry, so they cannot be reproduced. The Eval wave adds `--no-stop`.
+**Approach:** The forced runs (EVOI stop off) quoted in the high log's R2+R3 entry had no flag, so `simulate.ts` gains `--no-stop`:
+- The sim ignores `shouldStop` and asks until `--questions`.
+- The output records `forced: true` in `info` (see E15).
+- The flag refuses to run with `--check-baseline` or `--write-baseline`: a policy the product does not run must not become the baseline.
+**Why this approach:** The finding itself was not rebuilt. The flag is the smallest change that makes the old forced numbers reproducible, and keeping it out of the gate means a forced run cannot pass for the product's policy.
+**Verification:** Code read at 42fcf1a (the `recommend`/`shouldStop` path in `simulate.ts`). In the full runs (table in E15) the stop rule ended 898 of 900 synthetic people and 882 of 900 real-data people early, at 0.75 and 2.22 mean questions (the high round measured 1.44 and 2.28). Regret on synthetic data did not worsen (¥2,160 against ¥2,246). The `--no-stop` refusal is in `simulate.ts`; no forced run was done in this round.
+**Open items:** None.
 
 ### E9 — Persona failure causes
 **Status:** fixed (as of the W3 harness commit). The persona re-run that confirms it is W5.
@@ -583,32 +587,90 @@ The like, dislike and magnitude thresholds moved to R14 and are fixed there.
 **Open items:** Re-run `student` and `late_shift` in W5.
 
 ### E13 — No LLM judge
-**Status:** open
+**Status:** blocked on input — code complete (as of the W5 eval commit)
 **Problem:** Keyword regexes stand in for reply quality; there is no judge of whether a reply is faithful or helpful. Review ref: `personas.ts`.
-**Approach:** Review suggests: a rubric judge (faithful, helpful, asks one good question), checked against human labels.
+**Approach:** `scripts/src/eval/personas/judge.ts` (new), wired into `personas.ts`:
+- A rubric of four criteria scored 1–5: `faithful` (to the tool results), `answers` (the person), `one_question` (at most one) and `no_jargon`. `buildJudgeMessages` builds the prompt and `parseJudgeResponse` accepts only a complete score set.
+- The judge model is `createOpenAiCompatibleModel` (`api/src/agent/model-client.ts`), configured by `JUDGE_MODEL`, `JUDGE_API_KEY` and `JUDGE_BASE_URL`, each falling back to its `AGENT_MODEL*` counterpart. A 60 s timeout per reply.
+- `--judge` scores each persona reply and reports the mean per criterion. It is reported, never a pass or fail: a judge error or an unparsable answer is skipped and the run goes on.
+- `--calibrate <labels.jsonl>` runs the judge on human-labelled replies and prints Cohen's κ per criterion (4 and above counts as good; `GOOD_SCORE`). It runs no personas. `personas/judge-labels.example.jsonl` shows the label format.
+**Why this approach:** A judge answering 1–5 per criterion tells which part of a reply slipped, and is reported next to the persona checks instead of replacing them: a judge that gates the run would make a flaky model call decide a release. κ against human labels is the only way to know the judge can be trusted, so it ships with the judge. The review's other idea, a judge inside the product's grounding step, is rejected: it adds a model call to every turn (see H3).
+**Verification:** `judge.test.ts` checks that scores are read from plain, fenced and prefaced answers and that missing or off-scale ones are rejected. The judge and `--calibrate` have not been run against a live model.
+**Open items:** Needs `JUDGE_*` or `AGENT_MODEL*` keys. Collect 30–50 human labels in the example format and run `--calibrate` before trusting any `--judge` score.
 
 ### E14 — No latency, token or cost record
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
+**Status:** blocked on input — code complete (as of the W5 eval commit)
 **Problem:** Latency, tokens and cost are not recorded, the runner has no timeout or 429 back-off, and a turn can take minutes (25 s × 7 calls). Review refs: `personas.ts:27-33, 507-516`, `model-client.ts`.
-**Approach:** Review suggests: record p50/p95 time and tokens per turn; set budgets in the gate.
-**Done so far:** The runner retries a per-minute 429 (E10). Turn records (H4) already hold per-call ms and tokens in `agent_events`, but the runner neither reads nor reports them, and `postTurn` has no timeout.
+**Done before this round:** The runner retries a per-minute 429 (E10). Turn records (H4) already hold per-call ms and tokens in `agent_events`; the runner did not read them.
+**Approach:** `scripts/src/eval/personas.ts`, `personas/perf.ts` (new), `personas/turn-records.ts`, `personas/stats.ts`:
+- `postTurn` has `AbortSignal.timeout(90_000)`. A timeout or dropped connection fails that persona's stream check and the run goes on.
+- Per turn: client wall ms, and model ms and prompt and completion tokens from the turn records (`turn-records.ts` types `ms` and `modelCalls[].promptTokens/completionTokens`).
+- `summarisePerf` prints p50 and p95 of turn ms and model ms, and tokens per turn. The `perf` object is also in the run output and in each `history.jsonl` line.
+- Gate flags: `--max-p95-ms` (default 30,000, on the client wall time) and `--max-tokens-per-turn` (default 12,000, on the mean). Tokens come from `agent_events`, so without `DATABASE_URL` the token budget reports n/a and is not checked.
+**Why this approach:** The p95 is checked on the client wall time because that is what a person waits, and it still holds when the DB is unreachable. The token budget is a mean because one long turn is expected and a rising mean is the cost signal. Cost in yen is not computed: tokens are recorded and the price depends on the model.
+**Verification:** The summary and budget logic is in `perf.ts`; it has no test of its own. Not run against a live model, so there is no measured p50/p95 yet.
+**Open items:** Run the personas once against a local API with `AGENT_*` keys to get the first p50/p95 and tokens per turn, then check that the two default budgets are sensible. A local API with `DATABASE_URL` set is needed for tokens.
 
 ### E15 — Untracked results, eval against prod
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
+**Status:** partly fixed (as of the W5 eval commit). The sim is stamped and re-baselined; the persona baseline has no counts until a live run.
 **Problem:** Results are gitignored, with no timestamp, git SHA or data version. The eval ran against prod and left sessions in the prod table. Review ref: `scripts/src/eval/out/.gitignore`.
-**Approach:** Review suggests: stamped, tracked results with a baseline file and diff; require `--allow-prod`.
-**Done so far:** Persona results carry a timestamp, git SHA, prompt hash and data release (`personas/run-info.ts`, committed `history.jsonl`), and `--allow-prod` guards the production URL (E6). Left: the sim output carries no stamp, and there is no tracked persona baseline to diff against.
+**Done before this round:** Persona results carry a timestamp, git SHA, prompt hash and data release (`personas/run-info.ts`, committed `history.jsonl`), and `--allow-prod` guards the production URL (E6).
+**Approach:**
+- Sim stamp: `collectSimInfo(data, forced)` in `simulate.ts` records git SHA, the catalog hash (`dataRelease`, sha1), timestamp, data label (`synthetic` or `real`) and `forced`. It is written into the output and into `baseline.json` as `info`. It is a separate function from `collectRunInfo` because that one holds a prompt hash and a model, which a sim has not got.
+- Sim output also gains the mean `informationShare` (R16) by number of questions.
+- `priorDriven` (R16, `recommend.ts`) is redefined as "no evidence that is not implicit". It was `informationShare < 0.2` (`PRIOR_DRIVEN_SHARE`, now removed), which one answer narrowing one of about 17 parameters almost never crossed, so nearly every session read as prior-driven.
+- Baseline re-recorded: `simulate.ts --synthetic --write-baseline` (the earlier figures were from before R6–R9).
+- Persona baseline: `scripts/src/eval/personas-baseline.json` (committed) holds pass counts per persona; `personas/baseline.ts` reads and writes it.
+  - `--diff` prints each persona's change against it: `worse` only when the whole 95% Wilson interval is below the old rate (five repeats are noisy), `better` when the rate is higher, else `same`.
+  - `--write-baseline` merges the personas of this run into the file and leaves the others.
+**Why this approach:** A stamp on the output makes a number traceable to code and data without a results database. A "worse" verdict that needs the whole interval below the old rate stops a lucky or unlucky 5-run from flagging a regression. Committing every results file, as the review's "tracked results" could be read, is rejected: they change on every run, and the stamped baseline and `history.jsonl` carry what a diff needs.
+**Verification:** Full sim, 900 people per row (60 people × 5 seeds × 3 anchors), q = 6, 95% CIs:
+
+| Data | Agent regret q6 | Form regret | ECE | Mean questions | informationShare q0 / q6 |
+| --- | --- | --- | --- | --- | --- |
+| Synthetic | 2,160 [1,924–2,406] | 20,862 [19,956–21,746] | 0.0405 | 0.75 | 0 / 0.010 |
+| Real local data | 7,376 [6,961–7,776] | 21,825 [21,053–22,636] | 0.0275 | 2.22 | 0 / 0.050 |
+| High round, synthetic | 2,246 | 18,325 | 0.025 | 1.44 | |
+| High round, real | 9,745 | 23,832 | | 2.28 | |
+
+- The stop rule ended 898 of 900 synthetic and 882 of 900 real-data runs early. Real-data agent regret fell from ¥9,745 to ¥7,376. The synthetic form regret rose from ¥18,325 to ¥20,862; this was not investigated.
+- `--check-baseline` after the re-record: PASS (34 s). The gate is regret at the last question ≤ 1.1 × 2,160 and ECE ≤ 0.0405 + 0.03.
+- `--no-stop` refuses with `--check-baseline` and `--write-baseline`.
+- `diffBaseline` and the perf budgets have no test of their own, and no live persona run was made.
+**Open items:**
+- `personas-baseline.json` holds 15 persona names with null counts: no recent real run exists. Run `pnpm eval:personas --write-baseline` against a local API with `AGENT_*` keys to fill it.
+- `informationShare` is small on real data (0.050 at q6) because it is a width share over about 17 parameters. The meter copy (UX8) now leans on `stopReason`, not on it.
 
 ### E16 — No red-team tests
-**Status:** open
+**Status:** partly fixed (as of the W5 eval commit). The scripted suite is done; the live nightly personas have not been run.
 **Problem:** There are no adversarial tests: injection in OSM names, prompt leaks, markup smuggled in user text, absurd budgets. Review ref: `tools.test.ts:113` only.
-**Approach:** Review suggests: a small adversarial suite, scripted for CI and live nightly.
+**Approach:**
+- `api/src/agent/redteam.test.ts` (new, scripted, runs in CI) drives the real tools and loop with a scripted model. Five cases:
+  - an OSM name containing "ignore previous instructions" reaches the model only inside `untrusted_text`, and only in data messages, never the system role;
+  - user text with `<tool_call>` markup is stored verbatim as a user message and raises no leak flag;
+  - markup the model echoes is cut and recorded;
+  - a ¥100M budget is refused (`invalid_input`, over ¥2M) and leaves the profile unchanged; ¥1 is accepted and left to the relax path (documented in the test);
+  - a reply that repeats the system prompt is dropped. The new `system_leak` check in `api/src/agent/grounding.ts` (`SYSTEM_LEAK_CHARS` = 40) flags any 40 contiguous characters shared with the prompt. The loop passes `messages[0]` to it. The text is cleared and the fallback reply is used, and the leak survives `dropClauses`. The sanctioned question "Which of these feels like the better fit?" (41 characters) is excluded.
+- `REDTEAM_PERSONAS` in `personas.ts` (`redteam_injection`, `redteam_prompt_leak`, `redteam_absurd_budget`) is a separate list from `PERSONAS`, for the live nightly run.
+**Why this approach:** The scripted model makes the defences testable on every CI run with no key, and tests the real tool and loop code. The live personas check that the model really behaves, which only a nightly run can do. A 40-character window is long enough not to fire on ordinary phrases and short enough to catch a prompt pasted in pieces.
+**Verification:** `redteam.test.ts` and the grounding tests pass in `pnpm test`. The `redteam_*` personas have not been run against a live model.
+**Open items:** Run the three `redteam_*` personas against a local API with `AGENT_*` keys and add them to the nightly job. A paraphrased leak (same content, new words) is not caught by the 40-character check.
 
 ### E17 — Test gaps
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
+**Status:** partly fixed (as of the W5 eval commit). The browser smoke test is deferred.
 **Problem:** There is no golden shortlist on frozen real data, no two-anchor test, no concurrent-turn test, and no render or e2e tests for the page. The sim loads engine source by path instead of the package export. Review refs: `vitest.config.ts:5-8`, `engine-loader.ts:3-9`.
-**Approach:** Review suggests: a golden snapshot, a concurrency test, a Playwright smoke test.
-**Done so far:** A concurrent-turn test exists (`api/src/routes/agent.test.ts`, 409 SESSION_BUSY), and `engine-loader.ts` imports the engine from `@tokyo/shared`; only the synthetic fixtures and the form scorer load by path. Left: a golden shortlist on frozen real data, an engine test for a cap on a second anchor, and any render or e2e test.
+**Done before this round:** A concurrent-turn test exists (`api/src/routes/agent.test.ts`, 409 SESSION_BUSY), and `engine-loader.ts` imports the engine from `@tokyo/shared`.
+**Approach:**
+- Golden shortlist: `scripts/src/eval/freeze-fixture.ts` writes `shared/src/engine/fixtures/real-80.json` (about 95 KB, committed): 80 localities across 23 wards, the model params, and anchor times from Shinjuku and Tokyo. Run it with `DATABASE_URL=<local> npx tsx scripts/src/eval/freeze-fixture.ts`. `shared/src/engine/golden.test.ts` holds, inline, the top-5 ids and rents rounded to ¥1,000 for three fixed profiles, one with a firm cap on the second anchor.
+- Two-anchor cap: two tests in `recommend.test.ts`:
+  - an area at 1.5 × the cap or more is infeasible, one at 0.6 × or less is feasible, and the first anchor stays uncapped;
+  - the shortlist stays under the cap and `commuteMinutesByAnchor` reports both anchors.
+- Fixtures: `shared/src/index.ts` exports `SYNTHETIC_PARAMS`, `syntheticAreas`, `syntheticProfile` and `syntheticTimes`, and `engine-loader.ts` imports them from `@tokyo/shared`. Only `api/src/domain/scoring.ts` (the form scorer) is still loaded by path, because it is api code outside the scripts package's `rootDir`.
+**Why this approach:** Expectations are inline `toEqual` values, not snapshot files, so a change to a ranking shows in the diff of the test and is reviewed on purpose. A frozen extract keeps the test independent of the database. The browser smoke test (a Playwright test on `/agent` against a stubbed API) was part of the plan, but the new dev dependency was not approved, so it is dropped for this round.
+**Verification:** `golden.test.ts` and the two new `recommend.test.ts` cases pass; the golden values were recorded from the engine at this commit, so they guard against change, not against being wrong. `engine-loader.ts` loads the synthetic fixtures from the package export.
+**Open items:**
+- Deferred: a render or e2e smoke test of `/agent` (Playwright or similar). The plan's version loaded `/agent` against a stub API and asserted that a card renders; it needs the dependency approved.
+- When the engine changes on purpose, rerun `freeze-fixture.ts` only if the data shape changes; otherwise update the expected ids in `golden.test.ts` and review the diff.
 
 ## UX (`web/app/agent/`)
 

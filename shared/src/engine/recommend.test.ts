@@ -247,6 +247,46 @@ describe('createEngine', () => {
   }, 30000);
 });
 
+describe('two anchors', () => {
+  // A firm cap is probabilistic (P(minutes <= cap) >= 0.8 under the travel noise), so the test asserts on areas clearly over or clearly under it.
+  const CAP = 30;
+  const gym = syntheticTimes(areas, 'gym', 23).gym as number[];
+  const both = { ...times, gym };
+  const profile = syntheticProfile({
+    anchors: [
+      { id: 'work', label: 'Office', tripsPerWeek: 5, period: 'peak' },
+      { id: 'gym', label: 'Gym', tripsPerWeek: 2, period: 'peak', cap: { value: CAP, firm: true } },
+    ],
+  });
+
+  it('a firm cap on the second anchor excludes areas over it; the first anchor stays uncapped', () => {
+    const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, both);
+    const over = gym.map((t, a) => (t >= 1.5 * CAP ? a : -1)).filter((a) => a >= 0);
+    const clear = gym.map((t, a) => (t <= 0.6 * CAP ? a : -1)).filter((a) => a >= 0);
+    expect(over.length).toBeGreaterThan(5);
+    expect(clear.length).toBeGreaterThan(2);
+    for (const a of over) expect(ctx.feasible[a]).toBe(0);
+    for (const a of clear) expect(ctx.feasible[a]).toBe(1);
+    // Far from the office is fine when the gym is near: no cap on anchor 1.
+    const farFromWork = times.work!.some((t, a) => (t as number) > 55 && ctx.feasible[a] === 1);
+    expect(farFromWork).toBe(true);
+  });
+
+  it('the shortlist respects the cap and reports the commute to both anchors', () => {
+    const e = createEngine(areas, SYNTHETIC_PARAMS, 8);
+    e.setProfile(profile, both);
+    const rec = e.recommend();
+    expect(rec.shortlist).toHaveLength(5);
+    for (const s of rec.shortlist) {
+      const a = areas.findIndex((x) => x.locality_id === s.localityId);
+      expect(Object.keys(s.commuteMinutesByAnchor)).toEqual(['work', 'gym']);
+      expect(s.commuteMinutesByAnchor.work).toBeCloseTo(times.work![a] as number, 6);
+      expect(s.commuteMinutesByAnchor.gym).toBeCloseTo(gym[a]!, 6);
+      expect(gym[a]!).toBeLessThan(CAP);
+    }
+  });
+});
+
 describe('R12 questions asked', () => {
   const ids = areas.map((a) => a.locality_id);
   const count = (flag: boolean | undefined): number => {
@@ -333,5 +373,6 @@ describe('R16 uncertainty', () => {
     const ids = areas.map((a) => a.locality_id);
     for (let q = 0; q < 6; q++) e.observe({ type: 'prefer_area', a: ids[q]!, b: ids[q + 10]!, strength: 'normal', source: 'tap' });
     expect(e.recommend().informationShare).toBeGreaterThan(rec.informationShare);
+    expect(e.recommend().priorDriven).toBe(false);
   });
 });

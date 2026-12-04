@@ -14,3 +14,5 @@ export { buildAreaContext, sizeFactor } from './engine/features.js';
 // The API drops refused anchors with the same rule the engine uses.
 export { withAnchors } from './engine/features.js';
 export { noisyUtilities } from './engine/recommend.js';
+// SYNTHETIC test fixtures (seeded, not real data), shared by the engine tests and the simulation.
+export { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './engine/synthetic-fixtures.js';

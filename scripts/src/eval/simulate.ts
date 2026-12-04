@@ -21,6 +21,9 @@
 //   DATABASE_URL=<local tokyo db> npx tsx scripts/src/eval/simulate.ts
 // Flags: --synthetic --check-baseline --write-baseline --people N (per seed and anchor)
 //        --seeds N --questions N --seed N --anchors ID,ID,ID --out PATH --no-write
+//        --no-stop (ignore the engine's stop rule: ask until --questions; the output records forced: true)
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,6 +59,8 @@ export interface SimulationInput {
   people?: number;
   questions?: number;
   seed?: number;
+  /** Ignore the engine's stop rule and ask until `questions` (or until it has no question left). */
+  noStop?: boolean;
 }
 
 export interface RegretRow {
@@ -73,6 +78,8 @@ export interface RunSample {
   agentRegret: number[][];
   /** The form's regret for the same people. */
   formRegret: number[];
+  /** R16: the engine's informationShare of the recommendation by number of questions answered: [q][person]. */
+  informationShare: number[][];
   calibration: CalibrationSample[];
   /** Questions the engine asked each person. */
   questionsAsked: number[];
@@ -187,7 +194,7 @@ export function runSimulation(eng: EngineModules, input: SimulationInput): Simul
   const monthlyBudgetYen = profile.budget?.value ?? ctx.scale;
   const maxCommuteMinutes = profile.commuteCap?.value ?? profile.anchors[0]?.cap?.value ?? 180;
 
-  const sample: RunSample = { agentRegret: Array.from({ length: maxQ + 1 }, () => []), formRegret: [], calibration: [], questionsAsked: [], stopReasons: {} };
+  const sample: RunSample = { agentRegret: Array.from({ length: maxQ + 1 }, () => []), formRegret: [], informationShare: Array.from({ length: maxQ + 1 }, () => []), calibration: [], questionsAsked: [], stopReasons: {} };
   let skipped = 0;
   let carried = 0;
   let observeErrors = 0;
@@ -207,6 +214,7 @@ export function runSimulation(eng: EngineModules, input: SimulationInput): Simul
 
     const env: InterviewEnv = { ctx, profile, value, user: users[p]!, rng, engine };
     const regrets: number[] = [];
+    const shares: number[] = [];
     const judged: CalibrationSample[] = [];
     let rec: Recommendation | undefined;
     for (let q = 0; q <= maxQ; q++) {
@@ -214,6 +222,7 @@ export function runSimulation(eng: EngineModules, input: SimulationInput): Simul
       const top = rec.shortlist[0];
       if (top === undefined) break;
       regrets.push(Math.max(0, best - value(ctx.index.get(top.localityId)!)));
+      shares.push(rec.informationShare);
       const shortlistBest = Math.max(...rec.shortlist.map((s) => value(ctx.index.get(s.localityId)!)));
       judged.push({
         pBest: top.pBest,
@@ -222,7 +231,7 @@ export function runSimulation(eng: EngineModules, input: SimulationInput): Simul
         realisedRegretYen: Math.max(0, best - shortlistBest),
       });
       if (q === maxQ) break;
-      const evidence = rec.shouldStop || rec.nextQuestion === null ? null : answerQuestion(rec.nextQuestion, env);
+      const evidence = (rec.shouldStop && !input.noStop) || rec.nextQuestion === null ? null : answerQuestion(rec.nextQuestion, env);
       if (evidence === null) {
         carried += maxQ - q;
         break;
@@ -234,7 +243,9 @@ export function runSimulation(eng: EngineModules, input: SimulationInput): Simul
       continue;
     }
     while (regrets.length <= maxQ) regrets.push(regrets[regrets.length - 1]!);
+    while (shares.length <= maxQ) shares.push(shares[shares.length - 1]!);
     regrets.forEach((r, q) => sample.agentRegret[q]!.push(r));
+    shares.forEach((x, q) => sample.informationShare[q]!.push(x));
     const formValue = value(ctx.index.get(formPick)!);
     sample.formRegret.push(Math.max(0, best - formValue));
     sample.calibration.push(...judged);
@@ -283,6 +294,7 @@ export function pool(results: readonly SimulationResult[]): Pooled {
     people: results.reduce((s, r) => s + r.formRegret.length, 0),
     agentRegret: Array.from({ length: maxQ + 1 }, (_, q) => results.flatMap((r) => r.agentRegret[q]!)),
     formRegret: results.flatMap((r) => r.formRegret),
+    informationShare: Array.from({ length: maxQ + 1 }, (_, q) => results.flatMap((r) => r.informationShare[q]!)),
     calibration: results.flatMap((r) => r.calibration),
     questionsAsked: results.flatMap((r) => r.questionsAsked),
     stopReasons,
@@ -457,6 +469,35 @@ export async function realDataset(anchorStations: readonly string[]): Promise<Da
 
 // ---------- Baseline ----------
 
+/** E15: what a sim result needs in order to be compared with another one. */
+export interface SimInfo {
+  gitSha: string;
+  /** sha1 of data/catalog.json, the pinned source releases. */
+  dataRelease: string;
+  timestamp: string;
+  data: Dataset['label'];
+  /** True when the engine's stop rule was ignored (--no-stop). */
+  forced: boolean;
+}
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+
+export function collectSimInfo(data: Dataset['label'], forced: boolean): SimInfo {
+  let gitSha = 'unknown';
+  try {
+    gitSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+  } catch {
+    // Not a checkout: the stamp says so.
+  }
+  let dataRelease = 'unknown';
+  try {
+    dataRelease = createHash('sha1').update(readFileSync(resolve(repoRoot, 'data/catalog.json'))).digest('hex');
+  } catch {
+    // No catalog next to the script.
+  }
+  return { gitSha, dataRelease, timestamp: new Date().toISOString(), data, forced };
+}
+
 export interface Baseline {
   kind: 'matchi-eval-baseline';
   /** The CI run: synthetic fixtures. Real-data numbers are reported, never gated. */
@@ -467,6 +508,8 @@ export interface Baseline {
   /** Expected calibration error of pBest. */
   ece: number;
   formMeanRegretYen: number;
+  /** What the baseline was recorded from (E15). */
+  info?: SimInfo;
   gate: { regretFactor: number; eceTolerance: number; note: string };
 }
 
@@ -495,12 +538,12 @@ function arg(name: string, argv: readonly string[]): string | undefined {
   return i >= 0 ? argv[i + 1] : undefined;
 }
 
-async function runAll(eng: EngineModules, data: Dataset, config: Baseline['config']): Promise<SimulationResult[]> {
+async function runAll(eng: EngineModules, data: Dataset, config: Baseline['config'], noStop: boolean): Promise<SimulationResult[]> {
   const results: SimulationResult[] = [];
   for (const scenario of data.scenarios) {
     for (let s = 0; s < config.seeds; s++) {
       results.push(
-        runSimulation(eng, { areas: data.areas, params: data.params, anchorTimes: scenario.anchorTimes, profile: data.profile, people: config.people, questions: config.questions, seed: config.seed + s }),
+        runSimulation(eng, { areas: data.areas, params: data.params, anchorTimes: scenario.anchorTimes, profile: data.profile, people: config.people, questions: config.questions, seed: config.seed + s, noStop }),
       );
     }
   }
@@ -524,7 +567,9 @@ export async function main(argv: readonly string[]): Promise<void> {
   const eng = await loadEngine();
   const data = synthetic ? await syntheticDataset() : await realDataset(anchors);
   const t0 = Date.now();
-  const results = await runAll(eng, data, config);
+  const noStop = argv.includes('--no-stop');
+  if (noStop && (checkBaseline || argv.includes('--write-baseline'))) throw new Error('--no-stop runs a policy the product does not run; it cannot be checked against or recorded as the baseline.');
+  const results = await runAll(eng, data, config, noStop);
   const seconds = (Date.now() - t0) / 1000;
   if ('close' in data) await (data as { close: () => Promise<void> }).close();
 
@@ -541,12 +586,17 @@ export async function main(argv: readonly string[]): Promise<void> {
   console.log(formatComparison(rows));
   console.log(`Regret = hidden person's value of their true best feasible area minus their value of the pick, yen per month. The form's regret does not depend on questions.`);
   console.log(`Questions asked per person: mean ${mean(pooled.questionsAsked).toFixed(2)}; interviews ended by ${JSON.stringify(pooled.stopReasons)}`);
+  const infoShare = pooled.informationShare.map(mean);
+  console.log(`Mean informationShare (R16): ${infoShare.map((x, q) => `q${q} ${x.toFixed(3)}`).join(', ')}`);
   console.log(formatCalibration(calibration));
   console.log(`Skipped people: ${sum((r) => r.skippedPeople)}; carried forward: ${sum((r) => r.carriedForward)}; observe errors: ${sum((r) => r.observeErrors)}; run time ${seconds.toFixed(1)}s`);
 
   const current = { meanRegretAtLastQuestionYen: last.agent.meanYen, ece: calibration.ece };
+  const info = collectSimInfo(data.label, noStop);
   const json = {
     kind: 'matchi-eval-simulate',
+    info,
+    forced: noStop,
     data: data.label,
     anchor: data.anchorDescription,
     profile: data.profile,
@@ -556,6 +606,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     carriedForward: sum((r) => r.carriedForward),
     observeErrors: sum((r) => r.observeErrors),
     questionsAskedMean: mean(pooled.questionsAsked),
+    informationShareMeanByQuestions: infoShare,
     stopReasons: pooled.stopReasons,
     regretByQuestions: rows,
     calibration,
@@ -576,6 +627,7 @@ export async function main(argv: readonly string[]): Promise<void> {
       config,
       ...current,
       formMeanRegretYen: last.form.meanYen,
+      info,
       gate: {
         ...GATE,
         note: 'CI fails if mean regret after the last question exceeds meanRegretAtLastQuestionYen x regretFactor, or ECE exceeds ece + eceTolerance (absolute). Rerecord with: pnpm eval:sim --synthetic --write-baseline',

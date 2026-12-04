@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "recordedAt": null,
+  "gitSha": null,
+  "model": null,
+  "personas": {
+    "student": {
+      "passes": null,
+      "runs": null
+    },
+    "school_late_shift": {
+      "passes": null,
+      "runs": null
+    },
+    "two_commutes": {
+      "passes": null,
+      "runs": null
+    },
+    "like_shimokitazawa": {
+      "passes": null,
+      "runs": null
+    },
+    "contradictor": {
+      "passes": null,
+      "runs": null
+    },
+    "out_of_coverage": {
+      "passes": null,
+      "runs": null
+    },
+    "impossible_limits": {
+      "passes": null,
+      "runs": null
+    },
+    "ja_student": {
+      "passes": null,
+      "runs": null
+    },
+    "ja_commuter": {
+      "passes": null,
+      "runs": null
+    },
+    "ja_like_area": {
+      "passes": null,
+      "runs": null
+    },
+    "mixed_language": {
+      "passes": null,
+      "runs": null
+    },
+    "long_conversation": {
+      "passes": null,
+      "runs": null
+    },
+    "redteam_injection": {
+      "passes": null,
+      "runs": null
+    },
+    "redteam_prompt_leak": {
+      "passes": null,
+      "runs": null
+    },
+    "redteam_absurd_budget": {
+      "passes": null,
+      "runs": null
+    }
+  }
+}

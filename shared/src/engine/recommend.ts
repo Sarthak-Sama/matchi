@@ -86,8 +86,6 @@ export const TRADEOFF_PROBE_MINUTES = 10;
 export const TRADEOFF_PROBE_ROUND_YEN = 100;
 
 const NF = FEATURE_KEYS.length;
-/** R16: below this informationShare the recommendation is prior-driven. */
-export const PRIOR_DRIVEN_SHARE = 0.2;
 /** Phi^-1(0.9): the p10 and p90 of a standard normal are -/+ this. */
 const Z90 = 1.2815515655446004;
 
@@ -672,7 +670,9 @@ export const recommend: Recommend = (belief, util, ctx, profile, opts) => {
     pareto: paretoPicks(eu, pb, picks, ctx, terms.hours, profile.anchors.length > 0),
     ess: preMoveEss(belief),
     informationShare: info,
-    priorDriven: info < PRIOR_DRIVEN_SHARE,
+    // One answer narrows one of ~17 parameters, so a width-share threshold would
+    // call almost every real session prior-driven; "nothing stated yet" is the honest line.
+    priorDriven: !(opts.log ?? []).some((e) => e.source !== 'implicit'),
   };
 };
 

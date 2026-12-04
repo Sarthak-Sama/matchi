@@ -10,6 +10,9 @@ interface GroundingRecord {
 /** The fields of api/src/agent/loop.ts TurnRecord that the evaluation reads. */
 export interface TurnRecordPayload {
   traceId: string;
+  /** Server wall time of the turn. */
+  ms: number;
+  modelCalls: { ms: number; promptTokens: number | null; completionTokens: number | null }[];
   outcome: string;
   firstGrounding: GroundingRecord | null;
   finalGrounding: GroundingRecord | null;

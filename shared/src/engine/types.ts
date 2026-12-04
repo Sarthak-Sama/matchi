@@ -488,7 +488,7 @@ export interface Recommendation {
    * over the prior's.
    */
   informationShare: number;
-  /** R16: informationShare below PRIOR_DRIVEN_SHARE: the shortlist rests mostly on typical preferences. */
+  /** R16: no stated preference yet (only the profile and implicit views): the shortlist rests on typical preferences. */
   priorDriven: boolean;
 }
 

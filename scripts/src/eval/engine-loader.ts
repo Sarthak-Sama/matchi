@@ -1,11 +1,12 @@
-// The engine comes from @tokyo/shared, the entry point the API uses, so the
-// simulation tests the code that ships. The two things @tokyo/shared does not
-// carry are loaded by file path at run time, because a static relative import
-// would put them outside this package's tsconfig rootDir: the API's form
-// scoring (api/src/domain/scoring.ts) and the synthetic fixtures.
+// The engine and the synthetic fixtures come from @tokyo/shared, the entry
+// point the API uses, so the simulation tests the code that ships. The one
+// thing @tokyo/shared does not carry is the API's form scoring
+// (api/src/domain/scoring.ts): it is API code (not engine code, and shared must
+// not depend on the API), so it is loaded by file path at run time. A static
+// relative import would put it outside this package's tsconfig rootDir.
 import { fileURLToPath } from 'node:url';
 
-import { buildAreaContext, createEngine, DEFAULTS, noisyUtilities } from '@tokyo/shared';
+import { buildAreaContext, createEngine, DEFAULTS, noisyUtilities, SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from '@tokyo/shared';
 import type { AnchorTimes, AreaFeatures, Confidence, ModelParams, OptimizationRequest, Profile } from '@tokyo/shared';
 
 /** The part of the API's scoring Candidate that the form scoring reads. */
@@ -53,6 +54,6 @@ export async function loadEngine(): Promise<EngineModules> {
   return { createEngine, buildAreaContext, noisyUtilities, DEFAULTS, scoring };
 }
 
-export async function loadSynthetic(): Promise<SyntheticModules> {
-  return (await import(/* @vite-ignore */ sourcePath('shared/src/engine/synthetic-fixtures.ts'))) as SyntheticModules;
+export function loadSynthetic(): Promise<SyntheticModules> {
+  return Promise.resolve({ SYNTHETIC_PARAMS, syntheticAreas, syntheticTimes, syntheticProfile });
 }
