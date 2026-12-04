@@ -6,6 +6,8 @@ export const MAX_COMPARE = 3;
 // One selection for the whole page, so the cards, the sheet and the compare view agree.
 let selected: string[] = [];
 const listeners = new Set<() => void>();
+// The server snapshot must be the same object on every call, or React re-renders forever.
+const NONE: string[] = [];
 
 function set(next: string[]) {
   selected = next;
@@ -21,7 +23,7 @@ export function useCompare() {
   const ids = useSyncExternalStore(
     subscribe,
     () => selected,
-    () => [],
+    () => NONE,
   );
   const toggle = useCallback((id: string) => {
     if (selected.includes(id)) set(selected.filter((s) => s !== id));
