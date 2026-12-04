@@ -11,6 +11,24 @@ export interface FeatureStore {
   columnComments: Record<string, string>;
   /** locality_id -> index into `areas`. */
   areaIndex: Map<string, number>;
+  /** feature (engine key, rent, commute, census) -> where it comes from and how far to trust it. Empty before migration 0029. */
+  sources: Record<string, FeatureSource>;
+  /** Colloquial names for localities (public.locality_aliases). Empty before migration 0031. */
+  aliases: LocalityAlias[];
+  /** Id of the latest data release (public.data_releases); null before migration 0032 or when none is recorded. */
+  release: string | null;
+}
+
+export interface FeatureSource {
+  source: string;
+  vintage: string | null;
+  confidence: "high" | "medium" | "low";
+}
+
+export interface LocalityAlias {
+  aliasKey: string;
+  alias: string;
+  localityId: string;
 }
 
 // The columns the engine reads (AreaFeatures), nothing else.
@@ -24,7 +42,11 @@ const AREA_FEATURES_SQL = `
     green_space_share, residential_zoning_share, road_rail_exposure_share,
     bar_count, line_count, reach_restaurant, nearest_station_walk_min, access_confidence, population,
     quake_rank, flood_share, crime_per_1k, safety_score,
-    nearest_station_name_ja, nearest_station_name_en, rent_market_refs
+    nearest_station_name_ja, nearest_station_name_en, rent_market_refs,
+    population_density_per_km2, persons_per_household, fire_rank,
+    daycare_count, school_primary_count, school_secondary_count, hospital_count,
+    library_count, gym_count, late_night_coverage,
+    share_age_0_14, share_age_20_39, share_age_65_plus, share_foreign
   FROM agent.area_features
   ORDER BY locality_id
 `;
@@ -50,6 +72,18 @@ const RENT_BANDS_SQL = `
   FROM agent.ward_rent_bands
   WHERE period = (SELECT max(period) FROM agent.ward_rent_bands)
 `;
+
+const FEATURE_SOURCES_SQL = `
+  SELECT feature, source, vintage, confidence FROM agent.feature_sources
+`;
+
+const ALIASES_SQL = `
+  SELECT alias_key, alias, locality_id FROM public.locality_aliases ORDER BY alias_key, alias
+`;
+
+const RELEASE_SQL = `SELECT id FROM public.data_releases ORDER BY created_at DESC LIMIT 1`;
+
+const UNDEFINED_TABLE = "42P01";
 
 const COLUMN_COMMENTS_SQL = `
   SELECT a.attname AS column_name, col_description(c.oid, a.attnum) AS comment
@@ -197,8 +231,28 @@ function rentSizeCurve(rows: readonly SizeCurveRow[]): RentSizeClass[] {
   }));
 }
 
+/** Rows of a query on a table a later migration adds; empty when the table does not exist yet. */
+async function rowsOrEmpty<Row>(pool: DbPool, sql: string): Promise<Row[]> {
+  try {
+    return ((await pool.query(sql)) as { rows: Row[] }).rows;
+  } catch (err) {
+    if ((err as { code?: string }).code === UNDEFINED_TABLE) return [];
+    throw err;
+  }
+}
+
+interface FeatureSourceRow extends FeatureSource {
+  feature: string;
+}
+
+export function featureSources(rows: readonly FeatureSourceRow[]): Record<string, FeatureSource> {
+  return Object.fromEntries(
+    rows.map((r) => [r.feature, { source: r.source, vintage: r.vintage, confidence: r.confidence }]),
+  );
+}
+
 export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
-  const [areaResult, paramResult, commentResult, commuteResult, curveResult, bandResult] =
+  const [areaResult, paramResult, commentResult, commuteResult, curveResult, bandResult, sourceRows, aliasRows, releaseRows] =
     await Promise.all([
       pool.query(AREA_FEATURES_SQL) as Promise<{ rows: AreaFeatures[] }>,
       pool.query(MODEL_PARAMS_SQL) as Promise<{ rows: { key: string; value: number }[] }>,
@@ -208,6 +262,9 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
       pool.query(COMMUTE_ERROR_SQL) as Promise<{ rows: CommuteErrorRow[] }>,
       pool.query(RENT_SIZE_CURVE_SQL) as Promise<{ rows: SizeCurveRow[] }>,
       pool.query(RENT_BANDS_SQL) as Promise<{ rows: WardRentBand[] }>,
+      rowsOrEmpty<FeatureSourceRow>(pool, FEATURE_SOURCES_SQL),
+      rowsOrEmpty<{ alias_key: string; alias: string; locality_id: string }>(pool, ALIASES_SQL),
+      rowsOrEmpty<{ id: string }>(pool, RELEASE_SQL),
     ]);
 
   const areas = areaResult.rows;
@@ -230,5 +287,13 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
     rentSizeCurve: rentSizeCurve(curveResult.rows),
     rentSpreadByWard: rentSpreadByWard(bandResult.rows),
   });
-  return { areas, params, columnComments, areaIndex };
+  return {
+    areas,
+    params,
+    columnComments,
+    areaIndex,
+    sources: featureSources(sourceRows),
+    aliases: aliasRows.map((r) => ({ aliasKey: r.alias_key, alias: r.alias, localityId: r.locality_id })),
+    release: releaseRows[0]?.id ?? null,
+  };
 }

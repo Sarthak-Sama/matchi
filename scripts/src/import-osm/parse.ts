@@ -1,13 +1,29 @@
 export type PoiCategory =
-  "supermarket" | "grocery" | "convenience" | "restaurant" | "cafe" | "bar" | "health" | "landmark";
+  | "supermarket"
+  | "grocery"
+  | "convenience"
+  | "restaurant"
+  | "cafe"
+  | "bar"
+  | "health"
+  | "hospital"
+  | "daycare"
+  | "school_primary"
+  | "school_secondary"
+  | "school_other"
+  | "library"
+  | "gym"
+  | "landmark";
 export type RoadClass = "motorway" | "trunk" | "primary";
 export type LeisureClass = "park" | "garden";
 export type OsmElementType = "node" | "way" | "relation";
 
 export const GROCERY_SHOP_VALUES = ["greengrocer", "butcher", "bakery", "grocery"] as const;
 export const BAR_AMENITY_VALUES = ["bar", "pub", "nightclub"] as const;
-export const HEALTH_AMENITY_VALUES = ["clinic", "doctors", "pharmacy", "hospital"] as const;
-export const LANDMARK_AMENITY_VALUES = ["university", "college", "school"] as const;
+export const HEALTH_AMENITY_VALUES = ["clinic", "doctors", "pharmacy"] as const;
+export const DAYCARE_AMENITY_VALUES = ["kindergarten", "childcare"] as const;
+export const LANDMARK_AMENITY_VALUES = ["university", "college"] as const;
+export const GYM_LEISURE_VALUES = ["fitness_centre", "sports_centre"] as const;
 export const ROAD_HIGHWAY_VALUES: readonly RoadClass[] = ["motorway", "trunk", "primary"] as const;
 export const GREEN_SPACE_LEISURE_VALUES: readonly LeisureClass[] = ["park", "garden"] as const;
 
@@ -21,9 +37,29 @@ const AMENITY_CATEGORY_MAP: Readonly<Record<string, PoiCategory>> = {
   restaurant: "restaurant",
   cafe: "cafe",
   ...Object.fromEntries(BAR_AMENITY_VALUES.map((v) => [v, "bar" as const])),
+  hospital: "hospital",
+  library: "library",
   ...Object.fromEntries(HEALTH_AMENITY_VALUES.map((v) => [v, "health" as const])),
+  ...Object.fromEntries(DAYCARE_AMENITY_VALUES.map((v) => [v, "daycare" as const])),
   ...Object.fromEntries(LANDMARK_AMENITY_VALUES.map((v) => [v, "landmark" as const])),
 };
+
+const GYM_CATEGORY_MAP: Readonly<Record<string, PoiCategory>> = Object.fromEntries(
+  GYM_LEISURE_VALUES.map((v) => [v, "gym" as const]),
+);
+
+// amenity=school covers every level; the level comes from isced:level when
+// tagged, else from the school's Japanese name.
+function classifySchool(tags: Readonly<Record<string, unknown>>): PoiCategory {
+  const levels = (stringTag(tags, "isced:level") ?? "").split(";").map((l) => l.trim());
+  if (levels.includes("1")) return "school_primary";
+  if (levels.includes("2") || levels.includes("3")) return "school_secondary";
+
+  const name = stringTag(tags, "name") ?? "";
+  if (name.includes("小学校")) return "school_primary";
+  if (/中学校|高等学校|高校|中等教育学校/.test(name)) return "school_secondary";
+  return "school_other";
+}
 
 function isRoadClass(value: string): value is RoadClass {
   return (ROAD_HIGHWAY_VALUES as readonly string[]).includes(value);
@@ -63,7 +99,12 @@ export function classifyElement(
   const shopCategory = shop !== undefined ? SHOP_CATEGORY_MAP[shop] : undefined;
 
   const amenity = typeof tags["amenity"] === "string" ? tags["amenity"] : undefined;
-  const amenityCategory = amenity !== undefined ? AMENITY_CATEGORY_MAP[amenity] : undefined;
+  const amenityCategory =
+    amenity === "school"
+      ? classifySchool(tags)
+      : amenity !== undefined
+        ? AMENITY_CATEGORY_MAP[amenity]
+        : undefined;
 
   if (
     shopCategory !== undefined &&
@@ -79,6 +120,9 @@ export function classifyElement(
 
   if (shopCategory !== undefined) return { kind: "poi", category: shopCategory };
   if (amenityCategory !== undefined) return { kind: "poi", category: amenityCategory };
+
+  const gymCategory = leisure !== undefined ? GYM_CATEGORY_MAP[leisure] : undefined;
+  if (gymCategory !== undefined) return { kind: "poi", category: gymCategory };
 
   const office = typeof tags["office"] === "string" ? tags["office"] : undefined;
   if (office !== undefined && hasName(tags)) {

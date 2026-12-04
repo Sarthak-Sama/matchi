@@ -167,5 +167,13 @@ export const dataStatusSchema = z.object({
       error: z.string().nullable(),
     }),
   ),
+  /** The latest data release (D15); null before any derive has recorded one. */
+  release: z.object({ id: z.string(), createdAt: z.string() }).nullable().optional(),
+  /** True when there is no release or it is older than the staleness limit. */
+  stale: z.boolean().optional(),
+  /** Per-feature provenance from agent.feature_sources (D16). */
+  featureSources: z
+    .array(z.object({ feature: z.string(), source: z.string(), vintage: z.string().nullable(), confidence: z.string().nullable() }))
+    .optional(),
 });
 export type DataStatus = z.infer<typeof dataStatusSchema>;

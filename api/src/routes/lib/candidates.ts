@@ -34,10 +34,10 @@ export const CANDIDATES_SQL = `
     lm.norm_amenity_supermarket AS "normAmenitySupermarket", lm.norm_amenity_restaurant AS "normAmenityRestaurant",
     lm.norm_quietness AS "normQuietness", lm.norm_amenity_convenience AS "normAmenityConvenience",
     lm.norm_amenity_cuisine_variety AS "normAmenityCuisineVariety", lm.norm_green_space AS "normGreenSpace",
-    lm.norm_amenity_late_night AS "normAmenityLateNight", lm.norm_amenity_health AS "normAmenityHealth",
+    COALESCE(lm.norm_amenity_late_night, 0) AS "normAmenityLateNight", lm.norm_amenity_health AS "normAmenityHealth",
     lm.supermarket_count AS "supermarketCount", lm.restaurant_count AS "restaurantCount", lm.cafe_count AS "cafeCount",
     lm.convenience_count AS "convenienceCount", lm.cuisine_variety_count AS "cuisineVarietyCount",
-    lm.green_space_share AS "greenSpaceShare", lm.late_night_count AS "lateNightCount", lm.health_count AS "healthCount",
+    lm.green_space_share AS "greenSpaceShare", COALESCE(lm.late_night_count, 0) AS "lateNightCount", lm.health_count AS "healthCount",
     lm.derived_at AS "derivedAt",
     COALESCE(samples.samples, '[]'::jsonb) AS samples
   FROM public.locality_metrics lm JOIN public.localities l ON l.locality_id = lm.locality_id

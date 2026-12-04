@@ -8,9 +8,19 @@ function area(id: string): Record<string, unknown> {
   return { locality_id: id, name_en: null, name_ja: id, ward_code: "13101", lat: 35.6, lon: 139.7 };
 }
 
-function stubPool(areas: Record<string, unknown>[], params: { key: string; value: number }[]): DbPool {
+function stubPool(
+  areas: Record<string, unknown>[],
+  params: { key: string; value: number }[],
+  extra: { sources?: unknown[]; aliases?: unknown[]; releases?: unknown[] } = {},
+): DbPool {
+  const missing = (): never => {
+    throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
+  };
   return {
     query: vi.fn(async (text: string) => {
+      if (text.includes("agent.feature_sources")) return extra.sources ? { rows: extra.sources } : missing();
+      if (text.includes("locality_aliases")) return extra.aliases ? { rows: extra.aliases } : missing();
+      if (text.includes("data_releases")) return extra.releases ? { rows: extra.releases } : missing();
       if (text.includes("agent.area_features") && text.includes("ORDER BY locality_id")) return { rows: areas };
       if (text.includes("agent.model_params")) return { rows: params };
       if (/agent\.(commute_error_model|rent_size_curve|ward_rent_bands)/.test(text)) return { rows: [] };
@@ -52,6 +62,31 @@ describe("loadFeatureStore", () => {
     expect(store.areaIndex.get("b")).toBe(1);
     expect(store.params.rentElasticity).toBe(0.36);
     expect(store.columnComments).toEqual({ locality_id: "Stable id" });
+  });
+
+  it("maps the census and daily-life columns, sources, aliases and the latest release", async () => {
+    const store = await loadFeatureStore(
+      stubPool(
+        [{ ...area("a"), share_age_0_14: 0.1, school_primary_count: 3, persons_per_household: 1.8 }],
+        [{ key: "rent_land_elasticity", value: 0.36 }],
+        {
+          sources: [{ feature: "census", source: "e-Stat 2020", vintage: "2020", confidence: "high" }],
+          aliases: [{ alias_key: "shimokita", alias: "下北", locality_id: "a" }],
+          releases: [{ id: "2026-12-05-ab12" }],
+        },
+      ),
+    );
+    expect(store.areas[0]).toMatchObject({ share_age_0_14: 0.1, school_primary_count: 3, persons_per_household: 1.8 });
+    expect(store.sources["census"]).toEqual({ source: "e-Stat 2020", vintage: "2020", confidence: "high" });
+    expect(store.aliases).toEqual([{ aliasKey: "shimokita", alias: "下北", localityId: "a" }]);
+    expect(store.release).toBe("2026-12-05-ab12");
+  });
+
+  it("loads with empty sources, aliases and no release while those tables are missing", async () => {
+    const store = await loadFeatureStore(stubPool([area("a")], [{ key: "rent_land_elasticity", value: 0.36 }]));
+    expect(store.sources).toEqual({});
+    expect(store.aliases).toEqual([]);
+    expect(store.release).toBeNull();
   });
 
   it("rejects an empty view and duplicate ids", async () => {

@@ -28,6 +28,9 @@ const features: FeatureStore = {
   areas,
   params: { rentElasticity: 0.36, layoutAreaSqm: {} },
   columnComments: {},
+  sources: {},
+  aliases: [],
+  release: null,
   areaIndex: new Map([
     ["a", 0],
     ["b", 1],

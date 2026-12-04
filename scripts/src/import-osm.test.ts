@@ -7,6 +7,8 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { downloadOverpass } from "./import-osm/download.js";
+import { dedupePois } from "./import-osm/dedup.js";
+import type { ParsedPoi } from "./import-osm/parse.js";
 import { classifyElement, parseOverpassResponse } from "./import-osm/parse.js";
 import { buildOverpassQuery } from "./import-osm/query.js";
 import type { ImportOsmArgs, OsmImportResult } from "./import-osm.js";
@@ -103,7 +105,7 @@ describe("classifyElement", () => {
     });
   });
 
-  it("maps each health amenity=* value to the health category", () => {
+  it("maps each health amenity=* value to the health category; hospital is its own category", () => {
     expect(classifyElement({ amenity: "clinic" }, "t")).toEqual({
       kind: "poi",
       category: "health",
@@ -118,8 +120,16 @@ describe("classifyElement", () => {
     });
     expect(classifyElement({ amenity: "hospital" }, "t")).toEqual({
       kind: "poi",
-      category: "health",
+      category: "hospital",
     });
+  });
+
+  it("splits amenity=school by isced:level or by 小学校 in the name", () => {
+    const category = (tags: Record<string, string>): unknown =>
+      (classifyElement({ amenity: "school", ...tags }, "t") as { category: string }).category;
+    expect(category({ name: "渋谷区立神南小学校" })).toBe("school_primary");
+    expect(category({ "isced:level": "2;3" })).toBe("school_secondary");
+    expect(category({ name: "Some school" })).toBe("school_other");
   });
 
   it("maps each landmark amenity=* value to the landmark category", () => {
@@ -128,10 +138,6 @@ describe("classifyElement", () => {
       category: "landmark",
     });
     expect(classifyElement({ amenity: "college" }, "t")).toEqual({
-      kind: "poi",
-      category: "landmark",
-    });
-    expect(classifyElement({ amenity: "school" }, "t")).toEqual({
       kind: "poi",
       category: "landmark",
     });
@@ -465,6 +471,31 @@ describe("parseOverpassResponse: malformed input shapes", () => {
   });
 });
 
+describe("dedupePois", () => {
+  const poi = (osmType: ParsedPoi["osmType"], osmId: number, lon: number): ParsedPoi => ({
+    category: "cafe",
+    name: "スターバックス コーヒー",
+    nameEn: null,
+    osmType,
+    osmId,
+    lon,
+    lat: 35.68,
+    cuisine: null,
+    openingHours: null,
+  });
+
+  it("collapses a way and a node of the same name within 30 m to the node, and keeps one 200 m away", () => {
+    const way = poi("way", 1, 139.7);
+    const node = poi("node", 2, 139.70015);
+    const farAway = poi("way", 3, 139.7025);
+
+    const result = dedupePois([way, node, farAway]);
+
+    expect(result.removed).toBe(1);
+    expect(result.pois).toEqual([node, farAway]);
+  });
+});
+
 describe("buildOverpassQuery", () => {
   const query = buildOverpassQuery(TOKYO_23_WARDS_BBOX);
 
@@ -479,8 +510,10 @@ describe("buildOverpassQuery", () => {
     expect(query).toContain(`["amenity"="restaurant"]`);
     expect(query).toContain(`["amenity"="cafe"]`);
     expect(query).toContain(`["amenity"~"^(bar|pub|nightclub)$"]`);
-    expect(query).toContain(`["amenity"~"^(clinic|doctors|pharmacy|hospital)$"]`);
-    expect(query).toContain(`["amenity"~"^(university|college|school)$"]`);
+    expect(query).toContain(`["amenity"~"^(clinic|doctors|pharmacy)$"]`);
+    expect(query).toContain(`["amenity"="hospital"]`);
+    expect(query).toContain(`["amenity"="school"]`);
+    expect(query).toContain(`["amenity"~"^(university|college)$"]`);
     expect(query).toContain(`["office"]["name"]`);
     expect(query).toContain(`["highway"~"^(motorway|trunk|primary)$"]`);
     expect(query).toContain(`["leisure"~"^(park|garden)$"]`);

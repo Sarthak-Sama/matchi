@@ -17,9 +17,17 @@ import {
 import type { RentStatRow } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
+import { lateNightConditionSql } from "./amenities.js";
 import type { StepResult } from "./types.js";
 
 const LOCALITY_STATION_FALLBACK_RADIUS_M = 2500;
+
+// Only about 1 in 9 eateries carries opening hours, so the raw late-night
+// count mostly measures tagging. The count is estimated instead: the late-night
+// share among venues that have hours, times all venues. It is left null for R9
+// to impute when too few venues carry hours to estimate a share.
+const MIN_LATE_NIGHT_COVERAGE = 0.05;
+const MIN_LATE_NIGHT_TAGGED_VENUES = 5;
 
 type WardRentStat = RentStatRow & { ward_code: string; market_factor: number };
 
@@ -139,9 +147,20 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
           COALESCE(SUM((p.category = 'cafe')::int), 0)::double precision AS cafes,
           COALESCE(SUM((p.category = 'bar')::int), 0)::double precision AS nightlife,
           COALESCE(SUM((p.category = 'health')::int), 0)::double precision AS health,
+          COALESCE(SUM((p.category = 'daycare')::int), 0)::double precision AS daycare,
+          COALESCE(SUM((p.category = 'school_primary')::int), 0)::double precision AS school_primary,
+          COALESCE(SUM((p.category = 'school_secondary')::int), 0)::double precision AS school_secondary,
+          COALESCE(SUM((p.category = 'hospital')::int), 0)::double precision AS hospital,
+          COALESCE(SUM((p.category = 'library')::int), 0)::double precision AS library,
+          COALESCE(SUM((p.category = 'gym')::int), 0)::double precision AS gym,
           COALESCE(SUM((p.category IN ('restaurant', 'cafe', 'bar')
-            AND p.opening_hours IS NOT NULL AND p.opening_hours !~* '\\yoff\\y'
-            AND (p.opening_hours = '24/7' OR p.opening_hours ~ '-2[3-9]:[0-5][0-9]'))::int), 0)::double precision AS late_night,
+            AND ${lateNightConditionSql("p.opening_hours")})::int), 0)::double precision AS late_night,
+          COALESCE(SUM((p.category IN ('restaurant', 'bar'))::int), 0)::double precision AS eateries,
+          COALESCE(SUM((p.category IN ('restaurant', 'bar')
+            AND p.opening_hours IS NOT NULL)::int), 0)::double precision AS eateries_with_hours,
+          COALESCE(SUM((p.category IN ('restaurant', 'cafe', 'bar'))::int), 0)::double precision AS venues,
+          COALESCE(SUM((p.category IN ('restaurant', 'cafe', 'bar')
+            AND p.opening_hours IS NOT NULL)::int), 0)::double precision AS venues_with_hours,
           COUNT(DISTINCT p.cuisine) FILTER (WHERE p.category IN ('restaurant', 'cafe'))::double precision AS cuisine
         FROM sample_catchments sc
         LEFT JOIN pois p ON ST_DWithin(p.point::geography, sc.point::geography, $1)
@@ -176,7 +195,11 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
         SELECT a.locality_id, a.sample_number,
           a.supermarkets * $3::double precision + a.groceries * $4::double precision
             + a.convenience * $5::double precision AS supermarket_equiv,
-          a.restaurants, a.cafes, a.convenience, a.cuisine, a.late_night, a.health,
+          a.restaurants, a.cafes, a.convenience, a.cuisine, a.health,
+          CASE WHEN a.venues_with_hours >= $18::double precision
+            THEN a.late_night * a.venues / a.venues_with_hours END AS late_night,
+          a.daycare, a.school_primary, a.school_secondary, a.hospital, a.library, a.gym, a.eateries,
+          a.eateries_with_hours / NULLIF(a.eateries, 0) AS late_night_coverage,
           am.green_share, am.residential_share, am.road_rail_share, a.nightlife,
           100 * (
             $6::double precision * am.residential_share
@@ -196,12 +219,25 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
           percentile_cont(0.5) WITHIN GROUP (ORDER BY cuisine) AS cuisine,
           percentile_cont(0.5) WITHIN GROUP (ORDER BY late_night) AS late_night,
           percentile_cont(0.5) WITHIN GROUP (ORDER BY health) AS health,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY daycare) AS daycare,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY school_primary) AS school_primary,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY school_secondary) AS school_secondary,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY hospital) AS hospital,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY library) AS library,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY gym) AS gym,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY eateries) AS eateries,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY late_night_coverage) AS late_night_coverage,
           percentile_cont(0.5) WITHIN GROUP (ORDER BY green_share) AS green_share,
           percentile_cont(0.5) WITHIN GROUP (ORDER BY quietness) AS quietness,
           percentile_cont(0.5) WITHIN GROUP (ORDER BY residential_share) AS residential_share,
           percentile_cont(0.5) WITHIN GROUP (ORDER BY road_rail_share) AS road_rail_share,
           percentile_cont(0.5) WITHIN GROUP (ORDER BY nightlife) AS nightlife
         FROM per_sample GROUP BY locality_id
+      ), gated AS (
+        SELECT m.*, COALESCE(
+          m.late_night IS NOT NULL AND m.late_night_coverage >= $17::double precision,
+          false) AS enough_hours
+        FROM medians m
       ), source_vintage AS (
         SELECT jsonb_strip_nulls(jsonb_build_object(
           'pois', (SELECT max(source_updated_at) FROM pois),
@@ -216,20 +252,23 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
         late_night_count, health_count, green_space_share, norm_amenity_supermarket, norm_amenity_restaurant,
         norm_amenity_convenience, norm_amenity_cuisine_variety, norm_amenity_late_night, norm_amenity_health,
         norm_green_space, norm_quietness, residential_zoning_share, road_rail_exposure_share,
-        bar_count, quietness_raw, source_dates, derived_at
+        bar_count, quietness_raw, daycare_count, school_primary_count, school_secondary_count,
+        hospital_count, library_count, gym_count, late_night_coverage, source_dates, derived_at
       )
       SELECT locality_id, round(supermarket_equiv)::integer, round(restaurants)::integer, round(cafes)::integer, round(convenience)::integer,
-        round(cuisine)::integer, round(late_night)::integer, round(health)::integer, green_share,
+        round(cuisine)::integer, CASE WHEN enough_hours THEN round(late_night)::integer END, round(health)::integer, green_share,
         LEAST(100, 100 * ln(1 + supermarket_equiv) / ln(1 + $9::double precision)),
         LEAST(100, 100 * ln(1 + restaurant_cafe_total) / ln(1 + $10::double precision)),
         LEAST(100, 100 * ln(1 + convenience) / ln(1 + $11::double precision)),
         LEAST(100, 100 * ln(1 + cuisine) / ln(1 + $12::double precision)),
-        LEAST(100, 100 * ln(1 + late_night) / ln(1 + $13::double precision)),
+        CASE WHEN enough_hours THEN LEAST(100, 100 * ln(1 + late_night) / ln(1 + $13::double precision)) END,
         LEAST(100, 100 * ln(1 + health) / ln(1 + $14::double precision)),
         LEAST(100, 100 * ln(1 + green_share) / ln(1 + $15::double precision)),
         quietness, residential_share, road_rail_share, round(nightlife)::integer, quietness / 100,
-        sv.dates, now()
-      FROM medians CROSS JOIN source_vintage sv
+        round(daycare)::integer, round(school_primary)::integer, round(school_secondary)::integer,
+        round(hospital)::integer, round(library)::integer, round(gym)::integer,
+        late_night_coverage, sv.dates, now()
+      FROM gated CROSS JOIN source_vintage sv
       ON CONFLICT (locality_id) DO UPDATE SET
         supermarket_count = EXCLUDED.supermarket_count, restaurant_count = EXCLUDED.restaurant_count,
         cafe_count = EXCLUDED.cafe_count, convenience_count = EXCLUDED.convenience_count,
@@ -246,6 +285,13 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
         road_rail_exposure_share = EXCLUDED.road_rail_exposure_share,
         bar_count = EXCLUDED.bar_count,
         quietness_raw = EXCLUDED.quietness_raw,
+        daycare_count = EXCLUDED.daycare_count,
+        school_primary_count = EXCLUDED.school_primary_count,
+        school_secondary_count = EXCLUDED.school_secondary_count,
+        hospital_count = EXCLUDED.hospital_count,
+        library_count = EXCLUDED.library_count,
+        gym_count = EXCLUDED.gym_count,
+        late_night_coverage = EXCLUDED.late_night_coverage,
         source_dates = EXCLUDED.source_dates,
         derived_at = EXCLUDED.derived_at`,
       [
@@ -265,6 +311,8 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
         LIFESTYLE_SUFFICIENCY_TARGETS.health,
         LIFESTYLE_SUFFICIENCY_TARGETS.greenSpaceShare,
         LIFESTYLE_SUFFICIENCY_TARGETS.nightlifeForQuietness,
+        MIN_LATE_NIGHT_COVERAGE,
+        MIN_LATE_NIGHT_TAGGED_VENUES,
       ],
     );
 

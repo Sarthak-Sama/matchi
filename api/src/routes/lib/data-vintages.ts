@@ -69,3 +69,52 @@ export async function loadLatestSuccessfulImportRuns(pool: DbPool): Promise<Late
   };
   return result.rows.map(mapRow);
 }
+
+// Census and land-survey data are annual, so a release over a year old (with slack for a late refresh) is stale.
+export const DATA_STALE_DAYS = 400;
+
+export interface DataReleaseInfo {
+  readonly id: string;
+  readonly createdAt: string;
+}
+
+export interface FeatureSourceInfo {
+  readonly feature: string;
+  readonly source: string;
+  readonly vintage: string | null;
+  readonly confidence: string | null;
+}
+
+const UNDEFINED_TABLE = "42P01";
+
+// A relation that a migration has not created yet reads as empty, so the route works on an older database.
+async function queryOrEmpty<Row>(pool: DbPool, sql: string): Promise<Row[]> {
+  try {
+    return ((await pool.query(sql)) as { rows: Row[] }).rows;
+  } catch (error) {
+    if ((error as { code?: string }).code === UNDEFINED_TABLE) return [];
+    throw error;
+  }
+}
+
+export async function loadLatestDataRelease(pool: DbPool): Promise<DataReleaseInfo | null> {
+  const rows = await queryOrEmpty<{ id: string; createdAt: Date }>(
+    pool,
+    `SELECT id, created_at AS "createdAt" FROM public.data_releases ORDER BY created_at DESC LIMIT 1`,
+  );
+  const row = rows[0];
+  return row ? { id: row.id, createdAt: row.createdAt.toISOString() } : null;
+}
+
+export function isReleaseStale(release: DataReleaseInfo | null, now: Date = new Date()): boolean {
+  if (!release) return true;
+  const ageDays = (now.getTime() - new Date(release.createdAt).getTime()) / 86_400_000;
+  return ageDays > DATA_STALE_DAYS;
+}
+
+export async function loadFeatureSources(pool: DbPool): Promise<FeatureSourceInfo[]> {
+  return queryOrEmpty<FeatureSourceInfo>(
+    pool,
+    "SELECT feature, source, vintage, confidence FROM agent.feature_sources ORDER BY feature, source",
+  );
+}

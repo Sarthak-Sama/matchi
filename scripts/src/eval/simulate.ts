@@ -391,7 +391,7 @@ export function assertLocalDatabaseUrl(url: string | undefined): string {
   return url;
 }
 
-async function realDataset(anchorStations: readonly string[]): Promise<Dataset & { close: () => Promise<void> }> {
+export async function realDataset(anchorStations: readonly string[]): Promise<Dataset & { close: () => Promise<void> }> {
   const url = assertLocalDatabaseUrl(process.env['DATABASE_URL']);
   const { Pool } = await import('pg');
   const pool = new Pool({ connectionString: url });

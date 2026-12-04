@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
 import { createPool } from "./lib/db.js";
+import { recordDataRelease } from "./lib/data-release.js";
 import { runAmenitiesStep } from "./derive/amenities.js";
 import { runCatchmentsStep } from "./derive/catchments.js";
 import { runGreenSpaceStep } from "./derive/green-space.js";
@@ -99,6 +100,7 @@ async function main(): Promise<void> {
   try {
     const results = await runDerive(pool, { only });
     printSummary(results);
+    await recordDataRelease(pool);
   } finally {
     await pool.end();
   }

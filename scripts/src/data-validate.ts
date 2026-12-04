@@ -11,14 +11,39 @@ interface Check {
   // Appended to the failure message, so a failing count shows what to look at.
   readonly examplesSql?: string;
   readonly skipWhenEmpty?: { readonly sql: string; readonly reason: string };
+  // Report a failing value as a warning, not a failure.
+  readonly warnOnly?: boolean;
 }
 
 const GOLDEN_REFERENCE_MAX_MAE_MINUTES = 4;
+
+// 2020 census, resident population of the 23 special wards (Statistics Bureau of Japan).
+const CENSUS_2020_TOTAL_POPULATION = 9_733_276;
+const CENSUS_TOLERANCE = 0.05;
+// Same horizon as DATA_STALE_DAYS in api/src/routes/lib/data-vintages.ts.
+const RELEASE_STALE_DAYS = 400;
+const MIN_SAFETY_MATCH_PERCENT = 90;
+const POI_CATEGORIES_SQL =
+  "unnest(ARRAY['supermarket','convenience','restaurant','cafe','bar','health']) AS c(category)";
+
+const EMPTY_SAFETY = {
+  sql: "SELECT count(*)::int AS value FROM locality_safety",
+  reason: "locality_safety is empty (run pnpm import:safety)",
+};
 
 const EMPTY_REFERENCE_SET = {
   sql: "SELECT count(*)::int AS value FROM commute_reference",
   reason: "commute_reference is empty (run pnpm import:commute-reference)",
 };
+
+function safetyMatchCheck(column: string): Check {
+  return {
+    label: `safety match rate: ${column} non-null (percent, min ${String(MIN_SAFETY_MATCH_PERCENT)})`,
+    sql: `SELECT round(100.0 * count(s.${column}) / count(*), 1)::float AS value FROM localities l LEFT JOIN locality_safety s USING (locality_id)`,
+    expect: (n) => n >= MIN_SAFETY_MATCH_PERCENT,
+    skipWhenEmpty: EMPTY_SAFETY,
+  };
+}
 
 const checks: readonly Check[] = [
   {
@@ -138,6 +163,75 @@ const checks: readonly Check[] = [
     expect: (n) => n > 0,
     skipWhenEmpty: EMPTY_REFERENCE_SET,
   },
+  {
+    label: "localities with missing or impossible population",
+    sql: "SELECT count(*)::int AS value FROM localities WHERE population IS NULL OR population < 0 OR (population = 0 AND households > 0)",
+    expect: (n) => n === 0,
+    examplesSql:
+      "SELECT name_ja AS example FROM localities WHERE population IS NULL OR population < 0 OR (population = 0 AND households > 0) ORDER BY name_ja LIMIT 5",
+  },
+  {
+    label: `23-ward population within ${String(CENSUS_TOLERANCE * 100)}% of the 2020 census (${String(CENSUS_2020_TOTAL_POPULATION)})`,
+    sql: `SELECT COALESCE(abs(sum(population) - ${String(CENSUS_2020_TOTAL_POPULATION)}) / ${String(CENSUS_2020_TOTAL_POPULATION)}.0, 1) AS value FROM localities`,
+    expect: (n) => n <= CENSUS_TOLERANCE,
+  },
+  {
+    label: "locality rent_per_sqm_yen outside 1,500–8,000",
+    sql: "SELECT count(*)::int AS value FROM locality_metrics WHERE rent_per_sqm_yen IS NOT NULL AND rent_per_sqm_yen NOT BETWEEN 1500 AND 8000",
+    expect: (n) => n === 0,
+    examplesSql:
+      "SELECT locality_id || '=' || round(rent_per_sqm_yen)::text AS example FROM locality_metrics WHERE rent_per_sqm_yen NOT BETWEEN 1500 AND 8000 ORDER BY rent_per_sqm_yen LIMIT 5",
+  },
+  {
+    // Warn only: the nearest point comes from L01 alone until the prefectural L02 survey is imported.
+    label: "localities with nearest land-value point over 1 km (percent, max 15)",
+    sql: "SELECT COALESCE(round(100.0 * count(*) FILTER (WHERE land_value_nearest_m > 1000) / NULLIF(count(*), 0), 1), 100)::float AS value FROM locality_metrics",
+    expect: (n) => n <= 15,
+    warnOnly: true,
+  },
+  safetyMatchCheck("quake_rank"),
+  safetyMatchCheck("flood_share"),
+  safetyMatchCheck("crime_per_1k"),
+  {
+    label:
+      "POI categories with fewer than 100 rows (supermarket, convenience, restaurant, cafe, bar, health)",
+    sql: `SELECT count(*)::int AS value FROM ${POI_CATEGORIES_SQL} WHERE (SELECT count(*) FROM pois p WHERE p.category = c.category) < 100`,
+    expect: (n) => n === 0,
+    examplesSql: `SELECT c.category AS example FROM ${POI_CATEGORIES_SQL} WHERE (SELECT count(*) FROM pois p WHERE p.category = c.category) < 100`,
+  },
+  {
+    label: "largest POI category share (percent, max 60)",
+    sql: "SELECT COALESCE(round(100.0 * max(n) / NULLIF(sum(n), 0), 1), 100)::float AS value FROM (SELECT count(*) AS n FROM pois GROUP BY category) c",
+    expect: (n) => n <= 60,
+  },
+  {
+    label: "duplicate locality_id",
+    sql: "SELECT count(*)::int AS value FROM (SELECT locality_id FROM localities GROUP BY locality_id HAVING count(*) > 1) d",
+    expect: (n) => n === 0,
+  },
+  {
+    label: "localities without a locality_metrics row",
+    sql: "SELECT count(*)::int AS value FROM localities l WHERE NOT EXISTS (SELECT 1 FROM locality_metrics m WHERE m.locality_id = l.locality_id)",
+    expect: (n) => n === 0,
+  },
+  {
+    label: `data release age (days, max ${String(RELEASE_STALE_DAYS)})`,
+    sql: "SELECT floor(extract(epoch FROM now() - max(created_at)) / 86400)::int AS value FROM data_releases",
+    expect: (n) => n <= RELEASE_STALE_DAYS,
+    skipWhenEmpty: {
+      sql: "SELECT count(*)::int AS value FROM data_releases",
+      reason: "no data release recorded (run pnpm derive)",
+    },
+  },
+  {
+    label: "rent_stats.market_factor outside 0.8–1.6",
+    sql: "SELECT count(*)::int AS value FROM rent_stats WHERE market_factor NOT BETWEEN 0.8 AND 1.6",
+    expect: (n) => n === 0,
+    skipWhenEmpty: {
+      sql: "SELECT count(*)::int AS value FROM rent_reference",
+      reason: "rent_reference is empty (no market factor was fitted)",
+    },
+  },
 ];
 
 async function describeFailure(pool: Pool, check: Check, value: number): Promise<string> {
@@ -161,8 +255,11 @@ export async function runDataValidation(): Promise<void> {
       }
       const { rows } = await pool.query<{ value: number }>(check.sql);
       const value = Number(rows[0]?.value ?? NaN);
-      if (!check.expect(value)) failures.push(await describeFailure(pool, check, value));
-      else console.log(`data:validate — ok: ${check.label} (${String(value)})`);
+      if (!check.expect(value)) {
+        const message = await describeFailure(pool, check, value);
+        if (check.warnOnly) console.warn(`data:validate — warning: ${message}`);
+        else failures.push(message);
+      } else console.log(`data:validate — ok: ${check.label} (${String(value)})`);
     }
     if (failures.length > 0)
       throw new Error(`data validation failed:\n${failures.map((x) => `- ${x}`).join("\n")}`);

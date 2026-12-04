@@ -63,6 +63,9 @@ function runtimeWith(session: AgentSession, save: AgentRuntime["sessions"]["save
       areaIndex: new Map([["L1", 0], ["L2", 1]]),
       params: { rentElasticity: 0.356, layoutAreaSqm: { "1LDK": 38 } },
       columnComments: {},
+      sources: {},
+      aliases: [],
+      release: null,
     },
     sessions: {
       create: () => Promise.reject(new Error("not used")),

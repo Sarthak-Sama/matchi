@@ -6,6 +6,7 @@ import type { ImportResult } from "./lib/import-run.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import { resolveSource } from "./lib/source-file.js";
 import { expectRowCount } from "./lib/validate.js";
+import { dedupePois } from "./import-osm/dedup.js";
 import { downloadOverpass } from "./import-osm/download.js";
 import type { ParsedGreenSpace, ParsedPoi, ParsedRoad } from "./import-osm/parse.js";
 import { parseOverpassResponse } from "./import-osm/parse.js";
@@ -26,7 +27,8 @@ export function curatedPoiAliases(osmType: string, osmId: number): readonly stri
 const MANUAL_DOWNLOAD_URL =
   "https://overpass-turbo.eu/ (or any Overpass API mirror) — run a query for shop=supermarket/" +
   "greengrocer/butcher/bakery/grocery/convenience, amenity=restaurant/cafe/bar/pub/nightclub/clinic/" +
-  "doctors/pharmacy/hospital/university/college/school, named office=*, leisure=park/garden, and " +
+  "doctors/pharmacy/hospital/kindergarten/childcare/school/library/university/college, " +
+  "leisure=fitness_centre/sports_centre, named office=*, leisure=park/garden, and " +
   "highway=motorway/trunk/primary within the Tokyo 23-ward bounding box (see " +
   "TOKYO_23_WARDS_BBOX in shared/src/config/scoring.ts), export the JSON response, and pass its " +
   "path via --file.";
@@ -165,7 +167,13 @@ export async function runOsmImport(
     label: "OSM elements (pois + roads + green spaces combined)",
   });
 
-  const poisImported = await upsertPois(client, parsed.pois, parsed.sourceUpdatedAt);
+  const deduped = dedupePois(parsed.pois);
+  console.log(
+    `import:osm — dedup removed ${String(deduped.removed)} of ${String(parsed.pois.length)} pois ` +
+      `(same category and name within 30 m)`,
+  );
+
+  const poisImported = await upsertPois(client, deduped.pois, parsed.sourceUpdatedAt);
   const roadsImported = await replaceRoads(client, parsed.roads, parsed.sourceUpdatedAt);
   const greenSpacesImported = await replaceGreenSpaces(
     client,

@@ -1,0 +1,136 @@
+// Loads age and nationality shares per locality from the 2020 census small-area
+// tables (e-Stat 国勢調査 小地域集計, Tokyo, one row per 町丁・字).
+//
+//   pnpm import:census --file data/raw/census/tokyo-2020.csv
+//
+// The e-Stat tables are separate files with their own column codes, so this
+// loader reads one UTF-8 CSV you prepare from them, with the header
+//   ward_code,name_ja,pop_total,pop_0_14,pop_20_39,pop_65_plus,pop_foreign
+// and one row per 町丁・字 (chome rows are summed per locality here). Map the
+// e-Stat columns like this:
+//   ward_code    the first 5 digits of KEY_CODE (13101 to 13123)
+//   name_ja      町丁・字等名 (S_NAME) without the ward name
+//   pop_total    総数 of the age table
+//   pop_0_14     age bands 0-4 + 5-9 + 10-14
+//   pop_20_39    age bands 20-24 + 25-29 + 30-34 + 35-39
+//   pop_65_plus  age bands 65-69 + 70-74 + 75-79 + 80-84 + 85 and over
+//   pop_foreign  外国人 of the nationality table
+// Rows are joined to localities by ward code and normalised name; rows with no
+// match are logged and skipped.
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import type { PoolClient } from "pg";
+
+import { normalizeLocalityName } from "./import-localities.js";
+import { inChunks } from "./lib/chunks.js";
+import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
+import { parseCsvRecords, parseNumericCell } from "./lib/csv.js";
+import type { ImportResult } from "./lib/import-run.js";
+import { expectColumns } from "./lib/validate.js";
+
+const VINTAGE = "2020";
+const WRITE_CHUNK = 500;
+const UNMATCHED_EXAMPLES = 10;
+const COUNT_COLUMNS = ["pop_total", "pop_0_14", "pop_20_39", "pop_65_plus", "pop_foreign"] as const;
+const REQUIRED_COLUMNS = ["ward_code", "name_ja", ...COUNT_COLUMNS] as const;
+
+type CountColumn = (typeof COUNT_COLUMNS)[number];
+
+export interface CensusRow {
+  readonly localityId: string;
+  readonly shares: readonly [age0to14: number, age20to39: number, age65Plus: number, foreign: number];
+}
+
+export interface CensusAggregate {
+  readonly rows: CensusRow[];
+  readonly unmatched: string[];
+}
+
+function localityKey(wardCode: string, rawName: string): string {
+  return `${wardCode}\u0000${normalizeLocalityName(rawName)}`;
+}
+
+/** Sums chome rows per locality, then turns the counts into shares of the total. */
+export function aggregateCensus(
+  records: readonly Record<string, string>[],
+  idByKey: ReadonlyMap<string, string>,
+): CensusAggregate {
+  const totals = new Map<string, Record<CountColumn, number>>();
+  const unmatched: string[] = [];
+  records.forEach((record, index) => {
+    const context = `census row ${String(index + 2)}`;
+    expectColumns(record, REQUIRED_COLUMNS, context);
+    const localityId = idByKey.get(localityKey(record["ward_code"] ?? "", record["name_ja"] ?? ""));
+    if (!localityId) {
+      unmatched.push(`${record["ward_code"]} ${record["name_ja"]}`);
+      return;
+    }
+    const sum = totals.get(localityId) ?? { pop_total: 0, pop_0_14: 0, pop_20_39: 0, pop_65_plus: 0, pop_foreign: 0 };
+    for (const column of COUNT_COLUMNS) sum[column] += parseNumericCell(record[column], context) ?? 0;
+    totals.set(localityId, sum);
+  });
+  const rows = [...totals]
+    .filter(([, sum]) => sum.pop_total > 0)
+    .map(([localityId, sum]): CensusRow => {
+      const share = (count: number): number => Math.min(1, count / sum.pop_total);
+      return {
+        localityId,
+        shares: [share(sum.pop_0_14), share(sum.pop_20_39), share(sum.pop_65_plus), share(sum.pop_foreign)],
+      };
+    });
+  return { rows, unmatched };
+}
+
+async function loadIdByKey(client: PoolClient): Promise<Map<string, string>> {
+  const { rows } = await client.query<{ locality_id: string; ward_code: string; name_ja: string }>(
+    "SELECT locality_id, ward_code, name_ja FROM localities",
+  );
+  return new Map(rows.map((r) => [localityKey(r.ward_code, r.name_ja), r.locality_id]));
+}
+
+export interface ImportCensusArgs {
+  readonly file: string;
+}
+
+async function runCensusImport(client: PoolClient, args: ImportCensusArgs): Promise<ImportResult> {
+  const text = (await readFile(args.file, "utf8")).replace(/^\uFEFF/, "");
+  const { rows, unmatched } = aggregateCensus(parseCsvRecords(text), await loadIdByKey(client));
+  if (unmatched.length > 0) {
+    const examples = unmatched.slice(0, UNMATCHED_EXAMPLES).join(", ");
+    console.warn(`import:census — ${unmatched.length} unmatched rows (e.g. ${examples})`);
+  }
+  // A full reload, so a locality that dropped out of the file does not keep old shares.
+  await client.query("DELETE FROM locality_census");
+  const source = path.basename(args.file);
+  await inChunks(rows, WRITE_CHUNK, async (chunk) => {
+    await client.query(
+      `INSERT INTO locality_census
+         (locality_id, share_age_0_14, share_age_20_39, share_age_65_plus, share_foreign, source, vintage)
+       SELECT id, a, b, c, d, $6, $7
+       FROM unnest($1::text[], $2::real[], $3::real[], $4::real[], $5::real[]) AS t(id, a, b, c, d)`,
+      [
+        chunk.map((row) => row.localityId),
+        chunk.map((row) => row.shares[0]),
+        chunk.map((row) => row.shares[1]),
+        chunk.map((row) => row.shares[2]),
+        chunk.map((row) => row.shares[3]),
+        source,
+        VINTAGE,
+      ],
+    );
+  });
+  console.log(`import:census — ${rows.length} localities with shares`);
+  return { rowsImported: rows.length };
+}
+
+runImportCliIfMain(import.meta.url, {
+  commandName: "import:census",
+  commandExample: "pnpm import:census --file <csv>",
+  parseArgs: (argv): ImportCensusArgs => {
+    const file = parseFlagValue(argv, "--file");
+    if (file === undefined) throw new Error("import:census requires --file <csv>");
+    return { file };
+  },
+  source: () => "census",
+  run: runCensusImport,
+});

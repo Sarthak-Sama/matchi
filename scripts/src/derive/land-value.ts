@@ -9,6 +9,9 @@ export const LAND_VALUE_NEAREST_POINTS = 5;
 // take all the weight.
 export const LAND_VALUE_MIN_DISTANCE_M = 50;
 
+// land_prices holds the posted L01 points (source 'mlit') and the prefectural
+// survey L02 points (source 'mlit-l02'); every residential row counts, whichever
+// source it came from.
 export async function runLandValueStep(pool: Pool): Promise<StepResult> {
   const start = Date.now();
   const rowsWritten = await withTransaction(pool, async (client) => {

@@ -2,8 +2,10 @@ import type { TOKYO_23_WARDS_BBOX } from "@tokyo/shared";
 
 import {
   BAR_AMENITY_VALUES,
+  DAYCARE_AMENITY_VALUES,
   GREEN_SPACE_LEISURE_VALUES,
   GROCERY_SHOP_VALUES,
+  GYM_LEISURE_VALUES,
   HEALTH_AMENITY_VALUES,
   LANDMARK_AMENITY_VALUES,
   ROAD_HIGHWAY_VALUES,
@@ -29,7 +31,12 @@ export function buildOverpassQuery(bbox: Bbox): string {
     `["amenity"="cafe"]`,
     `["amenity"~"${altRegex(BAR_AMENITY_VALUES)}"]`,
     `["amenity"~"${altRegex(HEALTH_AMENITY_VALUES)}"]`,
+    `["amenity"="hospital"]`,
+    `["amenity"="school"]`,
+    `["amenity"="library"]`,
+    `["amenity"~"${altRegex(DAYCARE_AMENITY_VALUES)}"]`,
     `["amenity"~"${altRegex(LANDMARK_AMENITY_VALUES)}"]`,
+    `["leisure"~"${altRegex(GYM_LEISURE_VALUES)}"]`,
 
     `["office"]["name"]`,
   ];

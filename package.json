@@ -38,8 +38,12 @@
     "import:estat-detail": "tsx --env-file-if-exists=.env scripts/src/import-estat-detail.ts",
     "import:rent-reference": "tsx --env-file-if-exists=.env scripts/src/import-rent-reference.ts",
     "import:safety": "tsx --env-file-if-exists=.env scripts/src/import-safety.ts",
+    "import:census": "tsx --env-file-if-exists=.env scripts/src/import-census.ts",
     "db:agent-role": "tsx --env-file-if-exists=.env scripts/src/agent-role.ts",
-    "build:ward-plate": "tsx --env-file-if-exists=.env scripts/src/build-ward-plate.ts"
+    "build:ward-plate": "tsx --env-file-if-exists=.env scripts/src/build-ward-plate.ts",
+    "import:land-survey": "tsx --env-file-if-exists=.env scripts/src/import-land-survey.ts",
+    "validate:quietness": "tsx --env-file-if-exists=.env scripts/src/validate-quietness.ts",
+    "import:locality-aliases": "tsx --env-file-if-exists=.env scripts/src/import-locality-aliases.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

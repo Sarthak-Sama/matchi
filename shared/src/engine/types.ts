@@ -94,6 +94,24 @@ export interface AreaFeatures {
   nearest_station_name_en?: string | null;
   /** Listing reference rents behind the ward's market adjustment; 0 = city-wide factor. */
   rent_market_refs?: number | null;
+  /** Residents per km2 of the locality. Shown on cards; not a utility input. */
+  population_density_per_km2?: number | null;
+  persons_per_household?: number | null;
+  fire_rank?: number | null;
+  /** OSM daily-life counts in the catchment (migration 0027). Null before they are derived. */
+  daycare_count?: number | null;
+  school_primary_count?: number | null;
+  school_secondary_count?: number | null;
+  hospital_count?: number | null;
+  library_count?: number | null;
+  gym_count?: number | null;
+  /** Share of restaurants and bars with opening_hours in OSM; low means late_night_count is shaky. */
+  late_night_coverage?: number | null;
+  /** 2020 census shares of residents, 0 to 1. Null when the census import has no match. */
+  share_age_0_14?: number | null;
+  share_age_20_39?: number | null;
+  share_age_65_plus?: number | null;
+  share_foreign?: number | null;
 }
 
 export const PeriodSchema = z.enum(['peak', 'offpeak']);

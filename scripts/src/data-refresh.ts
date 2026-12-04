@@ -5,6 +5,7 @@ import { runDataPrepare } from "./data-prepare.js";
 import { loadDataCatalog } from "./data-catalog.js";
 import { runDataValidation } from "./data-validate.js";
 import { createPool } from "./lib/db.js";
+import { recordDataRelease } from "./lib/data-release.js";
 import { runDerive } from "./derive.js";
 
 export type RefreshSource = "all" | "mlit" | "rent" | "osm" | "localities";
@@ -60,6 +61,7 @@ export async function runDataRefresh(source: RefreshSource): Promise<void> {
   const pool = createPool();
   try {
     await runDerive(pool);
+    await recordDataRelease(pool);
   } finally {
     await pool.end();
   }
