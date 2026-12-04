@@ -16,7 +16,7 @@ Entry template (same as in `README.md`):
 **Open items:** only if any.
 ```
 
-While a finding is open, **Approach** holds the review's suggested direction, marked as such.
+While a finding is open, **Approach** holds the review's suggested direction, marked as such. **Done so far** records what the high round already built.
 
 ## Engine
 
@@ -36,9 +36,10 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: a separate latent affluence, informed by the time-money trade-off answer.
 
 ### R9 — Simple utility form
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** Time is linear with one hinge on the main anchor only. Transfers, crowding, last train and walk distance are absent (`nearest_station_walk_min` is loaded but never used). Counts are raw, not per capita, and supermarkets and konbini double count. One null lifestyle column drops an area entirely. Review refs: `features.ts:30-43, 140-155, 281-322`.
 **Approach:** Review suggests: per-anchor hinges, transfer and walk terms, density-normalised features, impute missing values and flag low confidence.
+**Done so far:** Per-anchor hinges were built by E8 in the high round (`travelHours`/`capHours` in `shared/src/engine/features.ts` loop over every capped anchor). Imputation, a station-walk term and the supermarket/konbini overlap remain.
 
 ### R10 — Accidental diversity
 **Status:** open
@@ -51,9 +52,10 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: cache per-item log-likelihoods incrementally, keep the engine warm per session, memoise `areaTerms`.
 
 ### R12 — questionsAsked and the pick_from_set set
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** `questionsAsked` is wrong: an edit double-counts, a removal never decrements, and volunteered `prefer_area` items use up the question budget. The `pick_from_set` set comes from the model and isn't checked against the cards shown. Review refs: `types.ts:195`, `evidence.ts:62-79`.
 **Approach:** Review suggests: count from the question log; take the shown set from the server.
+**Done so far:** The high round (R2+R3) derives `questionsAsked` from the log (`index.ts`, `ANSWER_TYPES`), so edits no longer double-count and removals decrement. Volunteered items still count, and `pick_from_set.set` still comes from the model.
 
 ### R13 — relax and whyNot
 **Status:** open
@@ -93,14 +95,16 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: check claims for named areas and superlatives against the shortlist; consider an LLM verifier on high-stakes replies.
 
 ### H7 — Serial latency
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** Tools in one round run one at a time, lookup must come before `set_profile`, and the model translates names to Japanese itself. That is 3–5 serial model calls, and the reply is buffered into one text event. Review refs: `agent/loop.ts:13-15, 190-240, 274`, `agent/prompt.ts:29`.
 **Approach:** Review suggests: run independent tools in parallel; let `set_profile` accept free-text place names and resolve them server-side; stream token deltas.
+**Done so far:** Nothing built yet for parallelism or place resolution. Token streaming is rejected, not deferred: the UX3 rule keeps every figure off the page until grounding has checked it.
 
 ### H8 — Model client robustness
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** The model client has no retry, backoff, turn deadline or `max_tokens`, and a truncated stream is treated as complete. The worst case is 7 × 25 s. Review ref: `agent/model-client.ts`.
 **Approach:** Review suggests: a turn deadline of about 30 s, one retry on 5xx or 429, `max_tokens`, and a check of the finish reason.
+**Done so far:** The high round added `max_tokens` (1,500), a 25 s per-call timeout (`model-client.ts`) and a 60 s turn deadline (`routes/agent.ts`, H1). There is still no retry, and a `length` finish is treated as complete.
 
 ### H9 — Prompt layout defeats prefix caching
 **Status:** open
@@ -123,9 +127,10 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: fall back to the template reply when the text is empty; drop clauses, not whole sentences.
 
 ### H13 — Heavy, unmeasured cold start
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** Each instance loads the rail graph, the feature store and the samples, and every get replays the engine from the seed. Nothing measures it. Review refs: `app.ts:14-27`, `agent/session.ts:221-238`, `agent/feature-store.ts:61-68`.
 **Approach:** Review suggests: precompute a feature bundle stored as a blob; cache engine snapshots instead of replaying them; measure cold-start time.
+**Done so far:** No part built. Measuring cold start and keeping restored engines warm per instance are planned; the precomputed blob bundle is deferred.
 
 ### H14 — Session versioning
 **Status:** open
@@ -133,21 +138,24 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: a version column plus migrations; store a data-version hash and check it on load.
 
 ### H15 — Tool footguns
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** There are three id shapes to chain, `set_profile` replaces the whole anchor list, anchor ids depend on position, and `observe` always returns ok. Review refs: `agent/tools.ts:414-459, 497`.
 **Approach:** Review suggests: stable anchor ids, add and remove operations, and an `observe` result that reports rejections and merges.
+**Done so far:** `observe` already returns a per-item `ok`/`error` (`tools.ts`), so rejections are visible. Anchor ids are still positional (`anchor_<i>`), and `set_profile` can only replace the anchor list.
 
 ### H16 — Injection defence is one sentence
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** The only injection defence is one sentence in the prompt. Anchor labels and evidence quotes (which can come from OSM names) enter the system role unwrapped. Review refs: `agent/prompt.ts:39, 70, 87`.
 **Approach:** Review suggests: wrap all user- and OSM-sourced text, and move it out of the system role into a data message.
+**Done so far:** Area and POI names already arrive wrapped in `untrusted_text` (high round, `tools.ts`, `prompt.ts`). Anchor labels and evidence quotes are not wrapped, and the state sits in the system role.
 
 ## Data
 
 ### D9 — Sparse land value
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** There are 797 residential L01 points, about 0.85 per locality, and 114 localities whose nearest point is over 1 km away. 419 carry a `ward_fallback` flag, yet the engine still applies the multiplier. Review ref: `0012_locality_land_value.sql`.
 **Approach:** Review suggests: add the prefectural land survey and transaction prices; honour the fallback flag.
+**Done so far:** The fallback flag reaches the engine (`feature-store.ts`) but is used only for the card label (`confidenceOf` in `recommend.ts`); `modelledRent` applies the multiplier at any distance. The engine part is buildable; densifying needs the L02 survey file.
 
 ### D11 — No family or daily-life infrastructure
 **Status:** open
@@ -155,9 +163,10 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: MLIT school, medical and welfare layers; ward nursery waitlist data; school catchment polygons.
 
 ### D12 — No demographics, building age, hills or crowding
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** There is no data on demographics, foreign-resident share, building age, hills or crowding. Population columns exist but aren't loaded. Review refs: `0016_people.sql`, `feature-store.ts`.
 **Approach:** Review suggests: e-Stat small-area census tables, PLATEAU building age (share built before 1981), the GSI elevation model for slope, MLIT line crowding rates.
+**Done so far:** `population` is loaded (D5). Density and persons per household are in the view but not loaded. Age and nationality need an e-Stat CSV; building age, slope and crowding are deferred.
 
 ### D13 — OSM bias
 **Status:** open
@@ -185,9 +194,10 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: a versioned feature table keyed on the national town code; a long-format `locality_feature(feature, value, source, version)`.
 
 ### D18 — No area similarity or alias layer
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** There is no neighbourhood alias table and no area similarity, which is why "like Shimokitazawa" fails (no such locality; only 北沢, 代沢 and 上北沢). Review ref: lookup in `api/src/agent/tools.ts`.
 **Approach:** Review suggests: a neighbourhood alias table (station and colloquial names mapped to localities) and area embeddings for "places like X".
+**Done so far:** H2a (`areasAroundStation`, `api/src/agent/tools.ts`) maps a station-named neighbourhood to its localities, and H2b (`romanizedKey`, `api/src/routes/lib/text-ranking.ts`) matches romaji spellings, so "Shimokitazawa" now finds 北沢, 代田 and 代沢 (`like_shimokitazawa` 5/5). There is still no alias table for colloquial names and no area similarity.
 
 ### D19 — data:validate checks existence and ranges only
 **Status:** open
@@ -197,14 +207,19 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 ## Evaluation
 
 ### E4 — The sim skips the real question policy
-**Status:** open
-**Problem:** The simulation skips the engine's real `nextQuestion` and `shouldStop` policy. Review ref: `simulate.ts`.
-**Approach:** Review suggests: drive the sim through the real question policy.
-
+**Status:** fixed (by the high round, b0d02dc; confirmed at 42fcf1a)
+**Problem:** The review found that the simulation chose its own questions and stop point instead of the engine's `nextQuestion` and `shouldStop`, so it measured a policy the product does not run.
+**Approach:** Already in place since the high round's E2/E3 rewrite:
+- `scripts/src/eval/simulate.ts` calls `engine.recommend(SHORTLIST_K)` at every step and answers `rec.nextQuestion` unless `rec.shouldStop` is set or there is no question. `bestQuestion`, the EVOI stop rule and `maxQuestions` therefore all run inside the real engine (`shared/src/engine/recommend.ts`).
+- After a stop, regret is carried forward and counted in `carriedForward`.
+**Why this approach:** Not rebuilt. The finding predates the rewrite.
+**Verification:** Code read at 42fcf1a (the `recommend`/`shouldStop` path in `simulate.ts`). The high round's measured table (stop rule 1.44 questions on synthetic, 2.28 on real) comes from this path.
+**Open items:** There is no CLI flag for the forced runs (EVOI stop off) quoted in the high log's R2+R3 entry, so they cannot be reproduced. The Eval wave adds `--no-stop`.
 ### E9 — Persona failure causes
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** Student: the prompt never defines firm vs soft. Late shift: period silently defaults to peak and the prompt never mentions off-peak. Out of coverage: Yokohama is reachable, so it's never refused. Shimokitazawa: no such area in the DB. Contradictor: `surpriseThreshold` is 0 for `magnitude` and `like_area`, so they can never be flagged. Review refs: `api/src/agent/prompt.ts`, `anchor-times.ts:169-176`, `evidence.ts:248`.
 **Approach:** Review suggests: decide the intended behaviour, then fix the product or the persona, keeping one source of truth.
+**Done so far:** Three of the five causes were fixed in the high round: out of coverage (D6, `out_of_coverage` 3/3), Shimokitazawa (H2a/H2b, 5/5) and contradictor (R4 judges surprise without the lapse floor, plus a persona wording fix, 5/5). Left: the prompt still defines neither firm vs soft nor off-peak/late return (`api/src/agent/prompt.ts`). Like, dislike and magnitude thresholds are still 0 and move to R14.
 
 ### E13 — No LLM judge
 **Status:** open
@@ -212,14 +227,16 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: a rubric judge (faithful, helpful, asks one good question), checked against human labels.
 
 ### E14 — No latency, token or cost record
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** Latency, tokens and cost are not recorded, the runner has no timeout or 429 back-off, and a turn can take minutes (25 s × 7 calls). Review refs: `personas.ts:27-33, 507-516`, `model-client.ts`.
 **Approach:** Review suggests: record p50/p95 time and tokens per turn; set budgets in the gate.
+**Done so far:** The runner retries a per-minute 429 (E10). Turn records (H4) already hold per-call ms and tokens in `agent_events`, but the runner neither reads nor reports them, and `postTurn` has no timeout.
 
 ### E15 — Untracked results, eval against prod
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** Results are gitignored, with no timestamp, git SHA or data version. The eval ran against prod and left sessions in the prod table. Review ref: `scripts/src/eval/out/.gitignore`.
 **Approach:** Review suggests: stamped, tracked results with a baseline file and diff; require `--allow-prod`.
+**Done so far:** Persona results carry a timestamp, git SHA, prompt hash and data release (`personas/run-info.ts`, committed `history.jsonl`), and `--allow-prod` guards the production URL (E6). Left: the sim output carries no stamp, and there is no tracked persona baseline to diff against.
 
 ### E16 — No red-team tests
 **Status:** open
@@ -227,9 +244,10 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: a small adversarial suite, scripted for CI and live nightly.
 
 ### E17 — Test gaps
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** There is no golden shortlist on frozen real data, no two-anchor test, no concurrent-turn test, and no render or e2e tests for the page. The sim loads engine source by path instead of the package export. Review refs: `vitest.config.ts:5-8`, `engine-loader.ts:3-9`.
 **Approach:** Review suggests: a golden snapshot, a concurrency test, a Playwright smoke test.
+**Done so far:** A concurrent-turn test exists (`api/src/routes/agent.test.ts`, 409 SESSION_BUSY), and `engine-loader.ts` imports the engine from `@tokyo/shared`; only the synthetic fixtures and the form scorer load by path. Left: a golden shortlist on frozen real data, an engine test for a cap on a second anchor, and any render or e2e test.
 
 ## UX (`web/app/agent/`)
 
@@ -264,9 +282,10 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: starters fill the input box instead of sending; label rankings that have no anchor yet.
 
 ### UX14 — Two questions and two roundings
-**Status:** open
+**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
 **Problem:** The model's trailing question and the inline question can both appear, and rent is rounded differently in chat and on cards. Review refs: `api/src/agent/prompt.ts:26`, `QuestionTurn.tsx:84`.
 **Approach:** Review suggests: one place for questions per turn, one rounding rule everywhere.
+**Done so far:** The prompt already says the question goes alone on the last line and that the UI renders the area cards (`prompt.ts`). The UI can still show both the model's trailing question and the inline one, and chat and cards format rent differently.
 
 ### UX15 — friendlyText rewrites the user's words
 **Status:** open
