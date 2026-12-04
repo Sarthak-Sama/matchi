@@ -6,7 +6,7 @@ Work happens on branch `feat/medium-severity-fixes`. The plan (the spec) is at `
 
 ## Round summary
 
-Status of all 50 findings after this round. The word is read from each entry's Status line. R15 and D17 keep Status **open**; they were out of scope for this round and count as deferred here. "Deploy step" marks H13 and H14, which count as fixed.
+Status of all 50 findings after this round. The word is read from each entry's Status line. R15 and D17 are deferred as too big for this round. "Deploy step" marks H13 and H14, which count as fixed.
 
 Commits: ecb1a82 (data), 24a7389 (engine), c63d4e7 (harness), f0fc67b (web), c62e1ca (eval), b5b5e31 (fixes found by the persona runs and the branch review), 6c7a170 (`useCompare` snapshot).
 
