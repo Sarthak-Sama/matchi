@@ -146,12 +146,18 @@ function dropClauses(text: string, unmatched: readonly Figure[]): string {
         .map((s) => dropClausesIn(s, bad))
         .filter((s) => s !== "")
         .join(" ");
-      return line.trim() !== "" && kept.trim() === "" ? null : kept;
+      return line.trim() !== "" && kept.trim() === "" ? null : tidy(kept);
     })
     .filter((line): line is string => line !== null)
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/** Repairs what a dropped clause leaves behind: a doubled full stop, an unpaired bold marker. */
+function tidy(line: string): string {
+  const fixed = line.replace(/(?<!\.)\.\.(?!\.)/g, ".");
+  return (fixed.match(/\*\*/g) ?? []).length % 2 === 1 ? fixed.replaceAll("**", "") : fixed;
 }
 
 /** Last resort when even the fallback has nothing left to say; the cards carry the answer. */

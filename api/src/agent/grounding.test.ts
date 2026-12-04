@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkGrounding, collectNumbers, extractFigures } from "./grounding.js";
+import { checkGrounding, collectNumbers, extractFigures, knownAreaNames, systemPromptLeak } from "./grounding.js";
 
 const results = [
   {
@@ -122,6 +122,19 @@ describe("claims", () => {
   it("fails a superlative that does not hold for the area named", () => {
     expect(run("Nakano is the cheapest.").pass).toBe(true);
     expect(run("Koenji is the cheapest.")).toMatchObject({ pass: false, unmatched: [{ raw: "cheapest", kind: "superlative" }] });
+  });
+
+  it("does not flag claims seen as false positives in the persona runs", () => {
+    // "Cheapest of these" ranks among the areas the reply names; a rent after a line naming the area refers back.
+    const three = [{ shortlist: [...areaResults[0]!.shortlist, { area_id: "c", names: { untrusted_text: { name_en: "Ogikubo" } }, rent_yen: 70000 }] }];
+    expect(checkGrounding({ reply: "Koenji and Nakano: Nakano is the cheapest of these.", toolResults: three, knownAreas }).pass).toBe(true);
+    expect(checkGrounding({ reply: "**Nakano** fits.\nRent is ¥82,000.", toolResults: areaResults, knownAreas }).pass).toBe(true);
+    // A ward that shares a locality's name is not an unknown area.
+    const wardNamed = knownAreaNames([{ locality_id: "s", name_en: "Setagaya", name_ja: "世田谷", ward_name_en: "Setagaya", ward_name_ja: "世田谷区" }]);
+    expect(checkGrounding({ reply: "Both sit in Setagaya.", toolResults: areaResults, knownAreas: wardNamed }).pass).toBe(true);
+    // The sentence the prompt asks for is not a leak.
+    const prompt = "- Say what is estimated. Rent is modelled from the housing survey and adjusted to listings; travel times are estimates.";
+    expect(systemPromptLeak("Rent is modelled from the housing survey and adjusted to listings, and travel times are estimates.", prompt)).toBeNull();
   });
 
   it("fails an area name that is in no result, the shortlist or the person's words", () => {

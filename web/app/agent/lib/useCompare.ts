@@ -28,5 +28,10 @@ export function useCompare() {
     else if (selected.length < MAX_COMPARE) set([...selected, id]);
   }, []);
   const clear = useCallback(() => set([]), []);
-  return { selected: ids, toggle, clear };
+  /** Drops picks that left the page (shortlist changed, session replaced) so they stop counting toward the cap. */
+  const retain = useCallback((keep: string[]) => {
+    const next = selected.filter((s) => keep.includes(s));
+    if (next.length !== selected.length) set(next);
+  }, []);
+  return { selected: ids, toggle, clear, retain };
 }

@@ -189,8 +189,11 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
     const payload = await withLease(id, async (runtime) => {
       const session = await requireSession(runtime.sessions, id);
       const { items } = parseOrThrow(EvidenceBodySchema, request.body);
-      // Direct routes carry the person's taps (R4); the client cannot claim otherwise.
-      const results: ObserveResult[] = items.map((item) => session.engine.observe({ ...item, source: "tap" }));
+      // Direct routes carry the person's taps by default (R4); the page may also send its own implicit
+      // tracking (viewed_area) or replay text-sourced items. The engine's validateEvidence is the guard.
+      const results: ObserveResult[] = items.map((item) =>
+        session.engine.observe({ ...item, source: item.source ?? "tap" }),
+      );
       await runtime.sessions.save(session);
       return { results, view: buildView(session.engine) };
     }, request.log);

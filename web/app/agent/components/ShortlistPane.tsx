@@ -56,6 +56,11 @@ export function ShortlistPane({
       compare.selected.includes(s.localityId) &&
       all.findIndex((o) => o.localityId === s.localityId) === i,
   );
+  // Picks that left the shortlist and the pins no longer count toward the cap; a new session starts empty.
+  const { retain, clear } = compare;
+  const shownKey = [...shortlist, ...agent.pinned].map((s) => s.localityId).join(",");
+  useEffect(() => retain(shownKey.split(",").filter(Boolean)), [shownKey, retain]);
+  useEffect(() => clear(), [agent.sessionId, clear]);
   const visibleCount = expanded ? rest.length : COLLAPSED_COUNT;
   const visibleIds = rest.slice(0, visibleCount).map(({ item }) => item.localityId);
   const visibleKey = visibleIds.join(",");

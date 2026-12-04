@@ -10,7 +10,7 @@
 //
 // Usage:
 //   pnpm eval:personas [--repeat 5] [--base-url http://localhost:4000] [--persona id] [--out path] [--allow-prod]
-//     [--max-p95-ms 30000] [--max-tokens-per-turn 12000]   budgets: a turn request that outlasts 90 s fails its persona; p95 turn
+//     [--max-p95-ms 30000] [--max-tokens-per-turn 35000]   budgets: a turn request that outlasts 90 s fails its persona; p95 turn
 //                                                           time and mean tokens per turn (turn records) over a budget fail the run
 //     [--diff] [--write-baseline]                          compare with / rewrite scripts/src/eval/personas-baseline.json
 //     [--judge]                                            score each reply with the rubric judge (personas/judge.ts), reported only

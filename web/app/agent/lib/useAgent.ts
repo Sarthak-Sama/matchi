@@ -59,11 +59,15 @@ export type ChatStatus = "unknown" | "on" | "off";
 const SESSION_STORAGE_KEY = "matchi.agent.session";
 const HIDDEN_KEY = "matchi.agent.hidden";
 const PINNED_KEY = "matchi.agent.pinned";
+const BRIEF_KEY = "matchi.agent.brief";
 /** What the person is told when a session the server can no longer read is replaced (H14). */
 const OUTDATED_NOTICE =
   "That chat was from an older version, so I started a new one with your brief carried over. Send your message again.";
 /** A turn that hit SESSION_BUSY is tried once more after this pause. */
 const BUSY_RETRY_MS = 1500;
+/** Shown when the old chat was unreadable and no brief had been saved for it. */
+const LOST_NOTICE =
+  "That chat was from an older version and could not be restored, so I started a new one. Send your message again.";
 
 /** The shared link's `?s=` wins over the id this browser remembered. */
 function savedSessionId(): string | null {
@@ -100,6 +104,37 @@ function readList<T>(key: string, sessionId: string): T[] {
 function writeList(key: string, sessionId: string, list: unknown[]): void {
   try {
     localStorage.setItem(`${key}.${sessionId}`, JSON.stringify(list));
+  } catch {
+    /* Storage may be disabled in private browsing. */
+  }
+}
+
+interface StoredBrief {
+  profile: Profile | null;
+  evidence: LoggedEvidence[];
+}
+
+/** The latest brief, kept per session so an outdated session (which cannot be read) can still be forked. */
+function readBrief(sessionId: string): StoredBrief | null {
+  try {
+    const raw = localStorage.getItem(`${BRIEF_KEY}.${sessionId}`);
+    return raw ? (JSON.parse(raw) as StoredBrief) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBrief(sessionId: string, brief: StoredBrief): void {
+  try {
+    localStorage.setItem(`${BRIEF_KEY}.${sessionId}`, JSON.stringify(brief));
+  } catch {
+    /* Storage may be disabled in private browsing. */
+  }
+}
+
+function forgetBrief(sessionId: string): void {
+  try {
+    localStorage.removeItem(`${BRIEF_KEY}.${sessionId}`);
   } catch {
     /* Storage may be disabled in private browsing. */
   }
@@ -162,6 +197,7 @@ export function useAgent() {
   const applyView = useCallback((next: AgentStateView) => {
     viewRef.current = next;
     setView(next);
+    if (idRef.current) writeBrief(idRef.current, { profile: next.profile ?? null, evidence: next.evidence });
   }, []);
 
   const log = useCallback((entry: TraceEntry) => setTrace((t) => [...t, entry]), []);
@@ -209,17 +245,34 @@ export function useAgent() {
    * Start a new one seeded from the brief the page last showed.
    */
   const forkFromBrief = useCallback(async () => {
-    const old = viewRef.current;
+    const oldId = idRef.current ?? savedSessionId();
+    // The live view is newest; after a reload there is none, so the stored brief stands in.
+    const old: StoredBrief | null = viewRef.current
+      ? { profile: viewRef.current.profile ?? null, evidence: viewRef.current.evidence }
+      : oldId
+        ? readBrief(oldId)
+        : null;
     lastTurn.current = null;
     try {
       const created = await agentApi.createSession();
       let next = created.view;
+      let rejected = 0;
       if (old?.profile) next = (await agentApi.putProfile(created.sessionId, old.profile)).view;
       if (old?.evidence.length) {
-        next = (await agentApi.addEvidence(created.sessionId, old.evidence.map(withoutId))).view;
+        // Each item keeps its own source: a text-sourced item replayed as a tap would be overweighted.
+        const added = await agentApi.addEvidence(created.sessionId, old.evidence.map(withoutId));
+        next = added.view;
+        rejected = added.results.filter((r) => !r.ok).length;
       }
       adopt(created.sessionId, next, []);
-      notify(OUTDATED_NOTICE);
+      if (oldId && oldId !== created.sessionId) forgetBrief(oldId);
+      if (!old) notify(LOST_NOTICE);
+      else
+        notify(
+          rejected > 0
+            ? `${OUTDATED_NOTICE} ${rejected} item${rejected === 1 ? "" : "s"} could not be carried over.`
+            : OUTDATED_NOTICE,
+        );
     } catch (err) {
       notify(messageOf(err));
     }
@@ -571,11 +624,11 @@ export function useAgent() {
       const id = idRef.current;
       const message = text.trim();
       if (!id || message === "" || streaming) return;
-      setStreaming(true);
-      setChatError(null);
       // H11: a resend keeps its turn id, so a turn the server already finished is replayed, not run twice.
       const turn = turnIdFor(lastTurn.current, message, options.resend === true);
       lastTurn.current = turn;
+      setStreaming(true);
+      setChatError(null);
       // A resend finds the person's message already on the page.
       if (options.echo !== false) {
         const userSeq = seq.current++;

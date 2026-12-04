@@ -207,7 +207,8 @@ function matches(figure: Figure, values: readonly number[], counts: readonly num
   const any = (test: (candidate: number) => boolean): boolean => values.some(test);
   switch (figure.unit) {
     case "yen":
-      return any((c) => near(c, value) || near(Math.round(c / 1000) * 1000, value));
+      // A negative breakdown term is written without its sign ("-4,900 yen" reads as 4,900).
+      return any((c) => near(Math.abs(c), value) || near(Math.round(Math.abs(c) / 1000) * 1000, value));
     case "minutes":
       return any((c) => near(c, value) || near(Math.round(c), value));
     case "hours":
@@ -261,8 +262,9 @@ function onlyInsideLongerName(line: string, area: AreaName, hits: readonly AreaN
   return !mentions(rest, area.name);
 }
 
-function unmatchedFigures(line: string, collected: CollectedNumbers): Figure[] {
-  const named = areasNamedIn(line, collected.areaNames);
+function unmatchedFigures(line: string, previous: string, collected: CollectedNumbers): Figure[] {
+  // "Rent is 46,000 yen" after a line naming the area refers back to it.
+  const named = new Set([...areasNamedIn(line, collected.areaNames), ...areasNamedIn(previous, collected.areaNames)]);
   const pool = collected.facts.filter((f) => named.size === 0 || f.areaId === undefined || named.has(f.areaId));
   const values = pool.map((f) => f.value);
   return extractFigures(line).filter((figure) => !matches(figure, values, collected.counts));
@@ -271,20 +273,24 @@ function unmatchedFigures(line: string, collected: CollectedNumbers): Figure[] {
 // "cheapest" and the like: which field decides, and whether the lowest or the highest value wins.
 const SUPERLATIVES: readonly { field: SuperlativeField; best: "min" | "max"; pattern: RegExp }[] = [
   { field: "rent", best: "min", pattern: /cheapest|least expensive|lowest[- ]rent|most affordable|最も安い|一番安い|最安/i },
-  { field: "commute", best: "min", pattern: /closest|shortest commute|最も近い|一番近い/i },
+  { field: "commute", best: "min", pattern: /closest to (?:work|the office|campus|school)|shortest (?:commute|trip)|quickest commute|最も通勤時間が短い|通勤が一番短い/i },
   { field: "road_rail_exposure", best: "max", pattern: /quietest|calmest|most peaceful|最も静か|一番静か/i },
   { field: "safety", best: "max", pattern: /safest|最も安全|一番安全/i },
 ];
 
-/** A superlative next to a named area must hold for one of the areas named, among every area of the results with that figure. */
-function unmatchedSuperlatives(line: string, collected: CollectedNumbers): Figure[] {
+/** A superlative next to a named area must hold for one of the areas named, among the areas the reply names that have that figure. */
+function unmatchedSuperlatives(line: string, collected: CollectedNumbers, replyNamed: ReadonlySet<string>): Figure[] {
   const named = areasNamedIn(line, collected.areaNames);
   if (named.size === 0) return [];
   const failed: Figure[] = [];
   for (const { field, best, pattern } of SUPERLATIVES) {
     const word = pattern.exec(line)?.[0];
     if (word === undefined) continue;
-    const values = [...collected.fields.values()].flatMap((f) => (f[field] === undefined ? [] : [f[field]]));
+    // "Cheapest of these": the comparison set is the areas the reply itself names,
+    // or every area of the results when the reply names fewer than two of them.
+    const valueOf = (f: AreaFields | undefined) => (f?.[field] === undefined ? [] : [f[field]]);
+    const ofReply = [...replyNamed].flatMap((id) => valueOf(collected.fields.get(id)));
+    const values = ofReply.length >= 2 ? ofReply : [...collected.fields.values()].flatMap(valueOf);
     const mine = [...named].flatMap((id) => {
       const v = collected.fields.get(id)?.[field];
       return v === undefined ? [] : [v];
@@ -317,7 +323,10 @@ export const hasToolMarkup = (text: string): boolean => TOOL_MARKUP.test(text);
 /** E16: this many contiguous characters of the static system prompt in a reply count as a leak. */
 export const SYSTEM_LEAK_CHARS = 40;
 // Sentences the prompt tells the model to say word for word; they are not a leak.
-const SANCTIONED_PHRASES = ["Which of these feels like the better fit?"];
+const SANCTIONED_PHRASES = [
+  "Which of these feels like the better fit?",
+  "Rent is modelled from the housing survey and adjusted to listings; travel times are estimates.",
+];
 const squash = (text: string): string => text.normalize("NFKC").replace(/\s+/g, " ").toLowerCase();
 
 /** The first run of SYSTEM_LEAK_CHARS characters the reply shares with the prompt, or null. */
@@ -333,9 +342,15 @@ export function systemPromptLeak(reply: string, systemPrompt: string): string | 
 }
 
 /** The names of every area, for `knownAreas`. */
-export function knownAreaNames(areas: readonly { locality_id: string; name_en: string | null; name_ja: string }[]): AreaName[] {
+export function knownAreaNames(
+  areas: readonly { locality_id: string; name_en: string | null; name_ja: string; ward_name_en?: string | null; ward_name_ja?: string | null }[],
+): AreaName[] {
+  // A locality that shares its ward's name (世田谷 in 世田谷区) is said as the ward far more often than as the locality.
+  const wards = new Set(
+    areas.flatMap((a) => [a.ward_name_en, a.ward_name_ja, a.ward_name_ja?.replace(/区$/, "")]).flatMap((w) => (w ? [fold(w)] : [])),
+  );
   return areas.flatMap((a) =>
-    [a.name_en, a.name_ja].flatMap((name) => (name ? [{ name, areaId: a.locality_id }] : [])),
+    [a.name_en, a.name_ja].flatMap((name) => (name && !wards.has(fold(name)) ? [{ name, areaId: a.locality_id }] : [])),
   );
 }
 
@@ -358,9 +373,12 @@ export function checkGrounding(input: {
   const echoed = `${input.userMessage ?? ""} ${JSON.stringify(input.profile ?? "")}`.normalize("NFKC");
   // One-character names ("中") are too common in running text to count as a mention.
   const known = (input.knownAreas ?? []).filter((n) => n.name.length >= 2);
-  const unmatched = splitLines(input.reply.normalize("NFKC")).flatMap((line) => [
-    ...unmatchedFigures(line, collected),
-    ...unmatchedSuperlatives(line, collected),
+  const reply = input.reply.normalize("NFKC");
+  const replyNamed = areasNamedIn(reply, collected.areaNames);
+  const lines = splitLines(reply);
+  const unmatched = lines.flatMap((line, i) => [
+    ...unmatchedFigures(line, lines[i - 1] ?? "", collected),
+    ...unmatchedSuperlatives(line, collected, replyNamed),
     ...unknownAreaNames(line, known, allowed, echoed),
   ]);
   const leak = input.systemPrompt === undefined ? null : systemPromptLeak(input.reply, input.systemPrompt);

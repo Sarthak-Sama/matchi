@@ -3,7 +3,9 @@ import { mean, percentile } from './stats.js';
 import type { TurnRecordPayload } from './turn-records.js';
 
 export const DEFAULT_MAX_P95_MS = 30_000;
-export const DEFAULT_MAX_TOKENS_PER_TURN = 12_000;
+// Measured 2026-12-05 (11 personas × 5, local API): 18.8k–27.2k mean tokens per turn,
+// summed over every model call in the turn. The gate sits above that to catch regressions.
+export const DEFAULT_MAX_TOKENS_PER_TURN = 35_000;
 
 export interface Spread {
   p50: number;

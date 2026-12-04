@@ -236,6 +236,18 @@ describe("agent direct routes", () => {
     expect(noSession.statusCode).toBe(400);
   });
 
+  it("keeps an implicit source so viewed_area is accepted", async () => {
+    const { app, engines } = build();
+    const id = await newSession(app);
+    const res = await app.inject({
+      method: "POST",
+      url: `/v1/agent/session/${id}/evidence`,
+      payload: { items: [{ type: "viewed_area", area: "a", seconds: 12, source: "implicit" }] },
+    });
+    expect((res.json() as { results: { ok: boolean }[] }).results[0]!.ok).toBe(true);
+    expect(engines[0]!.evidence[0]).toMatchObject({ type: "viewed_area", source: "implicit" });
+  });
+
   it("PUT evidence re-observes the same item with the new strength", async () => {
     const { app, engines } = build();
     const id = await newSession(app);
