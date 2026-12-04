@@ -51,6 +51,8 @@ const card = (id: string, over: Partial<ShortlistItem> = {}): ShortlistItem => {
     nearestStation: null,
     safety: null,
     rentYen: 60000,
+    rentRange: [55000, 65000],
+    commuteRange: [18, 22],
     commuteMinutes: 20,
     commuteMinutesByAnchor: {},
     monthlyTravelHours: 30,
@@ -59,7 +61,7 @@ const card = (id: string, over: Partial<ShortlistItem> = {}): ShortlistItem => {
     role: null,
     breakdown: { features } as unknown as ShortlistItem['breakdown'],
     vsMedian: {} as ShortlistItem['vsMedian'],
-    confidence: { rent: 'near_price_point', landValueNearestM: 10, access: 'high', commuteBandMinutes: 3, lateReturnNotCovered: false },
+    confidence: { rent: 'near_price_point', landValueNearestM: 10, access: 'high', commuteBandMinutes: 3, lateReturnNotCovered: false, imputed: [] },
     ...over,
   };
 };

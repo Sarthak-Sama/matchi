@@ -30,7 +30,8 @@ describe('whyNot', () => {
         expect(w.limit).toBe('budget');
         expect(w.by).toBeGreaterThan(0);
       }
-      if (w.kind === 'needs_weight_change') expect(w.factor).toBeGreaterThan(1);
+      // A weight must grow (factor > 1); a rent must fall to that share of itself (R13: factor < 1).
+      if (w.kind === 'needs_weight_change') expect(w.term === 'rent' ? w.factor < 1 : w.factor > 1).toBe(true);
     }
     expect(kinds.has('is_top_pick')).toBe(true);
     expect(kinds.has('fails_firm_limit')).toBe(true);
@@ -69,5 +70,30 @@ describe('relax', () => {
     expect(rec.shortlist).toHaveLength(0);
     expect(rec.excluded.overBudgetFirm).toBeGreaterThan(0);
     expect(rec.relax?.every((o) => o.limit === 'budget')).toBe(true);
+  });
+});
+
+describe('R13 minimum relaxation and whyNot', () => {
+  it('a ¥30k firm budget gets the minimum budget that feasibly fits k areas; a cheaper area that can win is not dominated', () => {
+    const profile = syntheticProfile({ budget: { value: 30000, firm: true } });
+    const e = engine(profile);
+    const rec = e.recommend();
+    expect(rec.feasibleCount).toBe(0);
+    const first = rec.relax![0]!;
+    expect(first.limit).toBe('budget');
+    expect(first.areasGained).toBeGreaterThanOrEqual(5);
+    expect(first.yenGained).toBeGreaterThan(0);
+    expect(first.bestAfterYen).not.toBeNull();
+    const feasibleAt = (v: number) => engine(syntheticProfile({ budget: { value: v, firm: true } })).recommend().feasibleCount;
+    expect(feasibleAt(first.newValue)).toBeGreaterThanOrEqual(5);
+    expect(feasibleAt(first.newValue * 0.99)).toBeLessThan(5);
+
+    const open = engine();
+    const top = open.recommend().shortlist[0]!;
+    for (const a of areas) {
+      const w = open.whyNot(a.locality_id);
+      const cheaper = (open.compare(a.locality_id, top.localityId).diff.rent ?? 0) > 0;
+      if (w.kind === 'dominated' && cheaper) expect(w.pWin).toBeLessThan(0.05);
+    }
   });
 });

@@ -21,51 +21,188 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 ## Engine
 
 ### R6 — Correlated rent and travel noise, probabilistic limits
-**Status:** open
-**Problem:** Rent and travel noise is drawn independently per area, but real error is shared within a ward and along a line. Rent sigma of 8–12% is far narrower than the old estimator's −25% to +30% band. Firm limits are hard cuts on point estimates. Review refs: `features.ts:23-25, 62-72, 187-189, 246-252`.
-**Approach:** Review suggests: correlated (ward- and line-level) errors fitted on listing data; probabilistic feasibility, such as P(rent ≤ budget) ≥ 0.8.
+**Status:** fixed (as of the W2 engine commit)
+**Problem:** Rent noise was drawn independently per area, but real error is shared within a ward (one survey value per ward) and per destination. One travel draw was shared by all of an area's anchors. Firm limits were hard cuts on point estimates, so an area ¥1 under budget was "fine" however uncertain its rent was.
+**Approach:** `shared/src/engine/recommend.ts` (`noisyUtilities`) and `features.ts`:
+- Rent: `z = sqrt(ρ_w)·z_ward + sqrt(1−ρ_w)·z_own`, so two areas in one ward have correlation ρ_w.
+  - Ward draws come from a stream keyed by (seed, ward code); each area keeps its own stream.
+  - An area's draws still do not depend on which other areas are requested, so the candidate-set and pair paths (R5) still agree.
+- Travel: the same structure, per (sample, anchor), with a separate own draw per area and anchor. With one anchor the per-area stream order is unchanged.
+- Constants: `RENT_WARD_CORRELATION` 0.5 and `TRAVEL_ANCHOR_CORRELATION` 0.4, overridable by `ModelParams.rentWardCorrelation` / `travelAnchorCorrelation` and carried on `AreaContext`.
+- Firm limits in `buildAreaContext`:
+  - a firm budget needs P(rent ≤ B) ≥ 0.8 (`FIRM_LIMIT_CONFIDENCE`) under the same lognormal: Φ((ln(B/R) + σ²/2)/σ) ≥ 0.8;
+  - a firm cap needs P(minutes ≤ cap) ≥ 0.8 with the same travel sd;
+  - the normal CDF uses Abramowitz–Stegun 7.1.26;
+  - `travelNoiseSd` moved to `features.ts`, so feasibility and the noisy utilities share one sd.
+- `whyNot` `fails_firm_limit.by`: the point gap when the point estimate is over the limit. When the estimate fits but confidence falls short, `by` is the margin needed to reach 0.8 (rent − B·e^(σ²/2 − zσ), or t + z·sd − cap). It is always positive.
+**Why this approach:**
+- The plan wrote `ρ·z_ward + sqrt(1−ρ²)·z_own`, but that gives a pairwise correlation of ρ² (measured 0.25). The implementer used sqrt(ρ) weights so ρ is the pairwise correlation, which is what a fit on listing residuals would estimate.
+- The feasibility test uses the very noise model the utilities draw from, so "firm" means the same thing in both.
+- The review also suggested line-level travel error. Areas carry no line id, so the shared travel component is per anchor, which is the main shared error source: one destination's access.
+**Verification:**
+- Tests:
+  - two areas in one ward have noisy-rent correlation 0.5 ± 0.05 over 4,000 samples, and areas in different wards ±0.05 around 0;
+  - a firm budget keeps an area with P ≥ 0.8 and excludes one below (`recommend.test.ts`, `features.test.ts`).
+- Real data (937 areas), 1K at a firm ¥90k:
+
+| Feasible areas | Before (point test) | After (probabilistic) |
+| --- | --- | --- |
+| Budget only | 508 | 428 |
+| Budget plus firm 60-min cap | 443 | 316 |
+
+- Bench: recommend 71 ms, relax 13 ms.
+**Open items:** The correlation constants are not fitted. Fit them on listing residuals once `data/rent-reference.csv` (high-round input) exists. The rent sigma base (8–12%) is unchanged and is fitted the same way.
 
 ### R7 — Rigid prior
-**Status:** open
-**Problem:** The archetype is uniform regardless of budget or layout, weights are independent with fixed signs, and "don't care" or liking a "negative" feature can't be represented. Review refs: `belief.ts:69-92`, `evidence.ts:180`.
-**Approach:** Review suggests: an archetype prior conditioned on the profile, correlated weights, sign-free or spike-and-slab weights.
+**Status:** fixed (as of the W2 engine commit)
+**Problem:** The prior was a uniform mix of hand-set archetypes with independent lognormal weights. It could not express "cares about nothing in particular", treated every amenity as wanted (only `bars` could be negative), and ignored the one thing the profile says about household shape: the layout.
+**Approach:** In `shared/src/engine/belief.ts`:
+- Archetype mix conditioned on layout: `ARCHETYPE_PRIOR_BY_LAYOUT` has three classes:
+  - one-room: ≤ 25 m², 1R/1K;
+  - mid: ≤ 40 m², 1DK/1LDK;
+  - large: 2K and up.
+
+  The mix is uniform when the layout is unknown. `samplePrior` takes an optional 4th argument `layoutSqm`, and `rebuild()` in `index.ts` passes the profile's layout.
+- `appetite`: a new parameter (index 17), lognormal(0, 0.4), that multiplies every positive non-bars weight, so amenity weights move together. Their own sd drops to √(0.8² − 0.4²) ≈ 0.69, so appetite alone does not widen them.
+- Spike-and-slab: each non-bars weight is a "don't care" spike (centre × 0.05) with probability 0.15.
+- Sign flip with probability 0.1 for `dining`, `late_night` and `connectedness`.
+- `logPriorDensity` (the MH target in rejuvenation) is the joint mixture density: p(affluence)·p(appetite)·p(c_T | affluence)·∏ p(w_j | affluence, appetite), with the spike, slab and sign components. It is exported for the test.
+- `distinguishingParam` skips `affluence` and `appetite`, so the UI never shows them as a "role".
+- New draws come from the salted latent stream, so the main stream's draws are unchanged.
+**Why this approach:** Each change targets one failure: layout is real evidence about household; correlated appetite lets one "I like amenities" answer move them all; the spike lets "don't care" be a real belief state rather than a small weight; the sign flip covers people who avoid dining or late-night areas. A learned prior from real sessions (the review's other suggestion) needs session data that does not exist yet. Keeping `logPriorDensity` an exact mirror keeps rejuvenation correct (the high-round R1 condition).
+**Verification:**
+- `belief.test.ts`:
+  - seed determinism with a layout;
+  - a 2LDK profile gives the family archetype a share above 0.2;
+  - KS check (p = 0.01) that sampled dining weights match the CDF integrated from `logPriorDensity`, covering sign, spike, affluence and appetite.
+- The existing rejuvenate ESS test still passes.
+- Synthetic sim sanity run (2 seeds × 30 people): agent regret at q = 6 is ¥2,114 [1,626, 2,656] against the form's ¥21,937; ECE 0.042. Full numbers are in W5.
+**Open items:**
+- Changed tests:
+  - invariants #2 passes the layout.
+  - `recommend.test.ts`'s contradictor persona now says "quiet matters more than dining" instead of "quiet is essential". The absolute statement now lifts affluence and appetite and with them every amenity weight, so dropping it no longer explains the surprise. R14 (conflict clarification) has to account for that.
+- The archetype probabilities by layout are hand-set until there is session data to learn them from.
 
 ### R8 — Budget is the unit of every yen prior
-**Status:** open
-**Problem:** Every yen-valued prior is scaled by the budget, so a tight ceiling and a low income are treated alike, and commute value, amenity weights and thresholds all scale with the budget. Review refs: `belief.ts:80-83`, `features.ts:257-262`.
-**Approach:** Review suggests: a separate latent affluence, informed by the time-money trade-off answer.
+**Status:** fixed (as of the W2 engine commit)
+**Problem:** Every yen-valued prior (value of time c_T, every feature weight) was a fixed share of the stated budget. So a person stating a tight budget was assumed to value time and amenities less in absolute yen, whatever their real means. Someone on ¥80k who earns well, or who chose a cheap place to save, got the same small weights.
+**Approach:** `shared/src/engine/belief.ts`:
+- New parameter `affluence` (index 16, after `gamma`, so earlier indices are unchanged). It is lognormal(0, 0.5), from its own salted stream.
+- It multiplies c_T and every feature weight `w_j`, bars included. `lambda_b` and `gamma` stay as they were: they are shares of the over-budget or over-cap amount, not yen values.
+- `time_tradeoff` answers already read c_T, so they inform affluence through it; no new likelihood is needed.
+- `summarizeBelief` reports affluence with `shareOfBudget: null`.
+- Web labels: `PARAM_LABELS` gains "Spending power" and "Appetite for amenities" (`web/app/agent/lib/types.ts`), and `plainParam` handles both (`derive.ts`).
+**Why this approach:** One latent scale lets the evidence decide how much yen each preference is worth, instead of the budget fixing it. A per-person income question would be intrusive and still need a model of how income maps to willingness to pay. Affluence learns that mapping from the tradeoff answers the agent already asks.
+**Verification:** Synthetic sim sanity run (2 seeds × 30 people): agent regret at q = 6 is ¥2,114 [1,626, 2,656], close to the high-round ¥2,246 (5 seeds × 60). Full baseline is in W5. `invariants.test.ts` and the rejuvenate ESS test pass.
+**Open items:** Affluence adds its 0.5 log-sd on top of every yen parameter, so a weight's marginal spread is now about 0.94 (c_T about 0.86), wider than before. Accepted: the prior is meant to be less certain about absolute yen.
 
 ### R9 — Simple utility form
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** Time is linear with one hinge on the main anchor only. Transfers, crowding, last train and walk distance are absent (`nearest_station_walk_min` is loaded but never used). Counts are raw, not per capita, and supermarkets and konbini double count. One null lifestyle column drops an area entirely. Review refs: `features.ts:30-43, 140-155, 281-322`.
-**Approach:** Review suggests: per-anchor hinges, transfer and walk terms, density-normalised features, impute missing values and flag low confidence.
-**Done so far:** Per-anchor hinges were built by E8 in the high round (`travelHours`/`capHours` in `shared/src/engine/features.ts` loop over every capped anchor). Imputation, a station-walk term and the supermarket/konbini overlap remain.
+**Status:** partly fixed (as of the W2 engine commit). Imputation, station walk and the konbini overlap are done. Transfers, crowding and the last train are deferred.
+**Problem:** Time is linear with one hinge on the main anchor only. Transfers, crowding, last train and walk distance are absent (`nearest_station_walk_min` was loaded but never used). Counts are raw, not per capita, and supermarkets and konbini double count. One null lifestyle column dropped an area entirely.
+**Done before this round:** Per-anchor hinges (E8 in the high round: `travelHours`/`capHours` loop over every capped anchor).
+**Approach:** `shared/src/engine/features.ts`, `belief.ts`, `recommend.ts`, `types.ts`:
+- Imputation: every lifestyle feature that is null is filled with the ward median (or the median over all areas when the ward has none).
+  - `ctx.imputed` holds the flags, and `AreaConfidence.imputed` lists the features for the card.
+  - `nullLifestyle` is now always 0. Areas without access data are still excluded, since no commute can be imputed honestly.
+- `station_walk`: a new feature on `nearest_station_walk_min`, saturation h = 10 min, with a negative prior weight (−1% of the budget per unit, −2% for the family archetype). Its draws come from its own seeded stream, so earlier draws are unchanged. Anchor times are already door to door, so this term is for everyday trips, not the commute again.
+- Konbini overlap: the `konbini` feature now counts only konbini beyond supermarket cover, through a new `FeatureDef.derived` hook.
+- Late night (follows D13): the "enough" level is the 75th percentile of the data (82 on real data), the rule `dining_reach` already uses. The fixed 6 was set when the count was raw tagged venues.
+- Parameter indices are symbolic everywhere, and `logPriorDensity` follows the new feature through the shared weight shape.
+**Why this approach:** Dropping an area because one OSM tag is missing hid a third of Tokyo (328 localities, all for the late-night count) for a reason unrelated to the person. A ward median is a weak but honest guess, and the card says it is a guess. A kNN or model-based imputation could be sharper but needs validation data.
+**Verification:**
+- Real data: 328 localities were excluded as `nullLifestyle` before, 0 after; 105 feasible areas carry at least one imputed value.
+- Tests: an area with null features stays rankable and lists them in `imputed`; a longer walk lowers U.
+- Synthetic sim (2 × 30, sanity): agent regret at q = 6 is ¥2,070 [1,621, 2,533], form ¥21,925, ECE 0.031.
+- Bench: setProfile 68 ms (from 43, with about 330 more scorable areas), recommend 81–90 ms.
+**Open items:**
+- Transfers, crowding and the last train are deferred: they need ODPT timetables (high-round input `ODPT_ACCESS_TOKEN`).
+- Per-capita normalisation is deferred: the D12 census input is needed first.
+- The imputation does not yet widen the noise for an imputed feature; the card flag carries the warning.
 
 ### R10 — Accidental diversity
-**Status:** open
-**Problem:** `similarNearby` is declared and rendered but never set, and there is no Pareto view, so any diversity in the shortlist is accidental. Review refs: `types.ts:288`, `api/src/agent/tools.ts:213`.
-**Approach:** Review suggests: spatially aware set selection and a cheapest, closest and balanced Pareto trio.
+**Status:** fixed (as of the W2 engine commit). The engine side is done; the API passes it through in W3 and the cards show it in W4.
+**Problem:** `similarNearby` was declared and rendered but never set, and there was no Pareto view, so any diversity in the shortlist was accidental.
+**Approach:** `shared/src/engine/recommend.ts`:
+- `similarNearby` on each shortlist item lists up to 2 feasible areas outside the shortlist that are all three of:
+  - within 1.5 km (haversine);
+  - similar in profile: the cosine of their saturation vectors is ≥ 0.95;
+  - within 0.01·scale of the item's expected noise-free utility.
+
+  They are sorted by distance.
+- `Recommendation.pareto {cheapest, closest, balanced}` is drawn from the top `NOISY_CANDIDATES` feasible areas:
+  - cheapest: the lowest rent with pBest > 0;
+  - closest: the lowest monthly travel with pBest > 0 (null without anchors);
+  - balanced: the highest expected utility not already shortlisted.
+- `greedyShortlist` is unchanged.
+**Why this approach:** "Near-twins next door" tells the person the pick is not unique and gives them somewhere to go if listings there are thin. The Pareto trio shows the extremes of the trade-off explicitly. Rewriting the shortlist itself as spatially diverse would change what is ranked best, and the greedy shortlist already handles diversity by expected improvement.
+**Verification:** `recommend.test.ts`: a twin area 200 m from the top pick appears in its `similarNearby`, and all `pareto` ids are feasible.
 
 ### R11 — Per-turn cost grows with the evidence log
-**Status:** open
-**Problem:** The utility matrix (4,000 × 937 float32, 15 MB) is rebuilt on every request, relax rebuilds the area context 6 times, and the `like_area` observe went from 42 to 106 ms over 8 items. Review refs: `index.ts:56-57, 121, 132`, `explain.ts:222`, `api/src/agent/session.ts:189`.
-**Approach:** Review suggests: cache per-item log-likelihoods incrementally, keep the engine warm per session, memoise `areaTerms`.
+**Status:** partly fixed (as of the W2 engine commit). The engine side is done; keeping the engine warm per session (instead of replaying on every request) is H13 in W3.
+**Problem:** Each request rebuilt the utility matrix (4,000 × 937 float32, 15 MB). `relax` rebuilt the area context 6 times. A `like_area` observe slowed from 42 to 106 ms over 8 items, because every observe recomputed every earlier item's likelihood.
+**Approach:** `shared/src/engine/{index,belief,evidence,recommend,features,explain}.ts`:
+- Likelihood rows: each item's per-sample likelihood is cached per profile build, so observe and replay compute only the new item. `rejuvenate` takes the cached prior-bound likelihood (an optional trailing argument).
+- Lazy build: `createEngine` no longer builds (`setProfile` or `restore` replaced that build anyway). Prior widths are computed on first use.
+- `areaTerms` is memoised per (context, profile), and `explainRelax` reuses the engine's context (optional trailing `ctx`).
+- `recommend` is memoised on (profile, belief, k) and returns a copy. The candidate-set step hands its greedy picks and expected utilities on, and the greedy loop scans the samples once for all candidates.
+**Why this approach:** These cache work whose inputs have not changed, so the outputs are byte-identical. An incremental weight update (the review's other idea) was not built: with cached rows a full replay costs about 4,000 logs per item, too little to justify the extra risk to rejuvenation's correctness.
+**Verification:**
+- The implementer compared against a pre-change build on a synthetic 300-area session with edits, a removal, a restore and a rejuvenating case: recommend, nextQuestion, relax, whyNot, compare and beliefSummary matched byte for byte.
+- `recommend.test.ts`: an incrementally fed engine (strong items, an edit, a removal, firm limits) equals a fresh engine restored from its snapshot (shortlist ids, pBest to 1e-12, whole-object `toEqual` on recommend, relax and whyNot).
+- Local real data (`scripts/src/eval/bench-engine.ts`):
+
+| Step | Before | After |
+| --- | --- | --- |
+| observe `like_area`, 8th item | 57 ms, growing with the log | about 9 ms, flat |
+| recommend, fresh belief | 81–90 ms | 64–69 ms |
+| recommend, repeated on the same state | about 44 ms | about 0 ms |
+| relax | 7 ms | 2–4 ms |
+| createEngine | about 68 ms | about 0.5 ms |
+
+  The before column is measured after this round's R9, which added about 330 scorable areas.
+**Open items:** Restore still takes about 60 ms, mostly `noiseFreeU` over 4,000 × 937. Removing that cost means not replaying per request, which is H13 (W3).
 
 ### R12 — questionsAsked and the pick_from_set set
-**Status:** partly fixed (as of commit 42fcf1a, by the high round; the rest is planned)
-**Problem:** `questionsAsked` is wrong: an edit double-counts, a removal never decrements, and volunteered `prefer_area` items use up the question budget. The `pick_from_set` set comes from the model and isn't checked against the cards shown. Review refs: `types.ts:195`, `evidence.ts:62-79`.
-**Approach:** Review suggests: count from the question log; take the shown set from the server.
-**Done so far:** The high round (R2+R3) derives `questionsAsked` from the log (`index.ts`, `ANSWER_TYPES`), so edits no longer double-count and removals decrement. Volunteered items still count, and `pick_from_set.set` still comes from the model.
+**Status:** partly fixed (as of the W2 engine commit). The engine side is done; the server-side stamping and the shown set are in W3.
+**Problem:** `questionsAsked` is wrong: an edit double-counts, a removal never decrements, and volunteered `prefer_area` items use up the question budget. The `pick_from_set` set comes from the model and isn't checked against the cards shown.
+**Done before this round:** The high round (R2+R3) derives `questionsAsked` from the log (`index.ts`, `ANSWER_TYPES`), so edits no longer double-count and removals decrement.
+**Approach (engine):**
+- Evidence gains `answersQuestion?: boolean` on `evidenceBase` only, not `modelEvidenceBase`, so the model cannot set it.
+- `questionsAsked` counts `answersQuestion ?? ANSWER_TYPES.has(type)`: an explicit flag wins, and stored sessions without it keep their old count.
+**Why this approach:** Only the server knows whether an item answers the question it posed, so the flag lives where the model cannot write it. Falling back to the old rule keeps replayed sessions stable.
+**Verification:** `index.test.ts`/`recommend.test.ts` (one test): a volunteered `prefer_area` flagged false does not count, one flagged true counts, and an unflagged one counts as before.
+**Open items:** W3: the observe tool stamps `answersQuestion` from the pending question, and `pick_from_set.set` is checked against the cards last shown.
 
 ### R13 — relax and whyNot
-**Status:** open
-**Problem:** `relax` returns all-zero gains in the no-feasible-area case it exists for (measured with a ¥30k firm budget), and its steps are fixed. `whyNot` ignores rent, so a cheaper area can be called "dominated". Review ref: `explain.ts`.
-**Approach:** Review suggests: search for the minimum relaxation; add rent and a posterior win probability to `whyNot`.
+**Status:** fixed (as of the W2 engine commit)
+**Problem:** `relax` returned all-zero gains in the no-feasible-area case it exists for (measured with a ¥30k firm budget), and its steps were fixed. `whyNot` ignored rent, so a cheaper area could be called "dominated".
+**Approach:** `shared/src/engine/explain.ts`:
+- `relax` first offers the smallest change that makes k areas feasible: the exact k-th lowest per-area threshold within budget × 3 or cap + 60 min. The fixed steps follow it.
+  - All options are scored against one area context instead of rebuilding it.
+  - When nothing is feasible now, `yenGained` is measured against the best scorable area, and the new `bestAfterYen` says what that area would cost.
+- `whyNot`:
+  - `pWin` is on `dominated` and `needs_weight_change`;
+  - a rent reason (term `rent`, factor < 1) is used when no weight change of ×2 or less explains the gap;
+  - a cheaper area with `pWin` ≥ 0.05 is never `dominated`.
+**Why this approach:** The plan said bisect on the threshold. The per-area thresholds are known exactly, so taking the k-th one is what bisection would converge to, at no search cost. "Dominated" should mean "loses in almost every plausible world", which `pWin` measures directly.
+**Verification:**
+- Synthetic ¥30k case: relax offers ¥65,300, which makes 5 areas feasible (`yenGained` ¥34.6k, where it was 0 before).
+- Tests: relax with no feasible areas; whyNot gives the rent reason for a cheaper area.
+- Bench: relax takes 7 ms (13 before).
+**Open items:** Most whyNot answers on real data are now the rent reason. That is expected (rent is the largest term), but it is worth watching in the persona runs (W5).
 
 ### R14 — Conflicts are only reported
-**Status:** open
-**Problem:** A conflicting item is never downweighted or questioned, and `like_area`, `dislike_area` and `magnitude` can never be flagged. Review refs: `index.ts:107-137`, `evidence.ts:248-262`.
-**Approach:** Review suggests: ask a clarifying question when evidence conflicts; set per-type thresholds.
+**Status:** fixed (as of the W2 engine commit). The engine side is done; the API route and the prompt for the question are in W3.
+**Problem:** A conflicting item was never downweighted or questioned, and `like_area`, `dislike_area` and `magnitude` could never be flagged.
+**Approach:** `shared/src/engine/evidence.ts`, `index.ts`, `recommend.ts`:
+- Surprise thresholds: like and dislike below 0.1; magnitude below 0.1 of its maximum likelihood. They were 0, so these were never flagged.
+- Finding the conflict: each earlier item's likelihood is computed once, then single items and then pairs are left out. A candidate must raise the surprising item's predictive by at least 10%.
+  - Pairs are needed with the correlated prior (R7/R8): one absolute statement such as "quiet is essential" lifts affluence and appetite, so leaving out one item alone can fail to explain the surprise.
+- `recommend` returns the question `clarify_conflict {itemId, conflictsWith}` before any other, and does not stop while a conflict is open. Only the newest item is checked, and the check is re-run on restore.
+- A weak item never raises a conflict, so downweighting either side to `weak` resolves it, including after a restore.
+**Why this approach:** Asking the person is the only safe resolution: the engine cannot know which statement they meant. Silent downweighting (the review's alternative) would hide a contradiction they may want to fix. Checking only the newest item keeps the cost to one leave-one-out pass per turn.
+**Verification:** `recommend.test.ts`: the absolute "quiet is essential" contradictor persona (removed in R7 because nothing was found) is restored. `clarify_conflict` names the conflicting item, survives a restore, and clears when the item is removed.
+**Open items:** W3 adds the `resolve-conflict` route and the prompt wording. High entry R4 notes the change.
 
 ### R15 — No learning across users
 **Status:** open
@@ -73,19 +210,50 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Approach:** Review suggests: log (profile, evidence, final pick); fit a hierarchical prior; learn area embeddings from co-selection and POI text.
 
 ### R16 — Uncertainty shown as point values
-**Status:** open
-**Problem:** Uncertainty is reported as point values only. At zero evidence the shortlist looks confident ("risk ¥11"), and nothing marks it as driven by the prior. Review ref: `types.ts:318-331`.
-**Approach:** Review suggests: intervals and an "information so far" indicator.
+**Status:** fixed (as of the W2 engine commit). The engine side is done; formatting comes in W3 and W4.
+**Problem:** Uncertainty was reported as point values only. At zero evidence the shortlist looked confident ("risk ¥11"), and nothing marked it as driven by the prior.
+**Approach:** `shared/src/engine/recommend.ts`: the ranges are on each `ShortlistItem`; the share and flag are on the `Recommendation`.
+- `rentRange` and `commuteRange`: the analytic p10–p90 (±1.28σ) of the same rent and travel noise model that the noisy utilities draw from (R6);
+- `informationShare`: 1 − the mean, over the yen parameters, of posterior width / prior width, each ratio capped at 1. Widths are measured on log|θ|.
+- `priorDriven`: `informationShare` below 0.2 (`PRIOR_DRIVEN_SHARE`).
+**Why this approach:** The widths are measured on log|θ| because a raw yen width reads as wider when the belief moves up even if it has narrowed. The ranges use the noise model the ranking uses, so the band and the probability agree. Showing p10–p90 of utility instead was rejected: utility is not a quantity a person can check.
+**Verification:** `recommend.test.ts`: the ranges contain the point estimate, and `priorDriven` is true with no evidence.
+**Open items:** W3 formats the ranges and the prior-driven flag for the model; W4 shows them on the cards.
 
 ### R17 — Missing evidence types
-**Status:** open
-**Problem:** There is no evidence type for no preference, household (kids, pets, car, partner's commute), amenity-vs-rent, ranking or implicit feedback. Review ref: `types.ts:193-212`.
-**Approach:** Review suggests: add them, with implicit signals weighted low.
+**Status:** fixed (as of the W2 engine commit). The engine side is done; the model gets them through the observe tool in W3, and the page wording landed in W2.
+**Problem:** There was no evidence type for "no preference", household (kids, pets, car, partner's commute), amenity-vs-rent, ranking or implicit feedback, so these statements were dropped or forced into the wrong shape.
+**Approach:** `shared/src/engine/types.ts` (union and schemas) and `evidence.ts` (likelihood, `surpriseThreshold`, `evidenceAreas`, `validateEvidence`):
+- `no_preference {feature}`: the magnitude kernel centred on a "don't care" level (0.005·B), same width as `magnitude`. Pairs with the R7 spike.
+- `household {kids?, pets?, car?}` (at least one): a product of independent factors.
+  - kids: likelihood 1 for the family archetype and 0.25 for others, inverted for `kids: false`.
+  - car: a mild sigmoid favouring c_T below its prior median.
+  - pets: a sigmoid favouring a positive green-space weight.
+- `amenity_tradeoff {feature, yen, accept}`: the `time_tradeoff` sigmoid on 0.5·w_j against the yen, width 0.25·yen.
+- `rank_areas {ranked: 2..5}`: Plackett–Luce, the product of successive choices, via `logChoice` in log space. Duplicate ids are rejected.
+- `viewed_area {area, seconds}`: the `like_area` likelihood at the new source `implicit` (ε = 0.3, so close to coin-flip noise). It is server-only: not in `ModelEvidenceSchema`, and `validateEvidence` requires source `implicit`.
+- Surprise thresholds: `rank_areas` 0.5/n! (any full ranking of 5 has chance 1/120); `household` and `amenity_tradeoff` 0.15; `no_preference` and `viewed_area` 0 (not outcome probabilities).
+- Web chip wording for all five (`web/app/agent/lib/evidence.ts`, `describeEvidence`).
+**Why this approach:** Each type reuses an existing kernel (magnitude, tradeoff sigmoid, choice), so the likelihoods stay calibrated the same way as the old ones. Implicit feedback gets a high noise level because dwelling on a card is weak, ambiguous evidence. A partner's commute is already a second anchor (high round R4), so it is not a new type.
+**Verification:** `evidence.test.ts`: one table-driven test checks that each new type moves the belief in the stated direction. The shared suite has 183 passing tests.
+**Open items:** The household factors (0.25, the sigmoid widths) are hand-set. The model's observe tool learns the four model-facing types in W3; `viewed_area` needs a page signal (W4).
 
 ### R18 — Rent computed in two places
-**Status:** open
-**Problem:** Rent is computed in two places with different inputs and clamps, so `/find` and `/agent` can show different rents for the same area. Review refs: `shared/src/domain/rent.ts:84-96` vs `features.ts:62-72`.
-**Approach:** Review suggests: one shared rent function.
+**Status:** partly fixed (as of the W2 engine commit). One formula and one clamp now. The inputs still differ (see Open items).
+**Problem:** `/find` (`estimateRent`, `shared/src/domain/rent.ts`, via `api/src/routes/lib/rent.ts`) and the agent engine (`modelledRent`, `shared/src/engine/features.ts`) each had their own rent formula and clamp, so the same area could show two different rents.
+**Approach:**
+- `modelledRentYen({rentPerSqmYen, managementFeeYen, landMultiplier, layoutSqm, sizeFactor})` in `shared/src/domain/rent.ts` is the one formula: per-m² rent × land multiplier × size factor × floor area + fee. It is exported from `@tokyo/shared`.
+- `estimateRent` uses it for `medianYen`, with an optional `sizeFactor` (default 1, so existing callers are unchanged).
+- The engine's `modelledRent` computes its clamped, distance-shrunk multiplier (D9) and `sizeFactor`, then calls it.
+- `FALLBACK_RENT_CLAMP` reads `LAND_PRICE_MULTIPLIER_MIN/MAX` (0.85–1.15) from `shared/src/config/scoring.ts`: one clamp source.
+**Why this approach:** One function gives both paths the same arithmetic without forcing `/find` to load the engine's tables. The alternative, `/find` calling the engine's `modelledRent`, would need the size curve and IDW land values in the legacy route's queries, a larger change to a path the agent does not use.
+**Verification:** `shared/src/domain/rent.test.ts`: `estimateRent.medianYen` equals `modelledRentYen`, and the engine's `modelledRent` equals `modelledRentYen` with its own multiplier and size factor, to 9 digits. Engine rents are unchanged by the refactor; the shared suite passes.
+**Open items:** Three input differences remain:
+1. land value: `/find` uses the catchment median over the ward median (`computeLandPriceMultiplier`, with a point-count fallback); the engine uses IDW land value.
+2. size factor: `/find` leaves it at 1 because its callers have no size curve.
+3. exponent: `/find` uses `LAND_PRICE_MULTIPLIER_EXPONENT` 0.25; the engine uses `model_params.rent_elasticity` 0.356.
+
+Closing these means moving `/find` onto the engine's inputs, a legacy-route change outside this round's scope.
 
 ## Harness
 
@@ -152,16 +320,22 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 ## Data
 
 ### D9 — Sparse land value
-**Status:** partly fixed (as of the W1 data commit). The L02 loader is built; the engine change is in W2.
-**Problem:** There are 797 residential L01 points, about 0.85 per locality, and 114 localities whose nearest point is over 1 km away. The engine applies the land multiplier at any distance. The `land_price_used_fallback` flag reaches the engine but only labels the card.
-**Approach (data, W1):**
-- `scripts/src/import-land-survey.ts` (`pnpm import:land-survey --file <L02 geojson>`) loads the prefectural survey (都道府県地価調査) residential points into `land_prices` with `source = 'mlit-l02'`, and assigns `ward_code` by ward polygon.
-- `land_prices.source` already existed (L01 is tagged `'mlit'`), and `import:mlit` replaces only `source='mlit'`, so no migration was needed and L01 is untouched.
-- `scripts/src/derive/land-value.ts` already reads every residential row whatever its source, so the IDW land value uses both sets with no logic change.
-**Why this approach:** L02 adds points for the same land-value concept at no modelling cost. Transaction prices (不動産取引価格情報) are a different quantity (deal prices) and are left out.
-**Verification:** `import-land-survey.test.ts` parses a 3-feature fixture with source `mlit-l02`. The D19 check reports 12.2% of localities with the nearest point over 1 km (L01 only).
+**Status:** blocked on input — code complete (as of the W2 engine commit). The engine part is fixed; densifying the points needs the L02 file.
+**Problem:** There are 797 residential L01 points, about 0.85 per locality, and 114 localities whose nearest point is over 1 km away. 419 carry a `ward_fallback` flag, yet the engine applied the land multiplier at any distance. The flag only labelled the card.
+**Approach:**
+- Engine (`shared/src/engine/features.ts`, `modelledRent`):
+  - `m_eff = 1 + (m − 1)·landShrink(d)`, where `landShrink` is 1 up to 300 m (`NEAR_PRICE_POINT_M`), falls linearly to 0 at 1,500 m (`LAND_SHRINK_FAR_M`), and is 0 when the distance is unknown;
+  - `m = 1` when `land_price_used_fallback` is true.
+  - Rent sigma keeps its near/far base, so a far area still carries the wider rent noise.
+- Data (W1): `scripts/src/import-land-survey.ts` (`pnpm import:land-survey --file <L02 geojson>`) loads the prefectural survey (都道府県地価調査) residential points into `land_prices` with `source = 'mlit-l02'`. `land_prices.source` already existed and `import:mlit` replaces only `source='mlit'`, so no migration was needed. `derive/land-value.ts` already uses every residential row whatever its source.
+**Why this approach:** A land price 1.5 km away says little about a block's rent premium, so its influence should fade with distance, not switch on at any distance. Shrinking toward 1 (the ward rent) is the honest default when the evidence is weak. L02 adds points of the same quantity. Transaction prices (不動産取引価格情報) measure deals, not land value, so they were left out.
+**Verification:**
+- Real data: 662 of 937 multipliers changed. The 419 fallback localities now use m = 1. Mean |m − 1| fell from 0.0615 to 0.0288.
+- Test: the multiplier is exactly 1 at ≥ 1,500 m and with the fallback flag.
+- `import-land-survey.test.ts` parses a 3-feature fixture with source `mlit-l02`.
+- D19 reports 12.2% of localities with the nearest point over 1 km (L01 only).
 **Open items:**
-- Input: MLIT 国土数値情報 L02 for Tokyo (L02-xx_13 GeoJSON) into `data/raw/mlit/`, then `pnpm import:land-survey --file … && pnpm derive`.
+- Input: MLIT 国土数値情報 L02 for Tokyo into `data/raw/mlit/`, then `pnpm import:land-survey --file … && pnpm derive`.
 - The L02 attribute names (`L02_001` use code `000` = residential, `L02_006` price) are assumptions, documented in the importer header. Check them against the real file.
 
 ### D11 — No family or daily-life infrastructure

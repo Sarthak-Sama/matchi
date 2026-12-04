@@ -61,7 +61,7 @@ const BUNDLES: Record<HiddenArchetype, Bundle> = {
 };
 
 /** Weights on these features are negative (a nuisance), as in the engine's utility. */
-const NEGATIVE_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['road_rail_exposure']);
+const NEGATIVE_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['road_rail_exposure', 'station_walk']);
 
 export interface HiddenUser {
   archetype: HiddenArchetype;

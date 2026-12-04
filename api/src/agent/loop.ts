@@ -163,6 +163,8 @@ function questionSentence(q: NextQuestion, ctx: ToolContext, view: AgentStateVie
   if (q.kind === "time_tradeoff") {
     return `Would you pay ¥${q.yen.toLocaleString("en-US")} more a month to save ${q.minutes} minutes each way?`;
   }
+  // clarify_conflict names no area set yet; it is handled like a non-area question.
+  if (q.kind === "clarify_conflict") return null;
   const names = q.set.map((id) => areaName(ctx, view, id)).filter((n): n is string => n !== null);
   return names.length > 0 ? `Which of these appeals to you most: ${names.join(", ")}?` : null;
 }

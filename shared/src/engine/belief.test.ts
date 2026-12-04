@@ -2,12 +2,23 @@
 // and SYNTHETIC areas (synthetic-fixtures.ts) for rejuvenation.
 import { describe, expect, it } from 'vitest';
 
-import { C_T_INDEX, FEATURE_OFFSET, effectiveSampleSize, rejuvenate, replay, samplePrior, summarizeBelief } from './belief.js';
+import {
+  AFFLUENCE_INDEX,
+  APPETITE_INDEX,
+  C_T_INDEX,
+  FEATURE_OFFSET,
+  effectiveSampleSize,
+  logPriorDensity,
+  rejuvenate,
+  replay,
+  samplePrior,
+  summarizeBelief,
+} from './belief.js';
 import { bindLikelihood } from './evidence.js';
 import { buildAreaContext } from './features.js';
 import { noiseFreeUtilities } from './recommend.js';
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
-import { FEATURE_KEYS, PARAM_COUNT, type Likelihood, type LoggedEvidence } from './types.js';
+import { ARCHETYPES, FEATURE_KEYS, PARAM_COUNT, type Likelihood, type LoggedEvidence } from './types.js';
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
@@ -39,6 +50,56 @@ describe('samplePrior', () => {
     expect(col('green_space').every((x) => x > 0)).toBe(true);
     const bars = col('bars');
     expect(bars.some((x) => x > 0) && bars.some((x) => x < 0)).toBe(true);
+  });
+
+  it('is deterministic per seed with a layout, and a 2LDK leans family (R7)', () => {
+    const a = samplePrior(100000, 9, 2000, 55);
+    const b = samplePrior(100000, 9, 2000, 55);
+    expect(Array.from(b.theta)).toEqual(Array.from(a.theta));
+    expect(Array.from(b.archetype)).toEqual(Array.from(a.archetype));
+    const family = ARCHETYPES.indexOf('family');
+    expect(a.archetype.filter((k) => k === family).length / a.n).toBeGreaterThan(0.2);
+  });
+
+  it('logPriorDensity mirrors the sampler for one weight (sign flip, spike, affluence and appetite)', () => {
+    // Given affluence a and appetite g, w / (a g) has the same law for every sample of
+    // one archetype. Compare its empirical CDF with the CDF integrated from the
+    // density at a = 1.7, g = 0.6 (a KS bound at p = 0.01).
+    const p = samplePrior(100000, 10, 20000);
+    const k = ARCHETYPES.indexOf('young_professional');
+    const j = FEATURE_OFFSET + FEATURE_KEYS.indexOf('dining');
+    const [a, g] = [1.7, 0.6];
+    const rows = Array.from({ length: p.n }, (_, i) => i).filter((i) => p.archetype[i] === k);
+    const draws = rows.map((i) => {
+      const r = i * PARAM_COUNT;
+      return (p.theta[r + j]! / (p.theta[r + AFFLUENCE_INDEX]! * p.theta[r + APPETITE_INDEX]!)) * a * g;
+    });
+    const row = rows[0]! * PARAM_COUNT;
+    const theta = p.theta.slice(row, row + PARAM_COUNT);
+    theta[AFFLUENCE_INDEX] = a;
+    theta[APPETITE_INDEX] = g;
+    const one = { ...p, n: 1, theta, archetype: new Uint8Array([k]), weights: new Float64Array([1]) };
+    const density = (w: number): number => {
+      theta[j] = w;
+      return Math.exp(logPriorDensity(one, 0));
+    };
+    // Grid in log|w| (density over w times |w|), negative side from large |w| down, then positive.
+    const step = 0.01;
+    const logs = Array.from({ length: 2000 }, (_, t) => Math.log(4000) - 12 + t * step);
+    const grid = [...logs.map((l) => -Math.exp(l)).reverse(), ...logs.map((l) => Math.exp(l))];
+    const mass = grid.map((w) => density(w) * Math.abs(w) * step);
+    const total = mass.reduce((x, y) => x + y, 0);
+    const sorted = [...draws].sort((x, y) => x - y);
+    let cum = 0;
+    let idx = 0;
+    let ks = 0;
+    for (let t = 0; t < grid.length; t++) {
+      cum += mass[t]! / total;
+      while (idx < sorted.length && sorted[idx]! <= grid[t]!) idx++;
+      ks = Math.max(ks, Math.abs(cum - idx / sorted.length));
+    }
+    expect(ks).toBeLessThan(1.63 / Math.sqrt(sorted.length) + 0.005);
+    expect(draws.filter((w) => w < 0).length / draws.length).toBeCloseTo(0.1, 1);
   });
 
   it('starts with uniform weights', () => {

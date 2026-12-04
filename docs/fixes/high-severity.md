@@ -176,6 +176,7 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 - `dataGap()` in `shared/src/engine/features.ts` returns a new `uninhabited` reason for `population < 100` (`MIN_POPULATION`), counted in `excluded` so the UI can say so. Unknown population is not excluded.
 **Why this approach:** One threshold at the point where every other data gap is already handled, so the exclusion count reaches the UI for free.
 **Verification:** 53 localities with population under 100 are excluded.
+**Medium round note:** R9 imputes null lifestyle features with ward medians, so `nullLifestyle` no longer excludes an area (328 localities on local data); only missing access data still excludes. See `medium-severity.md` R9.
 
 ### D6 — Honest coverage edges
 **Status:** fixed (as of the follow-up commit after 9248d2b; built in e810140 and the follow-up)
@@ -199,6 +200,7 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 **Why this approach:** The size curve fixes the linear-in-area bias with published data. The plan's raw formula, `ln(IQR ratio) / 1.349`, mixes unit sizes (which the size curve already models) and gave sigma near 0.5, which flattened every ranking, so the spread only scales the base. See Deviations.
 **Verification:** No dedicated unit test at 54006d7. The effect shows in the `eval:sim` real-data run.
 **Open items:** The two smallest size classes have no published value; they use the nearest known class.
+**Medium round note:** R18 puts `/find` and the engine on one formula (`modelledRentYen`) and one clamp source; D9 shrinks the land multiplier to 1 between 300 m and 1.5 km from the nearest price point, and to 1 on a ward fallback; R6 correlates rent noise within a ward. See `medium-severity.md` R18, D9, R6.
 
 ### D8 — Market-level rent
 **Status:** blocked on input — code complete (as of the follow-up commit after 9248d2b; built in e810140, fixed in 54006d7)
@@ -234,6 +236,7 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 - `belief.rejuvenated` and `essBeforeMove` are set. Confidence and the stop rule read the pre-move ESS, because after the move the weights are uniform and ESS would always read n.
 **Why this approach:** It targets the true posterior and needs no per-particle refactor. `replay()` stays untouched, so the conflict loop and plain replays are unchanged.
 **Verification:** `belief.test.ts`: rejuvenation raises ESS and is deterministic for a seed and log. A reviewer cross-checked the maths against a reference posterior.
+**Medium round note:** R7/R8 change the prior (affluence, appetite, spike-and-slab, sign flips); `logPriorDensity` is now the joint mixture density and is KS-checked against `samplePrior`. See `medium-severity.md` R7.
 
 ### R2+R3 — Value of information and stopping
 **Status:** fixed (as of the follow-up commit after 9248d2b; built in e29f8cd, stop rule fixed in 54006d7; early stopping investigated in the follow-up, no change needed)
@@ -265,6 +268,7 @@ Per step: when the best EVOI is near 0 the realised regret drop is also near 0 (
 - The `contradictor` persona (`personas.ts`) is fixed too. Its old message 3 picked "the lively one" from a shortlist of five quiet areas, only a mild surprise (13–18% against a 20% chance). A later wording, "Actually, forget quiet…", was a retraction: the agent correctly removed the old evidence, leaving nothing to contradict. Message 3 is now "I want to be right in the middle of the bars and nightlife, the noisier the better."
 **Why this approach:** The server knows who produced an item; the model must not be able to claim it was a tap. One home for `beta`/`tau` lets the simulation tune them (migration 0026, beta 0.03 to 0.04). Surprise asks how unlikely the answer is if the user is consistent with what we believe. The lapse floor models inconsistency, so including it hid exactly the contradictions we want to raise. Deferred: a per-user latent beta, which is weakly identified.
 **Verification:** ECE of pBest 0.063 to 0.025 after tuning beta (synthetic). A new unit test in `recommend.test.ts` covers the surprise rule. `contradictor` 5/5 after the fix (95% interval 57–100%), was 0/3.
+**Medium round note:** R14 adds like/dislike/magnitude surprise thresholds (0.1) and turns a found conflict into a `clarify_conflict` question. See `medium-severity.md` R14.
 
 ### R5 — One candidate set for every number
 **Status:** fixed (as of commit 54006d7; built in d667149)

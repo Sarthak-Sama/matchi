@@ -56,7 +56,9 @@ describe('engine invariants (synthetic areas)', () => {
   it('2. with no evidence the belief summary equals the prior summary', () => {
     const engine = engineWith();
     const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, syntheticProfile(), times);
-    expect(engine.beliefSummary()).toEqual(summarizeBelief(samplePrior(ctx.scale, 42, 4000)));
+    // The engine conditions the archetype mix on the profile's layout (R7).
+    const layoutSqm = SYNTHETIC_PARAMS.layoutAreaSqm[syntheticProfile().layout!];
+    expect(engine.beliefSummary()).toEqual(summarizeBelief(samplePrior(ctx.scale, 42, 4000, layoutSqm)));
   });
 
   it('3. adding an item and then removing it restores the previous weights', () => {

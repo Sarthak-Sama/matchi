@@ -1,14 +1,16 @@
 // Evidence likelihoods, predictive probability and surprise
 // (docs/plans/engine-spec.md, "Evidence"). E01: every likelihood reads the
 // noise-free util.u. Pure and deterministic.
-import { FEATURE_OFFSET, C_T_INDEX, LAMBDA_B_INDEX } from './belief.js';
+import { FEATURE_OFFSET, C_T_DIVISOR, C_T_INDEX, LAMBDA_B_INDEX } from './belief.js';
 import { monthlyHours } from './features.js';
 import {
+  ARCHETYPES,
   FEATURE_KEYS,
   MAGNITUDE_TIER_SHARE,
   PARAM_COUNT,
   SOURCE_EPSILON,
   type AreaContext,
+  type Belief,
   type EngineError,
   type Evidence,
   type FeatureKey,
@@ -30,6 +32,25 @@ export const TAU_SHARE = 0.01;
 export const MAGNITUDE_LOG_SD = 0.6;
 /** Surprise threshold for two-outcome items. */
 export const SURPRISE_TWO_OUTCOME = 0.15;
+/**
+ * R14: like_area / dislike_area are surprising when E[q^2] (like) or
+ * E[(1 - q)^2] (dislike) is below this. A uniform percentile q gives 1/3, so
+ * 0.1 means the belief puts the area well into the bottom (like) or top
+ * (dislike) of its ranking: a q of about 0.3 or less (0.7 or more for dislike).
+ */
+export const SURPRISE_AREA_REACTION = 0.1;
+/**
+ * R14: magnitude is surprising when the kernel's predictive is below this
+ * share of its maximum (1): the stated tier sits more than about 2.1 kernel
+ * sds (MAGNITUDE_LOG_SD in log space, so a factor of about 3.5) from where the
+ * belief has the weight.
+ */
+export const SURPRISE_MAGNITUDE = 0.1;
+/** no_preference: |w| centred at this share of the budget, well below the 'low' tier (R17). */
+export const NO_PREFERENCE_SHARE = 0.005;
+/** household kids: likelihood of the archetypes the statement points away from. */
+export const HOUSEHOLD_KIDS_OTHER = 0.25;
+const FAMILY = ARCHETYPES.indexOf('family');
 
 const sigmoid = (z: number): number => (z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z)));
 
@@ -52,7 +73,10 @@ export function evidenceAreas(e: Evidence): string[] {
       return [e.rejected, ...e.set];
     case 'like_area':
     case 'dislike_area':
+    case 'viewed_area':
       return [e.area];
+    case 'rank_areas':
+      return e.ranked;
     default:
       return [];
   }
@@ -87,6 +111,15 @@ export function validateEvidence(e: Evidence, ctx: AreaContext, profile: Profile
     if (tradeoffTrips(e, profile) === null) {
       return { code: 'profile_incomplete', message: 'time_tradeoff needs tripsPerWeek or a main anchor' };
     }
+  }
+  if (e.type === 'rank_areas' && new Set(e.ranked).size !== e.ranked.length) {
+    return { code: 'invalid_evidence', message: 'ranked areas must differ' };
+  }
+  if (e.type === 'household' && e.kids === undefined && e.pets === undefined && e.car === undefined) {
+    return { code: 'invalid_evidence', message: 'household needs at least one of kids, pets, car' };
+  }
+  if (e.type === 'viewed_area' && e.source !== 'implicit') {
+    return { code: 'invalid_evidence', message: "viewed_area is implicit evidence: its source must be 'implicit'" };
   }
   return null;
 }
@@ -125,29 +158,67 @@ function scorableIndices(ids: readonly string[], ctx: AreaContext, util: Utility
 function likeArea(x: number, like: boolean, belief: { theta: Float64Array }, util: UtilityMatrix, ctx: AreaContext, profile: Profile, out: Float64Array): void {
   const nA = util.nAreas;
   const B = profile.budget?.value;
-  const members: number[] = [];
-  for (let a = 0; a < nA; a++) if (util.nSamples > 0 && Number.isFinite(util.u[a]!)) members.push(a);
-  const m = members.length;
-  const add = new Float64Array(nA);
-  const over = new Float64Array(nA);
-  for (const a of members) {
-    add[a] = ctx.rent[a]!;
-    over[a] = B !== undefined ? Math.max(0, ctx.rent[a]! - B) : 0;
+  const list: number[] = [];
+  for (let a = 0; a < nA; a++) if (util.nSamples > 0 && Number.isFinite(util.u[a]!)) list.push(a);
+  const m = list.length;
+  // Members packed, so the per-sample scan reads them in order; x itself is skipped by splitting the range.
+  const members = Int32Array.from(list);
+  const add = new Float64Array(m);
+  const over = new Float64Array(m);
+  for (let k = 0; k < m; k++) {
+    const rent = ctx.rent[members[k]!]!;
+    add[k] = rent;
+    over[k] = B !== undefined ? Math.max(0, rent - B) : 0;
   }
+  const xk = list.indexOf(x);
   for (let i = 0; i < util.nSamples; i++) {
     const row = i * nA;
     const lambda = belief.theta[i * PARAM_COUNT + LAMBDA_B_INDEX]!;
-    const vx = util.u[row + x]! + add[x]! + lambda * over[x]!;
+    const vx = util.u[row + x]! + ctx.rent[x]! + lambda * (B !== undefined ? Math.max(0, ctx.rent[x]! - B) : 0);
     let below = 0;
     let ties = 0;
-    for (const a of members) {
-      if (a === x) continue;
-      const v = util.u[row + a]! + add[a]! + lambda * over[a]!;
+    for (let k = 0; k < m; k++) {
+      if (k === xk) continue;
+      const v = util.u[row + members[k]!]! + add[k]! + lambda * over[k]!;
       if (v < vx) below++;
       else if (v === vx) ties++;
     }
     const q = (below + ties / 2 + 0.5) / m;
     out[i] = like ? q * q : (1 - q) * (1 - q);
+  }
+}
+
+/** exp(-(ln|w| - ln(share B))^2 / 2 sd^2) per sample: the log-space kernel behind magnitude and no_preference. */
+function magnitudeKernel(belief: Belief, param: number, share: number, out: Float64Array): void {
+  const B = belief.scale;
+  const target = Math.log(B * share);
+  const floor = 1e-9 * B; // E22: ln|w| at w = 0
+  const denom = 2 * MAGNITUDE_LOG_SD * MAGNITUDE_LOG_SD;
+  for (let i = 0; i < belief.n; i++) {
+    const d = Math.log(Math.max(Math.abs(belief.theta[i * PARAM_COUNT + param]!), floor)) - target;
+    out[i] = Math.exp(-(d * d) / denom);
+  }
+}
+
+/**
+ * Product of the stated facts. kids: the family archetype keeps 1 and the
+ * others get HOUSEHOLD_KIDS_OTHER (inverse for kids: false). car: a mild
+ * sigmoid favouring c_T below its prior median scale / C_T_DIVISOR, width one
+ * median. pets: green_space weight positive, as a direction item.
+ */
+function householdLikelihood(e: Extract<Evidence, { type: 'household' }>, belief: Belief, tau: number, out: Float64Array): void {
+  const cMedian = belief.scale / C_T_DIVISOR;
+  const green = featureParam('green_space');
+  for (let i = 0; i < belief.n; i++) {
+    const row = i * PARAM_COUNT;
+    let l = 1;
+    if (e.kids !== undefined) {
+      const family = belief.archetype[i] === FAMILY;
+      l *= family === e.kids ? 1 : HOUSEHOLD_KIDS_OTHER;
+    }
+    if (e.car === true) l *= sigmoid((cMedian - belief.theta[row + C_T_INDEX]!) / cMedian);
+    if (e.pets === true) l *= sigmoid(belief.theta[row + green]! / tau);
+    out[i] = l;
   }
 }
 
@@ -185,14 +256,27 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
       for (let i = 0; i < n; i++) out[i] = sigmoid((e.sign * th[i * PARAM_COUNT + p]!) / tau);
       return;
     }
-    case 'magnitude': {
+    case 'magnitude':
+      return magnitudeKernel(belief, featureParam(e.feature), MAGNITUDE_TIER_SHARE[e.tier], out);
+    case 'no_preference':
+      return magnitudeKernel(belief, featureParam(e.feature), NO_PREFERENCE_SHARE, out);
+    case 'amenity_tradeoff': {
+      // The time_tradeoff shape on w_j: accept iff half the saturation range, 0.5 w_j, is worth more than yen.
       const p = featureParam(e.feature);
-      const target = Math.log(B * MAGNITUDE_TIER_SHARE[e.tier]);
-      const floor = 1e-9 * B; // E22: ln|w| at w = 0
-      const denom = 2 * MAGNITUDE_LOG_SD * MAGNITUDE_LOG_SD;
+      const sign = e.accept ? 1 : -1;
+      for (let i = 0; i < n; i++) out[i] = sigmoid((sign * (0.5 * th[i * PARAM_COUNT + p]! - e.yen)) / (0.25 * e.yen));
+      return;
+    }
+    case 'household':
+      return householdLikelihood(e, belief, tau, out);
+    case 'rank_areas': {
+      // Plackett-Luce: each place is a softmax choice among the places not yet filled; the last place is forced.
+      const order = scorableIndices(e.ranked, ctx, util);
+      if (order.length < 2) return void out.fill(1);
       for (let i = 0; i < n; i++) {
-        const d = Math.log(Math.max(Math.abs(th[i * PARAM_COUNT + p]!), floor)) - target;
-        out[i] = Math.exp(-(d * d) / denom);
+        let logP = 0;
+        for (let k = 0; k < order.length - 1; k++) logP += logChoice(util.u, i * nA, order[k]!, order.slice(k), beta);
+        out[i] = Math.exp(logP);
       }
       return;
     }
@@ -215,10 +299,11 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
       return;
     }
     case 'like_area':
-    case 'dislike_area': {
+    case 'dislike_area':
+    case 'viewed_area': {
       const x = ctx.index.get(e.area);
       if (x === undefined || util.nSamples === 0 || !Number.isFinite(util.u[x]!)) return void out.fill(1);
-      likeArea(x, e.type === 'like_area', belief, util, ctx, profile, out);
+      likeArea(x, e.type !== 'dislike_area', belief, util, ctx, profile, out);
       return;
     }
   }
@@ -244,11 +329,15 @@ export const predictive: Predictive = (weights, likelihoods, epsilon = SOURCE_EP
   return p;
 };
 
+const factorial = (n: number): number => (n <= 1 ? 1 : n * factorial(n - 1));
+
 /**
  * E06: 0.15 for two-outcome items, half of chance for a pick among n
- * (0.5 / n), and half of (n - 1) / n for a reject among n. E07: magnitude,
- * like_area and dislike_area are not outcome probabilities, so they are
- * exempt (threshold 0, never surprising).
+ * (0.5 / n), and half of (n - 1) / n for a reject among n. A full ranking of
+ * n has chance 1/n!, so half of that. R14: like_area, dislike_area and
+ * magnitude are not outcome probabilities, so they get their own scales
+ * (SURPRISE_AREA_REACTION, SURPRISE_MAGNITUDE). no_preference and the
+ * implicit viewed_area stay exempt (threshold 0, never surprising).
  */
 export const surpriseThreshold: SurpriseThreshold = (e) => {
   switch (e.type) {
@@ -258,9 +347,15 @@ export const surpriseThreshold: SurpriseThreshold = (e) => {
       const n = new Set(e.set).size;
       return (0.5 * (n - 1)) / n;
     }
-    case 'magnitude':
+    case 'rank_areas':
+      return 0.5 / factorial(new Set(e.ranked).size);
     case 'like_area':
     case 'dislike_area':
+      return SURPRISE_AREA_REACTION;
+    case 'magnitude':
+      return SURPRISE_MAGNITUDE;
+    case 'no_preference':
+    case 'viewed_area':
       return 0;
     default:
       return SURPRISE_TWO_OUTCOME;

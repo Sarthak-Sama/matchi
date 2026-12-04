@@ -1,8 +1,8 @@
 // createEngine: the stateful wrapper over the pure engine modules
 // (docs/plans/engine-spec.md, "Interface, defaults and tests"). The belief is
 // always prior x likelihoods of the current log, recomputed, never stored.
-import { rejuvenate, replay, samplePrior, summarizeBelief } from './belief.js';
-import { bindLikelihood, likelihood, predictive, surpriseThreshold, validateEvidence } from './evidence.js';
+import { itemLogLikelihoods, paramWidths, rejuvenate, replay, samplePrior, summarizeBelief, weightsFromLogLikelihood } from './belief.js';
+import { bindLikelihood, predictive, surpriseThreshold, validateEvidence } from './evidence.js';
 import { explainCompare, explainRelax, explainWhyNot } from './explain.js';
 import { buildAreaContext, withAnchors } from './features.js';
 import { DEFAULTS, attachNoisy, missingFacts, noiseFreeUtilities, noisyUtilities, recommend as recommendFn } from './recommend.js';
@@ -16,16 +16,34 @@ import {
   type CreateEngine,
   type Engine,
   type Evidence,
+  type Likelihood,
   type LoggedEvidence,
   type ModelParams,
   type Profile,
+  type Recommendation,
   type RefusedAnchor,
   type SessionState,
   type UtilityMatrix,
 } from './types.js';
 
-/** Evidence types that answer a question the engine asks; each one in the log, tapped or typed, counts as a question asked. */
+/** Not in the shared lib's typings (no DOM or node types); every runtime this runs in has it. */
+declare const structuredClone: <T>(value: T) => T;
+
+/** Evidence types that answer a question the engine asks; each one in the log, tapped or typed, counts as a question asked. Only for items stored before answersQuestion existed (R12). */
 const ANSWER_TYPES: ReadonlySet<Evidence['type']> = new Set(['pick_from_set', 'prefer_area', 'reject_area', 'time_tradeoff']);
+
+/** R14: a conflict must raise the item's predictive by at least this share of it to be named (noise in the replay is not a conflict). */
+const MIN_CONFLICT_GAIN = 0.1;
+
+/**
+ * Whether a conflict is put to the person (clarify_conflict). Not when either
+ * item is weak: weakening is how a resolution is recorded, so a resolved pair
+ * is never asked about again, including after a restore.
+ */
+function pendingWorthy(item: LoggedEvidence, others: readonly LoggedEvidence[], conflictsWith: string): boolean {
+  const other = others.find((x) => x.id === conflictsWith);
+  return item.strength !== 'weak' && other !== undefined && other.strength !== 'weak';
+}
 
 function engineError(code: 'unknown_area' | 'unknown_evidence_id', message: string): Error {
   return Object.assign(new Error(message), { code });
@@ -44,6 +62,10 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
   let prior!: Belief;
   /** Noise-free utilities of the prior samples; every replay reads these. */
   let util!: UtilityMatrix;
+  /** R16: p10-p90 width of each yen parameter under the prior, for informationShare; measured on first use. */
+  let priorWidths: Float64Array | undefined;
+  /** R14: the last observed item, when it surprised the belief and an earlier item explains it. Derived from the log, never stored. */
+  let conflict: { itemId: string; conflictsWith: string } | null = null;
   /** replay(prior, log) before any move: predictive and conflict checks stay on the prior samples. */
   let replayed!: Belief;
   /** The current belief, rejuvenated when the replay collapsed (R1), and its own noise-free utilities. */
@@ -53,6 +75,10 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
   // belief, the profile or the shortlist size changes.
   let beliefVersion = 0;
   let profileVersion = 0;
+  let likelihoodRows = new Map<string, Float64Array>();
+  let priorLikelihood!: Likelihood;
+  /** R11: the last recommendation, for the same profile, belief and k. Callers get a copy, so they may edit what they are given. */
+  let recommendMemo: { key: string; rec: Recommendation } | null = null;
   let noisyCache: { versions: string; k: number; util: UtilityMatrix } | null = null;
 
   const newId = (): string => {
@@ -62,7 +88,25 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
     return id;
   };
 
-  const doReplay = (items: readonly LoggedEvidence[]): Belief => replay(prior, items, bindLikelihood(util, ctx, profile));
+  /**
+   * R11: the likelihood bound to the prior samples, remembering each item's
+   * row. L_e(theta_i) does not depend on the weights, so an item is computed
+   * once per profile, not once per replay. Only for beliefs that share the
+   * prior's samples (the prior and its replays), never the rejuvenated one.
+   */
+  const cachedLikelihood = (): Likelihood => {
+    const raw = bindLikelihood(util, ctx, profile);
+    return (e, b, u, c, p, out) => {
+      const key = JSON.stringify(e);
+      const row = likelihoodRows.get(key);
+      if (!row) {
+        raw(e, b, u, c, p, out);
+        likelihoodRows.set(key, Float64Array.from(out));
+      } else out.set(row);
+    };
+  };
+
+  const doReplay = (items: readonly LoggedEvidence[]): Belief => replay(prior, items, priorLikelihood);
 
   /** Every change of the current belief goes through here, so the noisy cache sees it. */
   const setBelief = (b: Belief, u: UtilityMatrix): void => {
@@ -74,11 +118,13 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
   /** The main replay path, the only one that rejuvenates (R1); the conflict loop uses doReplay alone. */
   const replayLog = (): void => {
     replayed = doReplay(log);
-    const moved = rejuvenate(replayed, prior, util, log, ctx, profile, sessionSeed);
+    const moved = rejuvenate(replayed, prior, util, log, ctx, profile, sessionSeed, priorLikelihood);
     setBelief(moved.belief, moved.util);
+    const live = new Set(log.map((x) => JSON.stringify(x)));
+    for (const key of likelihoodRows.keys()) if (!live.has(key)) likelihoodRows.delete(key);
   };
 
-  const questionsAsked = (): number => log.filter((x) => ANSWER_TYPES.has(x.type)).length;
+  const questionsAsked = (): number => log.filter((x) => x.answersQuestion ?? ANSWER_TYPES.has(x.type)).length;
 
   /** util with the noisy matrix over C for the current belief and a shortlist of k; without k, any cached size will do. */
   const noisyUtil = (k?: number): UtilityMatrix => {
@@ -91,10 +137,21 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
     return noisyCache.util;
   };
 
+  // The first build waits for the first use: setProfile and restore, the usual first calls, replace it anyway (R11).
+  let built = false;
+  const ready = (): void => {
+    if (!built) rebuild();
+  };
+
   const rebuild = (): void => {
+    built = true;
     ctx = buildAreaContext(areas, params, profile, anchorTimes);
-    prior = samplePrior(ctx.scale, sessionSeed, DEFAULTS.samples);
+    const layoutSqm = profile.layout !== undefined ? params.layoutAreaSqm[profile.layout] : undefined;
+    prior = samplePrior(ctx.scale, sessionSeed, DEFAULTS.samples, layoutSqm);
     util = noiseFreeUtilities(prior, ctx, profile);
+    priorWidths = undefined;
+    likelihoodRows = new Map();
+    priorLikelihood = cachedLikelihood();
     profileVersion++;
     replayLog();
   };
@@ -119,11 +176,66 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
     return c;
   };
 
+  /**
+   * Predictive of `item` given `others` and whether it is surprising. Surprise
+   * is judged without the lapse floor (epsilon 0): with it, p >= eps, and a
+   * text pick among 5 (threshold 0.10) could never be surprising (R4).
+   * Epsilon still governs how far the belief moves, in replay.
+   */
+  const checkSurprise = (item: LoggedEvidence, others: readonly LoggedEvidence[]): { p: number; surprising: boolean; conflictsWith?: string } => {
+    const before = others.length === log.length ? replayed : doReplay(others);
+    const L = new Float64Array(belief.n);
+    priorLikelihood(item, before, util, ctx, profile, L);
+    const p = predictive(before.weights, L, 0);
+    const surprising = p < surpriseThreshold(item);
+    const conflictsWith = surprising && others.length > 0 ? findConflict(others, L, p) : undefined;
+    return conflictsWith !== undefined ? { p, surprising, conflictsWith } : { p, surprising };
+  };
+
+  /**
+   * R14: the earlier item whose removal most raises the surprising item's
+   * predictive. Under the correlated prior (R7/R8) one item alone may not
+   * explain it: an absolute "quiet is essential" also lifts affluence and
+   * appetite, and a second statement in the same direction keeps the belief
+   * where it was when the first is dropped. So pairs are scored too, and the
+   * best pair names the member whose own removal gains more.
+   */
+  const findConflict = (others: readonly LoggedEvidence[], L: Float64Array, p: number): string | undefined => {
+    const rows = itemLogLikelihoods(prior, others, priorLikelihood);
+    const total = new Float64Array(prior.n);
+    for (const row of rows) for (let i = 0; i < prior.n; i++) total[i] = total[i]! + row[i]!;
+    const without = (drop: readonly number[]): number => {
+      const logLik = total.slice();
+      for (const d of drop) for (let i = 0; i < prior.n; i++) logLik[i] = logLik[i]! - rows[d]![i]!;
+      return predictive(weightsFromLogLikelihood(prior, logLik), L, 0) - p;
+    };
+    const single = rows.map((_, o) => without([o]));
+    let best = -1;
+    let bestGain = MIN_CONFLICT_GAIN * p;
+    single.forEach((g, o) => {
+      if (g > bestGain) [best, bestGain] = [o, g];
+    });
+    for (let x = 0; x < rows.length; x++) {
+      for (let y = x + 1; y < rows.length; y++) {
+        const g = without([x, y]);
+        if (g > bestGain) [best, bestGain] = [single[x]! >= single[y]! ? x : y, g];
+      }
+    }
+    return best >= 0 ? others[best]!.id : undefined;
+  };
+
   const requireArea = (id: string): void => {
     if (!ctx.index.has(id)) throw engineError('unknown_area', `No area with id ${id}`);
   };
 
-  rebuild();
+  /** R14 on restore: the conflict state of the last item in the log, as observe left it. */
+  const deriveConflict = (): { itemId: string; conflictsWith: string } | null => {
+    const last = log[log.length - 1];
+    if (!last) return null;
+    const others = log.slice(0, -1);
+    const { conflictsWith } = checkSurprise(last, others);
+    return conflictsWith !== undefined && pendingWorthy(last, others, conflictsWith) ? { itemId: last.id, conflictsWith } : null;
+  };
 
   const engine: Engine = {
     setProfile(p, times) {
@@ -132,6 +244,7 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
     },
 
     observe(input) {
+      ready();
       const parsed = EvidenceSchema.safeParse(input);
       if (!parsed.success) return { ok: false, error: { code: 'invalid_evidence', message: parsed.error.message } };
       const e = parsed.data;
@@ -140,58 +253,53 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
 
       const id = e.id ?? newId();
       const others = log.filter((x) => x.id !== id); // same id = edit
-      const before = others.length === log.length ? replayed : doReplay(others);
       const item: LoggedEvidence = { ...e, id };
-
-      const L = new Float64Array(belief.n);
-      likelihood(item, before, util, ctx, profile, L);
-      // Surprise is judged without the lapse floor (epsilon 0): with it, p >= eps,
-      // and a text pick among 5 (threshold 0.10) could never be surprising (R4).
-      // Epsilon still governs how far the belief moves, in replay.
-      const p = predictive(before.weights, L, 0);
-      const surprising = p < surpriseThreshold(item);
-
-      let conflictsWith: string | undefined;
-      if (surprising && others.length > 0) {
-        let bestGain = 0;
-        for (const o of others) {
-          const without = doReplay(others.filter((x) => x.id !== o.id));
-          const gain = predictive(without.weights, L, 0) - p;
-          if (gain > bestGain) {
-            bestGain = gain;
-            conflictsWith = o.id;
-          }
-        }
-      }
-
+      const check = checkSurprise(item, others);
       log = [...others, item];
+      conflict = check.conflictsWith !== undefined && pendingWorthy(item, others, check.conflictsWith) ? { itemId: id, conflictsWith: check.conflictsWith } : null;
       replayLog();
-      return conflictsWith !== undefined
-        ? { ok: true, id, predictive: p, surprising, conflictsWith }
-        : { ok: true, id, predictive: p, surprising };
+      return check.conflictsWith !== undefined
+        ? { ok: true, id, predictive: check.p, surprising: check.surprising, conflictsWith: check.conflictsWith }
+        : { ok: true, id, predictive: check.p, surprising: check.surprising };
     },
 
     removeEvidence(id) {
       if (!log.some((x) => x.id === id)) return;
+      ready();
       log = log.filter((x) => x.id !== id);
+      if (conflict && (conflict.itemId === id || conflict.conflictsWith === id)) conflict = null;
       replayLog();
     },
 
     recommend(k = DEFAULTS.shortlistSize) {
-      const rec = recommendFn(belief, noisyUtil(k), ctx, profile, { k, questionsAsked: questionsAsked(), defaults: DEFAULTS, log });
-      if (rec.feasibleCount < k) rec.relax = explainRelax(areas, params, profile, anchorTimes, belief, sessionSeed);
+      ready();
+      const key = `${profileVersion}:${beliefVersion}:${k}`;
+      if (recommendMemo?.key === key) return structuredClone(recommendMemo.rec);
+      const rec = recommendFn(belief, noisyUtil(k), ctx, profile, {
+        k,
+        questionsAsked: questionsAsked(),
+        defaults: DEFAULTS,
+        log,
+        priorWidths: (priorWidths ??= paramWidths(prior)),
+        conflict,
+      });
+      if (rec.feasibleCount < k) rec.relax = explainRelax(areas, params, profile, anchorTimes, belief, sessionSeed, k, ctx);
+      recommendMemo = { key, rec: structuredClone(rec) };
       return rec;
     },
 
     whyNot(localityId) {
-      return explainWhyNot(localityId, belief, beliefUtil, ctx, profile);
+      ready();
+      return explainWhyNot(localityId, belief, noisyUtil(), ctx, profile);
     },
 
     relax() {
-      return explainRelax(areas, params, profile, anchorTimes, belief, sessionSeed);
+      ready();
+      return explainRelax(areas, params, profile, anchorTimes, belief, sessionSeed, undefined, ctx);
     },
 
     compare(a, b) {
+      ready();
       requireArea(a);
       requireArea(b);
       const ia = ctx.index.get(a)!;
@@ -204,6 +312,7 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
     },
 
     beliefSummary() {
+      ready();
       return summarizeBelief(belief, DEFAULTS.essFloor);
     },
 
@@ -216,6 +325,8 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
       log = s.evidence.map((x) => ({ ...x, id: x.id ?? '' }));
       for (const x of log) if (!x.id) x.id = newId();
       applyProfile(s.profile, times);
+      conflict = deriveConflict();
+      beliefVersion++; // the conflict is part of what recommend reports
     },
   };
   return engine;

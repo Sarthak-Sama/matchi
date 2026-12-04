@@ -116,6 +116,19 @@ interface InterviewEnv {
   value: (a: number) => number;
   user: HiddenUser;
   rng: Rng;
+  engine: ReturnType<EngineModules['createEngine']>;
+}
+
+/** How far a logged answer is from the hidden truth, in yen; 0 for evidence that names no areas. */
+function disagreement(e: Evidence, worth: (id: string) => number): number {
+  switch (e.type) {
+    case 'pick_from_set':
+      return Math.max(...e.set.map(worth)) - worth(e.chosen);
+    case 'prefer_area':
+      return worth(e.b) - worth(e.a);
+    default:
+      return 0;
+  }
 }
 
 /** The hidden person's answer to the question the engine asked; null when it is not one a person answers (profile facts). */
@@ -133,6 +146,16 @@ function answerQuestion(q: NextQuestion, env: InterviewEnv): Evidence | null {
     case 'time_tradeoff': {
       const trips = env.profile.anchors[0]!.tripsPerWeek;
       return { ...tap, type: 'time_tradeoff', yen: q.yen, minutes: q.minutes, accept: acceptsTradeoff(env.user, q.yen, monthlyHours(q.minutes, trips), ctx.scale, rng) };
+    }
+    case 'clarify_conflict': {
+      // The person resolves it by their own truth: the answer that disagrees most is kept, but only as weak evidence.
+      const items = env.engine.snapshot().evidence.filter((e) => e.id === q.itemId || e.id === q.conflictsWith);
+      const worst = items.sort((x, y) => disagreement(y, worth) - disagreement(x, worth))[0];
+      if (worst?.id === undefined) return null;
+      env.engine.removeEvidence(worst.id);
+      const weakened: Evidence = { ...worst, strength: 'weak' };
+      delete (weakened as { id?: string }).id;
+      return weakened;
     }
     case 'profile_fact':
       return null;
@@ -182,7 +205,7 @@ export function runSimulation(eng: EngineModules, input: SimulationInput): Simul
     // Reset the engine to the prior (the same engine object keeps its feasible set and utility matrix).
     for (const e of engine.snapshot().evidence) if (e.id) engine.removeEvidence(e.id);
 
-    const env: InterviewEnv = { ctx, profile, value, user: users[p]!, rng };
+    const env: InterviewEnv = { ctx, profile, value, user: users[p]!, rng, engine };
     const regrets: number[] = [];
     const judged: CalibrationSample[] = [];
     let rec: Recommendation | undefined;

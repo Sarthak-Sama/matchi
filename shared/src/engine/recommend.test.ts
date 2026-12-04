@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import { samplePrior } from './belief.js';
 import { buildAreaContext } from './features.js';
+import { haversineMeters } from '../domain/geo.js';
 import { createEngine } from './index.js';
 import { buildUtilities, greedyShortlist, noisyUtilities, recommend, DEFAULTS } from './recommend.js';
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
-import { FEATURE_KEYS } from './types.js';
+import { FEATURE_KEYS, PARAM_COUNT } from './types.js';
 
 const areas = syntheticAreas(60);
 const times = syntheticTimes(areas);
@@ -107,6 +108,34 @@ describe('utilities', () => {
   });
 });
 
+describe('R6 correlated rent noise', () => {
+  it('two areas in one ward correlate at rho_w = 0.5; areas in different wards do not', () => {
+    const profile = syntheticProfile({ budget: undefined });
+    const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, times);
+    // Zero parameters: u = -rent, so log(-u) is the rent's log noise.
+    const belief = { ...samplePrior(ctx.scale, 1, 4000), theta: new Float64Array(4000 * PARAM_COUNT) };
+    const cols = [0, 3, 1]; // syntheticAreas: ward = i % 3
+    const noisy = noisyUtilities(belief, ctx, profile, 5, cols);
+    const z = cols.map((_, c) => Array.from({ length: belief.n }, (_, i) => Math.log(-noisy.u[i * cols.length + c]!)));
+    expect(Math.abs(correlation(z[0]!, z[1]!) - 0.5)).toBeLessThan(0.05);
+    expect(Math.abs(correlation(z[0]!, z[2]!))).toBeLessThan(0.05);
+  });
+});
+
+function correlation(x: number[], y: number[]): number {
+  const mx = x.reduce((s, v) => s + v, 0) / x.length;
+  const my = y.reduce((s, v) => s + v, 0) / y.length;
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (let i = 0; i < x.length; i++) {
+    sxy += (x[i]! - mx) * (y[i]! - my);
+    sxx += (x[i]! - mx) ** 2;
+    syy += (y[i]! - my) ** 2;
+  }
+  return sxy / Math.sqrt(sxx * syy);
+}
+
 describe('createEngine', () => {
   it('asks for missing profile facts first', () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
@@ -158,8 +187,9 @@ describe('createEngine', () => {
   it('flags a typed pick among five that contradicts a strong stated preference (R4: the lapse floor does not mask it)', () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
     e.setProfile(syntheticProfile(), times);
-    // The contradictor persona: "quiet is essential", then picks the liveliest card.
-    const quiet = e.observe({ type: 'magnitude', feature: 'residential_calm', tier: 'essential', strength: 'strong' });
+    // The contradictor persona: "quiet matters more than dining", then picks the liveliest card.
+    // A relative statement: an absolute "essential" also lifts affluence and appetite (R7/R8), and with them every amenity weight.
+    const quiet = e.observe({ type: 'compare_importance', more: 'residential_calm', less: 'dining', strength: 'strong' });
     e.observe({ type: 'direction', feature: 'residential_calm', sign: 1, strength: 'strong' });
     const set = e.recommend().shortlist;
     const calm = (x: (typeof set)[number]): number => x.breakdown.features.residential_calm + x.breakdown.features.road_rail_exposure;
@@ -170,18 +200,28 @@ describe('createEngine', () => {
     expect(r.ok && quiet.ok && r.conflictsWith).toBeTruthy();
   });
 
-  it('snapshot and restore reproduce the recommendation', () => {
+  it('snapshot and restore reproduce the recommendation, relax and whyNot of an engine fed incrementally (R11 caches)', () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 3);
-    e.setProfile(syntheticProfile(), times);
+    e.setProfile(syntheticProfile({ budget: { value: 40000, firm: true }, commuteCap: { value: 25, firm: true } }), times);
+    const ids = areas.map((a) => a.locality_id);
     e.observe({ type: 'magnitude', feature: 'green_space', tier: 'essential', strength: 'normal' });
-    e.observe({ type: 'pick_from_set', chosen: areas[4]!.locality_id, set: [areas[4]!.locality_id, areas[5]!.locality_id], strength: 'normal' });
+    e.observe({ type: 'pick_from_set', chosen: ids[4]!, set: [ids[4]!, ids[5]!], strength: 'normal' });
+    const liked = e.observe({ type: 'like_area', area: ids[9]!, strength: 'strong', source: 'tap' });
+    for (let q = 10; q < 16; q++) e.observe({ type: 'prefer_area', a: ids[q]!, b: ids[q + 8]!, strength: 'strong', source: 'tap' });
+    e.observe({ type: 'dislike_area', area: ids[9]!, id: liked.ok ? liked.id : undefined, strength: 'normal' }); // an edit reuses the id
+    e.removeEvidence('e0002');
     const snap = JSON.parse(JSON.stringify(e.snapshot()));
     const f = createEngine(areas, SYNTHETIC_PARAMS, 999);
     f.restore(snap, times);
-    expect(f.recommend()).toEqual(e.recommend());
-    expect(snap.questionsAsked).toBe(1);
+    const rec = e.recommend();
+    const fresh = f.recommend();
+    expect(fresh.shortlist.map((x) => x.localityId)).toEqual(rec.shortlist.map((x) => x.localityId));
+    rec.shortlist.forEach((x, i) => expect(fresh.shortlist[i]!.pBest).toBeCloseTo(x.pBest, 12));
+    expect(fresh).toEqual(rec);
+    expect(f.relax()).toEqual(e.relax());
+    expect(f.whyNot(ids[30]!)).toEqual(e.whyNot(ids[30]!));
+    expect(snap.questionsAsked).toBe(6);
   });
-
 
   it('stops at the question limit', () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 4);
@@ -205,4 +245,93 @@ describe('createEngine', () => {
     expect(rec.shortlist).toHaveLength(5);
     expect(ms).toBeLessThan(15000);
   }, 30000);
+});
+
+describe('R12 questions asked', () => {
+  const ids = areas.map((a) => a.locality_id);
+  const count = (flag: boolean | undefined): number => {
+    const e = createEngine(areas, SYNTHETIC_PARAMS, 3);
+    e.setProfile(syntheticProfile(), times);
+    e.observe({ type: 'prefer_area', a: ids[1]!, b: ids[2]!, strength: 'normal', ...(flag === undefined ? {} : { answersQuestion: flag }) });
+    return e.snapshot().questionsAsked;
+  };
+
+  it('answersQuestion decides; absent falls back to the type rule', () => {
+    expect(count(false)).toBe(0);
+    expect(count(true)).toBe(1);
+    expect(count(undefined)).toBe(1);
+  });
+});
+
+describe('R10 diversity', () => {
+  it('similarNearby names a near-identical neighbour; pareto ids are feasible areas', () => {
+    const profile = syntheticProfile();
+    const first = areas.slice();
+    const t0 = syntheticTimes(first);
+    const ctx0 = buildAreaContext(first, SYNTHETIC_PARAMS, profile, t0);
+    const b0 = samplePrior(ctx0.scale, 1, 500);
+    const top = recommend(b0, buildUtilities(b0, ctx0, profile, 1), ctx0, profile, { k: 5, questionsAsked: 0, defaults: DEFAULTS }).shortlist[0]!;
+    // A twin 200 m from the top pick, same features and travel time: the same expected value.
+    const src = first.find((a) => a.locality_id === top.localityId)!;
+    const withTwin = [...first, { ...src, locality_id: 'syn-twin', lat: src.lat + 0.002 }];
+    const times2 = { work: [...t0.work!, t0.work![first.indexOf(src)]!] };
+    const ctx = buildAreaContext(withTwin, SYNTHETIC_PARAMS, profile, times2);
+    const belief = samplePrior(ctx.scale, 1, 500);
+    const rec = recommend(belief, buildUtilities(belief, ctx, profile, 1), ctx, profile, { k: 5, questionsAsked: 0, defaults: DEFAULTS });
+
+    const counterpart = new Map([[src.locality_id, 'syn-twin'], ['syn-twin', src.locality_id]]);
+    const item = rec.shortlist.find((s) => counterpart.has(s.localityId))!;
+    expect(item.similarNearby).toContain(counterpart.get(item.localityId));
+    for (const s of rec.shortlist) {
+      for (const id of s.similarNearby ?? []) {
+        const other = withTwin[ctx.index.get(id)!]!;
+        expect(ctx.feasible[ctx.index.get(id)!]).toBe(1);
+        expect(haversineMeters(s.lat, s.lon, other.lat, other.lon)).toBeLessThanOrEqual(1500);
+      }
+    }
+    for (const id of Object.values(rec.pareto)) expect(id === null || ctx.feasible[ctx.index.get(id)!] === 1).toBe(true);
+    expect(rec.pareto.balanced).not.toBeNull();
+    expect(rec.shortlist.map((s) => s.localityId)).not.toContain(rec.pareto.balanced);
+  });
+});
+
+describe('R14 conflicts that act', () => {
+  it('the contradictor ("quiet is essential", then prefers the loud twin) gets clarify_conflict naming the statement, kept on restore', () => {
+    // Two areas alike but for calm, at the same commute.
+    const calm = { ...areas[6]!, residential_zoning_share: 1, road_rail_exposure_share: 0 };
+    const loud = { ...areas[6]!, locality_id: 'loud-twin', residential_zoning_share: 0, road_rail_exposure_share: 0.8 };
+    const all = [...areas.slice(0, 6), calm, ...areas.slice(7), loud];
+    const t = { work: [...(times.work as number[]), (times.work as number[])[6]!] };
+    const e = createEngine(all, SYNTHETIC_PARAMS, 1);
+    e.setProfile(syntheticProfile(), t);
+    const quiet = e.observe({ type: 'magnitude', feature: 'residential_calm', tier: 'essential', strength: 'strong' });
+    e.observe({ type: 'direction', feature: 'residential_calm', sign: 1, strength: 'strong' });
+    const r = e.observe({ type: 'prefer_area', a: 'loud-twin', b: calm.locality_id, strength: 'normal' });
+    expect(r).toMatchObject({ ok: true, surprising: true });
+    const expected = { kind: 'clarify_conflict', itemId: r.ok ? r.id : '', conflictsWith: quiet.ok ? quiet.id : '' };
+    expect(e.recommend().nextQuestion).toEqual(expected);
+    const f = createEngine(all, SYNTHETIC_PARAMS, 1);
+    f.restore(JSON.parse(JSON.stringify(e.snapshot())), t);
+    expect(f.recommend().nextQuestion).toEqual(expected);
+    e.removeEvidence(expected.conflictsWith);
+    expect(e.recommend().nextQuestion?.kind).not.toBe('clarify_conflict');
+  });
+});
+
+describe('R16 uncertainty', () => {
+  it('ranges hold the point estimates; zero evidence is prior-driven and tap answers raise informationShare', () => {
+    const e = createEngine(areas, SYNTHETIC_PARAMS, 2);
+    e.setProfile(syntheticProfile(), times);
+    const rec = e.recommend();
+    expect(rec.priorDriven).toBe(true);
+    for (const x of rec.shortlist) {
+      expect(x.rentRange[0]).toBeLessThan(x.rentYen);
+      expect(x.rentRange[1]).toBeGreaterThan(x.rentYen);
+      expect(x.commuteRange![0]).toBeLessThan(x.commuteMinutes!);
+      expect(x.commuteRange![1]).toBeGreaterThan(x.commuteMinutes!);
+    }
+    const ids = areas.map((a) => a.locality_id);
+    for (let q = 0; q < 6; q++) e.observe({ type: 'prefer_area', a: ids[q]!, b: ids[q + 10]!, strength: 'normal', source: 'tap' });
+    expect(e.recommend().informationShare).toBeGreaterThan(rec.informationShare);
+  });
 });

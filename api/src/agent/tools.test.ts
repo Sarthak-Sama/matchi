@@ -20,19 +20,22 @@ function area(id: string, nameEn: string): AreaFeatures {
 const AREAS = [area("L1", "Ebisu"), area("L2", "Hiroo")];
 
 const REC: Recommendation = {
+  pareto: { cheapest: null, closest: null, balanced: null },
   shortlist: [
     {
-      localityId: "L1", nameEn: "Ebisu", nameJa: "恵比寿", wardNameEn: "Shibuya", lat: 35.65, lon: 139.71, nearestStation: null, safety: null, rentYen: 82_340,
+      localityId: "L1", nameEn: "Ebisu", nameJa: "恵比寿", wardNameEn: "Shibuya", lat: 35.65, lon: 139.71, nearestStation: null, safety: null, rentYen: 82_340, rentRange: [75_000, 90_000], commuteRange: null,
       commuteMinutes: 23.4, commuteMinutesByAnchor: { a1: 23.4, a2: null }, monthlyTravelHours: 16.27, pBest: 0.4567, regretYen: 1234, role: null,
       breakdown: { rent: -82_340, timeCost: -10_000, features: {} as never, budgetPenalty: 0, capPenalty: 0, total: -92_340 },
       vsMedian: { rent: 0, timeCost: 0, features: {} as never, budgetPenalty: 0, capPenalty: 0, total: 0 },
-      confidence: { rent: "near_price_point", landValueNearestM: 100, access: "high", commuteBandMinutes: 3.6, lateReturnNotCovered: false },
+      confidence: { rent: "near_price_point", landValueNearestM: 100, access: "high", commuteBandMinutes: 3.6, lateReturnNotCovered: false, imputed: [] },
     },
   ],
   feasibleCount: 2, riskYen: 2_345, shouldStop: false, stopReason: null,
   nextQuestion: { kind: "pair", a: "L1", b: "L2", pABeatsB: 0.512 },
   excluded: { uninhabited: 0, nullRent: 0, nullLifestyle: 0, missingAccess: 0, disconnected: 0, overBudgetFirm: 0, overCommuteCapFirm: 0 },
   ess: 3000,
+  informationShare: 0.5,
+  priorDriven: false,
 };
 
 function stubEngine() {
@@ -51,7 +54,7 @@ function stubEngine() {
       state.log = state.log.filter((x) => x.id !== id);
     }),
     recommend: vi.fn(() => REC),
-    whyNot: vi.fn((id: string) => ({ kind: "dominated" as const, localityId: id, gapYen: 4_321 })),
+    whyNot: vi.fn((id: string) => ({ kind: "dominated" as const, localityId: id, gapYen: 4_321, pWin: 0.1 })),
     relax: vi.fn(() => []),
     compare: vi.fn((a: string, b: string) => ({ a, b, diff: REC.shortlist[0]!.vsMedian, pABeatsB: 0.6 })),
     beliefSummary: vi.fn(() => ({ params: [], ess: 3000, lowConfidence: false, scale: 100_000 })),

@@ -4,12 +4,16 @@ import {
   LAND_PRICE_MULTIPLIER_MAX,
   LAND_PRICE_MULTIPLIER_MIN,
   LAYOUT_IDS,
+  LAYOUTS,
   MIN_LAND_PRICE_POINTS,
 } from "../config/scoring.js";
 import { rentEstimateSchema } from "../contracts/response.js";
+import { modelledRent, sizeFactor } from "../engine/features.js";
+import { SYNTHETIC_PARAMS, syntheticAreas } from "../engine/synthetic-fixtures.js";
 import {
   computeLandPriceMultiplier,
   estimateRent,
+  modelledRentYen,
   pickRentStat,
   rentStatBaseConfidence,
 } from "./rent.js";
@@ -411,5 +415,55 @@ describe("rentStatBaseConfidence", () => {
       rentStatBaseConfidence(reins2026Q2.source, reins2026Q2.period, 2026),
     );
     expect(result.baseConfidence).toBe("high");
+  });
+});
+
+describe("one rent formula", () => {
+  it("estimateRent and the engine's modelledRent both reduce to modelledRentYen", () => {
+    const { wardRentPerSqmYen, managementFeeYen } = FIXED_INPUT_BASE;
+    const landPriceMultiplier = 1.07;
+    const sizeFactorInput = 1.12;
+    const layoutSqm = LAYOUTS["1LDK"].midSqm;
+    const expected = modelledRentYen({
+      rentPerSqmYen: wardRentPerSqmYen,
+      managementFeeYen,
+      landMultiplier: landPriceMultiplier,
+      layoutSqm,
+      sizeFactor: sizeFactorInput,
+    });
+    const estimate = estimateRent({
+      ...FIXED_INPUT_BASE,
+      layout: "1LDK",
+      landPriceMultiplier,
+      sizeFactor: sizeFactorInput,
+    });
+    expect(estimate.medianYen).toBe(Math.round(expected));
+
+    const params = {
+      ...SYNTHETIC_PARAMS,
+      rentSizeCurve: [{ tatamiMin: 0, tatamiMax: null, relativeToAll: 1.12 }],
+    };
+    const area = {
+      ...syntheticAreas(1)[0]!,
+      rent_per_sqm_yen: wardRentPerSqmYen,
+      management_fee_yen: managementFeeYen,
+      land_value_yen_per_sqm: 1.2e6,
+      land_value_nearest_m: 100,
+      land_price_used_fallback: false,
+    };
+    const engineMultiplier = Math.min(
+      LAND_PRICE_MULTIPLIER_MAX,
+      Math.max(LAND_PRICE_MULTIPLIER_MIN, (1.2e6 / 1e6) ** params.rentElasticity),
+    );
+    expect(modelledRent(area, 1e6, layoutSqm, params)).toBeCloseTo(
+      modelledRentYen({
+        rentPerSqmYen: wardRentPerSqmYen,
+        managementFeeYen,
+        landMultiplier: engineMultiplier,
+        layoutSqm,
+        sizeFactor: sizeFactor(layoutSqm, params),
+      }),
+      9,
+    );
   });
 });

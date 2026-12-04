@@ -54,6 +54,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   dining_reach: "Dining within reach",
   connectedness: "Connectedness",
   safety: "Safety",
+  station_walk: "Walk to station",
 };
 
 export const FEATURE_KEY_LIST = Object.keys(FEATURE_LABELS) as FeatureKey[];
@@ -63,6 +64,8 @@ export const PARAM_LABELS: Record<ParamKey, string> = {
   ...FEATURE_LABELS,
   lambda_b: "Extra cost over budget",
   gamma: "Extra cost past commute cap",
+  affluence: "Spending power",
+  appetite: "Appetite for amenities",
 };
 
 export function termLabel(term: BreakdownTerm): string {

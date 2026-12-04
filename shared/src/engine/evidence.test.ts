@@ -117,10 +117,11 @@ describe('predictive and surprise', () => {
     expect(predictive(belief.weights, new Float64Array(belief.n).fill(1))).toBeCloseTo(1, 12);
     expect(predictive(belief.weights, new Float64Array(belief.n), 0.05)).toBeCloseTo(0.05, 12);
   });
-  it('thresholds follow E06 / E07', () => {
+  it('thresholds follow E06, and R14 for magnitude and area reactions', () => {
     expect(surpriseThreshold({ type: 'prefer_area', a: 'x', b: 'y', strength: 'normal' })).toBe(0.15);
     expect(surpriseThreshold({ type: 'pick_from_set', chosen: 'x', set: ['x', 'y', 'z', 'w', 'v'], strength: 'normal' })).toBeCloseTo(0.1, 12);
-    expect(surpriseThreshold({ type: 'magnitude', feature: 'bars', tier: 'low', strength: 'normal' })).toBe(0);
+    expect(surpriseThreshold({ type: 'magnitude', feature: 'bars', tier: 'low', strength: 'normal' })).toBe(0.1);
+    expect(surpriseThreshold({ type: 'like_area', area: 'x', strength: 'normal' })).toBe(0.1);
   });
 });
 
@@ -131,5 +132,77 @@ describe('validateEvidence', () => {
     const noAnchor = syntheticProfile({ anchors: [] });
     expect(validateEvidence({ type: 'time_tradeoff', yen: 1, minutes: 1, accept: true, strength: 'normal' }, ctx, noAnchor)?.code).toBe('profile_incomplete');
     expect(validateEvidence({ type: 'prefer_area', a: id(1), b: id(2), strength: 'normal' }, ctx, profile, util)).toBeNull();
+  });
+});
+
+describe('R17 new evidence types move the belief the right way', () => {
+  const col = (k: (typeof FEATURE_KEYS)[number]): number => FEATURE_OFFSET + FEATURE_KEYS.indexOf(k);
+  const th = (i: number, p: number): number => belief.theta[i * PARAM_COUNT + p]!;
+  /** Index of the sample with the smallest and the largest `by`. */
+  const extremes = (by: (i: number) => number): [number, number] => {
+    let lo = 0;
+    let hi = 0;
+    for (let i = 1; i < belief.n; i++) {
+      if (by(i) < by(lo)) lo = i;
+      if (by(i) > by(hi)) hi = i;
+    }
+    return [lo, hi];
+  };
+  const base = { strength: 'normal' } as const;
+
+  it('no_preference: highest where |w| is near zero', () => {
+    const l = L({ ...base, type: 'no_preference', feature: 'green_space' });
+    const [lo, hi] = extremes((i) => Math.abs(th(i, col('green_space'))));
+    expect(l[lo]!).toBeGreaterThan(l[hi]!);
+  });
+
+  it('household: kids favours the family archetype, car lower c_T, pets a positive green_space weight', () => {
+    const family = Array.from(belief.archetype).indexOf(3);
+    const other = Array.from(belief.archetype).findIndex((a) => a !== 3);
+    const kids = L({ ...base, type: 'household', kids: true });
+    const noKids = L({ ...base, type: 'household', kids: false });
+    expect(kids[family]).toBe(1);
+    expect(kids[other]).toBe(0.25);
+    expect(noKids[family]).toBe(0.25);
+    expect(noKids[other]).toBe(1);
+    const car = L({ ...base, type: 'household', car: true });
+    const [cLo, cHi] = extremes((i) => th(i, C_T_INDEX));
+    expect(car[cLo]!).toBeGreaterThan(car[cHi]!);
+    const pets = L({ ...base, type: 'household', pets: true });
+    const [gLo, gHi] = extremes((i) => th(i, col('green_space')));
+    expect(pets[gHi]!).toBeGreaterThan(pets[gLo]!);
+  });
+
+  it('amenity_tradeoff: accept rises with w, decline mirrors it', () => {
+    const yes = L({ ...base, type: 'amenity_tradeoff', feature: 'dining', yen: 1000, accept: true });
+    const no = L({ ...base, type: 'amenity_tradeoff', feature: 'dining', yen: 1000, accept: false });
+    const [lo, hi] = extremes((i) => th(i, col('dining')));
+    expect(yes[hi]!).toBeGreaterThan(yes[lo]!);
+    expect(yes[hi]! + no[hi]!).toBeCloseTo(1, 9);
+  });
+
+  it('rank_areas: a sample that orders the areas as ranked beats one that reverses them', () => {
+    const ids = [id(1), id(2), id(3)];
+    const fwd = L({ ...base, type: 'rank_areas', ranked: ids });
+    const rev = L({ ...base, type: 'rank_areas', ranked: [...ids].reverse() });
+    const [a, b, c] = ids.map((x) => ctx.index.get(x)!);
+    const nA = util.nAreas;
+    let checked = 0;
+    for (let i = 0; i < belief.n; i++) {
+      const u = (x: number): number => util.u[i * nA + x]!;
+      if (u(a!) > u(b!) && u(b!) > u(c!)) {
+        expect(fwd[i]!).toBeGreaterThanOrEqual(rev[i]!);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it('viewed_area: the like_area likelihood, and only with source implicit', () => {
+    const v = L({ ...base, type: 'viewed_area', area: id(4), seconds: 30, source: 'implicit' });
+    expect(Array.from(v)).toEqual(Array.from(L({ ...base, type: 'like_area', area: id(4) })));
+    expect(validateEvidence({ ...base, type: 'viewed_area', area: id(4), seconds: 30, source: 'tap' }, ctx, profile, util)?.code).toBe('invalid_evidence');
+    expect(validateEvidence({ ...base, type: 'viewed_area', area: id(4), seconds: 30, source: 'implicit' }, ctx, profile, util)).toBeNull();
+    expect(validateEvidence({ ...base, type: 'household' }, ctx, profile, util)?.code).toBe('invalid_evidence');
   });
 });

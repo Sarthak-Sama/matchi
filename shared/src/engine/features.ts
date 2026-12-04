@@ -1,6 +1,8 @@
 // Area-side inputs of the engine: the feature table, saturation, modelled rent,
 // travel hours and the per-profile AreaContext (docs/plans/engine-spec.md,
 // "The value of an area, in yen"). Pure: no DB, no model, no randomness.
+import { LAND_PRICE_MULTIPLIER_MAX, LAND_PRICE_MULTIPLIER_MIN } from '../config/scoring.js';
+import { modelledRentYen } from '../domain/rent.js';
 import {
   FEATURE_KEYS,
   type AnchorTimes,
@@ -19,25 +21,48 @@ import {
 } from './types.js';
 
 /** Local rent multiplier clamp when ModelParams.rentClamp is absent (same as model_params rent_local_multiplier_min/max). */
-export const FALLBACK_RENT_CLAMP: readonly [number, number] = [0.85, 1.15];
+export const FALLBACK_RENT_CLAMP: readonly [number, number] = [LAND_PRICE_MULTIPLIER_MIN, LAND_PRICE_MULTIPLIER_MAX];
 /** Fallback sigma_R, for wards without survey rent bands: land_value_nearest_m <= NEAR_PRICE_POINT_M, and otherwise (also for null land value, E04). */
 export const SIGMA_RENT_NEAR = 0.08;
 export const SIGMA_RENT_FAR = 0.12;
 export const NEAR_PRICE_POINT_M = 300;
+/** D9: the land multiplier shrinks linearly to 1 between NEAR_PRICE_POINT_M and this distance to the nearest price point. */
+export const LAND_SHRINK_FAR_M = 1500;
+/** Fallback commute noise when uncalibrated: sd = max(TRAVEL_NOISE_MIN_MINUTES, TRAVEL_NOISE_SHARE * t). */
+export const TRAVEL_NOISE_SHARE = 0.15;
+export const TRAVEL_NOISE_MIN_MINUTES = 3;
+/** R6: a firm limit holds when P(rent <= budget), or P(minutes <= cap) per anchor, is at least this. */
+export const FIRM_LIMIT_CONFIDENCE = 0.8;
 /** Floor area of one tatami, m2, for the size curve's tatami classes. */
 export const SQM_PER_TATAMI = 1.62;
 /** Fewer residents than this: offices, parks or port land, never recommended (D5). */
 export const MIN_POPULATION = 100;
-/** Percentile of reach_restaurant that counts as "enough" for dining_reach. */
-export const DINING_REACH_H_PERCENTILE = 0.75;
+/** Percentile of x across areas that counts as "enough" for a feature with h = null (dining_reach, late_night). */
+export const DATA_H_PERCENTILE = 0.75;
+/** Alias kept for the name dining_reach introduced it under. */
+export const DINING_REACH_H_PERCENTILE = DATA_H_PERCENTILE;
+const SUPERMARKET_H = 4;
 
-/** The thirteen features, in FEATURE_KEYS order. h = null is derived from data in buildAreaContext. */
+/**
+ * The fourteen features, in FEATURE_KEYS order. h = null is derived from data
+ * in buildAreaContext. late_night is data-derived because D13 made
+ * late_night_count an estimate whose scale (median about 35) follows the
+ * opening-hours coverage, not a fixed count.
+ */
 export const featureTable: FeatureTable = [
-  { key: 'supermarkets', label: 'Supermarkets', columns: ['supermarket_count'], h: 4, sign: 'positive' },
+  { key: 'supermarkets', label: 'Supermarkets', columns: ['supermarket_count'], h: SUPERMARKET_H, sign: 'positive' },
   { key: 'dining', label: 'Restaurants and cafes', columns: ['restaurant_count', 'cafe_count'], h: 40, sign: 'positive' },
-  { key: 'konbini', label: 'Konbini', columns: ['convenience_count'], h: 10, sign: 'positive' },
+  {
+    key: 'konbini',
+    label: 'Konbini',
+    columns: ['convenience_count'],
+    h: 10,
+    sign: 'positive',
+    // R9: konbini beyond supermarket cover, so the two do not count the same everyday shopping twice.
+    derived: (x, valueOf) => x * (1 - saturate(valueOf('supermarkets'), SUPERMARKET_H)),
+  },
   { key: 'cuisine_variety', label: 'Cuisine variety', columns: ['cuisine_variety_count'], h: 12, sign: 'positive' },
-  { key: 'late_night', label: 'Late-night food', columns: ['late_night_count'], h: 6, sign: 'positive' },
+  { key: 'late_night', label: 'Late-night food', columns: ['late_night_count'], h: null, sign: 'positive' },
   { key: 'health', label: 'Everyday health', columns: ['health_count'], h: 8, sign: 'positive' },
   { key: 'green_space', label: 'Green space', columns: ['green_space_share'], h: 0.15, sign: 'positive' },
   { key: 'residential_calm', label: 'Residential calm', columns: ['residential_zoning_share'], h: 0.6, sign: 'positive' },
@@ -46,14 +71,14 @@ export const featureTable: FeatureTable = [
   { key: 'dining_reach', label: 'Dining a short ride away', columns: ['reach_restaurant'], h: null, sign: 'positive' },
   { key: 'connectedness', label: 'Connectedness', columns: ['line_count'], h: 3, sign: 'positive' },
   { key: 'safety', label: 'Safety', columns: ['safety_score'], h: 0.8, sign: 'positive' },
+  // R9: everyday trips start with this walk; anchor times are door to door already, so the commute is not counted twice.
+  { key: 'station_walk', label: 'Walk to the station', columns: ['nearest_station_walk_min'], h: 10, sign: 'negative' },
 ];
 /** Alias of featureTable. */
 export const FEATURE_TABLE = featureTable;
 
-/** Features whose columns are access values (null -> missingAccess, not nullLifestyle). */
-const ACCESS_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['dining_reach', 'connectedness']);
-/** Features whose null value means "no data": the area takes the median over areas instead of being excluded. */
-const IMPUTED_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['safety']);
+/** Features whose columns are access values: null -> missingAccess (excluded). Every other feature is imputed (R9). */
+const ACCESS_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['dining_reach', 'connectedness', 'station_walk']);
 
 /** s(x) = 1 - 10^(-x / h); s(h) = 0.9. E20: h must be positive; a non-positive h gives a step at zero. */
 export const saturate: Saturate = (x, h) => {
@@ -66,8 +91,8 @@ export const saturate: Saturate = (x, h) => {
  * R(a) = r_w * m(a) * k(A) * A + f_w, m = clip((L_a / wardMedian)^eps, rentClamp),
  * k = the size curve's rent per tatami relative to all sizes (D7: small units
  * cost more per m2). NaN when rent or fee is null (E04). Null land value or
- * ward median: m = 1 (E04). E18: reads rent_per_sqm_yen, management_fee_yen
- * and land_value_yen_per_sqm only.
+ * ward median: m = 1 (E04). D9: m is shrunk toward 1 by the distance to the
+ * nearest price point (landShrink), and is 1 when the land value is a fallback.
  */
 export const modelledRent: ModelledRent = (area, wardMedianLandValue, layoutAreaSqm, params) => {
   const r = area.rent_per_sqm_yen;
@@ -78,9 +103,27 @@ export const modelledRent: ModelledRent = (area, wardMedianLandValue, layoutArea
   if (isNum(land) && land > 0 && isNum(wardMedianLandValue) && wardMedianLandValue > 0) {
     const [lo, hi] = params.rentClamp ?? FALLBACK_RENT_CLAMP;
     m = Math.min(hi, Math.max(lo, Math.pow(land / wardMedianLandValue, params.rentElasticity)));
+    m = area.land_price_used_fallback === true ? 1 : 1 + (m - 1) * landShrink(area.land_value_nearest_m);
   }
-  return r * m * sizeFactor(layoutAreaSqm, params) * layoutAreaSqm + f;
+  return modelledRentYen({
+    rentPerSqmYen: r,
+    managementFeeYen: f,
+    landMultiplier: m,
+    layoutSqm: layoutAreaSqm,
+    sizeFactor: sizeFactor(layoutAreaSqm, params),
+  });
 };
+
+/**
+ * D9: how much of the land multiplier to keep. 1 within NEAR_PRICE_POINT_M,
+ * linear to 0 at LAND_SHRINK_FAR_M: a point that far away says little about
+ * this locality's land. Unknown distance keeps nothing.
+ */
+export function landShrink(nearestM: number | null): number {
+  if (!isNum(nearestM)) return 0;
+  if (nearestM <= NEAR_PRICE_POINT_M) return 1;
+  return Math.max(0, (LAND_SHRINK_FAR_M - nearestM) / (LAND_SHRINK_FAR_M - NEAR_PRICE_POINT_M));
+}
 
 /**
  * relativeToAll of the size class holding the layout's tatami count: the
@@ -130,6 +173,52 @@ function typicalLogSpread(byWard: Readonly<Record<string, number>> | undefined):
 function commuteSigma(area: AreaFeatures, params: ModelParams): number {
   const band = area.access_confidence ? params.commuteError?.[area.access_confidence] : undefined;
   return band && isNum(band.p90AbsErrorMinutes) && band.p90AbsErrorMinutes > 0 ? band.p90AbsErrorMinutes / 1.645 : NaN;
+}
+
+/**
+ * Sd of the commute estimate in minutes: the calibrated error for the area's
+ * access confidence (D4), else the fallback band max(3, 0.15 t). One function
+ * for the noisy utilities and the firm cap test.
+ */
+export function travelNoiseSd(ctx: Pick<AreaContext, 'commuteSigma'>, a: number, minutes: number): number {
+  const calibrated = ctx.commuteSigma[a]!;
+  if (Number.isFinite(calibrated)) return calibrated;
+  return Math.max(TRAVEL_NOISE_MIN_MINUTES, TRAVEL_NOISE_SHARE * minutes);
+}
+
+/** Standard normal CDF via erf (Abramowitz-Stegun 7.1.26, abs error < 1.5e-7). */
+export function normalCdf(x: number): number {
+  const z = Math.abs(x) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * z);
+  const poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+  const erf = 1 - poly * Math.exp(-z * z);
+  return x >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+}
+
+/** Phi^-1(FIRM_LIMIT_CONFIDENCE), for the margins whyNot reports. */
+export const FIRM_LIMIT_Z = 0.8416212335729143;
+
+/**
+ * P(rent <= budget) under the mean-preserving lognormal the noisy utilities
+ * draw from: R exp(sigma z - sigma^2 / 2) <= B. A point comparison when sigma is 0.
+ */
+export function pRentWithin(rent: number, budget: number, sigma: number): number {
+  if (!(sigma > 0)) return rent <= budget ? 1 : 0;
+  return normalCdf((Math.log(budget / rent) + (sigma * sigma) / 2) / sigma);
+}
+
+/** P(minutes <= cap) under the normal travel noise of sd `sd`. */
+export function pMinutesWithin(minutes: number, cap: number, sd: number): number {
+  if (!(sd > 0)) return minutes <= cap ? 1 : 0;
+  return normalCdf((cap - minutes) / sd);
+}
+
+export function firmBudgetMet(rent: number, budget: number, sigma: number): boolean {
+  return pRentWithin(rent, budget, sigma) >= FIRM_LIMIT_CONFIDENCE;
+}
+
+export function firmCapMet(minutes: number, cap: number, sd: number): boolean {
+  return pMinutesWithin(minutes, cap, sd) >= FIRM_LIMIT_CONFIDENCE;
 }
 
 /** Hours per month for round trips: 52/12 * n * 2t / 60. */
@@ -184,28 +273,30 @@ export function resolveLayoutAreaSqm(profile: Profile, params: ModelParams): num
 export function diningReachH(areas: readonly AreaFeatures[]): number {
   const values: number[] = [];
   for (const a of areas) if (isNum(a.reach_restaurant)) values.push(a.reach_restaurant);
-  const p = quantile(values, DINING_REACH_H_PERCENTILE);
+  return dataH(values);
+}
+
+/** h from data: the DATA_H_PERCENTILE of the known values, floored at the smallest positive one (E20). */
+export function dataH(values: readonly number[]): number {
+  const p = quantile(values, DATA_H_PERCENTILE);
   if (p > 0) return p;
   let smallest = Infinity;
   for (const v of values) if (v > 0 && v < smallest) smallest = v;
   return Number.isFinite(smallest) ? smallest : 1; // no positive value anywhere: every s is 0 regardless of h
 }
 
-export type DataGap = 'uninhabited' | 'nullRent' | 'nullLifestyle' | 'missingAccess';
+export type DataGap = 'uninhabited' | 'nullRent' | 'missingAccess';
 
 /**
  * First reason (D5, E04) an area cannot be scored, or null when its inputs
  * are complete. Uninhabited: population below MIN_POPULATION (unknown
  * population is not excluded). Access values: line_count, reach_restaurant,
- * nearest_station_walk_min and access_confidence.
+ * nearest_station_walk_min and access_confidence. Null lifestyle columns are
+ * imputed, not a gap (R9).
  */
 export function dataGap(area: AreaFeatures): DataGap | null {
   if (isNum(area.population) && area.population < MIN_POPULATION) return 'uninhabited';
   if (!isNum(area.rent_per_sqm_yen) || !isNum(area.management_fee_yen)) return 'nullRent';
-  for (const def of featureTable) {
-    if (ACCESS_FEATURES.has(def.key) || IMPUTED_FEATURES.has(def.key)) continue;
-    for (const col of def.columns) if (!isNum(area[col] as number | null)) return 'nullLifestyle';
-  }
   if (
     !isNum(area.line_count) ||
     !isNum(area.reach_restaurant) ||
@@ -217,9 +308,69 @@ export function dataGap(area: AreaFeatures): DataGap | null {
   return null;
 }
 
+/** The known (not imputed) values of a feature, for its data-derived h. */
+function observedValues(areas: readonly AreaFeatures[], columns: readonly (keyof AreaFeatures)[]): number[] {
+  const out: number[] = [];
+  for (const area of areas) {
+    const v = featureValue(area, columns);
+    if (isNum(v)) out.push(v);
+  }
+  return out;
+}
+
 function anchorVector(anchorTimes: AnchorTimes, anchorId: string, n: number): Float64Array | number[] | null {
   const v = Object.prototype.hasOwnProperty.call(anchorTimes, anchorId) ? anchorTimes[anchorId] : undefined;
   return v && v.length === n ? v : null;
+}
+
+/**
+ * R9: x per area and feature, row-major like sat, with missing lifestyle
+ * values filled by the ward median (else the median over all areas) and
+ * flagged in `imputed`; derived features applied after the fill. Access
+ * features stay NaN where null (those areas are excluded).
+ */
+function featureValues(areas: readonly AreaFeatures[]): { x: Float64Array; imputed: Uint8Array } {
+  const n = areas.length;
+  const nF = featureTable.length;
+  const x = new Float64Array(n * nF);
+  const imputed = new Uint8Array(n * nF);
+  featureTable.forEach((def, j) => {
+    const raw = areas.map((area) => featureValue(area, def.columns));
+    const fill = ACCESS_FEATURES.has(def.key) ? null : imputationFill(areas, raw);
+    for (let a = 0; a < n; a++) {
+      const v = raw[a];
+      const filled = isNum(v) ? v : fill ? fill(a) : NaN;
+      x[a * nF + j] = filled;
+      // No known value anywhere leaves NaN (s = 0 for every area): nothing was imputed.
+      if (!isNum(v) && isNum(filled)) imputed[a * nF + j] = 1;
+    }
+  });
+  featureTable.forEach((def, j) => {
+    if (!def.derived) return;
+    for (let a = 0; a < n; a++) {
+      const valueOf = (key: FeatureKey): number => x[a * nF + FEATURE_KEYS.indexOf(key)]!;
+      x[a * nF + j] = def.derived(x[a * nF + j]!, valueOf);
+    }
+  });
+  return { x, imputed };
+}
+
+/** Fill for area a: the median of the known values in its ward, else over all areas (NaN when none is known). */
+function imputationFill(areas: readonly AreaFeatures[], raw: readonly (number | null)[]): (a: number) => number {
+  const byWard = new Map<string, number[]>();
+  const all: number[] = [];
+  raw.forEach((v, a) => {
+    if (!isNum(v)) return;
+    all.push(v);
+    const ward = areas[a]!.ward_code;
+    const list = byWard.get(ward);
+    if (list) list.push(v);
+    else byWard.set(ward, [v]);
+  });
+  const wardMedian = new Map<string, number>();
+  for (const [ward, list] of byWard) wardMedian.set(ward, median(list));
+  const overall = median(all);
+  return (a) => wardMedian.get(areas[a]!.ward_code) ?? overall;
 }
 
 /** Feature value x for one area: the sum of its columns, or null when any is null. */
@@ -258,10 +409,11 @@ export function withAnchors(profile: Profile, keep: (anchor: Profile['anchors'][
 /**
  * Everything recommend/evidence need for one profile.
  *
- * - Firm limits test point estimates (E12): modelled rent against the budget,
- *   one-way minutes to each capped anchor against its cap (E8).
- * - sat is 0 (never NaN) where a column is null; such areas are infeasible.
- *   Imputed features (safety) take the median over areas instead.
+ * - Firm limits are probabilistic (R6): an area is kept when P(rent <= budget)
+ *   and P(minutes <= cap) for each capped anchor (E8) are at least
+ *   FIRM_LIMIT_CONFIDENCE, under the same noise the noisy utilities draw.
+ * - sat is 0 (never NaN) where an access column is null; such areas are
+ *   infeasible. Every other null is imputed (R9, featureValues).
  * - minutes[m] keeps profile.anchors order. An anchor with no vector of the
  *   right length in anchorTimes is ignored: its row is all zeros, so it adds no
  *   travel time and disconnects nothing. The engine reports it as 'no_times';
@@ -293,17 +445,15 @@ export const buildAreaContext: BuildAreaContext = (areas, params, profile, ancho
     return row;
   });
 
-  const reachH = diningReachH(areas);
+  const { x, imputed } = featureValues(areas);
   const sat = new Float64Array(n * nF);
   featureTable.forEach((def, j) => {
-    const base = def.h ?? reachH;
+    const base = def.h ?? dataH(observedValues(areas, def.columns));
     const mult = profile.enoughMultipliers?.[def.key];
     const h = base * (isNum(mult) && mult > 0 ? mult : 1);
-    const xs = areas.map((area) => featureValue(area, def.columns));
-    const fill = IMPUTED_FEATURES.has(def.key) ? median(xs.filter(isNum)) : NaN;
     for (let a = 0; a < n; a++) {
-      const x = xs[a] ?? fill;
-      sat[a * nF + j] = isNum(x) ? saturate(x, h) : 0;
+      const v = x[a * nF + j]!;
+      sat[a * nF + j] = isNum(v) ? saturate(v, h) : 0;
     }
   });
 
@@ -319,7 +469,7 @@ export const buildAreaContext: BuildAreaContext = (areas, params, profile, ancho
   const feasible = new Uint8Array(n);
   const reachableRents: number[] = [];
   const budget = profile.budget;
-  const caps = anchorCaps(profile);
+  const limits = { rent, sigmaRent, minutes, commuteSigma: travelSigma };
   for (let a = 0; a < n; a++) {
     const gap = dataGap(areas[a]!);
     if (gap !== null) {
@@ -335,12 +485,9 @@ export const buildAreaContext: BuildAreaContext = (areas, params, profile, ancho
       continue;
     }
     reachableRents.push(rent[a]!);
-    if (budget?.firm && rent[a]! > budget.value) {
-      excluded.overBudgetFirm++;
-      continue;
-    }
-    if (caps.some((cap, m) => cap?.firm && minutes[m]![a]! > cap.value)) {
-      excluded.overCommuteCapFirm++;
+    const failure = firmFailure(limits, profile, a);
+    if (failure !== null) {
+      excluded[failure]++;
       continue;
     }
     feasible[a] = 1;
@@ -363,12 +510,34 @@ export const buildAreaContext: BuildAreaContext = (areas, params, profile, ancho
     commuteSigma: travelSigma,
     ...(params.betaShare !== undefined ? { betaShare: params.betaShare } : {}),
     ...(params.tauShare !== undefined ? { tauShare: params.tauShare } : {}),
+    ...(params.rentWardCorrelation !== undefined ? { rentWardCorrelation: params.rentWardCorrelation } : {}),
+    ...(params.travelAnchorCorrelation !== undefined ? { travelAnchorCorrelation: params.travelAnchorCorrelation } : {}),
     feasible,
+    imputed,
     excluded,
     scale,
   };
   return ctx;
 };
+
+type LimitInputs = Pick<AreaContext, 'rent' | 'sigmaRent' | 'minutes' | 'commuteSigma'>;
+
+/**
+ * The firm limit a scorable area misses (R6: with FIRM_LIMIT_CONFIDENCE), or
+ * null. Reads only rent and minutes, which no limit changes, so explainRelax
+ * can test relaxed profiles against one context.
+ */
+export function firmFailure(ctx: LimitInputs, profile: Profile, a: number): 'overBudgetFirm' | 'overCommuteCapFirm' | null {
+  const budget = profile.budget;
+  if (budget?.firm && !firmBudgetMet(ctx.rent[a]!, budget.value, ctx.sigmaRent[a]!)) return 'overBudgetFirm';
+  const caps = anchorCaps(profile);
+  for (let m = 0; m < caps.length; m++) {
+    const cap = caps[m];
+    const t = ctx.minutes[m]?.[a];
+    if (cap?.firm && t !== undefined && !firmCapMet(t, cap.value, travelNoiseSd(ctx, a, t))) return 'overCommuteCapFirm';
+  }
+  return null;
+}
 
 /** Per-area travel and limit terms of U, from point estimates. */
 export interface AreaTerms {
@@ -408,7 +577,18 @@ export function travelHours(
   return { hours, overCap };
 }
 
+/** R11: terms per (ctx, profile); both are never mutated after they are built, so one result serves every caller. */
+const termsCache = new WeakMap<AreaContext, WeakMap<Profile, AreaTerms>>();
+
 export function areaTerms(ctx: AreaContext, profile: Profile): AreaTerms {
+  let byProfile = termsCache.get(ctx);
+  if (!byProfile) termsCache.set(ctx, (byProfile = new WeakMap()));
+  let terms = byProfile.get(profile);
+  if (!terms) byProfile.set(profile, (terms = computeAreaTerms(ctx, profile)));
+  return terms;
+}
+
+function computeAreaTerms(ctx: AreaContext, profile: Profile): AreaTerms {
   const n = ctx.areas.length;
   const hours = new Float64Array(n);
   const overCap = new Float64Array(n);

@@ -20,15 +20,21 @@ export const FEATURE_KEYS = [
   'connectedness',
   // Appended last so the packed index of every earlier parameter is unchanged.
   'safety',
+  // R9: walk to the nearest station for everyday trips; appended for the same reason.
+  'station_walk',
 ] as const;
 export const FeatureKeySchema = z.enum(FEATURE_KEYS);
 export type FeatureKey = z.infer<typeof FeatureKeySchema>;
 
-/** theta = (c_T, w_1..w_13, lambda_B, gamma). Index order of the packed sample vector. */
-export const PARAM_KEYS = ['c_t', ...FEATURE_KEYS, 'lambda_b', 'gamma'] as const;
+/**
+ * theta = (c_T, w_1..w_14, lambda_B, gamma, affluence, appetite). Index order of the packed sample vector.
+ * affluence (R8) and appetite (R7) are latent factors already multiplied into c_T and the weights;
+ * the utility never reads them directly.
+ */
+export const PARAM_KEYS = ['c_t', ...FEATURE_KEYS, 'lambda_b', 'gamma', 'affluence', 'appetite'] as const;
 export const ParamKeySchema = z.enum(PARAM_KEYS);
 export type ParamKey = z.infer<typeof ParamKeySchema>;
-export const PARAM_COUNT = PARAM_KEYS.length; // 16
+export const PARAM_COUNT = PARAM_KEYS.length; // 19
 
 export const ARCHETYPES = ['student', 'young_professional', 'couple', 'family', 'remote_worker'] as const;
 export type Archetype = (typeof ARCHETYPES)[number];
@@ -39,16 +45,18 @@ export interface FeatureDef {
   label: string;
   /** area_features columns summed to give x. */
   columns: readonly (keyof AreaFeatures)[];
-  /** "Enough": s(h) = 0.9. null = derived from data (dining_reach: 75th percentile across areas). */
+  /** "Enough": s(h) = 0.9. null = derived from data: the 75th percentile of x across areas (dining_reach, late_night). */
   h: number | null;
   sign: FeatureSign;
+  /** x from the summed columns and the area's other feature values (after imputation); absent = the sum itself. */
+  derived?: (x: number, valueOf: (key: FeatureKey) => number) => number;
 }
 
 /**
  * One row of agent.area_features (subset the engine reads). Nullable per DDL.
- * E04: an area with null rent inputs (rent_per_sqm_yen, management_fee_yen),
- * any null lifestyle column, or null access values is excluded and counted in
- * ExcludedSummary. Null land_value_yen_per_sqm is allowed: multiplier 1.0 and
+ * E04: an area with null rent inputs (rent_per_sqm_yen, management_fee_yen)
+ * or null access values is excluded and counted in ExcludedSummary. A null
+ * lifestyle column is imputed (R9) and listed in AreaConfidence.imputed. Null land_value_yen_per_sqm is allowed: multiplier 1.0 and
  * the wider rent noise (sigmaRentFar).
  */
 export interface AreaFeatures {
@@ -144,6 +152,14 @@ export interface ModelParams {
   /** Choice noise beta and statement noise tau as shares of scale (model_params evidence_beta_share / evidence_tau_share). */
   betaShare?: number;
   tauShare?: number;
+  /**
+   * R6: correlation of the rent noise of two areas in one ward, and of the
+   * travel noise of two areas to one anchor. Absent = RENT_WARD_CORRELATION /
+   * TRAVEL_ANCHOR_CORRELATION (recommend.ts). To be fitted on listing and
+   * journey residuals once data/rent-reference.csv exists.
+   */
+  rentWardCorrelation?: number;
+  travelAnchorCorrelation?: number;
 }
 
 export interface CommuteErrorBand {
@@ -229,11 +245,11 @@ export const StrengthSchema = z.enum(['weak', 'normal', 'strong']);
 export type Strength = z.infer<typeof StrengthSchema>;
 export const STRENGTH_ALPHA: Readonly<Record<Strength, number>> = { weak: 0.5, normal: 1, strong: 1.5 };
 
-/** Who produced an item: a tap on the page, or the model reading free text. Stamped by the server. */
-export const EvidenceSourceSchema = z.enum(['tap', 'text']);
+/** Who produced an item: a tap on the page, the model reading free text, or the page's own tracking (R17). Stamped by the server. */
+export const EvidenceSourceSchema = z.enum(['tap', 'text', 'implicit']);
 export type EvidenceSource = z.infer<typeof EvidenceSourceSchema>;
-/** Lapse rate epsilon per source: a tap is rarely a slip, a reading of free text more often is. */
-export const SOURCE_EPSILON: Readonly<Record<EvidenceSource, number>> = { tap: 0.02, text: 0.1 };
+/** Lapse rate epsilon per source: a tap is rarely a slip, a reading of free text more often is, a look at an area barely says anything. */
+export const SOURCE_EPSILON: Readonly<Record<EvidenceSource, number>> = { tap: 0.02, text: 0.1, implicit: 0.3 };
 
 export const MagnitudeTierSchema = z.enum(['low', 'medium', 'high', 'essential']);
 export type MagnitudeTier = z.infer<typeof MagnitudeTierSchema>;
@@ -255,11 +271,13 @@ const evidenceBase = {
   ...modelEvidenceBase,
   /** Absent means 'text', so stored sessions from before the field still parse. */
   source: EvidenceSourceSchema.optional(),
+  /** R12: server-stamped, true when the item answers the engine's pending question. Absent in stored sessions: the type decides then. */
+  answersQuestion: z.boolean().optional(),
 };
 const areaId = z.string().min(1);
 
-function evidenceUnion<B extends typeof modelEvidenceBase>(base: B) {
-  return z.discriminatedUnion('type', [
+function evidenceMembers<B extends typeof modelEvidenceBase>(base: B) {
+  return [
     z.object({ ...base, type: z.literal('prefer_area'), a: areaId, b: areaId }),
     z.object({ ...base, type: z.literal('pick_from_set'), chosen: areaId, set: z.array(areaId).min(2) }),
     z.object({ ...base, type: z.literal('reject_area'), rejected: areaId, set: z.array(areaId).min(2) }),
@@ -278,11 +296,23 @@ function evidenceUnion<B extends typeof modelEvidenceBase>(base: B) {
     }),
     z.object({ ...base, type: z.literal('like_area'), area: areaId }),
     z.object({ ...base, type: z.literal('dislike_area'), area: areaId }),
-  ]);
+    /** "I don't care about X": |w| near zero. */
+    z.object({ ...base, type: z.literal('no_preference'), feature: FeatureKeySchema }),
+    /** At least one of the three is set (checked in validateEvidence). */
+    z.object({ ...base, type: z.literal('household'), kids: z.boolean().optional(), pets: z.boolean().optional(), car: z.boolean().optional() }),
+    /** Would you pay `yen` a month more for plenty of `feature`? */
+    z.object({ ...base, type: z.literal('amenity_tradeoff'), feature: FeatureKeySchema, yen: z.number().positive(), accept: z.boolean() }),
+    /** Best first. */
+    z.object({ ...base, type: z.literal('rank_areas'), ranked: z.array(areaId).min(2).max(5) }),
+  ] as const;
 }
-export const EvidenceSchema = evidenceUnion(evidenceBase);
+export const EvidenceSchema = z.discriminatedUnion('type', [
+  ...evidenceMembers(evidenceBase),
+  /** The page's own tracking, never the model's: a look at an area for `seconds` (R17). Needs source 'implicit'. */
+  z.object({ ...evidenceBase, type: z.literal('viewed_area'), area: areaId, seconds: z.number().positive() }),
+]);
 /** What the model may send: no source, which the server stamps. Unknown keys such as a source are stripped. */
-export const ModelEvidenceSchema = evidenceUnion(modelEvidenceBase);
+export const ModelEvidenceSchema = z.discriminatedUnion('type', evidenceMembers(modelEvidenceBase));
 export type Evidence = z.infer<typeof EvidenceSchema>;
 export type EvidenceType = Evidence['type'];
 /** An item in the log: id is always set. */
@@ -317,7 +347,7 @@ export interface ParamSummary {
   median: number;
   p10: number;
   p90: number;
-  /** The three above divided by scale (c_t, w_j only; null for lambda_b, gamma). */
+  /** The three above divided by scale (c_t, w_j only; null for lambda_b, gamma, affluence, appetite). */
   shareOfBudget: { median: number; p10: number; p90: number } | null;
 }
 export interface BeliefSummary {
@@ -346,6 +376,8 @@ export interface AreaConfidence {
   access: 'high' | 'medium' | 'low' | null;
   commuteBandMinutes: number;
   lateReturnNotCovered: boolean;
+  /** R9: features whose value was missing and filled with the ward median (else the median over all areas). */
+  imputed: FeatureKey[];
 }
 /** Crime relative to other areas (terciles of reported offences per 1,000 residents); never the raw rate. */
 export type CrimeBand = 'low' | 'typical' | 'high';
@@ -367,8 +399,12 @@ export interface ShortlistItem {
   /** Null when none of the three safety figures is known for the area. */
   safety: AreaSafety | null;
   rentYen: number;
+  /** R16: 10th and 90th percentile of the rent under its noise (lognormal, mean rentYen). */
+  rentRange: [number, number];
   /** One-way minutes to the main anchor; null with no anchor. */
   commuteMinutes: number | null;
+  /** R16: 10th and 90th percentile of commuteMinutes under the travel noise (floored at 1 minute); null with no anchor. */
+  commuteRange: [number, number] | null;
   /** One-way minutes to each profile anchor by anchor id (E8); null where the area has no finite time to it. */
   commuteMinutesByAnchor: Record<string, number | null>;
   monthlyTravelHours: number;
@@ -379,6 +415,7 @@ export interface ShortlistItem {
   /** breakdown minus the median feasible area's, per term. */
   vsMedian: Breakdown;
   confidence: AreaConfidence;
+  /** R10: up to 2 feasible areas, not on the shortlist, within 1.5 km, with a like profile and the same expected value; nearest first. */
   similarNearby?: string[];
 }
 /** evoiYen: expected value of the answer, yen per month (R2). */
@@ -387,14 +424,20 @@ export type NextQuestion =
   | { kind: 'pick_from_shortlist'; set: string[] }
   | { kind: 'pair'; a: string; b: string; pABeatsB: number; evoiYen?: number }
   /** Would you pay `yen` more a month to save `minutes` one way, at the main anchor's trips per week? */
-  | { kind: 'time_tradeoff'; yen: number; minutes: number; evoiYen: number };
+  | { kind: 'time_tradeoff'; yen: number; minutes: number; evoiYen: number }
+  /**
+   * R14: the last item surprised the belief and `conflictsWith` explains it
+   * best. Asked before any other question; the answer keeps one and removes
+   * or weakens the other.
+   */
+  | { kind: 'clarify_conflict'; itemId: string; conflictsWith: string };
 /** Count per reason; an area is counted once, under the first reason in this order. */
 export interface ExcludedSummary {
   /** Fewer than 100 residents (offices, parks, port land); unknown population is not excluded. */
   uninhabited: number;
   /** Null rent_per_sqm_yen or management_fee_yen. */
   nullRent: number;
-  /** Any null lifestyle column (zoning share, exposure share, bar_count, ...). */
+  /** Always 0 since R9 imputes null lifestyle columns; kept so stored and client shapes still parse. */
   nullLifestyle: number;
   /** Null access columns (line_count, reach_restaurant). */
   missingAccess: number;
@@ -407,11 +450,21 @@ export interface RelaxOption {
   limit: 'budget' | 'commute_cap';
   /** commute_cap only: the anchor whose cap is raised. */
   anchorId?: string;
-  /** 0.05 | 0.10 | 0.20 share for budget; 5 | 10 | 15 minutes for commute cap. */
+  /**
+   * Share for budget (0.05 | 0.10 | 0.20, or the minimum raise found by R13's
+   * search), minutes for commute cap (5 | 10 | 15, or the minimum).
+   */
   step: number;
   newValue: number;
   areasGained: number;
+  /**
+   * Rise of the best expected U over the feasible set. When nothing is
+   * feasible now, measured against the best expected U over every scorable
+   * area under the current profile (firm limits ignored), so it is not 0.
+   */
   yenGained: number;
+  /** R13: expected U of the best feasible area after this step; null when none is feasible. */
+  bestAfterYen: number | null;
   binding: boolean;
 }
 export interface Recommendation {
@@ -426,7 +479,17 @@ export interface Recommendation {
   relax?: RelaxOption[];
   /** "If I'm wrong about you". */
   alternative?: { localityId: string; weight: number; param: ParamKey } | null;
+  /** R10: other ways to read the answer, among the top candidates by expected value. Null where there is no such area. */
+  pareto: { cheapest: string | null; closest: string | null; balanced: string | null };
   ess: number;
+  /**
+   * R16: how much the evidence has narrowed the belief, 0..1: one minus the
+   * mean, over c_T and the feature weights, of the posterior p10-p90 width
+   * over the prior's.
+   */
+  informationShare: number;
+  /** R16: informationShare below PRIOR_DRIVEN_SHARE: the shortlist rests mostly on typical preferences. */
+  priorDriven: boolean;
 }
 
 // ---------- Explanations ----------
@@ -438,14 +501,27 @@ export type WhyNot =
       kind: 'fails_firm_limit';
       localityId: string;
       limit: 'budget' | 'commute_cap' | 'uninhabited' | 'null_rent' | 'null_lifestyle' | 'no_access' | 'disconnected';
+      /**
+       * budget / commute_cap: the point gap (rent - budget, minutes - cap).
+       * When the point estimate is within the limit but short of
+       * FIRM_LIMIT_CONFIDENCE (R6), the extra margin needed instead: rent
+       * minus the highest rent that meets the confidence, or minutes plus
+       * z_0.8 sd minus the cap. Always positive for these two limits.
+       */
       by: number;
       unit: 'yen' | 'minutes' | 'none';
       /** commute_cap only: the anchor whose cap is missed. */
       anchorId?: string;
     }
   | { kind: 'wins_for_some'; localityId: string; weight: number; param: ParamKey; ratio: number }
-  | { kind: 'needs_weight_change'; localityId: string; term: BreakdownTerm; factor: number; gapYen: number }
-  | { kind: 'dominated'; localityId: string; gapYen: number };
+  /**
+   * term 'rent' (R13): x would need to be gapYen cheaper; factor is then the
+   * share of its rent that would remain. pWin: posterior probability that x
+   * beats the top pick (noisy matrix when both are covered).
+   */
+  | { kind: 'needs_weight_change'; localityId: string; term: BreakdownTerm; factor: number; gapYen: number; pWin: number }
+  /** Never for a cheaper area with pWin >= 0.05 (R13). */
+  | { kind: 'dominated'; localityId: string; gapYen: number; pWin: number };
 
 export interface Comparison {
   a: string;
@@ -535,8 +611,13 @@ export interface AreaContext {
   /** ModelParams.betaShare / tauShare; absent = the engine's fallback constants. */
   betaShare?: number;
   tauShare?: number;
-  /** 1 = passes every firm limit and has access values. */
+  /** ModelParams.rentWardCorrelation / travelAnchorCorrelation; absent = the engine's constants. */
+  rentWardCorrelation?: number;
+  travelAnchorCorrelation?: number;
+  /** 1 = passes every firm limit (with FIRM_LIMIT_CONFIDENCE, R6) and has access values. */
   feasible: Uint8Array;
+  /** R9: 1 where the feature's value was missing and imputed, row-major like sat. */
+  imputed: Uint8Array;
   excluded: ExcludedSummary;
   /** Budget, or median modelled rent of reachable areas. */
   scale: number;
@@ -548,7 +629,8 @@ export type MonthlyHours = (oneWayMinutes: number, tripsPerWeek: number) => numb
 export type BuildAreaContext = (areas: readonly AreaFeatures[], params: ModelParams, profile: Profile, anchorTimes: AnchorTimes) => AreaContext;
 
 /** belief.ts */
-export type SamplePrior = (scale: number, seed: number, n?: number) => Belief;
+/** layoutSqm: the profile's layout size, which conditions the archetype mix (R7); unknown gives a uniform mix. */
+export type SamplePrior = (scale: number, seed: number, n?: number, layoutSqm?: number) => Belief;
 export type EffectiveSampleSize = (weights: Float64Array) => number;
 /** Prior times every likelihood in the log; returns a new Belief with fresh weights. epsilon overrides the per-item SOURCE_EPSILON. */
 export type Replay = (prior: Belief, log: readonly LoggedEvidence[], likelihood: Likelihood, epsilon?: number) => Belief;
@@ -594,15 +676,33 @@ export type Recommend = (
   util: UtilityMatrix,
   ctx: AreaContext,
   profile: Profile,
-  opts: { k: number; questionsAsked: number; defaults: EngineDefaults; log?: readonly Evidence[] },
+  opts: {
+    k: number;
+    questionsAsked: number;
+    defaults: EngineDefaults;
+    log?: readonly Evidence[];
+    /** R16: p10-p90 width of each parameter under the prior (paramWidths); absent = informationShare 0. */
+    priorWidths?: Float64Array;
+    /** R14: asked before any other question when set. */
+    conflict?: { itemId: string; conflictsWith: string } | null;
+  },
 ) => Recommendation;
 
 /** explain.ts */
 export type BreakdownAt = (areaIdx: number, belief: Belief, ctx: AreaContext, profile: Profile) => Breakdown;
 export type ExplainWhyNot = (localityId: string, belief: Belief, util: UtilityMatrix, ctx: AreaContext, profile: Profile) => WhyNot;
 export type ExplainCompare = (a: string, b: string, belief: Belief, util: UtilityMatrix, ctx: AreaContext, profile: Profile) => Comparison;
-/** Needs to rebuild contexts for relaxed profiles, hence the raw inputs. */
-export type ExplainRelax = (areas: readonly AreaFeatures[], params: ModelParams, profile: Profile, anchorTimes: AnchorTimes, belief: Belief, seed: number) => RelaxOption[];
+/** Needs the raw inputs to build the context of the current profile; k: the shortlist size the minimum relaxation must reach (R13). ctx: that context when the caller already holds it (R11). */
+export type ExplainRelax = (
+  areas: readonly AreaFeatures[],
+  params: ModelParams,
+  profile: Profile,
+  anchorTimes: AnchorTimes,
+  belief: Belief,
+  seed: number,
+  k?: number,
+  ctx?: AreaContext,
+) => RelaxOption[];
 
 /** index.ts */
 export interface Engine {

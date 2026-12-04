@@ -1,5 +1,6 @@
 import {
   FEATURE_LABELS,
+  PARAM_LABELS,
   type LoggedEvidence,
   type ParamKey,
   type Recommendation,
@@ -13,7 +14,9 @@ export function plainParam(param: ParamKey): string {
       ? "staying under budget"
       : param === "gamma"
         ? "staying under your commute cap"
-        : FEATURE_LABELS[param].toLowerCase();
+        : param === "affluence" || param === "appetite"
+          ? PARAM_LABELS[param].toLowerCase()
+          : FEATURE_LABELS[param].toLowerCase();
 }
 export function matchStrength(pBest: number) {
   if (pBest >= 0.35) return { label: "Strong match", steps: 4 };

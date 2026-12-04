@@ -51,6 +51,22 @@ export function computeLandPriceMultiplier(
   return { multiplier, usedFallback: false };
 }
 
+export interface ModelledRentInput {
+  readonly rentPerSqmYen: number;
+  readonly managementFeeYen: number;
+  readonly landMultiplier: number;
+  readonly layoutSqm: number;
+
+  /** Rent-per-m2 size curve factor; 1 when no curve is applied. */
+  readonly sizeFactor: number;
+}
+
+/** The one rent formula, shared by /find (estimateRent) and the agent engine (modelledRent). */
+export function modelledRentYen(input: ModelledRentInput): number {
+  const { rentPerSqmYen, managementFeeYen, landMultiplier, layoutSqm, sizeFactor } = input;
+  return rentPerSqmYen * landMultiplier * sizeFactor * layoutSqm + managementFeeYen;
+}
+
 export interface RentEstimateInput {
   readonly layout: LayoutId;
   readonly wardRentPerSqmYen: number;
@@ -66,6 +82,9 @@ export interface RentEstimateInput {
   readonly baseConfidence: Confidence;
 
   readonly currentYear: number;
+
+  /** Rent size curve factor for the median; defaults to 1. */
+  readonly sizeFactor?: number;
 }
 
 export interface RentEstimateResult {
@@ -98,12 +117,19 @@ export function estimateRent(input: RentEstimateInput): RentEstimateResult {
     sourcePeriod,
     baseConfidence,
     currentYear,
+    sizeFactor = 1,
   } = input;
 
   const layoutDef = LAYOUTS[layout];
 
   const medianYen = Math.round(
-    wardRentPerSqmYen * layoutDef.midSqm * landPriceMultiplier + managementFeeYen,
+    modelledRentYen({
+      rentPerSqmYen: wardRentPerSqmYen,
+      managementFeeYen,
+      landMultiplier: landPriceMultiplier,
+      layoutSqm: layoutDef.midSqm,
+      sizeFactor,
+    }),
   );
   const lowYen = Math.round(
     wardRentPerSqmYen * layoutDef.minSqm * LOW_ESTIMATE_FACTOR * landPriceMultiplier +

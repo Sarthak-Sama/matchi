@@ -126,7 +126,25 @@ export function describeEvidence(e: Evidence, names: NameOf): string {
       return `Likes ${names(e.area)}`;
     case "dislike_area":
       return `Dislikes ${names(e.area)}`;
+    case "no_preference":
+      return `No preference on ${FEATURE_LABELS[e.feature].toLowerCase()}`;
+    case "household":
+      return householdLine(e);
+    case "amenity_tradeoff":
+      return `${e.accept ? "Would" : "Would not"} pay ¥${e.yen.toLocaleString("en-US")} a month for more ${FEATURE_LABELS[e.feature].toLowerCase()}`;
+    case "rank_areas":
+      return `Ranked ${e.ranked.map(names).join(" > ")}`;
+    case "viewed_area":
+      return `Looked at ${names(e.area)}`;
   }
+}
+
+function householdLine(e: Extract<Evidence, { type: "household" }>): string {
+  const parts: string[] = [];
+  if (e.kids !== undefined) parts.push(e.kids ? "kids" : "no kids");
+  if (e.pets !== undefined) parts.push(e.pets ? "pets" : "no pets");
+  if (e.car !== undefined) parts.push(e.car ? "a car" : "no car");
+  return `Household: ${parts.join(", ")}`;
 }
 
 /** Re-adding a removed chip: the same evidence, without the old id (the engine assigns a new one). */
