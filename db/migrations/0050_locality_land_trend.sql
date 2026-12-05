@@ -17,7 +17,7 @@ CREATE TABLE locality_land_trend (
   change_10y_pct real,
   point_count integer NOT NULL CHECK (point_count > 0),
   -- Distance from the locality boundary to the nearest point used, metres (0 when a point lies inside).
-  nearest_point_m real NOT NULL CHECK (nearest_point_m >= 0),
+  farthest_point_m real NOT NULL CHECK (farthest_point_m >= 0),
   source text NOT NULL,
   vintage text NOT NULL,
   CHECK (change_1y_pct IS NOT NULL OR change_5y_pct IS NOT NULL OR change_10y_pct IS NOT NULL)
@@ -26,7 +26,7 @@ CREATE TABLE locality_land_trend (
 COMMENT ON TABLE locality_land_trend IS
   'Median change of the MLIT 地価公示 residential land price over 1, 5 and 10 years per locality, from the survey points inside it or, failing that, the nearest few within 1.5 km. Land price, not rent or sale price.';
 COMMENT ON COLUMN locality_land_trend.point_count IS 'Survey points the medians are taken over.';
-COMMENT ON COLUMN locality_land_trend.nearest_point_m IS 'Metres from the locality boundary to the nearest point used; 0 when a point lies inside.';
+COMMENT ON COLUMN locality_land_trend.farthest_point_m IS 'Metres from the locality boundary to the farthest point used; 0 when every point used lies inside, so the value is about this locality only.';
 
 -- grant_agent_read_access() covers the agent schema only; this table is in public.
 DO $$

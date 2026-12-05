@@ -91,9 +91,9 @@ describe("loadFeatureStore", () => {
 
   it("merges the land-price trend by locality id and leaves the field out when the table is missing", async () => {
     const params = [{ key: "rent_land_elasticity", value: 0.36 }];
-    const row = { locality_id: "a", change_1y_pct: 4, change_5y_pct: 35, change_10y_pct: null, point_count: 3, nearest_point_m: 0 };
+    const row = { locality_id: "a", change_1y_pct: 4, change_5y_pct: 35, change_10y_pct: null, point_count: 3, farthest_point_m: 0 };
     const merged = await loadFeatureStore(stubPool([area("a"), area("b")], params, { landTrend: [row] }));
-    expect(merged.areas[0]).toMatchObject({ land_change_5y_pct: 35, land_trend_points: 3, land_trend_nearest_m: 0 });
+    expect(merged.areas[0]).toMatchObject({ land_change_5y_pct: 35, land_trend_points: 3, land_trend_farthest_m: 0 });
     expect(merged.areas[1]).not.toHaveProperty("land_change_5y_pct");
     const without = await loadFeatureStore(stubPool([area("a")], params));
     expect(without.areas[0]).not.toHaveProperty("land_change_5y_pct");

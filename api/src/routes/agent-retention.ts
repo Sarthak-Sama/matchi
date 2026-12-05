@@ -23,17 +23,19 @@ const ParamsSchema = z.object({ id: z.uuid() });
 
 /**
  * Deletes the session, its consented outcome and its events in one statement,
- * so a failure cannot leave the outcome behind. Returns whether a session row existed.
+ * so a failure cannot leave the outcome behind. Nothing is deleted while a turn
+ * holds the session's lease: its final save and event would land after the delete.
  */
-export async function deleteSessionData(pool: DbPool, id: string): Promise<boolean> {
+export async function deleteSessionData(pool: DbPool, id: string): Promise<"deleted" | "busy"> {
   const result = (await pool.query(
-    `WITH s AS (DELETE FROM public.agent_sessions WHERE id = $1 RETURNING 1),
-          o AS (DELETE FROM public.session_outcomes WHERE session_id = $1),
-          e AS (DELETE FROM public.agent_events WHERE session_id = $1)
-     SELECT count(*)::int AS deleted FROM s`,
+    `WITH busy AS (SELECT 1 FROM public.agent_sessions WHERE id = $1 AND lease_until >= now()),
+          s AS (DELETE FROM public.agent_sessions WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM busy)),
+          o AS (DELETE FROM public.session_outcomes WHERE session_id = $1 AND NOT EXISTS (SELECT 1 FROM busy)),
+          e AS (DELETE FROM public.agent_events WHERE session_id = $1 AND NOT EXISTS (SELECT 1 FROM busy))
+     SELECT EXISTS (SELECT 1 FROM busy) AS busy`,
     [id],
-  )) as { rows: { deleted: number }[] };
-  return (result.rows[0]?.deleted ?? 0) > 0;
+  )) as { rows: { busy: boolean }[] };
+  return result.rows[0]?.busy === true ? "busy" : "deleted";
 }
 
 /**
@@ -58,7 +60,9 @@ function bearerMatches(header: string | undefined, secret: string): boolean {
 export function registerAgentRetentionRoute(app: FastifyInstance, deps: AgentRetentionDeps): void {
   app.delete("/v1/agent/sessions/:id", async (request, reply) => {
     const { id } = parseOrThrow(ParamsSchema, request.params);
-    await deleteSessionData(deps.pool, id);
+    if ((await deleteSessionData(deps.pool, id)) === "busy") {
+      throw new ApiError(409, "SESSION_BUSY", "A reply is still being written; try again in a moment");
+    }
     return reply.status(204).send();
   });
 

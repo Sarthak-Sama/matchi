@@ -29,12 +29,12 @@ const at = (change5y: number | null, distanceM: number, inside = false): Candida
 describe("locality trend", () => {
   it("takes the median of the points inside when there are two or more", () => {
     const t = localityTrend([at(10, 0, true), at(30, 0, true), at(20, 0, true), at(99, 200)]);
-    expect(t).toMatchObject({ change5y: 20, pointCount: 3, nearestPointM: 0 });
+    expect(t).toMatchObject({ change5y: 20, pointCount: 3, farthestPointM: 0 });
   });
 
   it("falls back to the nearest three within 1.5 km when fewer than two are inside", () => {
     const t = localityTrend([at(10, 0, true), at(20, 300), at(30, 600), at(90, 900), at(50, 1600)]);
-    expect(t).toMatchObject({ change5y: 20, pointCount: 3, nearestPointM: 0 });
+    expect(t).toMatchObject({ change5y: 20, pointCount: 3, farthestPointM: 600 });
   });
 
   it("gives no trend when nothing is in range or no point has a change", () => {

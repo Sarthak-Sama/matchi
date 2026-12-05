@@ -104,7 +104,7 @@ export interface LocalityTrend {
   readonly change5y: number | null;
   readonly change10y: number | null;
   readonly pointCount: number;
-  readonly nearestPointM: number;
+  readonly farthestPointM: number;
 }
 
 const presentOnly = (values: readonly (number | null)[]): number[] => values.filter((v): v is number => v !== null);
@@ -122,7 +122,7 @@ export function localityTrend(candidates: readonly Candidate[]): LocalityTrend |
     change5y: medianOf(presentOnly(used.map((c) => c.change5y))),
     change10y: medianOf(presentOnly(used.map((c) => c.change10y))),
     pointCount: used.length,
-    nearestPointM: Math.min(...used.map((c) => c.distanceM)),
+    farthestPointM: Math.max(...used.map((c) => c.distanceM)),
   };
   return trend.change1y === null && trend.change5y === null && trend.change10y === null ? null : trend;
 }
@@ -179,7 +179,7 @@ async function runLandTrendImport(client: PoolClient, args: { file: string }): P
   }
   await client.query("DELETE FROM locality_land_trend");
   await client.query(
-    `INSERT INTO locality_land_trend (locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, nearest_point_m, source, vintage)
+    `INSERT INTO locality_land_trend (locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, farthest_point_m, source, vintage)
      SELECT t.id, t.a, t.b, t.c, t.d, t.e, $7::text, $8::text
      FROM unnest($1::text[], $2::real[], $3::real[], $4::real[], $5::int[], $6::real[]) AS t(id, a, b, c, d, e)`,
     [
@@ -188,7 +188,7 @@ async function runLandTrendImport(client: PoolClient, args: { file: string }): P
       out.map((o) => o.t.change5y),
       out.map((o) => o.t.change10y),
       out.map((o) => o.t.pointCount),
-      out.map((o) => o.t.nearestPointM),
+      out.map((o) => o.t.farthestPointM),
       SOURCE,
       `L01-${String(year)}`,
     ],

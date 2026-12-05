@@ -16,6 +16,8 @@ export function useRankChanges(list: readonly ShortlistItem[], sessionId?: strin
     if (lastSession.current !== sessionId) {
       lastSession.current = sessionId;
       setSummary("");
+      setDeltas({});
+      setNewTop(false);
       return;
     }
     if (!list.length) setSummary("");

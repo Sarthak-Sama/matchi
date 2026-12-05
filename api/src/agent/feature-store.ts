@@ -125,7 +125,7 @@ export function mergeTerrain(areas: AreaFeatures[], rows: readonly TerrainRow[])
 // Land-price trend per locality, migration 0050. Also its own query, so a missing table or
 // an unloaded import only leaves the field out.
 const LAND_TREND_SQL = `
-  SELECT locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, nearest_point_m
+  SELECT locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, farthest_point_m
   FROM public.locality_land_trend
 `;
 
@@ -135,7 +135,7 @@ interface LandTrendRow {
   change_5y_pct: number | null;
   change_10y_pct: number | null;
   point_count: number;
-  nearest_point_m: number;
+  farthest_point_m: number;
 }
 
 /** Adds the land-price trend to the feature rows, in place. A locality without a row keeps the fields undefined. */
@@ -148,7 +148,7 @@ export function mergeLandTrend(areas: (AreaFeatures & LandTrendFields)[], rows: 
     area.land_change_5y_pct = r.change_5y_pct;
     area.land_change_10y_pct = r.change_10y_pct;
     area.land_trend_points = r.point_count;
-    area.land_trend_nearest_m = r.nearest_point_m;
+    area.land_trend_farthest_m = r.farthest_point_m;
   }
 }
 

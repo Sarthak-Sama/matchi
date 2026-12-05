@@ -82,4 +82,21 @@ describe.skipIf(!isLocal)("DELETE /v1/agent/sessions/:id against the local datab
     expect((await app.inject({ method: "DELETE", url: `/v1/agent/sessions/${mine}` })).statusCode).toBe(204);
     expect((await app.inject({ method: "DELETE", url: "/v1/agent/sessions/not-a-uuid" })).statusCode).toBe(400);
   });
+
+  it("deletes nothing while a turn holds the session's lease", async () => {
+    await pool.query(
+      "INSERT INTO public.agent_sessions (id, state, lease_until) VALUES ($1, '{}', now() + interval '1 minute')",
+      [mine],
+    );
+    await pool.query("INSERT INTO public.agent_events (session_id, kind, payload) VALUES ($1, 'turn', '{}')", [mine]);
+    const app = build(pool, undefined);
+
+    const busy = await app.inject({ method: "DELETE", url: `/v1/agent/sessions/${mine}` });
+    expect(busy.statusCode).toBe(409);
+    expect(await countRows(mine)).toEqual([1, 0, 1]);
+
+    await pool.query("UPDATE public.agent_sessions SET lease_until = NULL WHERE id = $1", [mine]);
+    expect((await app.inject({ method: "DELETE", url: `/v1/agent/sessions/${mine}` })).statusCode).toBe(204);
+    expect(await countRows(mine)).toEqual([0, 0, 0]);
+  });
 });

@@ -119,7 +119,7 @@ export interface LandTrendFields {
   land_change_10y_pct?: number | null;
   /** Survey points the changes are medians over, and metres from the locality to the nearest used (0 = inside). */
   land_trend_points?: number | null;
-  land_trend_nearest_m?: number | null;
+  land_trend_farthest_m?: number | null;
 }
 
 function landTrendOf(a: LandTrendFields): Pick<AreaProfile, "landTrend"> {
@@ -129,7 +129,7 @@ function landTrendOf(a: LandTrendFields): Pick<AreaProfile, "landTrend"> {
     change10yPct: rounded(a.land_change_10y_pct, 1),
   });
   if (Object.keys(changes).length === 0 || !present(a.land_trend_points)) return {};
-  return { landTrend: { ...changes, pointCount: a.land_trend_points, fromNearbyPoints: (a.land_trend_nearest_m ?? 0) > 0 } };
+  return { landTrend: { ...changes, pointCount: a.land_trend_points, fromNearbyPoints: (a.land_trend_farthest_m ?? 0) > 0 } };
 }
 
 /** Built from the in-memory feature row; no query. */
