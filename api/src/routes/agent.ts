@@ -36,7 +36,7 @@ const TurnBodySchema = z.object({
 });
 
 /** No turn runs longer than this; the abort reaches the model calls. */
-export const TURN_DEADLINE_MS = 60_000;
+const TURN_DEADLINE_MS = 60_000;
 /** Slack on top of the deadline, so the lease outlasts the turn's final save. */
 const LEASE_MARGIN_MS = 15_000;
 

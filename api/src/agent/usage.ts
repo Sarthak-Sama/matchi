@@ -53,7 +53,7 @@ async function upsertUsage(
  * total in a single atomic upsert, then reports whether a limit is exceeded.
  * Refused requests still count, so retrying cannot get around a limit.
  */
-export async function checkAndCount(
+async function checkAndCount(
   pool: DbPool,
   request: { ip: string; kind: UsageKind },
   limits: AgentLimits,
@@ -89,7 +89,6 @@ export async function enforceDailyLimit(pool: DbPool, limits: AgentLimits, ip: s
   throw new ApiError(decision.status, decision.code, message);
 }
 
-/** Adds the tokens a turn used to the caller's IP and the global total. */
 export async function addTokens(pool: DbPool, ip: string, tokens: number): Promise<void> {
   const used = Math.round(tokens);
   if (!(used > 0)) return;

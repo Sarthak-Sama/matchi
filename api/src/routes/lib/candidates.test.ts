@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reverseDijkstra } from "../../domain/transit/dijkstra.js";
+import { reverseDijkstra } from "@tokyo/shared";
 import { buildGraphs } from "../../domain/transit/graph.js";
 import { localityCommute } from "./candidates.js";
 

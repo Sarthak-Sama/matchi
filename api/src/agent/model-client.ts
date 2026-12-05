@@ -78,7 +78,6 @@ export interface OpenAiCompatibleOptions {
   apiKey: string;
   model: string;
   fetchImpl?: FetchLike;
-  /** Per model call. */
   timeoutMs?: number;
 }
 

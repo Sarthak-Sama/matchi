@@ -1,10 +1,8 @@
-import type { Anchor, AnchorTimes, AreaFeatures, ComputeAnchorTimes, RefusedAnchor } from "@tokyo/shared";
-import { MAX_DESTINATION_WALK_M } from "@tokyo/shared";
+import type { Anchor, AnchorTimes, AreaFeatures, ComputeAnchorTimes, DijkstraSeed, RefusedAnchor } from "@tokyo/shared";
+import { MAX_DESTINATION_WALK_M, reverseDijkstra } from "@tokyo/shared";
 
 import { ApiError } from "../errors.js";
 import type { DbPool } from "../db.js";
-import type { DijkstraSeed } from "../domain/transit/dijkstra.js";
-import { reverseDijkstra } from "../domain/transit/dijkstra.js";
 import type { TransitGraphs } from "../domain/transit/graph.js";
 import type { Destination, LocalitySample } from "../routes/lib/candidates.js";
 import { localityCommute } from "../routes/lib/candidates.js";

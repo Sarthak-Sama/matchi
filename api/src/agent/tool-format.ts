@@ -15,12 +15,10 @@ import { areaById } from "./feature-store.js";
 import { omit } from "./tool-types.js";
 import type { ToolContext } from "./tool-types.js";
 
-/** Rent: nearest 1,000 yen. */
 export const roundRent = (yen: number): number => Math.round(yen / 1000) * 1000;
 /** Other yen amounts (regret, risk, breakdown terms): nearest 100 yen. */
 const roundYen = (yen: number): number => Math.round(yen / 100) * 100;
 const roundMinutes = (minutes: number): number => Math.round(minutes);
-/** Probability in [0,1] to whole percent. */
 export const toPercent = (p: number): number => Math.round(p * 100);
 export const roundTo = (value: number, decimals: number): number => {
   const scale = 10 ** decimals;

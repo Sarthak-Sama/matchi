@@ -10,13 +10,11 @@ export interface FeatureStore {
   params: ModelParams;
   /** Column name -> COMMENT from agent.area_features (pg col_description). */
   columnComments: Record<string, string>;
-  /** locality_id -> index into `areas`. */
   areaIndex: Map<string, number>;
   /** feature (engine key, rent, commute, census) -> where it comes from and how far to trust it. Empty before migration 0029. */
   sources: Record<string, FeatureSource>;
   /** Colloquial names for localities (public.locality_aliases). Empty before migration 0031. */
   aliases: LocalityAlias[];
-  /** Id of the latest data release (public.data_releases); null before migration 0032 or when none is recorded. */
   release: string | null;
   /** Highest row of agent.feature_schema_versions (migration 0034): the version of the area_features column set. Null before 0034. */
   schemaVersion: number | null;

@@ -1,8 +1,6 @@
-import type { Confidence } from "@tokyo/shared";
-import { ACCESS_WALK_MINUTES, COMMUTE_LABEL } from "@tokyo/shared";
+import type { Confidence, DijkstraResult } from "@tokyo/shared";
+import { ACCESS_WALK_MINUTES, COMMUTE_LABEL, reconstructPath } from "@tokyo/shared";
 
-import type { DijkstraResult } from "./dijkstra.js";
-import { reconstructPath } from "./dijkstra.js";
 import type { GraphNode } from "./graph.js";
 
 export interface CommutePathHop {

@@ -6,6 +6,7 @@ import {
   optimizationRequestSchema,
   optimizeResponseSchema,
   RESULTS_LIMIT,
+  reverseDijkstra,
 } from "@tokyo/shared";
 import type { FastifyInstance } from "fastify";
 
@@ -13,7 +14,6 @@ import type { AppDeps } from "../application.js";
 import { RATE_LIMIT_WINDOW } from "../config.js";
 import { ApiError } from "../errors.js";
 import type { DbPool } from "../db.js";
-import { reverseDijkstra } from "../domain/transit/dijkstra.js";
 import { resolvePeriod } from "../domain/transit/period.js";
 import { findAccessStations } from "./lib/access-stations.js";
 import type {

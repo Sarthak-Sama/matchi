@@ -1,6 +1,6 @@
 // Guard for the query_areas tool. Pure validation: never touches a database.
 // The caller must still run the returned SQL in a read-only transaction with a
-// statement timeout (plan step 5); this guard is the first line, not the only one.
+// statement timeout; this guard is the first line, not the only one.
 
 export const AGENT_SQL_ROW_LIMIT = 50;
 const MAX_SQL_LENGTH = 4000;
