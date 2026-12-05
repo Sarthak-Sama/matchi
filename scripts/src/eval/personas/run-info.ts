@@ -48,7 +48,7 @@ export interface RunInfo {
   dataRelease: string;
 }
 
-async function promptHash(): Promise<string> {
+export async function promptHash(): Promise<string> {
   const { buildSystemPrompt } = (await import(/* @vite-ignore */ repoPath('api/src/agent/prompt.ts'))) as {
     buildSystemPrompt: (input: { view: unknown; questionsAsked: number; columnComments: Record<string, string> }) => string;
   };

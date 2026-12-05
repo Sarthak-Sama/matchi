@@ -192,3 +192,11 @@ export function buildContextMessages(input: ContextInput): ChatMessage[] {
   messages.push({ role: "user", content: input.message });
   return messages;
 }
+
+export function buildSystemPrompt(
+  input: Pick<ContextInput, "view" | "questionsAsked" | "columnComments">,
+): string {
+  return [SYSTEM_PROMPT, columnReference(input.columnComments), stateMessage(input.view, input.questionsAsked)]
+    .filter((s) => s !== "")
+    .join("\n\n");
+}
