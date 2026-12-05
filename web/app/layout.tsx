@@ -28,6 +28,9 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
+const COMPANION_SCRIPT_URL = "https://perxona-site-companion.vercel.app/sdk/operator.js";
+const COMPANION_VOICE_ID = "CwhRBWXzGAHq8TQ4Fs17";
+
 export const metadata: Metadata = {
   title: "Matchi — Find the Tokyo neighborhood that fits your life",
   description:
@@ -42,11 +45,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" className={`${newsreader.variable} ${archivo.variable} ${plexMono.variable}`}>
       <body>
         <ExperienceFrame>{children}</ExperienceFrame>
-        <Script
-          src="https://perxona-site-companion.vercel.app/sdk/operator.js"
-          data-voice="CwhRBWXzGAHq8TQ4Fs17"
-          strategy="afterInteractive"
-        />
+        <Script src={COMPANION_SCRIPT_URL} data-voice={COMPANION_VOICE_ID} strategy="afterInteractive" />
         <Analytics />
       </body>
     </html>

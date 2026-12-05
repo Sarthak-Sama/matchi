@@ -8,17 +8,16 @@ import {
   type ShortlistItem,
 } from "./types";
 
+const PLAIN_PARAMS: Partial<Record<ParamKey, string>> = {
+  c_t: "a short commute",
+  lambda_b: "staying under budget",
+  gamma: "staying under your commute cap",
+};
+
 export function plainParam(param: ParamKey): string {
-  return param === "c_t"
-    ? "a short commute"
-    : param === "lambda_b"
-      ? "staying under budget"
-      : param === "gamma"
-        ? "staying under your commute cap"
-        : param === "affluence" || param === "appetite"
-          ? PARAM_LABELS[param].toLowerCase()
-          : FEATURE_LABELS[param].toLowerCase();
+  return PLAIN_PARAMS[param] ?? PARAM_LABELS[param].toLowerCase();
 }
+
 /** Cards within this much of #1's chance of being best read as close options. */
 const CLOSE_PBEST_GAP = 0.05;
 /** A feature gap smaller than this (yen a month of value) is not worth a word on the card. */
@@ -32,7 +31,6 @@ export function matchLabel(item: ShortlistItem, list: readonly ShortlistItem[]):
   if (item.pBest < top.pBest - CLOSE_PBEST_GAP) return "Worth a look";
   return close <= 2 ? "Close second" : `One of ${close} close options`;
 }
-/** Keep a tiny positive probability honest instead of rounding it down to zero. */
 export function chanceLabel(value: number): string {
   return value > 0 && value < 0.0001 ? "less than 0.01%" : `${Number((value * 100).toFixed(2))}%`;
 }
@@ -41,7 +39,7 @@ export function whyLine(item: ShortlistItem, list: readonly ShortlistItem[]): st
   if (item.role)
     line = `Best if ${plainParam(item.role.param)} matters ${item.role.direction === "higher" ? "more" : "less"} to you.`;
   else {
-    const positive = (Object.keys(item.breakdown.features) as (keyof typeof FEATURE_LABELS)[])
+    const positive = (Object.keys(item.breakdown.features) as FeatureKey[])
       .filter((k) => item.breakdown.features[k] > 0)
       .sort((a, b) => item.breakdown.features[b] - item.breakdown.features[a]);
     if (positive[0]) line = `Strong on ${FEATURE_LABELS[positive[0]].toLowerCase()}.`;
@@ -87,25 +85,35 @@ export function rentRangeLabel([lo, hi]: readonly [number, number]): string {
   const [a, b] = [Math.round(lo / 1000), Math.round(hi / 1000)];
   return a === b ? `about ¥${a}k` : `about ¥${a}–${b}k`;
 }
-/** "18–24 min" */
 export function minutesRangeLabel([lo, hi]: readonly [number, number]): string {
   const [a, b] = [Math.round(lo), Math.round(hi)];
   return a === b ? `${a} min` : `${a}–${b} min`;
 }
 const PARETO_LABELS = { cheapest: "Cheapest", closest: "Closest", balanced: "Balanced alternative" } as const;
-/** R10: the other readings of the answer that this area stands for. */
 export function paretoTags(pareto: Recommendation["pareto"], localityId: string): string[] {
   return (Object.keys(PARETO_LABELS) as (keyof typeof PARETO_LABELS)[])
     .filter((k) => pareto[k] === localityId)
     .map((k) => PARETO_LABELS[k]);
 }
+/** Monthly yen of uncertainty: below each limit the meter shows that many steps. These describe learning, not data quality. */
+const RISK_BANDS = [
+  { below: 300, steps: 5 },
+  { below: 1000, steps: 4 },
+  { below: 3000, steps: 3 },
+  { below: 8000, steps: 2 },
+];
+
+function captionForSteps(steps: number): string {
+  if (steps === 4) return "Getting a clear picture";
+  if (steps === 3) return "Getting to know your week";
+  return "Still getting to know you";
+}
+
 export function confidenceMeter(
   rec: Pick<Recommendation, "riskYen" | "shouldStop" | "stopReason"> & { priorDriven?: boolean },
 ) {
-  // Monthly uncertainty thresholds: ¥300 / ¥1,000 / ¥3,000 / ¥8,000. These describe learning, not data quality.
-  const bandSteps =
-    rec.riskYen < 300 ? 5 : rec.riskYen < 1000 ? 4 : rec.riskYen < 3000 ? 3 : rec.riskYen < 8000 ? 2 : 1;
-  // R16: a belief that has barely moved off the prior is not "known", whatever the risk says.
+  const bandSteps = RISK_BANDS.find((band) => rec.riskYen < band.below)?.steps ?? 1;
+  // A belief that has barely moved off the prior is not "known", whatever the risk says.
   if (rec.priorDriven)
     return { steps: Math.min(bandSteps, 2), caption: "Based mostly on typical preferences so far." };
   if (rec.stopReason === "question_limit")
@@ -114,13 +122,7 @@ export function confidenceMeter(
       caption: "I’ve asked enough questions; the top few are still close.",
     };
   if (rec.shouldStop || bandSteps === 5) return { steps: 5, caption: "That’s enough to go on." };
-  const caption =
-    bandSteps === 4
-      ? "Getting a clear picture"
-      : bandSteps === 3
-        ? "Getting to know your week"
-        : "Still getting to know you";
-  return { steps: bandSteps, caption };
+  return { steps: bandSteps, caption: captionForSteps(bandSteps) };
 }
 export function groupEvidence(items: readonly LoggedEvidence[]) {
   const groups = new Map<string, { item: LoggedEvidence; count: number }>();
@@ -146,7 +148,6 @@ export function rankDeltas(
     }),
   );
 }
-/** The API can return default recommendations before the user gives any details. */
 export function hasBrief(
   profile:
     { anchors: unknown[]; budget?: unknown; commuteCap?: unknown; layout?: string } | undefined,

@@ -1,9 +1,4 @@
-// Type-only re-exports of the agent contracts.
-//
-// NEEDS (P1/orchestrator): `@tokyo/shared` does not export `./engine/types.js`
-// from its index yet. Until it does, these are erased `import type`s straight
-// from the source file (nothing runs at build time, so zod is not bundled).
-// When shared/src/index.ts exports the engine types, change the one path below.
+// Type-only imports straight from the shared source, so zod is not bundled into the client.
 export type {
   AgentStateView,
   AgentStreamEvent,
@@ -41,7 +36,6 @@ import type {
   ParamKey,
 } from "../../../../shared/src/engine/types";
 
-/** Display labels. Exhaustive records so a contract change fails typecheck. */
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   supermarkets: "Supermarkets",
   dining: "Dining",
