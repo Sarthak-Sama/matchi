@@ -3,10 +3,8 @@
 import { motion, useReducedMotion } from "motion/react";
 import { useMemo } from "react";
 
-import type { NeighborhoodResult } from "@tokyo/shared";
-
 import { JaText } from "../agent/components/JaText";
-import { formatYenCompact, localityDisplayName, localitySecondaryLabel } from "../../lib/format";
+import type { MapPin } from "./mapPins";
 
 const VIEW_W = 1000;
 const VIEW_H = 720;
@@ -54,7 +52,7 @@ function asMultiPolygon(value: unknown): MultiPolygon | null {
 }
 
 function buildProjection(
-  results: readonly NeighborhoodResult[],
+  pins: readonly MapPin[],
   destination: Point | null,
 ): Projection {
   let minLon = Infinity;
@@ -69,9 +67,9 @@ function buildProjection(
     if (lat > maxLat) maxLat = lat;
   };
 
-  for (const result of results) {
-    extend(result.centroid.lat, result.centroid.lon);
-    const polygon = asMultiPolygon(result.polygon);
+  for (const pin of pins) {
+    extend(pin.centroid.lat, pin.centroid.lon);
+    const polygon = asMultiPolygon(pin.polygon);
     if (polygon) {
       for (const poly of polygon.coordinates) {
         for (const ring of poly) {
@@ -162,7 +160,7 @@ function placePins(points: readonly Point[]): PinPlacement[] {
 }
 
 interface ResultsMapProps {
-  readonly results: readonly NeighborhoodResult[];
+  readonly pins: readonly MapPin[];
   readonly destination: {
     readonly lat: number;
     readonly lon: number;
@@ -170,20 +168,106 @@ interface ResultsMapProps {
   } | null;
   readonly highlightedId: string | null;
   readonly onHighlight: (localityId: string | null) => void;
-  readonly onSelect: (result: NeighborhoodResult) => void;
+  readonly onSelect: (localityId: string) => void;
   readonly expanded: boolean;
-  /** Replaces the commute, rent and score wording for callers whose results lack those /find fields. */
-  readonly detail?: (result: NeighborhoodResult) => string;
+}
+
+function polygonClass(isHighlighted: boolean, isTop: boolean): string {
+  if (isHighlighted) return "fill-vermilion/25 stroke-vermilion";
+  if (isTop) return "fill-sage-deep/70 stroke-line-strong";
+  return "fill-paper/60 stroke-line-strong";
+}
+
+interface PlacedPin {
+  readonly pin: MapPin;
+  readonly placement: PinPlacement;
+}
+
+function MapPinButton({
+  pin,
+  position,
+  isHighlighted,
+  reducedMotion,
+  onHighlight,
+  onSelect,
+}: {
+  readonly pin: MapPin;
+  readonly position: Point;
+  readonly isHighlighted: boolean;
+  readonly reducedMotion: boolean | null;
+  readonly onHighlight: (localityId: string | null) => void;
+  readonly onSelect: (localityId: string) => void;
+}) {
+  const isTop = pin.rank === 1;
+  const tooltipOnLeft = position.x > VIEW_W * 0.7;
+  const tooltipBelow = position.y < VIEW_H * 0.28;
+  return (
+    <motion.button
+      type="button"
+      onMouseEnter={() => onHighlight(pin.id)}
+      onMouseLeave={() => onHighlight(null)}
+      onFocus={() => onHighlight(pin.id)}
+      onBlur={() => onHighlight(null)}
+      onClick={() => onSelect(pin.id)}
+      aria-label={`Rank ${pin.rank}: ${pin.name}, ${pin.ariaDetail}. Open the neighborhood entry.`}
+      className="group absolute grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full outline-none"
+      style={{
+        left: `${(position.x / VIEW_W) * 100}%`,
+        top: `${(position.y / VIEW_H) * 100}%`,
+
+        zIndex: isHighlighted ? HIGHLIGHT_Z : Math.max(1, MAX_PIN_Z - pin.rank),
+      }}
+      initial={reducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{
+        duration: reducedMotion ? 0 : 0.3,
+        delay: reducedMotion ? 0 : 0.28 + Math.min(pin.rank - 1, 12) * 0.045,
+      }}
+    >
+      <span
+        className={`grid place-items-center rounded-full font-mono font-semibold text-white shadow-[0_2px_8px_rgba(40,36,31,0.24)] transition-[transform,background-color] duration-150 motion-reduce:transition-none ${
+          isTop ? "size-9 bg-vermilion text-[12px]" : "size-8 bg-moss text-[11px]"
+        } ${isHighlighted ? "scale-110 bg-vermilion ring-2 ring-paper ring-offset-2 ring-offset-ink" : "ring-2 ring-paper"}`}
+      >
+        {pin.rank}
+      </span>
+
+      {isTop && !isHighlighted && (
+        <span className="pointer-events-none absolute top-1/2 left-[calc(100%-0.15rem)] hidden -translate-y-1/2 border-l-2 border-vermilion bg-paper/95 px-2.5 py-1.5 text-left shadow-[0_2px_10px_rgba(40,36,31,0.12)] sm:block">
+          <span className="block max-w-36 truncate font-serif text-[13px] leading-none tracking-editorial text-ink">
+            <JaText text={pin.name} />
+          </span>
+          <span className="mt-1 block font-mono text-[9px] tracking-wide whitespace-nowrap text-ink-muted uppercase">
+            {pin.topCaption}
+          </span>
+        </span>
+      )}
+
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute z-50 hidden w-48 border-t-2 border-vermilion bg-ink px-3 py-2.5 text-left text-paper shadow-[0_6px_18px_rgba(40,36,31,0.25)] group-hover:block group-focus-visible:block ${
+          tooltipOnLeft ? "right-9" : "left-9"
+        } ${tooltipBelow ? "top-7" : "bottom-7"}`}
+      >
+        <span className="block font-serif text-[15px] leading-tight tracking-editorial">
+          <JaText text={pin.name} />
+        </span>
+        <span className="mt-1 block text-[10px] leading-relaxed text-sage">{pin.tooltipDetail}</span>
+        <span className="mt-1.5 block text-[9px] font-semibold tracking-[0.12em] text-paper uppercase">
+          Open neighborhood →
+        </span>
+      </span>
+    </motion.button>
+  );
 }
 
 export function ResultsMap({
-  results,
+  pins,
   destination,
   highlightedId,
   onHighlight,
   onSelect,
   expanded,
-  detail,
 }: ResultsMapProps) {
   const reducedMotion = useReducedMotion();
   const destinationPoint = useMemo(
@@ -192,33 +276,35 @@ export function ResultsMap({
   );
 
   const projection = useMemo(
-    () => buildProjection(results, destinationPoint),
-    [results, destinationPoint],
+    () => buildProjection(pins, destinationPoint),
+    [pins, destinationPoint],
   );
 
   const shapes = useMemo(
     () =>
-      results.map((result) => {
-        const polygon = asMultiPolygon(result.polygon);
+      pins.map((pin) => {
+        const polygon = asMultiPolygon(pin.polygon);
         return {
-          result,
+          pin,
           d: polygon ? polygonPath(polygon, projection) : null,
-          pin: projection.project(result.centroid.lat, result.centroid.lon),
+          point: projection.project(pin.centroid.lat, pin.centroid.lon),
         };
       }),
-    [results, projection],
+    [pins, projection],
   );
 
-  const placements = useMemo(() => placePins(shapes.map(({ pin }) => pin)), [shapes]);
+  const placements = useMemo(() => placePins(shapes.map(({ point }) => point)), [shapes]);
 
   const destinationXY = destination ? projection.project(destination.lat, destination.lon) : null;
 
-  const pinned = (expanded ? shapes : shapes.slice(0, PREVIEW_PIN_LIMIT)).map((shape, index) => ({
-    ...shape,
-    placement: placements[index] ?? { anchor: shape.pin, display: shape.pin },
-  }));
-  const hiddenPinCount = shapes.length - pinned.length;
-  const highlightedResult = results.find((result) => result.localityId === highlightedId) ?? null;
+  const placed: PlacedPin[] = (expanded ? shapes : shapes.slice(0, PREVIEW_PIN_LIMIT)).map(
+    (shape, index) => ({
+      pin: shape.pin,
+      placement: placements[index] ?? { anchor: shape.point, display: shape.point },
+    }),
+  );
+  const hiddenPinCount = shapes.length - placed.length;
+  const highlightedPin = pins.find((pin) => pin.id === highlightedId) ?? null;
 
   return (
     <figure className="relative isolate h-full w-full overflow-hidden bg-sage">
@@ -235,34 +321,23 @@ export function ResultsMap({
         <rect width={VIEW_W} height={VIEW_H} className="fill-transparent" />
 
         {[...shapes]
-          .sort(
-            (a, b) =>
-              Number(a.result.localityId === highlightedId) -
-              Number(b.result.localityId === highlightedId),
-          )
-          .map(({ result, d }) => {
+          .sort((a, b) => Number(a.pin.id === highlightedId) - Number(b.pin.id === highlightedId))
+          .map(({ pin, d }) => {
             if (!d) return null;
-            const isHighlighted = result.localityId === highlightedId;
-            const isTop = result.rank === 1;
+            const isHighlighted = pin.id === highlightedId;
             return (
               <motion.path
-                key={result.localityId}
+                key={pin.id}
                 d={d}
                 fillRule="evenodd"
                 vectorEffect="non-scaling-stroke"
-                className={`transition-colors duration-200 motion-reduce:transition-none ${
-                  isHighlighted
-                    ? "fill-vermilion/25 stroke-vermilion"
-                    : isTop
-                      ? "fill-sage-deep/70 stroke-line-strong"
-                      : "fill-paper/60 stroke-line-strong"
-                }`}
+                className={`transition-colors duration-200 motion-reduce:transition-none ${polygonClass(isHighlighted, pin.rank === 1)}`}
                 strokeWidth={isHighlighted ? 1.6 : 1}
                 initial={reducedMotion ? false : { opacity: 0, pathLength: 0 }}
                 animate={{ opacity: 1, pathLength: 1 }}
                 transition={{
                   duration: reducedMotion ? 0 : 0.55,
-                  delay: reducedMotion ? 0 : Math.min(result.rank - 1, 12) * 0.035,
+                  delay: reducedMotion ? 0 : Math.min(pin.rank - 1, 12) * 0.035,
                   ease: [0.22, 0.61, 0.36, 1],
                 }}
               />
@@ -273,7 +348,7 @@ export function ResultsMap({
       <div className="pointer-events-none absolute top-3 left-3 z-30 border-l-2 border-vermilion bg-paper/95 px-3 py-2 shadow-[0_2px_12px_rgba(40,36,31,0.08)] sm:top-4 sm:left-4">
         <p className="label-utility text-[9px] text-vermilion-deep">Candidate map</p>
         <p className="mt-0.5 font-serif text-[15px] leading-none tracking-editorial text-ink">
-          {results.length} places, ranked
+          {pins.length} places, ranked
         </p>
       </div>
 
@@ -317,10 +392,10 @@ export function ResultsMap({
         className="pointer-events-none absolute inset-0 h-full w-full"
         preserveAspectRatio="xMidYMid meet"
       >
-        {pinned.map(({ result, placement }) =>
+        {placed.map(({ pin, placement }) =>
           distance(placement.anchor, placement.display) > 4 ? (
             <line
-              key={result.localityId}
+              key={pin.id}
               x1={placement.anchor.x}
               y1={placement.anchor.y}
               x2={placement.display.x}
@@ -334,81 +409,17 @@ export function ResultsMap({
         )}
       </svg>
 
-      {pinned.map(({ result, placement }) => {
-        const isHighlighted = result.localityId === highlightedId;
-        const isTop = result.rank === 1;
-        const pin = placement.display;
-        const displayName = localityDisplayName(result.nameEn, result.nameJa);
-        const tooltipOnLeft = pin.x > VIEW_W * 0.7;
-        const tooltipBelow = pin.y < VIEW_H * 0.28;
-        return (
-          <motion.button
-            key={result.localityId}
-            type="button"
-            onMouseEnter={() => onHighlight(result.localityId)}
-            onMouseLeave={() => onHighlight(null)}
-            onFocus={() => onHighlight(result.localityId)}
-            onBlur={() => onHighlight(null)}
-            onClick={() => onSelect(result)}
-            aria-label={
-              detail
-                ? `Rank ${result.rank}: ${displayName}, ${detail(result)}. Open the neighborhood entry.`
-                : `Rank ${result.rank}: ${displayName}, ${localitySecondaryLabel(result)} — ${Math.round(result.commute.totalMinutes)} minute commute, ${formatYenCompact(result.rent.lowYen)} to ${formatYenCompact(result.rent.highYen)} modeled rent. Open the neighborhood entry.`
-            }
-            className="group absolute grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full outline-none"
-            style={{
-              left: `${(pin.x / VIEW_W) * 100}%`,
-              top: `${(pin.y / VIEW_H) * 100}%`,
-
-              zIndex: isHighlighted ? HIGHLIGHT_Z : Math.max(1, MAX_PIN_Z - result.rank),
-            }}
-            initial={reducedMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{
-              duration: reducedMotion ? 0 : 0.3,
-              delay: reducedMotion ? 0 : 0.28 + Math.min(result.rank - 1, 12) * 0.045,
-            }}
-          >
-            <span
-              className={`grid place-items-center rounded-full font-mono font-semibold text-white shadow-[0_2px_8px_rgba(40,36,31,0.24)] transition-[transform,background-color] duration-150 motion-reduce:transition-none ${
-                isTop ? "size-9 bg-vermilion text-[12px]" : "size-8 bg-moss text-[11px]"
-              } ${isHighlighted ? "scale-110 bg-vermilion ring-2 ring-paper ring-offset-2 ring-offset-ink" : "ring-2 ring-paper"}`}
-            >
-              {result.rank}
-            </span>
-
-            {isTop && !isHighlighted && (
-              <span className="pointer-events-none absolute top-1/2 left-[calc(100%-0.15rem)] hidden -translate-y-1/2 border-l-2 border-vermilion bg-paper/95 px-2.5 py-1.5 text-left shadow-[0_2px_10px_rgba(40,36,31,0.12)] sm:block">
-                <span className="block max-w-36 truncate font-serif text-[13px] leading-none tracking-editorial text-ink">
-                  <JaText text={displayName} />
-                </span>
-                <span className="mt-1 block font-mono text-[9px] tracking-wide whitespace-nowrap text-ink-muted uppercase">
-                  {detail ? detail(result) : `Best match · ${Math.round(result.overallScore)} pts`}
-                </span>
-              </span>
-            )}
-
-            <span
-              aria-hidden="true"
-              className={`pointer-events-none absolute z-50 hidden w-48 border-t-2 border-vermilion bg-ink px-3 py-2.5 text-left text-paper shadow-[0_6px_18px_rgba(40,36,31,0.25)] group-hover:block group-focus-visible:block ${
-                tooltipOnLeft ? "right-9" : "left-9"
-              } ${tooltipBelow ? "top-7" : "bottom-7"}`}
-            >
-              <span className="block font-serif text-[15px] leading-tight tracking-editorial">
-                <JaText text={displayName} />
-              </span>
-              <span className="mt-1 block text-[10px] leading-relaxed text-sage">
-                {detail
-                  ? detail(result)
-                  : `${localitySecondaryLabel(result)} · ${Math.round(result.commute.totalMinutes)} min · ${formatYenCompact(result.rent.medianYen)} median`}
-              </span>
-              <span className="mt-1.5 block text-[9px] font-semibold tracking-[0.12em] text-paper uppercase">
-                Open neighborhood →
-              </span>
-            </span>
-          </motion.button>
-        );
-      })}
+      {placed.map(({ pin, placement }) => (
+        <MapPinButton
+          key={pin.id}
+          pin={pin}
+          position={placement.display}
+          isHighlighted={pin.id === highlightedId}
+          reducedMotion={reducedMotion}
+          onHighlight={onHighlight}
+          onSelect={onSelect}
+        />
+      ))}
 
       <div className="pointer-events-none absolute right-3 bottom-3 z-20 hidden items-center gap-3 bg-paper/90 px-2.5 py-1.5 text-[9px] font-medium tracking-[0.08em] text-ink-muted uppercase shadow-sm sm:flex">
         <span className="flex items-center gap-1.5">
@@ -421,21 +432,19 @@ export function ResultsMap({
 
       {hiddenPinCount > 0 && (
         <p className="absolute inset-x-0 bottom-0 z-40 bg-ink/90 px-3 py-2 text-center text-[11px] text-paper">
-          Showing the top {pinned.length} of {results.length} — expand for all
+          Showing the top {placed.length} of {pins.length} — expand for all
         </p>
       )}
 
       <figcaption className="sr-only">
-        Map of {results.length} candidate neighborhoods
+        Map of {pins.length} candidate neighborhoods
         {destination ? ` around ${destination.label}` : ""}, drawn from locality boundaries.
         Neighborhoods are numbered by rank
-        {hiddenPinCount > 0 ? `; this compact view marks the top ${pinned.length}` : ""}. The same
+        {hiddenPinCount > 0 ? `; this compact view marks the top ${placed.length}` : ""}. The same
         information appears in the ranked list.
       </figcaption>
       <p className="sr-only" aria-live="polite">
-        {highlightedResult
-          ? `Highlighted rank ${highlightedResult.rank}, ${localityDisplayName(highlightedResult.nameEn, highlightedResult.nameJa)}.`
-          : ""}
+        {highlightedPin ? `Highlighted rank ${highlightedPin.rank}, ${highlightedPin.name}.` : ""}
       </p>
     </figure>
   );
