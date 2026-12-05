@@ -7,7 +7,7 @@ interface GroundingRecord {
   markup: boolean;
 }
 
-/** The fields of api/src/agent/loop.ts TurnRecord that the evaluation reads. */
+/** The fields of the API's TurnRecord that the evaluation reads. */
 export interface TurnRecordPayload {
   traceId: string;
   /** Server wall time of the turn. */

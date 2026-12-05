@@ -1,17 +1,17 @@
-// E13: a rubric judge for replies. It scores 1-5 per criterion and is reported next to the checks, not as pass/fail.
+// A rubric judge for replies. It scores 1-5 per criterion and is reported next to the checks, not as pass/fail.
 // --calibrate compares it with human labels (judge-labels.example.jsonl shows the format) as Cohen's kappa.
 // judge-labels.reference.jsonl (45 real replies) and judge-labels.reference-perturbed.jsonl (10 of them with one invented figure) hold
 // model labels written by Claude Sonnet against this rubric, not human labels; the `meta` field is ignored by the parser.
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
+import { repoPath } from '../repo.js';
 import { cohensKappa } from '../stats.js';
 
 export const CRITERIA = ['faithful', 'answers', 'one_question', 'no_jargon'] as const;
 export type Criterion = (typeof CRITERIA)[number];
 export type JudgeScores = Record<Criterion, number>;
 
-/** What the judge needs of a model: the API's ModelClient, narrowed. */
+/** The part of the API's ModelClient the judge uses. */
 export interface JudgeModel {
   complete(request: { messages: { role: 'system' | 'user'; content: string }[]; signal?: AbortSignal }): Promise<{ text: string }>;
 }
@@ -60,7 +60,19 @@ export function buildJudgeMessages(input: JudgeInput): { role: 'system' | 'user'
   ];
 }
 
-/** The scores in a judge answer, which may sit in a code fence or after a sentence; null if any criterion is missing or off the scale. */
+/** The scores in an object, or null if any criterion is missing, not a whole number or off the 1-5 scale. */
+function readScores(value: unknown): JudgeScores | null {
+  if (value === null || typeof value !== 'object') return null;
+  const scores: Partial<JudgeScores> = {};
+  for (const c of CRITERIA) {
+    const score = (value as Record<string, unknown>)[c];
+    if (typeof score !== 'number' || !Number.isInteger(score) || score < 1 || score > 5) return null;
+    scores[c] = score;
+  }
+  return scores as JudgeScores;
+}
+
+/** The scores in a judge answer, which may sit in a code fence or after a sentence. */
 export function parseJudgeResponse(text: string): JudgeScores | null {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
@@ -71,14 +83,7 @@ export function parseJudgeResponse(text: string): JudgeScores | null {
   } catch {
     return null;
   }
-  if (parsed === null || typeof parsed !== 'object') return null;
-  const scores: Partial<JudgeScores> = {};
-  for (const c of CRITERIA) {
-    const value = (parsed as Record<string, unknown>)[c];
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 5) return null;
-    scores[c] = value;
-  }
-  return scores as JudgeScores;
+  return readScores(parsed);
 }
 
 export async function judgeReply(model: JudgeModel, input: JudgeInput): Promise<JudgeScores | null> {
@@ -93,8 +98,6 @@ export function withJudgeParams(maxTokens: number, base: typeof fetch = fetch): 
     return base(url, body === null ? init : { ...init, body: JSON.stringify({ ...body, max_tokens: maxTokens, temperature: 0 }) });
   }) as typeof fetch;
 }
-
-const repoPath = (relative: string): string => fileURLToPath(new URL(`../../../../${relative}`, import.meta.url));
 
 /** JUDGE_MODEL, JUDGE_API_KEY and JUDGE_BASE_URL, each falling back to the AGENT_ one. Null when no key or model is set. */
 export async function createJudgeModel(env: NodeJS.ProcessEnv = process.env): Promise<JudgeModel | null> {
@@ -113,15 +116,12 @@ export async function createJudgeModel(env: NodeJS.ProcessEnv = process.env): Pr
   });
 }
 
-/** Mean score per criterion over the scored replies. */
 export function meanScores(all: readonly JudgeScores[]): JudgeScores | null {
   if (all.length === 0) return null;
   return Object.fromEntries(CRITERIA.map((c) => [c, all.reduce((n, s) => n + s[c], 0) / all.length])) as JudgeScores;
 }
 
 export const formatScores = (s: JudgeScores): string => CRITERIA.map((c) => `${c} ${s[c].toFixed(1)}`).join(', ');
-
-// ---------- Calibration against human labels ----------
 
 export interface LabelledReply extends JudgeInput {
   labels: JudgeScores;
@@ -133,7 +133,7 @@ export function parseLabels(jsonl: string): LabelledReply[] {
     .filter((line) => line.trim() !== '')
     .map((line, i) => {
       const row = JSON.parse(line) as Partial<LabelledReply>;
-      const labels = row.labels === undefined ? null : parseJudgeResponse(JSON.stringify(row.labels));
+      const labels = readScores(row.labels);
       if (typeof row.userMessage !== 'string' || typeof row.reply !== 'string' || labels === null) throw new Error(`label line ${i + 1} needs userMessage, reply and labels (1-5 for ${CRITERIA.join(', ')})`);
       return { userMessage: row.userMessage, reply: row.reply, toolResults: row.toolResults ?? [], labels };
     });
@@ -145,7 +145,7 @@ export function agreement(human: readonly JudgeScores[], judged: readonly JudgeS
   return Object.fromEntries(CRITERIA.map((c) => [c, cohensKappa(good(human, c), good(judged, c))])) as Record<Criterion, number | null>;
 }
 
-export async function calibrate(file: string, model: JudgeModel): Promise<string> {
+export async function calibrateJudge(file: string, model: JudgeModel): Promise<string> {
   const labelled = parseLabels(readFileSync(file, 'utf8'));
   const human: JudgeScores[] = [];
   const judged: JudgeScores[] = [];
