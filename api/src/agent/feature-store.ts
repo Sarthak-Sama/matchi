@@ -24,6 +24,11 @@ export interface FeatureStore {
 /** The area_features column set this code reads (AREA_FEATURES_SQL). A database on another version is logged, not refused. */
 export const FEATURE_SCHEMA_VERSION = 2;
 
+export function areaById(features: Pick<FeatureStore, "areas" | "areaIndex">, id: string): AreaFeatures | undefined {
+  const index = features.areaIndex.get(id);
+  return index === undefined ? undefined : features.areas[index];
+}
+
 export interface FeatureSource {
   source: string;
   vintage: string | null;

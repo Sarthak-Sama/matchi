@@ -10,7 +10,8 @@ import {
 import type { FastifyInstance } from "fastify";
 
 import type { AppDeps } from "../application.js";
-import { ApiError, RATE_LIMIT_WINDOW } from "../application.js";
+import { RATE_LIMIT_WINDOW } from "../config.js";
+import { ApiError } from "../errors.js";
 import type { DbPool } from "../db.js";
 import { reverseDijkstra } from "../domain/transit/dijkstra.js";
 import { resolvePeriod } from "../domain/transit/period.js";

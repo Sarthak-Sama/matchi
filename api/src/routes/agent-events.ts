@@ -3,7 +3,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { ApiError } from "../application.js";
+import { ApiError } from "../errors.js";
 import type { DbPool } from "../db.js";
 import { parseOrThrow } from "./lib/validation.js";
 

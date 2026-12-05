@@ -10,16 +10,17 @@ import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, buildApp } from "../application.js";
+import { buildApp } from "../application.js";
+import { ApiError } from "../errors.js";
 import type { FeatureStore } from "../agent/feature-store.js";
-import { MemorySessionStore } from "../agent/session.js";
+import { MemorySessionStore } from "../test-support/memory-session-store.js";
 import type { DbPool } from "../db.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
 import { registerAgentDirectRoute } from "./agent-direct.js";
 
-// The usage counters need a real database; the limits have their own tests.
+// The usage counters need a real database.
 vi.mock("../agent/usage.js", () => ({
-  checkAndCount: vi.fn(async () => ({ ok: true })),
+  enforceDailyLimit: vi.fn(async () => undefined),
   addTokens: vi.fn(async () => undefined),
 }));
 
@@ -105,6 +106,7 @@ function build() {
   registerAgentDirectRoute(app, {
     getRuntime: async () => ({ features, sessions, computeAnchorTimes }),
     pool: { query: vi.fn() },
+    limits: testConfig(),
   });
   return { app, engines, computeAnchorTimes, sessions };
 }

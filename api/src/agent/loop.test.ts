@@ -1,73 +1,21 @@
-import type { AgentStreamEvent, AreaFeatures, Engine, Evidence, LoggedEvidence, Profile, Recommendation } from "@tokyo/shared";
+import type { AgentStreamEvent, AreaFeatures } from "@tokyo/shared";
 import { describe, expect, it, vi } from "vitest";
 
+import { RECOMMENDATION, stubToolContext } from "../test-support/engine-stub.js";
+import { createScriptedModel } from "../test-support/scripted-model.js";
+import type { ScriptedStep } from "../test-support/scripted-model.js";
 import { MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN, runTurn, sanitizeReply } from "./loop.js";
-import { createScriptedModel, readChatStream } from "./model-client.js";
-import type { ScriptedStep } from "./model-client.js";
+import { readChatStream } from "./model-client.js";
 import type { AgentSession } from "./session.js";
 import { createAgentTools } from "./tools.js";
-import type { AgentTools, ToolContext } from "./tools.js";
+import type { AgentTools } from "./tools.js";
 import type { RunTurnInput } from "./loop.js";
 
 const AREAS = [{ locality_id: "L1" }, { locality_id: "L2" }] as AreaFeatures[];
 
-const REC: Recommendation = {
-  pareto: { cheapest: null, closest: null, balanced: null },
-  shortlist: [
-    {
-      localityId: "L1", nameEn: "Ebisu", nameJa: "恵比寿", wardNameEn: "Shibuya", lat: 35.65, lon: 139.71, nearestStation: null, safety: null, rentYen: 82_340, rentRange: [75_000, 90_000], commuteRange: null,
-      commuteMinutes: 23.4, commuteMinutesByAnchor: {}, monthlyTravelHours: 16.3, pBest: 0.4567, regretYen: 1_234, role: null,
-      breakdown: { rent: -82_340, timeCost: -10_000, features: {} as never, budgetPenalty: 0, capPenalty: 0, total: -92_340 },
-      vsMedian: { rent: 0, timeCost: 0, features: {} as never, budgetPenalty: 0, capPenalty: 0, total: 0 },
-      confidence: { rent: "near_price_point", landValueNearestM: 100, access: "high", commuteBandMinutes: 4, lateReturnNotCovered: false, imputed: [] },
-    },
-  ],
-  feasibleCount: 2, riskYen: 2_345, shouldStop: false, stopReason: null, nextQuestion: null,
-  excluded: { nullRent: 0, nullLifestyle: 0, missingAccess: 0, disconnected: 0, overBudgetFirm: 0, overCommuteCapFirm: 0, uninhabited: 0 },
-  ess: 3000,
-  informationShare: 0.5,
-  priorDriven: false,
-};
-
-function stubEngine() {
-  const state: { profile: Profile; log: LoggedEvidence[] } = { profile: { anchors: [], enoughMultipliers: {} } as Profile, log: [] };
-  const e = {
-    setProfile: vi.fn((p: Profile) => {
-      state.profile = p;
-      return { profile: p, refusedAnchors: [], feasibleCount: 2, missing: [] };
-    }),
-    observe: vi.fn((ev: Evidence) => {
-      const id = `ev${String(state.log.length + 1)}`;
-      state.log.push({ ...ev, id });
-      return { ok: true as const, id, predictive: 0.6, surprising: false };
-    }),
-    removeEvidence: vi.fn(),
-    recommend: vi.fn(() => REC),
-    whyNot: vi.fn(),
-    relax: vi.fn(() => []),
-    compare: vi.fn(),
-    beliefSummary: vi.fn(() => ({ params: [], ess: 3000, lowConfidence: false, scale: 100_000 })),
-    snapshot: vi.fn(() => ({ profile: state.profile, evidence: state.log, seed: 1, questionsAsked: 0 })),
-    restore: vi.fn(),
-  };
-  const engine: Engine = e;
-  void engine;
-  return Object.defineProperty(e, "profile", { get: () => state.profile }) as typeof e & { readonly profile: Profile };
-}
-
-function setup(steps: ScriptedStep[], turns: AgentSession["turns"] = [], tools: AgentTools = createAgentTools(() => ["1LDK"])) {
-  const engine = stubEngine();
-  const session: AgentSession = { id: "s1", seed: 1, engine, anchorTimes: {}, turns };
-  const toolContext: ToolContext = {
-    session,
-    features: { areas: AREAS, areaIndex: new Map([["L1", 0], ["L2", 1]]) },
-    computeAnchorTimes: vi.fn(async (anchors: readonly { id: string }[]) => ({
-      times: Object.fromEntries(anchors.map((a) => [a.id, [10, 20]])),
-      refused: [],
-    })),
-    pool: { query: vi.fn() },
-    queryAreasEnabled: false,
-  };
+function setup(steps: ScriptedStep[], turns: AgentSession["turns"] = [], tools: AgentTools = createAgentTools()) {
+  const { context: toolContext, session, engine } = stubToolContext(AREAS);
+  session.turns = turns;
   const model = createScriptedModel(steps);
   const events: AgentStreamEvent[] = [];
   const run = (message: string, extra: Partial<RunTurnInput> = {}) =>
@@ -293,7 +241,7 @@ describe("runTurn", () => {
 
   it("renders the engine's next question in the fallback", async () => {
     const t = setup([{ text: "<tool_call>x" }]);
-    t.engine.recommend.mockReturnValue({ ...REC, nextQuestion: { kind: "profile_fact", missing: "budget" } });
+    t.engine.recommend.mockReturnValue({ ...RECOMMENDATION, nextQuestion: { kind: "profile_fact", missing: "budget" } });
     await t.run("hi");
     expect(t.events.find((e) => e.type === "text")).toEqual({
       type: "text",

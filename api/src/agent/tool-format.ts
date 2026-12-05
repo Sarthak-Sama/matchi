@@ -1,0 +1,342 @@
+import type {
+  AreaFeatures,
+  BeliefSummary,
+  Breakdown,
+  Comparison,
+  LoggedEvidence,
+  NextQuestion,
+  Profile,
+  Recommendation,
+  RelaxOption,
+  WhyNot,
+} from "@tokyo/shared";
+
+import { areaById } from "./feature-store.js";
+import { omit } from "./tool-types.js";
+import type { ToolContext } from "./tool-types.js";
+
+/** Rent: nearest 1,000 yen. */
+export const roundRent = (yen: number): number => Math.round(yen / 1000) * 1000;
+/** Other yen amounts (regret, risk, breakdown terms): nearest 100 yen. */
+const roundYen = (yen: number): number => Math.round(yen / 100) * 100;
+const roundMinutes = (minutes: number): number => Math.round(minutes);
+/** Probability in [0,1] to whole percent. */
+export const toPercent = (p: number): number => Math.round(p * 100);
+export const roundTo = (value: number, decimals: number): number => {
+  const scale = 10 ** decimals;
+  return Math.round(value * scale) / scale;
+};
+const finiteOrNull = <T>(v: number | null | undefined, f: (n: number) => T): T | null =>
+  v === null || v === undefined || !Number.isFinite(v) ? null : f(v);
+
+export function areaNames(area: AreaFeatures | undefined): { untrusted_text: Record<string, string | null> } | null {
+  if (area === undefined) return null;
+  return {
+    untrusted_text: {
+      name_en: area.name_en,
+      name_ja: area.name_ja,
+      ward_name_en: area.ward_name_en,
+      ward_name_ja: area.ward_name_ja,
+    },
+  };
+}
+
+function areaRef(ctx: ToolContext, id: string): Record<string, unknown> {
+  return { area_id: id, names: areaNames(areaById(ctx.features, id)) };
+}
+
+const refOrNull = (ctx: ToolContext, id: string | null) => (id === null ? null : areaRef(ctx, id));
+
+function rentLabel(area: AreaFeatures | undefined): string {
+  const refs = area?.rent_market_refs;
+  if (refs === null || refs === undefined) return "modelled monthly rent from the housing survey";
+  return `modelled from survey, adjusted to listings (${String(refs)} refs)`;
+}
+
+function formatBreakdown(b: Breakdown): Record<string, unknown> {
+  const features: Record<string, number> = {};
+  for (const [k, v] of Object.entries(b.features)) features[k] = roundYen(v);
+  return {
+    unit: "yen per month",
+    label: "value at the mean of the belief; negative is a cost",
+    rent: roundRent(b.rent),
+    time_cost: roundYen(b.timeCost),
+    features,
+    budget_penalty: roundYen(b.budgetPenalty),
+    cap_penalty: roundYen(b.capPenalty),
+    total: roundYen(b.total),
+  };
+}
+
+function formatBeliefParam(p: BeliefSummary["params"][number]): Record<string, unknown> {
+  if (p.shareOfBudget) {
+    return {
+      param: p.param,
+      unit: "percent of scale",
+      label: "worth per month at the 10th, 50th and 90th percentile",
+      p10: toPercent(p.shareOfBudget.p10),
+      median: toPercent(p.shareOfBudget.median),
+      p90: toPercent(p.shareOfBudget.p90),
+    };
+  }
+  return {
+    param: p.param,
+    unit: "none",
+    label: "10th, 50th and 90th percentile",
+    p10: roundTo(p.p10, 2),
+    median: roundTo(p.median, 2),
+    p90: roundTo(p.p90, 2),
+  };
+}
+
+export function formatBelief(belief: BeliefSummary): Record<string, unknown> {
+  return {
+    effective_samples: { value: Math.round(belief.ess), unit: "samples", label: "effective sample size" },
+    low_confidence: belief.lowConfidence,
+    scale_yen: roundRent(belief.scale),
+    scale_label: "budget, or median modelled rent of reachable areas",
+    params: belief.params.map(formatBeliefParam),
+  };
+}
+
+function relaxStep(option: RelaxOption): Record<string, unknown> {
+  if (option.limit === "budget") return { percent: toPercent(option.step), label: "budget raised by" };
+  return { minutes: roundMinutes(option.step), label: "commute cap raised by" };
+}
+
+function relaxNewValue(option: RelaxOption): Record<string, unknown> {
+  if (option.limit === "budget") return { yen: roundRent(option.newValue), label: "new monthly budget" };
+  return { minutes: roundMinutes(option.newValue), label: "new one-way commute cap" };
+}
+
+export function formatRelax(options: readonly RelaxOption[]): Record<string, unknown>[] {
+  return options.map((o) => ({
+    limit: o.limit,
+    step: relaxStep(o),
+    new_value: relaxNewValue(o),
+    areas_gained: { count: o.areasGained, unit: "areas", label: "areas that become feasible" },
+    yen_gained: { yen: roundYen(o.yenGained), label: "expected gain in value per month" },
+    best_after_yen:
+      o.bestAfterYen === null
+        ? null
+        : { yen: roundYen(o.bestAfterYen), label: "expected value per month of the best area after this change" },
+    binding: o.binding,
+  }));
+}
+
+/** A logged item for the model: its type and fields, the person's words as untrusted_text. */
+function evidenceBrief(ctx: ToolContext, id: string): Record<string, unknown> {
+  const item = ctx.session.engine.snapshot().evidence.find((e) => e.id === id);
+  if (item === undefined) return { id };
+  const { type, strength, quote, ...rest } = item as LoggedEvidence & Record<string, unknown>;
+  const fields = omit(rest as Record<string, unknown>, ["id", "source", "answersQuestion"]);
+  return { id, type, strength, details: fields, ...(quote ? { quote: { untrusted_text: quote } } : {}) };
+}
+
+function formatQuestion(nq: NextQuestion | null, ctx: ToolContext): unknown {
+  if (nq === null) return null;
+  switch (nq.kind) {
+    case "pair":
+      return {
+        kind: "pair",
+        a: areaRef(ctx, nq.a),
+        b: areaRef(ctx, nq.b),
+        a_beats_b_percent: toPercent(nq.pABeatsB),
+        a_beats_b_label: "chance the first area beats the second",
+      };
+    case "pick_from_shortlist":
+      return { kind: "pick_from_shortlist", set: nq.set.map((id) => areaRef(ctx, id)) };
+    case "clarify_conflict":
+      return {
+        kind: "clarify_conflict",
+        label: "two of the person's statements pull against each other; ask which one holds",
+        item: evidenceBrief(ctx, nq.itemId),
+        conflicts_with: evidenceBrief(ctx, nq.conflictsWith),
+      };
+    default:
+      return nq;
+  }
+}
+
+function formatShortlistItem(item: Recommendation["shortlist"][number], ctx: ToolContext): Record<string, unknown> {
+  return {
+    area_id: item.localityId,
+    names: {
+      untrusted_text: { name_en: item.nameEn, name_ja: item.nameJa, ward_name_en: item.wardNameEn },
+    },
+    rent_yen: roundRent(item.rentYen),
+    rent_label: rentLabel(areaById(ctx.features, item.localityId)),
+    rent_range_yen: {
+      low: roundRent(item.rentRange[0]),
+      high: roundRent(item.rentRange[1]),
+      label: "low and high ends of the likely monthly rent",
+    },
+    commute_minutes: finiteOrNull(item.commuteMinutes, roundMinutes),
+    commute_label: "estimated one-way minutes to the main anchor",
+    commute_range_minutes: item.commuteRange
+      ? {
+          low: roundMinutes(item.commuteRange[0]),
+          high: roundMinutes(item.commuteRange[1]),
+          label: "low and high ends of the likely one-way minutes to the main anchor",
+        }
+      : null,
+    commute_minutes_by_anchor: Object.entries(item.commuteMinutesByAnchor).map(([anchorId, minutes]) => ({
+      anchor_id: anchorId,
+      minutes: finiteOrNull(minutes, roundMinutes),
+      label: "estimated one-way minutes to this anchor",
+    })),
+    monthly_travel_hours: finiteOrNull(item.monthlyTravelHours, (hours) => roundTo(hours, 1)),
+    monthly_travel_label: "estimated hours of travel per month",
+    chance_best_percent: toPercent(item.pBest),
+    chance_best_label: "chance this is the best area for you",
+    regret_yen: roundYen(item.regretYen),
+    regret_label: "expected yen per month lost if this is picked and is not best",
+    role: item.role,
+    breakdown: formatBreakdown(item.breakdown),
+    vs_median: formatBreakdown(item.vsMedian),
+    confidence: {
+      rent: item.confidence.rent,
+      access: item.confidence.access,
+      commute_band_minutes: roundMinutes(item.confidence.commuteBandMinutes),
+      commute_band_label: "plus or minus on the commute estimate",
+      late_return_not_covered: item.confidence.lateReturnNotCovered,
+      imputed: item.confidence.imputed,
+      imputed_label: "features with no data for this area, filled in with a typical value",
+    },
+    ...(item.similarNearby?.length
+      ? { similar_nearby: item.similarNearby.map((id) => areaRef(ctx, id)), similar_nearby_label: "alike and close, not on the shortlist" }
+      : {}),
+  };
+}
+
+export function formatRecommendation(rec: Recommendation, ctx: ToolContext): Record<string, unknown> {
+  const sources = ctx.features.sources;
+  return {
+    shortlist: rec.shortlist.map((item) => formatShortlistItem(item, ctx)),
+    feasible_count: { count: rec.feasibleCount, unit: "areas", label: "areas within your firm limits" },
+    value_at_risk_yen: roundYen(rec.riskYen),
+    value_at_risk_label: "expected yen per month lost by stopping now",
+    should_stop: rec.shouldStop,
+    stop_reason: rec.stopReason,
+    next_question: formatQuestion(rec.nextQuestion, ctx),
+    pareto: {
+      cheapest: refOrNull(ctx, rec.pareto.cheapest),
+      closest: refOrNull(ctx, rec.pareto.closest),
+      balanced: refOrNull(ctx, rec.pareto.balanced),
+      label: "other readings of the answer: lowest rent, shortest travel, best all-round value",
+    },
+    information_share_percent: toPercent(rec.informationShare),
+    information_share_label: "how much the answers so far have narrowed down what the person wants",
+    prior_driven: rec.priorDriven,
+    ...(rec.priorDriven ? { prior_driven_label: "the shortlist rests mostly on typical preferences, not on this person's answers" } : {}),
+    excluded: { ...rec.excluded, unit: "areas", label: "areas excluded, by first reason" },
+    ...(rec.relax ? { relax: formatRelax(rec.relax) } : {}),
+    ...(rec.alternative
+      ? {
+          alternative: {
+            ...areaRef(ctx, rec.alternative.localityId),
+            param: rec.alternative.param,
+            weight_percent: toPercent(rec.alternative.weight),
+            weight_label: "share of the belief under which this area wins",
+          },
+        }
+      : {}),
+    ...(sources && Object.keys(sources).length > 0 ? { data_sources: sources } : {}),
+  };
+}
+
+export function formatProfile(p: Profile): Record<string, unknown> {
+  return {
+    anchors: p.anchors.map((a, i) => ({
+      id: a.id,
+      label: a.label,
+      main: i === 0,
+      station_id: a.stationId ?? null,
+      point: a.point ?? null,
+      trips_per_week: a.tripsPerWeek,
+      period: a.period,
+      late_return: a.lateReturn ?? false,
+      cap: a.cap ? { minutes: a.cap.value, firm: a.cap.firm, label: "one-way minutes to this anchor" } : null,
+    })),
+    layout: p.layout ?? null,
+    budget: p.budget ? { yen: p.budget.value, firm: p.budget.firm, label: "monthly rent budget" } : null,
+    commute_cap: p.commuteCap
+      ? { minutes: p.commuteCap.value, firm: p.commuteCap.firm, label: "one-way minutes to the main anchor" }
+      : null,
+    enough_multipliers: p.enoughMultipliers,
+  };
+}
+
+/** The gap by which an area misses a firm limit, rounded the way its unit is shown. */
+function roundedLimitGap(why: Extract<WhyNot, { kind: "fails_firm_limit" }>): number {
+  switch (why.unit) {
+    case "yen":
+      return roundRent(why.by);
+    case "minutes":
+      return roundMinutes(why.by);
+    case "none":
+      return why.by;
+  }
+}
+
+export function formatWhyNot(w: WhyNot, ctx: ToolContext): Record<string, unknown> {
+  const base = areaRef(ctx, w.localityId);
+  switch (w.kind) {
+    case "unknown_area":
+    case "is_top_pick":
+      return { kind: w.kind, ...base };
+    case "fails_firm_limit":
+      return {
+        kind: w.kind,
+        ...base,
+        limit: w.limit,
+        by: roundedLimitGap(w),
+        unit: w.unit,
+        label: "amount by which the area misses the limit",
+      };
+    case "wins_for_some":
+      return {
+        kind: w.kind,
+        ...base,
+        param: w.param,
+        weight_percent: toPercent(w.weight),
+        weight_label: "share of the belief under which this area wins",
+        ratio: roundTo(w.ratio, 1),
+        ratio_label: "how far that parameter differs from your median",
+      };
+    case "needs_weight_change":
+      return {
+        kind: w.kind,
+        ...base,
+        term: w.term,
+        factor: roundTo(w.factor, 1),
+        factor_label:
+          w.term === "rent"
+            ? "share of its rent that would remain if it were cheap enough to be the top pick"
+            : "multiplier on that term needed to make it the top pick",
+        gap_yen: roundYen(w.gapYen),
+        gap_label: "yen per month behind the top pick",
+        p_win_percent: toPercent(w.pWin),
+        p_win_label: "chance this area beats the top pick",
+      };
+    case "dominated":
+      return {
+        kind: w.kind,
+        ...base,
+        gap_yen: roundYen(w.gapYen),
+        gap_label: "yen per month behind the top pick",
+        p_win_percent: toPercent(w.pWin),
+        p_win_label: "chance this area beats the top pick",
+      };
+  }
+}
+
+export function formatComparison(c: Comparison, ctx: ToolContext): Record<string, unknown> {
+  return {
+    a: areaRef(ctx, c.a),
+    b: areaRef(ctx, c.b),
+    diff: { ...formatBreakdown(c.diff), label: "first area minus second, yen per month at the mean of the belief" },
+    a_beats_b_percent: toPercent(c.pABeatsB),
+    a_beats_b_label: "chance the first area beats the second",
+  };
+}

@@ -1,7 +1,7 @@
 import type { Anchor, AnchorTimes, AreaFeatures, ComputeAnchorTimes, RefusedAnchor } from "@tokyo/shared";
 import { MAX_DESTINATION_WALK_M } from "@tokyo/shared";
 
-import { ApiError } from "../application.js";
+import { ApiError } from "../errors.js";
 import type { DbPool } from "../db.js";
 import type { DijkstraSeed } from "../domain/transit/dijkstra.js";
 import { reverseDijkstra } from "../domain/transit/dijkstra.js";
