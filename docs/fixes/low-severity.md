@@ -21,9 +21,21 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 ## Harness
 
 ### H17 — Retention and privacy
-**Status:** partly fixed (API as of commit dcdffcd; the web part is wave 2)
+**Status:** fixed — needs deploy step (API as of commit dcdffcd, web as of commit 8559891)
 **Problem:** The 7-day TTL ran only when a session was created, rows were rewritten whole, and users could not delete their data. Review refs: `agent/session.ts:166-173`.
-**Approach so far:** `api/src/routes/agent-retention.ts` (new): `DELETE /v1/agent/sessions/:id` and the daily cron route `GET /v1/agent/cleanup` (`api/vercel.json`). Details in the final entry.
+**Approach:**
+- `api/src/routes/agent-retention.ts` (new):
+  - `DELETE /v1/agent/sessions/:id` deletes the session's rows in `public.agent_sessions`, `public.session_outcomes` and `public.agent_events` in one statement (CTEs; `DbPool` exposes only `query`), so a failure cannot leave an outcome behind. 204, also when nothing existed; a non-UUID id is a 400.
+  - `GET /v1/agent/cleanup` runs the 7-day TTL delete (the same statement `PgSessionStore.create` runs, `SESSION_TTL_DAYS`) and returns `{ deleted }`. It needs `Authorization: Bearer <CRON_SECRET>` (compared in constant time): 401 when wrong or missing, 503 `CLEANUP_NOT_CONFIGURED` when `CRON_SECRET` is unset.
+  - `api/vercel.json`: a Vercel Cron on that path at 03:00 UTC daily. `CRON_SECRET` is an optional variable in `api/src/config.ts`.
+- Web: `agentApi.deleteSession(id)` (`web/app/agent/lib/client.ts`); `deleteConversation()` (`lib/useAgent.ts`) deletes on the server, then forgets this browser's stored session id, brief and pinned and hidden lists (`forgetSession`); a failure keeps the session and shows a toast. `AgentHeader.tsx` has a "Delete chat" button that opens a confirm panel ("Delete this conversation?", cannot be restored) with the retention note "Chats are kept for 7 days after your last message, then deleted."; `page.tsx` then runs the existing Start over path, so there is one way to begin afresh.
+- The cron cleanup deletes only `agent_sessions` rows. Outcomes (consented, R15) and events (telemetry) outlive the session on purpose, as migrations 0020 and 0038 state; a person's own delete removes all three.
+- Rows are still rewritten whole on each save. Measured on `tokyo_low` (249 rows): average row 9,325 bytes (`pg_column_size`, maximum 14,914), of which `turns` averages 1,067 bytes. At that size a partial update would save little, so it was left.
+**Why this approach:** Deletion keyed by the session id needs no account: the id is already the capability every session route uses. A scheduled job makes the 7-day promise true even when nobody starts a session. A cleanup script run by hand was rejected: nothing would run it. A database-side schedule (`pg_cron`) was rejected because Neon's free tier does not offer it and the API already deploys on Vercel.
+**Verification:** `agent-retention.test.ts`: the cron route returns 401 with no or a wrong secret, 503 without `CRON_SECRET`, and the deleted count with it; integration on `tokyo_low` (`ALLOW_DESTRUCTIVE_TESTS=1`): rows for two sessions in all three tables, DELETE of one empties its rows and leaves the other's, a repeat DELETE answers 204 (3 tests pass; 8 of 8 across the touched integration files). The web part is read against the code: typecheck and lint pass.
+**Open items:**
+- Deploy step: set `CRON_SECRET` in the API's Vercel project (Vercel sends it as the bearer token on cron calls). Without it the route answers 503 and only the opportunistic cleanup on session create runs.
+- The delete button and its panel were not checked at phone width; the header was already tight.
 ### H18 — Raw error text and one error code
 **Status:** fixed (as of commit dcdffcd)
 **Problem:** Raw error text (Postgres, model HTTP errors) reached the browser, and every failure became TURN_FAILED. Review refs: `agent/loop.ts:279-284`, `agent/tools.ts:615`.
@@ -71,9 +83,23 @@ At 10 ms the p50 wait went from 24.0 ms to 0.2 ms and the p95 turn time from 354
 ## Data
 
 ### D20 — Planned metrics still missing
-**Status:** partly fixed (data as of commit 1abfc68; served in wave 2)
-**Problem:** Items planned in FUTURE-METRICS.md were all reported missing: hills, crowding, land-price trend, hazard, last train, walking isochrones. Review refs: `docs/FUTURE-METRICS.md`.
-**Approach so far:** `locality_land_trend` (migration 0050) loaded by `pnpm import:land-trend`; `docs/FUTURE-METRICS.md` has a status table and a ranking. Details in the final entry.
+**Status:** fixed — needs deploy step (data as of commit 1abfc68, served as of commit 8559891)
+**Problem:** The review reported every item planned in `docs/FUTURE-METRICS.md` as missing: hills, crowding, land-price trend, hazard, last train, walking isochrones. Review refs: `docs/FUTURE-METRICS.md`.
+**Done before this round:** Most of the list had been built since the review: slope (D12, migration 0036), line crowding as a fact (R9, 0037), last train for Toei and JR East (R9), hazard as the Tokyo earthquake rank, fire and flood (D10, 0022), and street-network walk catchments (D13, 0035). The land-price trend was the one item still entirely missing.
+**Approach:**
+- `docs/FUTURE-METRICS.md`: a status table of all nine deferred metrics (done / partly, with what built each), a status line on every section, and the remaining items ranked against the review's D1–D12, one line of reasoning each: last train for the rest of the network (waits for the ODPT token, D1), direct-ride reach, J-SHIS liquefaction and shaking, crowding per station in the score, two-sided weights, catchment deduplication.
+- Land-price trend:
+  - The L01 file already carries every survey point's price for each year 1995–2026 (`L01_074`…`L01_105`, 0 = not surveyed), so no multi-year download was needed. The importer checks that `L01_105` equals the current price `L01_008` before using the mapping; it held for all 2,560 points.
+  - Migration `db/migrations/0050_locality_land_trend.sql`: `locality_land_trend(locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, nearest_point_m, source, vintage)`.
+  - `scripts/src/import-land-trend.ts` (`pnpm import:land-trend`): residential points only; per point the change over 1, 5 and 10 years (a span is skipped when either year is 0); per locality the median over points inside its polygon, or with fewer than two inside the nearest three within 1.5 km; otherwise no row. Full reload.
+  - `data-validate.ts`: coverage under 80% warns; a change outside −60…+200% fails.
+  - Served like slope (D12): `mergeLandTrend` in `api/src/agent/feature-store.ts` (its own query, empty when the table is missing; `agent.area_features` and the feature schema version are untouched); `areaProfileOf` adds `landTrend` (`shared/src/contracts/area-profile.ts`, with `fromNearbyPoints`); `lookup` returns `land_trend`; the area sheet (`AreaLife.tsx`, `landTrendSentence`) says e.g. "Land prices: up 50% over 5 years (median of 3 survey points in this area)." with a note that it is land-survey data, not rents. It is a fact, not a score term.
+**Why this approach:** The review asked for a ranking; most items were already built, so the doc now says so and ranks what is left. The land trend was cheap because the data was already on disk. It is shown, not scored: a rising land price can mean a place improving or one getting dearer, and no evidence says which way a person weighs it. A trend of rents was rejected: there is no rent history.
+**Verification:** `import-land-trend.test.ts` (5 tests: a 0 year skips the span, the 5-year change, the per-locality median and the nearest-points fallback); `feature-store.test.ts`: the merge by locality id and the missing table. Real data on `tokyo_low`: 914 of 937 localities (97.5%) from 1,566 residential points; 211 from two or more points inside, 703 from the fallback. 5-year change p5 17.8%, p25 24.7%, p50 34.6%, p75 42.5%, p95 50.9% (min 10.7%, max 82.3%). Ward medians of the 5-year change: Minato 47.3%, Chiyoda 41.6%, Shibuya 41.2%, Adachi 24.6%, Katsushika 19.4%. Example: 三田 (Minato) +50.2% from 3 points inside. `data:validate` passes.
+**Open items:**
+- Deploy step: run migration 0050, then `pnpm import:land-trend` against production (it reads `data/staged/mlit/l01-26-tokyo.geojson`, which `import:mlit` stages). The API tolerates the table being missing or empty.
+- 703 of 914 localities use the nearest-points fallback (one residential survey point per few localities), so many neighbours share a value. The sheet says "nearby" for those.
+- The ranked items remain unbuilt; they are the next data work, not part of this finding.
 ## UX (`web/app/agent/`)
 
 ### UX17 — Mobile shortlist behind a pill
@@ -87,9 +113,15 @@ At 10 ms the p50 wait went from 24.0 ms to 0.2 ms and the p95 turn time from 354
 **Verification:** Typecheck and lint pass. Read against the code; no test covers the card. The Playwright smoke test (`e2e/agent.spec.ts`) uses the `chat-log` test id only to find text, so it does not depend on the removed attribute.
 **Open items:** Not checked in a phone-sized browser.
 ### UX18 — Accessibility: one live region, small labels
-**Status:** partly fixed (live region as of commit 62cf351; the 12 px sweep follows wave 2)
-**Problem:** The whole chat log was one live region, and many labels were 10–11px. Review refs: `Chat.tsx:97`.
-**Approach so far:** `Chat.tsx` no longer marks the log `aria-live`; one visually hidden polite region holds the newest assistant message, set when streaming ends.
+**Status:** fixed (live region as of commit 62cf351, 12 px minimum as of commit 8559891)
+**Problem:** The whole chat log was one live region, so screen readers re-read streamed fragments, and many labels were 10–11px. Review refs: `Chat.tsx:97`.
+**Approach:**
+- `Chat.tsx`: the log (`data-testid="chat-log"`) is no longer `aria-live`. One visually hidden `aria-live="polite"` paragraph holds the newest assistant message, set once when streaming ends.
+- The shortlist's "what changed" line is its own polite region (UX19); the old separate screen-reader copy was removed so it is heard once.
+- 12 px minimum: all 31 uses of `text-[10px]` and `text-[11px]` under `web/app/agent` (11 files) are now `text-xs` (12px). New text in this round uses `text-xs` or larger.
+**Why this approach:** A person using a screen reader hears each finished reply once, not each delta or the whole log again. Tailwind's `text-xs` is the smallest step of the scale already in use, so no new size was added.
+**Verification:** `grep` finds no `text-[10px]`, `text-[11px]` or smaller arbitrary size under `web/app/agent`. Typecheck and lint pass. The Playwright smoke test does not depend on the log's `aria-live`. Not checked with a screen reader.
+**Open items:** Some dense rows (card footers, the header) grew by 1–2px and were not checked at phone width.
 ### UX19 — Two confidence vocabularies, no "what changed"
 **Status:** fixed (as of commit 62cf351)
 **Problem:** The chat said "N% chance of being best" while the cards said "Strong match" (with the chance only in a tooltip), and nothing visible said what changed after an update. Review refs: `loop.ts:128`, `lib/reply.ts:73`.

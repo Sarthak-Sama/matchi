@@ -25,7 +25,7 @@ doesn't have to rediscover the decision.
 1. **Last train, the rest of the network.** Same blocker as D1 (ODPT token for Metro timetables); once D1 lands, the commute is still 2 to 3 times too long on some journeys (D3, D4), and a missed last train is a hard commute constraint that no score term captures.
 2. **Direct-ride reach.** The graph exists (D2), so it costs no data; it bears on D3 (transfers), where the commute errors the review found are largest.
 3. **Liquefaction and shaking intensity (J-SHIS).** D10 covered rank, fire, flood and crime but the survey has no liquefaction, and ground failure is a different risk from collapse; new data, medium cost, high value for buyers of low-lying wards.
-4. **Crowding per station, and in the score.** D12 shows it as a fact per line; moving it into the cost needs per-station figures and the D4 calibration, otherwise a busiest-section rate overcharges the whole ride.
+4. **Crowding per station, and in the score.** R9 shows it as a fact per line; moving it into the cost needs per-station figures and the D4 calibration, otherwise a busiest-section rate overcharges the whole ride.
 5. **Two-sided weights.** D14 admits quietness is a proxy blend; a lively end needs a normalisation redesign and a UI change, not data, and its value is smaller than the commute items.
 6. **Catchment deduplication.** R10 and D18 (area similarity) already tell the user about twins; suppressing them only trims a list of 3 to 5, so it is last.
 
