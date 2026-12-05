@@ -12,7 +12,7 @@ import type { LayoutId } from "@tokyo/shared";
 import { withTransaction } from "../lib/db.js";
 import { assertCatchmentsDerived } from "./prerequisites.js";
 import { loadRentStatsByWard, loadWardMedianLandPrice } from "./rent-inputs.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
 const BASELINE_LAYOUT: LayoutId = "1LDK";
 
@@ -23,14 +23,13 @@ interface CatchmentLandPriceRow {
   readonly point_count: string;
 }
 
-export interface RentStepResult extends StepResult {
+export interface RentStepOutput extends StepOutput {
   readonly skippedStationGroupIds: readonly string[];
 
   readonly usedFallbackCount: number;
 }
 
-export async function runRentStep(pool: Pool): Promise<RentStepResult> {
-  const start = Date.now();
+export async function runRentStep(pool: Pool): Promise<RentStepOutput> {
   await assertCatchmentsDerived(pool);
 
   const { written, skippedStationGroupIds, usedFallbackCount } = await withTransaction(
@@ -165,11 +164,5 @@ export async function runRentStep(pool: Pool): Promise<RentStepResult> {
     );
   }
 
-  return {
-    name: "rent",
-    rowsWritten: written,
-    durationMs: Date.now() - start,
-    skippedStationGroupIds,
-    usedFallbackCount,
-  };
+  return { rowsWritten: written, skippedStationGroupIds, usedFallbackCount };
 }

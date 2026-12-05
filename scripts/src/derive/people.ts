@@ -1,9 +1,8 @@
 import type { Pool } from "pg";
 
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
-export async function runPeopleStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runPeopleStep(pool: Pool): Promise<StepOutput> {
   const { rowCount } = await pool.query(
     `UPDATE locality_metrics lm
      SET population_density_per_km2 = l.population / NULLIF(l.area_sqm / 1e6, 0),
@@ -11,5 +10,5 @@ export async function runPeopleStep(pool: Pool): Promise<StepResult> {
      FROM localities l
      WHERE l.locality_id = lm.locality_id AND l.population IS NOT NULL`,
   );
-  return { name: "people", rowsWritten: rowCount ?? 0, durationMs: Date.now() - start };
+  return { rowsWritten: rowCount ?? 0 };
 }

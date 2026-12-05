@@ -3,15 +3,14 @@ import type { Pool } from "pg";
 import { PEAK_WINDOW } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
 // Compares hand-collected reference journeys with station_travel_times and
 // summarises the error per path confidence. Station names match every
 // station group with that name_ja and take the fastest pair. The matrix
 // includes the first wait at the origin, which journey planners usually do
 // not; mean_error_minutes shows that bias rather than hiding it.
-export async function runCommuteErrorStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runCommuteErrorStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     await client.query(
       `UPDATE commute_reference SET model_minutes = NULL, model_confidence = NULL, compared_at = now()`,
@@ -53,5 +52,5 @@ export async function runCommuteErrorStep(pool: Pool): Promise<StepResult> {
     );
     return rowCount ?? 0;
   });
-  return { name: "commute-error", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

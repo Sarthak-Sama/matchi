@@ -3,11 +3,9 @@ import type { Pool } from "pg";
 import { CATCHMENT_RADIUS_M } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
-export async function runCatchmentsStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
-
+export async function runCatchmentsStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     await client.query("DELETE FROM station_areas");
 
@@ -39,5 +37,5 @@ export async function runCatchmentsStep(pool: Pool): Promise<StepResult> {
     return rowCount ?? 0;
   });
 
-  return { name: "catchments", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

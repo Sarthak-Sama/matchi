@@ -55,8 +55,9 @@ export async function runDerive(pool: Pool, options: RunDeriveOptions = {}): Pro
 
   const results: StepResult[] = [];
   for (const step of steps) {
-    const result = await step.run(pool);
-    results.push(result);
+    const start = Date.now();
+    const output = await step.run(pool);
+    results.push({ name: step.key, ...output, durationMs: Date.now() - start });
   }
   return results;
 }

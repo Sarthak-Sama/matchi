@@ -5,7 +5,7 @@ import { applyLocalityRent } from "./locality-rent.js";
 import { computeLocalityMetrics } from "./locality-metrics.js";
 import { assignSampleStations, replaceSamples } from "./locality-samples.js";
 import { runWalkCatchments } from "./walk-catchments.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
 export function sufficiencyScore(value: number, target: number): number {
   return Math.min(100, (100 * Math.log1p(Math.max(0, value))) / Math.log1p(target));
@@ -22,8 +22,7 @@ async function assertLocalitiesImported(pool: Pool): Promise<void> {
   }
 }
 
-export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runLocalitiesStep(pool: Pool): Promise<StepOutput> {
   await assertLocalitiesImported(pool);
   const rowsWritten = await withTransaction(pool, async (client) => {
     await replaceSamples(client);
@@ -41,5 +40,5 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
     await applyLocalityRent(client);
     return metricsWritten;
   });
-  return { name: "localities", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }
