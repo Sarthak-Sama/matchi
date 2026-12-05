@@ -4,7 +4,7 @@ The durable record of fixes to the Matchi agent: what was wrong, what was built,
 
 - `high-severity.md`: the 35 high-severity findings (branch `feat/high-severity-fixes`).
 - `medium-severity.md`: the 50 medium-severity findings (branch `feat/medium-severity-fixes`).
-- `low-severity.md`: low findings, not yet recorded.
+- `low-severity.md`: the 9 low-severity findings (branch `feat/low-severity-fixes`).
 
 Entry template, the same in every tier file:
 
