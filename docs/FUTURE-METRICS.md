@@ -6,6 +6,29 @@ deliberately deferred to future work. Each entry below records what was proposed
 why it was set aside, and what it would take to build it — so the next person
 doesn't have to rediscover the decision.
 
+## Status (December 2026)
+
+| Metric | Status | What built it |
+|---|---|---|
+| Hilliness | done | D12 (medium round 2): `locality_terrain`, migration `0036`, GSI 5 m elevation tiles, slope per locality. A fact on the area sheet, not scored. |
+| Train congestion | partly | R9 (medium round 3): `line_crowding` fact, migration `0037`, MLIT 令和7年度 peak rate of the busiest section of 55 lines; 866 of 937 localities carry it. Per line, not per station, and not in the score. |
+| Land-price trend | done | D20 (low round): `locality_land_trend`, migration `0050`, `pnpm import:land-trend`; change over 1, 5 and 10 years from the yearly prices on the L01 file. A fact, not scored. |
+| Earthquake and liquefaction hazard | partly | D10 (high round): `locality_safety`, migration `0022`: Tokyo earthquake risk survey rank (building collapse and fire), A31a flood share, crime band, and a `safety` score term. No J-SHIS shaking intensity and no liquefaction layer. |
+| Last train time | partly | R9 (medium round 3): `fetch:last-train` and `import:last-train`, migration `0037`. Toei and JR East only, 42% of station groups. Metro, private lines and the rest of JR wait for the ODPT token (D1). |
+| Pedestrian routing isochrones | done | D13 (medium round 2): walking-network catchments, migration `0035`. Not an isochrone per station at derive time, but street-network walk catchments replace the 800 m circle. |
+| Line diversity and direct-ride reach | partly | `line_count` is loaded from `agent.area_features` and scores as "Connectedness". No direct-ride reach (how far on one train without changing). |
+| Two-sided preference weights | partly | The feature sign `either` exists (used by bars). Quietness is still one-sided (D14 proxy blend); there is no quiet-to-lively axis. |
+| Catchment overlap deduplication | partly | R10 (medium round 1): `similarNearby` lists close, alike areas that are not on the shortlist. The shortlist itself does not suppress near-duplicates. |
+
+### What to build next, ranked against the review's data findings (D1 to D12)
+
+1. **Last train, the rest of the network.** Same blocker as D1 (ODPT token for Metro timetables); once D1 lands, the commute is still 2 to 3 times too long on some journeys (D3, D4), and a missed last train is a hard commute constraint that no score term captures.
+2. **Direct-ride reach.** The graph exists (D2), so it costs no data; it bears on D3 (transfers), where the commute errors the review found are largest.
+3. **Liquefaction and shaking intensity (J-SHIS).** D10 covered rank, fire, flood and crime but the survey has no liquefaction, and ground failure is a different risk from collapse; new data, medium cost, high value for buyers of low-lying wards.
+4. **Crowding per station, and in the score.** D12 shows it as a fact per line; moving it into the cost needs per-station figures and the D4 calibration, otherwise a busiest-section rate overcharges the whole ride.
+5. **Two-sided weights.** D14 admits quietness is a proxy blend; a lively end needs a normalisation redesign and a UI change, not data, and its value is smaller than the commute items.
+6. **Catchment deduplication.** R10 and D18 (area similarity) already tell the user about twins; suppressing them only trims a list of 3 to 5, so it is last.
+
 ## The critical distinction: computable from existing data vs. new import
 
 Three of the nine deferred metrics are **computable today** from data already in the
@@ -28,6 +51,8 @@ demand dedicated import or curation efforts:
 
 ## Hilliness
 
+**Status: done.** D12, migration `0036` (slope from the GSI 5 m DEM, not the 50 m MLIT grid described below).
+
 **Proposed:** Detect steep slopes in Tokyo's terrain using a digital elevation model
 (DEM).
 
@@ -44,6 +69,8 @@ Point features); new database schema; integration into the derive pipeline.
 
 ## Train congestion
 
+**Status: partly.** R9, `line_crowding` fact (migration `0037`); per line, not scored.
+
 **Proposed:** Rank stations by how crowded their peak-hour trains are, via MLIT's
 混雑率 (crowding rate) dataset.
 
@@ -58,6 +85,8 @@ warrant a separate focused effort once the core algorithm is stable."
 aggregate into station-level congestion scores; integrate into derive.
 
 ## Land-price trend
+
+**Status: done.** D20, migration `0050`. The multi-year curation described below was not needed: the current L01 file carries every point's price for 1995 to 2026.
 
 **Proposed:** Track residential land-price direction over multiple years using the
 MLIT L01 dataset (published annually).
@@ -78,6 +107,8 @@ control to the API.
 
 ## Earthquake and liquefaction hazard
 
+**Status: partly.** D10 built rank, fire, flood and crime (migration `0022`); J-SHIS and liquefaction are still missing.
+
 **Proposed:** Surface seismic risk — earthquake shaking intensity and liquefaction
 potential — via the J-SHIS (Japan Seismic Hazard Information Station) database.
 
@@ -89,6 +120,8 @@ mesh; resample to station catchment areas; integrate into derive; validation
 against published hazard maps.
 
 ## Last train time
+
+**Status: partly.** R9, Toei and JR East only, 42% of station groups.
 
 **Proposed:** For each station, record the departure time of the last train home
 — a hard constraint on commute feasibility that affects real Tokyo commuters.
@@ -102,6 +135,8 @@ this is explicitly gated on ODPT integration maturity.
 parse and aggregate departure times; add to station schema; expose in API.
 
 ## Line diversity and direct-ride reach
+
+**Status: partly.** Line count scores as Connectedness; direct-ride reach is missing.
 
 **Proposed:** For each station, count how many distinct lines serve it and how far
 you can travel on a single train without changing (e.g., 20 km on the Yamanote,
@@ -117,6 +152,8 @@ This is a high-value, low-cost win for a future sprint.
 line-count and direct-reach metrics during derive; add to station schema.
 
 ## Two-sided preference weights
+
+**Status: partly.** Feature sign `either` exists (bars); no quiet-to-lively axis.
 
 **Proposed:** Instead of a single "quietness" axis (currently one of nine), offer
 a spectrum: quiet ↔ lively. Users who want lively, walkable neighbourhoods could
@@ -137,6 +174,8 @@ new preference UI.
 
 ## Catchment overlap deduplication
 
+**Status: partly.** R10 `similarNearby`; no suppression in the shortlist.
+
 **Proposed:** When two stations are within 900 m of each other (so their 800 m
 catchment circles overlap significantly), merge or suppress the near-duplicate
 recommendations they generate, since they describe essentially the same streets.
@@ -153,6 +192,8 @@ station positions are already known; this is a UX and ranking-engine improvement
 with the seeded database to ensure results remain meaningful.
 
 ## Pedestrian routing isochrones
+
+**Status: done.** D13, migration `0035`, walking-network catchments.
 
 **Proposed:** Replace the 800 m radius circle with actual walking time isochrones
 using a pedestrian routing engine, to account for barriers (rivers, highways) and

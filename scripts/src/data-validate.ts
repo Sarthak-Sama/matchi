@@ -270,6 +270,20 @@ const checks: readonly Check[] = [
     skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM locality_terrain", reason: "locality_terrain is empty" },
   },
   {
+    label: "localities with a land-price trend, percent (min 80)",
+    sql: "SELECT round(100.0 * count(t.locality_id) / NULLIF(count(*), 0), 1)::float AS value FROM localities l LEFT JOIN locality_land_trend t USING (locality_id)",
+    expect: (n) => n >= 80,
+    warnOnly: true,
+    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM locality_land_trend", reason: "locality_land_trend is empty (run pnpm import:land-trend)" },
+  },
+  {
+    label: "land-price change outside -60 to +200 percent",
+    sql: "SELECT count(*)::int AS value FROM locality_land_trend WHERE change_1y_pct NOT BETWEEN -60 AND 200 OR change_5y_pct NOT BETWEEN -60 AND 200 OR change_10y_pct NOT BETWEEN -60 AND 200",
+    expect: (n) => n === 0,
+    examplesSql: "SELECT locality_id || '=' || round(change_5y_pct::numeric, 1)::text AS example FROM locality_land_trend WHERE change_1y_pct NOT BETWEEN -60 AND 200 OR change_5y_pct NOT BETWEEN -60 AND 200 OR change_10y_pct NOT BETWEEN -60 AND 200 LIMIT 5",
+    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM locality_land_trend", reason: "locality_land_trend is empty" },
+  },
+  {
     label: "wards with building age (want 23)",
     sql: "SELECT count(*)::int AS value FROM ward_building_age WHERE median_year_built BETWEEN 1960 AND 2023",
     expect: (n) => n === 23,
