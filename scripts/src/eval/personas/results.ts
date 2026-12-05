@@ -1,4 +1,4 @@
-import { wilsonInterval, type Interval } from '../stats.js';
+import { wilsonInterval, type Interval } from '../../lib/stats.js';
 import type { JudgeScores } from './judge.js';
 import type { Persona } from './definitions.js';
 import { GENERIC_CHECKS } from './generic-checks.js';

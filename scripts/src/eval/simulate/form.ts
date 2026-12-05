@@ -5,7 +5,7 @@ import { FEATURE_KEYS, LIFESTYLE_AXIS_IDS, LIFESTYLE_SUFFICIENCY_TARGETS, MAX_SE
 import type { AreaContext, AreaFeatures, Confidence, FeatureKey, LifestyleAxisId, OptimizationRequest } from '@tokyo/shared';
 
 import { repoPath } from '../repo.js';
-import { quantile } from '../stats.js';
+import { quantile } from '../../lib/stats.js';
 import type { HiddenUser } from './users.js';
 
 export interface FormCandidate {

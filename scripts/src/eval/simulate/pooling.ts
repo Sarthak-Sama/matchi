@@ -1,4 +1,4 @@
-import { bootstrapMeans, interval95, mean, type Interval } from '../stats.js';
+import { bootstrapMeans, interval95, mean, type Interval } from '../../lib/stats.js';
 import type { RunSample, SimulationResult } from './simulation.js';
 
 /** One row of the agent-vs-form table: mean regret with bootstrap 95% intervals, and the paired gap (form minus agent). */

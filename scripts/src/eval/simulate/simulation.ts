@@ -2,7 +2,7 @@
 import { buildAreaContext, createEngine, createRng, noisyUtilities } from '@tokyo/shared';
 import type { AnchorTimes, AreaContext, AreaFeatures, Engine, Evidence, ModelParams, NextQuestion, Profile, Recommendation, Rng } from '@tokyo/shared';
 
-import { mean, quantile } from '../stats.js';
+import { mean, quantile } from '../../lib/stats.js';
 import type { CalibrationSample } from './calibration.js';
 import { createFormPreferences, formCandidates, formTopPick, type FormScoring } from './form.js';
 import { acceptsTradeoff, asBelief, chooseProbit, generateUsers, type HiddenUser } from './users.js';

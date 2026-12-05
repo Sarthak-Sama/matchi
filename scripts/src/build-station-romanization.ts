@@ -23,8 +23,8 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
+import { runIfMain } from "./lib/cli.js";
 import { normalizeForMatch, parseJapanPostCsv } from "./import-localities/romanization.js";
 
 const OUT = "scripts/src/import-mlit/station-romanization.ts";
@@ -148,7 +148,7 @@ export function buildStationRomanization(): { written: number; residual: string[
   return { written: resolved.length, residual };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+async function main(): Promise<void> {
   const { written, residual } = buildStationRomanization();
   const counts = new Map<string, number>();
   for (const line of readFileSync(OUT, "utf8").split("\n")) {
@@ -159,3 +159,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [source, n] of [...counts].sort()) console.log(`  ${source}: ${String(n)}`);
   console.log(`  unresolved (written to ${RESIDUAL_FILE}): ${String(residual.length)}`);
 }
+
+runIfMain(import.meta.url, main);

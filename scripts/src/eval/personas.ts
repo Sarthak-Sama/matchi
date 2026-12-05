@@ -18,7 +18,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, resolve } from 'node:path';
 
 import { createPool } from '../lib/db.js';
-import { arg, runMain } from './cli.js';
+import { parseFlagValue, runIfMain } from '../lib/cli.js';
 import { diffBaseline, emptyBaseline, formatDiff, updateBaseline, type PersonaBaseline } from './personas/baseline.js';
 import { ALL_PERSONAS, type Persona } from './personas/definitions.js';
 import { calibrateJudge, createJudgeModel, formatScores, judgeReply, meanScores, type JudgeModel, type JudgeScores } from './personas/judge.js';
@@ -59,17 +59,17 @@ function parseRepeat(raw: string | undefined): number {
 }
 
 function parseOptions(argv: readonly string[], startedAt: Date): Options {
-  const baseUrl = (arg('--base-url', argv) ?? process.env['AGENT_BASE_URL'] ?? DEFAULT_BASE_URL).replace(/\/$/, '');
+  const baseUrl = (parseFlagValue(argv, '--base-url') ?? process.env['AGENT_BASE_URL'] ?? DEFAULT_BASE_URL).replace(/\/$/, '');
   assertMayTarget(baseUrl, argv.includes('--allow-prod'));
-  const repeat = parseRepeat(arg('--repeat', argv));
+  const repeat = parseRepeat(parseFlagValue(argv, '--repeat'));
   const budgets: PerfBudgets = {
-    maxP95Ms: parseNumberFlag('--max-p95-ms', arg('--max-p95-ms', argv), DEFAULT_MAX_P95_MS),
-    maxTokensPerTurn: parseNumberFlag('--max-tokens-per-turn', arg('--max-tokens-per-turn', argv), DEFAULT_MAX_TOKENS_PER_TURN),
+    maxP95Ms: parseNumberFlag('--max-p95-ms', parseFlagValue(argv, '--max-p95-ms'), DEFAULT_MAX_P95_MS),
+    maxTokensPerTurn: parseNumberFlag('--max-tokens-per-turn', parseFlagValue(argv, '--max-tokens-per-turn'), DEFAULT_MAX_TOKENS_PER_TURN),
   };
-  const only = arg('--persona', argv);
+  const only = parseFlagValue(argv, '--persona');
   const personas = ALL_PERSONAS.filter((p) => only === undefined || p.id === only);
   if (personas.length === 0) throw new Error(`No persona "${only}". Known: ${ALL_PERSONAS.map((p) => p.id).join(', ')}`);
-  const out = resolve(arg('--out', argv) ?? evalPath(`out/personas-${startedAt.toISOString().replace(/[:.]/g, '-')}.json`));
+  const out = resolve(parseFlagValue(argv, '--out') ?? evalPath(`out/personas-${startedAt.toISOString().replace(/[:.]/g, '-')}.json`));
   return { baseUrl, repeat, budgets, personas, out, judge: argv.includes('--judge'), diff: argv.includes('--diff'), writeBaseline: argv.includes('--write-baseline') };
 }
 
@@ -138,7 +138,7 @@ function historyLine(info: RunInfo, startedAt: Date, repeat: number, summaries: 
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  const calibrateFile = arg('--calibrate', argv);
+  const calibrateFile = parseFlagValue(argv, '--calibrate');
   if (calibrateFile !== undefined) {
     console.log(await calibrateJudge(resolve(calibrateFile), await requireJudgeModel('--calibrate')));
     return;
@@ -173,4 +173,4 @@ async function main(): Promise<void> {
   if (runs.some((r) => !r.pass) || budgetFailures.length > 0) process.exitCode = 1;
 }
 
-runMain(import.meta.url, main);
+runIfMain(import.meta.url, main, 'message-only');

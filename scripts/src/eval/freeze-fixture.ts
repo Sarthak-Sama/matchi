@@ -12,7 +12,7 @@ import { writeFileSync } from 'node:fs';
 import { createRng } from '@tokyo/shared';
 import type { AreaFeatures, ModelParams } from '@tokyo/shared';
 
-import { runMain } from './cli.js';
+import { runIfMain } from '../lib/cli.js';
 import { repoPath } from './repo.js';
 import { DEFAULT_ANCHOR_STATIONS, realDataset } from './simulate/datasets.js';
 
@@ -84,4 +84,4 @@ async function main(): Promise<void> {
   }
 }
 
-runMain(import.meta.url, main);
+runIfMain(import.meta.url, main, 'message-only');

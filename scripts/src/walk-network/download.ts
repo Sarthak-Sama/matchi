@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { TOKYO_23_WARDS_BBOX } from "@tokyo/shared";
 
 import { downloadOverpass } from "../import-osm/download.js";
+import { runIfMain } from "../lib/cli.js";
 
 export const WALK_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -113,9 +114,4 @@ async function main(): Promise<void> {
   console.log(`downloaded ${(bytes / 1e6).toFixed(1)} MB this run into ${WALK_DIR}`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, main);

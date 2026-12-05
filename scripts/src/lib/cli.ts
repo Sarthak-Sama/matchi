@@ -46,10 +46,15 @@ export function requireDatabaseUrl(commandExample: string): void {
   process.exit(1);
 }
 
-export function runIfMain(moduleUrl: string, main: () => Promise<void>): void {
+export function runIfMain(
+  moduleUrl: string,
+  main: () => Promise<void>,
+  errorOutput: "full-error" | "message-only" = "full-error",
+): void {
   if (process.argv[1] !== fileURLToPath(moduleUrl)) return;
   main().catch((err: unknown) => {
-    console.error(err);
+    if (errorOutput === "message-only") console.error(err instanceof Error ? err.message : String(err));
+    else console.error(err);
     process.exit(1);
   });
 }

@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import type { Pool, PoolClient } from "pg";
 
 import { CATALOG_PATH } from "../data-catalog.js";
+import { sha1 } from "./hash.js";
 
 interface ReleaseImportRun {
   readonly id: string;
@@ -12,8 +12,6 @@ interface ReleaseImportRun {
   readonly sourceUpdatedAt: string | null;
   readonly finishedAt: string | null;
 }
-
-const sha1 = (text: string | Buffer): string => createHash("sha1").update(text).digest("hex");
 
 // YYYYMMDD plus 8 hex of the hash: the date reads well in a log, the hash says whether the inputs changed.
 export function dataReleaseId(

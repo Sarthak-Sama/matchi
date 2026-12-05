@@ -1,5 +1,5 @@
 // Latency and token budgets for a persona run, from client timing and the server's turn records.
-import { mean, percentile } from '../stats.js';
+import { mean, percentile } from '../../lib/stats.js';
 import type { TurnRecordPayload } from './turn-records.js';
 
 export const DEFAULT_MAX_P95_MS = 30_000;

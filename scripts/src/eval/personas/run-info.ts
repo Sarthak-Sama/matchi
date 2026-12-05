@@ -1,4 +1,5 @@
-import { catalogHash, gitSha, repoPath, sha1 } from '../repo.js';
+import { sha1 } from '../../lib/hash.js';
+import { catalogHash, gitSha, repoPath } from '../repo.js';
 
 export type Target = 'local' | 'remote' | 'prod';
 

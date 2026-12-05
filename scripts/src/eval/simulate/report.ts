@@ -1,4 +1,4 @@
-import { mean, type Interval } from '../stats.js';
+import { mean, type Interval } from '../../lib/stats.js';
 import type { SimInfo } from './baseline.js';
 import type { Calibration } from './calibration.js';
 import type { Dataset } from './datasets.js';

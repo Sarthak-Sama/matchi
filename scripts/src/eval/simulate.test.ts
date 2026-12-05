@@ -5,7 +5,7 @@ import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } fr
 import { assertLocalDatabaseUrl, withUrbanTradeoff } from './simulate/datasets.js';
 import { loadFormScoring } from './simulate/form.js';
 import { regretRows, runSimulation } from './simulate/simulation.js';
-import { quantile } from './stats.js';
+import { quantile } from '../lib/stats.js';
 
 function syntheticInput(people: number, questions: number) {
   const areas = withUrbanTradeoff(syntheticAreas(60));

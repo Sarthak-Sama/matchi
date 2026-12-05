@@ -1,6 +1,6 @@
 // Calibration of what the engine claims: is the top pick best as often as its
 // pBest says, and does the risk it reports match the regret people really bear?
-import { mean } from '../stats.js';
+import { mean } from '../../lib/stats.js';
 
 /** One recommendation, judged against the hidden person's truth. */
 export interface CalibrationSample {

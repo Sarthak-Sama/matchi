@@ -19,7 +19,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-import { arg, runMain } from './cli.js';
+import { parseFlagValue, runIfMain } from '../lib/cli.js';
 import { evalPath } from './repo.js';
 import { checkAgainstBaseline, collectSimInfo, readBaseline, writeBaseline, type SimBaseline } from './simulate/baseline.js';
 import { calibrate } from './simulate/calibration.js';
@@ -52,20 +52,20 @@ function parseOptions(argv: readonly string[]): Options {
   if (noStop && (checkBaseline || writeBaseline)) throw new Error('--no-stop runs a policy the product does not run; it cannot be checked against or recorded as the baseline.');
   const baseline = checkBaseline ? readBaseline() : undefined;
   const config = baseline?.config ?? {
-    people: Number(arg('--people', argv) ?? DEFAULT_PEOPLE),
-    seeds: Number(arg('--seeds', argv) ?? DEFAULT_SEEDS),
-    questions: Number(arg('--questions', argv) ?? DEFAULT_QUESTIONS),
-    seed: Number(arg('--seed', argv) ?? DEFAULT_SEED),
+    people: Number(parseFlagValue(argv, '--people') ?? DEFAULT_PEOPLE),
+    seeds: Number(parseFlagValue(argv, '--seeds') ?? DEFAULT_SEEDS),
+    questions: Number(parseFlagValue(argv, '--questions') ?? DEFAULT_QUESTIONS),
+    seed: Number(parseFlagValue(argv, '--seed') ?? DEFAULT_SEED),
   };
   return {
     config,
     baseline,
     synthetic: argv.includes('--synthetic') || checkBaseline,
-    anchors: arg('--anchors', argv)?.split(',') ?? DEFAULT_ANCHOR_STATIONS,
+    anchors: parseFlagValue(argv, '--anchors')?.split(',') ?? DEFAULT_ANCHOR_STATIONS,
     noStop,
     noWrite: argv.includes('--no-write') || checkBaseline,
     writeBaseline,
-    outPath: resolve(arg('--out', argv) ?? evalPath('out/simulate.json')),
+    outPath: resolve(parseFlagValue(argv, '--out') ?? evalPath('out/simulate.json')),
   };
 }
 
@@ -120,4 +120,4 @@ async function main(): Promise<void> {
   }
 }
 
-runMain(import.meta.url, main);
+runIfMain(import.meta.url, main, 'message-only');

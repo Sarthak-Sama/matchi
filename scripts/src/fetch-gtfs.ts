@@ -1,8 +1,8 @@
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { CATALOG_PATH, DATA_DIR } from "./data-catalog.js";
+import { runIfMain } from "./lib/cli.js";
 import { isZip, writeFileAtomically } from "./lib/download.js";
 
 const RAW_GTFS_DIR = path.join(DATA_DIR, "raw", "gtfs");
@@ -76,9 +76,4 @@ export async function fetchGtfs(): Promise<void> {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  fetchGtfs().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : error);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, fetchGtfs, "message-only");

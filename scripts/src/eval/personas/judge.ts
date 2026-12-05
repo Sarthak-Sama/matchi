@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 import { repoPath } from '../repo.js';
-import { cohensKappa } from '../stats.js';
+import { cohensKappa } from '../../lib/stats.js';
 
 export const CRITERIA = ['faithful', 'answers', 'one_question', 'no_jargon'] as const;
 export type Criterion = (typeof CRITERIA)[number];
