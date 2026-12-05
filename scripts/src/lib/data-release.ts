@@ -41,7 +41,7 @@ async function latestImportRuns(client: Pool | PoolClient): Promise<ReleaseImpor
   return rows;
 }
 
-/** Records the current inputs as a release. Same inputs on the same day give the same id, so a rerun is a no-op. */
+// Same inputs on the same day give the same id, so a rerun is a no-op.
 export async function recordDataRelease(client: Pool | PoolClient): Promise<string> {
   const [runs, sha] = await Promise.all([latestImportRuns(client), catalogSha()]);
   const id = dataReleaseId(runs, sha);

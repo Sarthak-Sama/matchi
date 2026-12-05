@@ -1,5 +1,5 @@
 // Loads data/locality-aliases.csv (alias, ward_code, name_ja, note) into
-// locality_aliases (D18). Each row names an official locality by ward and 町
+// locality_aliases. Each row names an official locality by ward and 町
 // name; rows that match no locality are reported and skipped.
 import { readFile } from "node:fs/promises";
 import path from "node:path";

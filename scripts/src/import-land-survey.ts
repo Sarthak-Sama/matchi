@@ -1,7 +1,7 @@
 // Loads the prefectural land survey (都道府県地価調査, MLIT 国土数値情報 L02) into
 // land_prices next to the posted-price L01 points. L01 gives about 0.85 points per
 // locality; L02 adds the survey's standard lots so more localities have a point
-// nearby (D9). derive/land-value.ts reads every residential row, whatever its source.
+// nearby. derive/land-value.ts reads every residential row, whatever its source.
 //
 // Attribute names confirmed against the real 2026 Tokyo file (L02-26_13.geojson) and
 // the official attribute table, https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L02-2026.html,

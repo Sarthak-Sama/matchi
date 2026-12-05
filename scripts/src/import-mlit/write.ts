@@ -13,6 +13,8 @@ import type { ParsedZoningArea } from "./zoning.js";
 import { removeStaleWards } from "./ward-removal.js";
 
 export const MLIT_SOURCE = "mlit";
+const LAND_PRICE_INSERT_CHUNK = 500;
+const ZONING_INSERT_CHUNK = 250;
 
 export interface UpsertWardsResult {
   readonly rowsWritten: number;
@@ -179,7 +181,7 @@ export async function replaceLandPrices(
   sourceUpdatedAt: Date | null,
 ): Promise<number> {
   await client.query(`DELETE FROM land_prices WHERE source = $1`, [MLIT_SOURCE]);
-  await inChunks(rows, 500, async (chunk) => {
+  await inChunks(rows, LAND_PRICE_INSERT_CHUNK, async (chunk) => {
     await client.query(
       `INSERT INTO land_prices (point, price_yen_per_sqm, year, use_category, source, source_updated_at)
        SELECT ST_SetSRID(ST_GeomFromText(wkt), 4326), price, year, use_category, $5, $6
@@ -203,7 +205,7 @@ export async function replaceZoning(
   sourceUpdatedAt: Date | null,
 ): Promise<number> {
   await client.query(`DELETE FROM zoning_areas WHERE source = $1`, [MLIT_SOURCE]);
-  await inChunks(rows, 250, async (chunk) => {
+  await inChunks(rows, ZONING_INSERT_CHUNK, async (chunk) => {
     await client.query(
       `INSERT INTO zoning_areas (category, is_residential, geom, source, source_updated_at)
        SELECT category, is_residential, ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromText(wkt), 4326)), 3)), $4, $5

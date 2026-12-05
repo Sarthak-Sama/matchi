@@ -17,6 +17,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runIfMain } from "./lib/cli.js";
+
 const STATS_DATA_ID = "8003006792";
 const API = "https://api.e-stat.go.jp/rest/3.0/app/json";
 const AGE_CODES = {
@@ -67,13 +69,15 @@ export function censusCsvLines(
     const wardName = areaNames.get(wardCode) ?? "";
     const name = (areaNames.get(town) ?? "").slice(wardName.length);
     if (!name) continue;
-    const twenties = [AGE_CODES.a20, AGE_CODES.a25, AGE_CODES.a30, AGE_CODES.a35].map((c) => cells.get(c) ?? null);
-    const age20to39 = twenties.some((n) => n === null) ? "" : String(twenties.reduce<number>((s, n) => s + (n ?? 0), 0));
+    const twenties = [AGE_CODES.a20, AGE_CODES.a25, AGE_CODES.a30, AGE_CODES.a35].map(
+      (c) => cells.get(c) ?? null,
+    );
+    const age20to39 = twenties.some((n) => n === null)
+      ? ""
+      : String(twenties.reduce<number>((s, n) => s + (n ?? 0), 0));
     const under15 = cells.get(AGE_CODES.under15) ?? null;
     const over65 = cells.get(AGE_CODES.over65) ?? null;
-    lines.push(
-      [wardCode, name, total, under15 ?? "", age20to39, over65 ?? "", "", town].join(","),
-    );
+    lines.push([wardCode, name, total, under15 ?? "", age20to39, over65 ?? "", "", town].join(","));
   }
   return lines;
 }
@@ -130,7 +134,9 @@ async function fetchValues(appId: string): Promise<ApiValue[]> {
 async function fetchAreaNames(appId: string): Promise<Record<string, string>> {
   const meta = (await getJson("getMetaInfo", { appId, statsDataId: STATS_DATA_ID })) as {
     GET_META_INFO: {
-      METADATA_INF: { CLASS_INF: { CLASS_OBJ: { "@id": string; CLASS: MetaClass | MetaClass[] }[] } };
+      METADATA_INF: {
+        CLASS_INF: { CLASS_OBJ: { "@id": string; CLASS: MetaClass | MetaClass[] }[] };
+      };
     };
   };
   const area = meta.GET_META_INFO.METADATA_INF.CLASS_INF.CLASS_OBJ.find((o) => o["@id"] === "area");
@@ -142,23 +148,30 @@ async function fetchAreaNames(appId: string): Promise<Record<string, string>> {
 async function main(): Promise<void> {
   const refresh = process.argv.includes("--refresh");
   const appId = process.env["ESTAT_APP_ID"] ?? "";
-  const values = await cached(path.join(OUT_DIR, `census-2020-${STATS_DATA_ID}.json`), refresh, () => {
-    if (!appId) throw new Error("fetch:census needs ESTAT_APP_ID (or a cached file in data/raw/estat)");
-    return fetchValues(appId);
-  });
-  const names = await cached(path.join(OUT_DIR, `census-2020-${STATS_DATA_ID}-areas.json`), refresh, () => {
-    if (!appId) throw new Error("fetch:census needs ESTAT_APP_ID (or a cached file in data/raw/estat)");
-    return fetchAreaNames(appId);
-  });
+  const values = await cached(
+    path.join(OUT_DIR, `census-2020-${STATS_DATA_ID}.json`),
+    refresh,
+    () => {
+      if (!appId)
+        throw new Error("fetch:census needs ESTAT_APP_ID (or a cached file in data/raw/estat)");
+      return fetchValues(appId);
+    },
+  );
+  const names = await cached(
+    path.join(OUT_DIR, `census-2020-${STATS_DATA_ID}-areas.json`),
+    refresh,
+    () => {
+      if (!appId)
+        throw new Error("fetch:census needs ESTAT_APP_ID (or a cached file in data/raw/estat)");
+      return fetchAreaNames(appId);
+    },
+  );
   const lines = censusCsvLines(values, new Map(Object.entries(names)));
   const out = path.join(OUT_DIR, "census-2020-tokyo.csv");
   await writeFile(out, `${CSV_HEADER}\n${lines.join("\n")}\n`);
-  console.log(`fetch:census — ${String(values.length)} values, ${String(lines.length)} towns -> ${out}`);
+  console.log(
+    `fetch:census — ${String(values.length)} values, ${String(lines.length)} towns -> ${out}`,
+  );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, main);

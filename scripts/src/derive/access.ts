@@ -155,7 +155,6 @@ async function loadEdges(client: PoolClient): Promise<RailEdgeRow[]> {
   return rows;
 }
 
-// The fitted penalty from calibrate:transit, when it has been run.
 async function loadTransferPenalty(client: PoolClient): Promise<number> {
   const { rows } = await client.query<{ value: number }>(
     `SELECT value FROM transit_params WHERE key = 'transfer_penalty_minutes'`,
