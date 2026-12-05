@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 
 import type { Pool, PoolClient } from "pg";
 
-import { DATA_DIR } from "../data-catalog.js";
+import { CATALOG_PATH } from "../data-catalog.js";
 
 interface ReleaseImportRun {
   readonly id: string;
@@ -28,7 +27,7 @@ export function dataReleaseId(
 }
 
 async function catalogSha(): Promise<string> {
-  return sha1(await readFile(path.join(DATA_DIR, "catalog.json")));
+  return sha1(await readFile(CATALOG_PATH));
 }
 
 async function latestImportRuns(client: Pool | PoolClient): Promise<ReleaseImportRun[]> {

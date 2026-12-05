@@ -1,10 +1,11 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DATA_DIR } from "./data-catalog.js";
+import { CATALOG_PATH, DATA_DIR } from "./data-catalog.js";
+import { isZip, writeFileAtomically } from "./lib/download.js";
 
-export const RAW_GTFS_DIR = path.join(DATA_DIR, "raw", "gtfs");
+const RAW_GTFS_DIR = path.join(DATA_DIR, "raw", "gtfs");
 
 const GTFS_FEED_IDS = ["odpt-gtfs-tokyometro", "odpt-gtfs-toei"] as const;
 
@@ -20,7 +21,7 @@ interface GtfsFeed {
 }
 
 async function loadGtfsFeeds(): Promise<readonly GtfsFeed[]> {
-  const raw = await readFile(path.join(DATA_DIR, "catalog.json"), "utf8");
+  const raw = await readFile(CATALOG_PATH, "utf8");
   const catalog = JSON.parse(raw) as { feeds?: readonly GtfsFeed[] };
   return GTFS_FEED_IDS.map((id) => {
     const feed = catalog.feeds?.find((entry) => entry.id === id);
@@ -56,14 +57,12 @@ async function downloadFeed(feed: GtfsFeed, token: string): Promise<string> {
     );
   }
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) {
+  if (!isZip(bytes)) {
     throw new Error(`${feed.id}: ${feed.url} did not return a ZIP archive`);
   }
 
   const target = path.join(RAW_GTFS_DIR, feed.archive);
-  const partial = `${target}.partial`;
-  await writeFile(partial, bytes);
-  await rename(partial, target);
+  await writeFileAtomically(target, bytes);
   return target;
 }
 
