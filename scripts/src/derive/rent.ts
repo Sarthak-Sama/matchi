@@ -7,10 +7,11 @@ import {
   LAND_PRICE_FALLBACK_WARN_SHARE,
   pickRentStat,
 } from "@tokyo/shared";
-import type { LayoutId, RentStatRow } from "@tokyo/shared";
+import type { LayoutId } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
 import { assertCatchmentsDerived } from "./prerequisites.js";
+import { loadRentStatsByWard, loadWardMedianLandPrice } from "./rent-inputs.js";
 import type { StepResult } from "./types.js";
 
 const BASELINE_LAYOUT: LayoutId = "1LDK";
@@ -20,16 +21,6 @@ interface CatchmentLandPriceRow {
   readonly ward_code: string | null;
   readonly catchment_median: string | null;
   readonly point_count: string;
-}
-
-interface WardLandPriceRow {
-  readonly ward_code: string;
-  readonly ward_median: string | null;
-}
-
-interface RentStatDbRow extends RentStatRow {
-  readonly ward_code: string;
-  readonly market_factor: number;
 }
 
 export interface RentStepResult extends StepResult {
@@ -60,35 +51,8 @@ export async function runRentStep(pool: Pool): Promise<RentStepResult> {
       `,
         [CATCHMENT_RADIUS_M],
       );
-      const wardRes = await client.query<WardLandPriceRow>(`
-      SELECT
-        ward_code,
-        percentile_cont(0.5) WITHIN GROUP (ORDER BY price_yen_per_sqm)::text AS ward_median
-      FROM land_prices
-      WHERE use_category = 'residential'
-      GROUP BY ward_code
-    `);
-      const rentStatsRes = await client.query<RentStatDbRow>(`
-      SELECT ward_code, period, source, rent_per_sqm_yen, management_fee_yen, market_factor
-      FROM rent_stats
-    `);
-
-      const wardMedianByWard = new Map<string, number | null>(
-        wardRes.rows.map((r) => [
-          r.ward_code,
-          r.ward_median === null ? null : Number(r.ward_median),
-        ]),
-      );
-
-      const rentStatsByWard = new Map<string, RentStatDbRow[]>();
-      for (const row of rentStatsRes.rows) {
-        const existing = rentStatsByWard.get(row.ward_code);
-        if (existing) {
-          existing.push(row);
-        } else {
-          rentStatsByWard.set(row.ward_code, [row]);
-        }
-      }
+      const wardMedianByWard = await loadWardMedianLandPrice(client);
+      const rentStatsByWard = await loadRentStatsByWard(client);
 
       const currentYear = new Date().getFullYear();
       let written = 0;
