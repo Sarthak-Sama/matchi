@@ -3,7 +3,6 @@
 import { percent } from "../lib/format";
 import { PARAM_LABELS, type BeliefSummary, type ParamSummary } from "../lib/types";
 
-/** Bars read from BeliefSummary only: median with the 10th to 90th percentile range. */
 export function BeliefPanel({ belief }: { belief: BeliefSummary | null }) {
   if (!belief) {
     return (

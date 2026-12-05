@@ -4,7 +4,6 @@ import type { AreaProfileState } from "../lib/useAreaProfile";
 const pct = (share: number) => `${Math.round(share * 100)}%`;
 const num = (n: number) => n.toLocaleString("en-US");
 
-/** The place counts that exist, in plain words. Missing figures are left out, never shown as 0. */
 export function dailyLifeParts(p: AreaProfile): string[] {
   const d = p.dailyLife;
   const parts: [string, number | undefined][] = [
@@ -29,7 +28,6 @@ export function residentParts(p: AreaProfile): string[] {
   ].filter((x): x is string => x !== null);
 }
 
-/** "Daily life nearby" and "Residents" for the area sheet. Loading and failure show a quiet line, never an error. */
 export function AreaLife({ state }: { state: AreaProfileState }) {
   if (state.status === "idle") return null;
   if (state.status === "loading") {

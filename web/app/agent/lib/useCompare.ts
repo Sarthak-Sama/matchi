@@ -3,7 +3,6 @@ import { useCallback, useSyncExternalStore } from "react";
 
 export const MAX_COMPARE = 3;
 
-// One selection for the whole page, so the cards, the sheet and the compare view agree.
 let selected: string[] = [];
 const listeners = new Set<() => void>();
 // The server snapshot must be the same object on every call, or React re-renders forever.
@@ -18,7 +17,6 @@ function subscribe(l: () => void) {
   return () => void listeners.delete(l);
 }
 
-/** The areas picked for the side-by-side view, at most three; adding a fourth is ignored. */
 export function useCompare() {
   const ids = useSyncExternalStore(
     subscribe,
@@ -30,7 +28,6 @@ export function useCompare() {
     else if (selected.length < MAX_COMPARE) set([...selected, id]);
   }, []);
   const clear = useCallback(() => set([]), []);
-  /** Drops picks that left the page (shortlist changed, session replaced) so they stop counting toward the cap. */
   const retain = useCallback((keep: string[]) => {
     const next = selected.filter((s) => keep.includes(s));
     if (next.length !== selected.length) set(next);

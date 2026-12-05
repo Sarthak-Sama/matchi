@@ -65,7 +65,6 @@ export function entryFromEvent(event: AgentStreamEvent): TraceEntry | null {
 
 const MAX_QUERY_LABEL = 40;
 
-/** One plain line for what the guide is doing now, shown under the typing indicator. */
 export function stepLabel(name: string, input?: unknown): string {
   switch (name) {
     case "lookup": {

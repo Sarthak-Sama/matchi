@@ -13,11 +13,15 @@ import {
   type FeatureKey,
   type Strength,
 } from "../lib/types";
-import { RelaxList } from "./Shortlist";
+import { RelaxList } from "./RelaxList";
 import { btn } from "./ui";
 
-/** Engine-only controls: they call the direct routes, no model involved. */
-export function EngineControls({ agent }: { agent: AgentController }) {
+export type EngineAgent = Pick<
+  AgentController,
+  "view" | "busy" | "sessionId" | "explanation" | "addEvidence" | "whyNot" | "compare"
+>;
+
+export function EngineControls({ agent }: { agent: EngineAgent }) {
   const [strength, setStrength] = useState<Strength>("normal");
   const [feature, setFeature] = useState<FeatureKey>("green_space");
   const [whyId, setWhyId] = useState("");

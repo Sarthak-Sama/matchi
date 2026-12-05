@@ -1,4 +1,7 @@
-// What the person is told when a chat turn fails, and what they can do about it.
+import { ApiClientError } from "../../../lib/api";
+
+export const OUTDATED_NOTICE =
+  "That chat was from an older version, so I started a new one with your brief carried over. Send your message again.";
 
 export type ErrorAction = "resend" | "new_chat" | "none";
 
@@ -84,4 +87,20 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
     default:
       return { code: code ?? "TURN_FAILED", message: RESEND, action: "resend", disablesChat: false };
   }
+}
+
+export function messageOf(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    if (err.code === "ENGINE_UNAVAILABLE" || err.code === "GRAPH_UNAVAILABLE") {
+      return `The recommendation engine is not available on the server yet (${err.code}). ${err.message}`;
+    }
+    if (err.code === "SESSION_NOT_FOUND") return "The session expired on the server. Use Start over.";
+    if (err.code === "SESSION_OUTDATED") return OUTDATED_NOTICE;
+    if (err.code === "DAILY_LIMIT" || err.code === "BUDGET_EXHAUSTED") {
+      return describeChatError(err.code).message;
+    }
+    return err.message;
+  }
+  if (err instanceof Error) return err.message;
+  return "Something went wrong.";
 }

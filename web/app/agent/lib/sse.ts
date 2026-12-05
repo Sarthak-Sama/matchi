@@ -2,12 +2,7 @@ import type { AgentStreamEvent } from "./types";
 
 const EVENT_TYPES = new Set(["text", "tool_call", "tool_result", "state", "grounding", "done", "error"]);
 
-/**
- * Incremental SSE parser. Feed it decoded text chunks; it returns the events
- * completed so far and keeps the unfinished tail. Each SSE message's `data:`
- * lines are joined and parsed as one AgentStreamEvent JSON object. Messages
- * that are comments, empty, malformed or not an AgentStreamEvent are skipped.
- */
+/** Messages that are comments, empty, malformed or not an AgentStreamEvent are skipped. */
 export class SseParser {
   private buffer = "";
 
@@ -25,7 +20,7 @@ export class SseParser {
     return out;
   }
 
-  /** Call at end of stream: a final message without the blank line still counts. */
+  /** A final message without the closing blank line still counts. */
   flush(): AgentStreamEvent[] {
     const raw = this.buffer;
     this.buffer = "";

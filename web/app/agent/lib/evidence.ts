@@ -1,21 +1,14 @@
 import type { Evidence, FeatureKey, LoggedEvidence, NextQuestion, ShortlistItem, Strength } from "./types";
 import { FEATURE_LABELS } from "./types";
 
-// Engine-only controls. Each returns an Evidence exactly as the contract's union
-// defines it; the engine assigns the id.
-
-/** "quieter": more residential calm. */
 export function quieter(strength: Strength = "normal"): Evidence {
   return { type: "direction", feature: "residential_calm", sign: 1, strength, quote: "quieter" };
 }
 
-// The evidence union has no direct "rent" term. "cheaper" and "closer" are the two
-// answers to the same time-for-money trade, so they use time_tradeoff. The 10,000 yen
-// and 10 minutes are the question put to the person, shown in the quote.
+// The evidence union has no "rent" term, so cheaper and closer are the two answers to one time-for-money trade.
 const TRADE_YEN = 10_000;
 const TRADE_MINUTES = 10;
 
-/** "cheaper": would not pay 10,000 yen a month to save 10 minutes each way. */
 export function cheaper(strength: Strength = "normal"): Evidence {
   return {
     type: "time_tradeoff",
@@ -27,7 +20,6 @@ export function cheaper(strength: Strength = "normal"): Evidence {
   };
 }
 
-/** "closer": would pay 10,000 yen a month to save 10 minutes each way. */
 export function closer(strength: Strength = "normal"): Evidence {
   return {
     type: "time_tradeoff",
@@ -58,8 +50,9 @@ export function dislikeArea(item: ShortlistItem): Evidence {
   return { type: "dislike_area", area: item.localityId, strength: "normal", quote: `not ${areaName(item)}` };
 }
 
-/** One-tap reasons after "Not for me", each read as the evidence it names. */
 export type Reason = "too_expensive" | "too_far" | "too_noisy" | "too_quiet";
+
+export type FeedbackKind = "like" | "not_for_me" | "hide" | "pin";
 
 export const REASON_LABELS: Record<Reason, string> = {
   too_expensive: "Too expensive",
@@ -81,7 +74,6 @@ export function reasonEvidence(reason: Reason): Evidence {
   }
 }
 
-/** Hide: the same dislike, said firmly. The card is also hidden on the page. */
 export function hideArea(item: ShortlistItem): Evidence {
   return { ...dislikeArea(item), strength: "strong" };
 }
@@ -133,7 +125,6 @@ export function makeNameOf(list: readonly ShortlistItem[]): NameOf {
   return (id) => byId.get(id) ?? id;
 }
 
-/** A chip's wording. The person's own quote is shown separately and wins on the chip. */
 export function describeEvidence(e: Evidence, names: NameOf): string {
   switch (e.type) {
     case "prefer_area":
@@ -175,7 +166,6 @@ function householdLine(e: Extract<Evidence, { type: "household" }>): string {
   return `Household: ${parts.join(", ")}`;
 }
 
-/** Re-adding a removed chip: the same evidence, without the old id (the engine assigns a new one). */
 export function withoutId(e: LoggedEvidence): Evidence {
   const copy: LoggedEvidence = { ...e };
   delete (copy as { id?: string }).id;
@@ -187,7 +177,6 @@ function tradeoffAnswer(q: Extract<NextQuestion, { kind: "time_tradeoff" }>, acc
   return { ...e, quote: describeEvidence(e, makeNameOf([])) };
 }
 
-/** Engine-only answers to the next question, where one is posed. */
 export function answersFor(q: NextQuestion, names: NameOf): { label: string; evidence: Evidence }[] {
   if (q.kind === "pair") {
     return [

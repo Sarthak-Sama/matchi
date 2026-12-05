@@ -4,14 +4,18 @@ import { areaName } from "../lib/evidence";
 import { compareVerdict } from "../lib/explain";
 import { aboutYen, yenSigned } from "../lib/format";
 import { agentApi } from "../lib/client";
-import { FEATURE_KEY_LIST, FEATURE_LABELS, type Comparison, type ShortlistItem } from "../lib/types";
-import type { AgentController } from "../lib/useAgent";
-import { SafetyChips } from "./AreaCard";
+import {
+  FEATURE_KEY_LIST,
+  FEATURE_LABELS,
+  type Anchor,
+  type Comparison,
+  type ShortlistItem,
+} from "../lib/types";
+import { SafetyChips } from "./AreaParts";
 import { linkBtn } from "./ui";
 
 const FEATURE_ROWS = 4;
 
-/** The features on which the picked areas differ most, as monthly yen per area. */
 function topFeatureRows(items: readonly ShortlistItem[]) {
   return FEATURE_KEY_LIST.map((k) => {
     const values = items.map((i) => i.breakdown.features[k]);
@@ -27,7 +31,6 @@ function rentCell(i: ShortlistItem) {
   return `${aboutYen(i.rentYen)} (${Math.round(lo / 1000)}k to ${Math.round(hi / 1000)}k)`;
 }
 
-/** Each other area against the first picked, with the engine's own pairwise answer. */
 function useVerdicts(sessionId: string | null, items: readonly ShortlistItem[]) {
   const [verdicts, setVerdicts] = useState<Record<string, Comparison> | "failed" | null>(null);
   const key = items.map((i) => i.localityId).join("|");
@@ -44,24 +47,25 @@ function useVerdicts(sessionId: string | null, items: readonly ShortlistItem[]) 
     return () => {
       active = false;
     };
-    // `key` stands for the ids in `items`.
+    // `key` is the ids in `items`: new item objects with the same ids must not refetch.
   }, [sessionId, key]);
   return verdicts;
 }
 
 export function CompareView({
-  agent,
+  sessionId,
+  anchors,
   items,
   onClear,
 }: {
-  agent: AgentController;
+  sessionId: string | null;
+  anchors: readonly Anchor[];
   items: readonly ShortlistItem[];
   onClear: () => void;
 }) {
-  const verdicts = useVerdicts(agent.sessionId, items);
+  const verdicts = useVerdicts(sessionId, items);
   if (items.length < 2) return null;
   const first = items[0]!;
-  const anchors = agent.view?.profile?.anchors ?? [];
   const features = topFeatureRows(items);
   const cols = { gridTemplateColumns: `minmax(5.5rem,0.8fr) repeat(${items.length}, minmax(0,1fr))` };
   return (

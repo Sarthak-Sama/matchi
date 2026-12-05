@@ -18,7 +18,6 @@ function describe(item: ShortlistItem, index: number, list: readonly ShortlistIt
     .join("\n");
 }
 
-/** The shortlist as plain text for a message or a note. */
 export function shortlistText(list: readonly ShortlistItem[]): string {
   return list.map((item, i) => describe(item, i, list)).join("\n\n");
 }

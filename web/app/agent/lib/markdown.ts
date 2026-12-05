@@ -1,8 +1,4 @@
-// A small, safe Markdown subset for guide replies. No HTML passes through:
-// the output is a tree the renderer maps to React elements.
-//
-// Blocks: # / ## / ### headings, paragraphs, - / * / 1. lists, > quotes,
-// --- rules and pipe tables. Inline: **strong**, *em* / _em_, `code`.
+// A small, safe Markdown subset for guide replies. No HTML passes through: the output is a tree of nodes.
 
 export type Inline =
   | { kind: "text"; text: string }
@@ -185,8 +181,6 @@ export function plainText(nodes: readonly Inline[]): string {
   return nodes.map((n) => (n.kind === "text" || n.kind === "code" ? n.text : plainText(n.children))).join("");
 }
 
-// ---------- Figures inside table cells ----------
-
 export type CellUnit = "yen" | "minutes" | "percent" | "hours";
 
 export interface CellFigure {
@@ -240,6 +234,11 @@ export function numericColumns(table: { header: string[]; rows: string[][] }): N
   return out;
 }
 
+/** The model bolds the row it recommends. */
+export function isLeadRow(row: readonly string[]): boolean {
+  return /^\s*\*\*.*\*\*\s*$/.test(row[0] ?? "");
+}
+
 /** "北沢 (Setagaya)" -> ["北沢", "Setagaya"]. */
 export function splitName(cell: string): [string, string | null] {
   const clean = cell.replace(/\*\*/g, "").trim();
@@ -247,8 +246,9 @@ export function splitName(cell: string): [string, string | null] {
   return m ? [m[1]!, m[2]!] : [clean, null];
 }
 
-/** The closing question: the last paragraph, when it ends in a question mark. */
-export function splitQuestion(blocks: readonly Block[]): { body: Block[]; question: Block | null } {
+export type Question = Extract<Block, { kind: "paragraph" | "quote" }>;
+
+export function splitQuestion(blocks: readonly Block[]): { body: Block[]; question: Question | null } {
   const last = blocks[blocks.length - 1];
   if (!last || (last.kind !== "paragraph" && last.kind !== "quote")) return { body: [...blocks], question: null };
   if (!/[?？]\s*\**\s*$/.test(plainText(last.children))) return { body: [...blocks], question: null };
@@ -277,11 +277,8 @@ function lastSentenceStart(raw: string): number {
   return at;
 }
 
-// ---------- Japanese runs ----------
-
 const JAPANESE_RUN = /[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f][\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f・ー々]*/g;
 
-/** Splits text into Japanese and other runs, so the renderer can tag the Japanese ones with lang="ja". */
 export function splitJapanese(text: string): { text: string; ja: boolean }[] {
   const parts: { text: string; ja: boolean }[] = [];
   let last = 0;

@@ -2,7 +2,6 @@ import { track, type TelemetryKind } from "./telemetry";
 
 const sentOnce = new Set<string>();
 
-/** Tracks an area event; does nothing until the session exists. */
 export function trackArea(
   kind: TelemetryKind,
   sessionId: string | null,
