@@ -12,7 +12,6 @@ import { createAgentRuntimeGetter } from "./agent/agent-runtime.js";
 import { RATE_LIMIT_WINDOW } from "./config.js";
 import type { Config } from "./config.js";
 import type { DbPool, ReadPool } from "./db.js";
-import type { TransitGraphs } from "./domain/transit/graph.js";
 import { registerErrorHandler } from "./error-handler.js";
 import { ApiError } from "./errors.js";
 import { registerAgentRoute } from "./routes/agent.js";
@@ -26,6 +25,7 @@ import { registerLocalityRoute } from "./routes/localities.js";
 import { registerOptimizeRoute } from "./routes/optimize.js";
 import { registerPlacesRoute } from "./routes/places.js";
 import { registerStationsRoute } from "./routes/stations.js";
+import type { TransitGraphs } from "@tokyo/shared";
 
 export interface AppDeps {
   config: Config;

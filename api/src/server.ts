@@ -3,8 +3,8 @@ import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";
 import type { DbPool } from "./db.js";
 import { createAgentReadPool, createPool } from "./db.js";
-import type { TransitGraphs } from "./domain/transit/graph.js";
 import { reloadGraph } from "./domain/transit/loader.js";
+import type { TransitGraphs } from "@tokyo/shared";
 
 function loadConfigOrExit(): Config {
   try {

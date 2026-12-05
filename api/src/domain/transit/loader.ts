@@ -1,6 +1,6 @@
 import type { DbPool } from "../../db.js";
-import { buildGraphs } from "./graph.js";
-import type { RailEdgeRow, TransitGraphs } from "./graph.js";
+import { buildGraphs } from "@tokyo/shared";
+import type { RailEdgeRow, TransitGraphs } from "@tokyo/shared";
 
 const LOAD_RAIL_EDGES_SQL = `
   SELECT

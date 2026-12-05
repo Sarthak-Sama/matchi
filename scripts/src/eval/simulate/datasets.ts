@@ -1,4 +1,4 @@
-import { createRng, SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from '@tokyo/shared';
+import { buildGraphs, createRng, SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from '@tokyo/shared';
 import type { AnchorTimes, AreaFeatures, ModelParams, Profile } from '@tokyo/shared';
 
 import { repoPath } from '../repo.js';
@@ -92,11 +92,10 @@ export async function realDataset(anchorStations: readonly string[]): Promise<Da
   const url = assertLocalDatabaseUrl(process.env['DATABASE_URL']);
   const { Pool } = await import('pg');
   const pool = new Pool({ connectionString: url });
-  const [{ loadFeatureStore }, { createComputeAnchorTimes }, { loadRailEdges }, { buildGraphs }] = await Promise.all([
+  const [{ loadFeatureStore }, { createComputeAnchorTimes }, { loadRailEdges }] = await Promise.all([
     import(/* @vite-ignore */ repoPath('api/src/agent/feature-store.ts')),
     import(/* @vite-ignore */ repoPath('api/src/agent/anchor-times.ts')),
     import(/* @vite-ignore */ repoPath('api/src/domain/transit/loader.ts')),
-    import(/* @vite-ignore */ repoPath('api/src/domain/transit/graph.ts')),
   ]);
   const store = (await loadFeatureStore(pool)) as { areas: AreaFeatures[]; params: ModelParams };
   const graphs = buildGraphs(await loadRailEdges(pool));

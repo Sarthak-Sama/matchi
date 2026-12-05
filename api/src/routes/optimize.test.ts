@@ -1,5 +1,5 @@
-import type { OptimizationRequest } from "@tokyo/shared";
-import { optimizeResponseSchema } from "@tokyo/shared";
+import type { OptimizationRequest, RailEdgeRow } from "@tokyo/shared";
+import { buildGraphs, optimizeResponseSchema } from "@tokyo/shared";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "../application.js";
 import type { DbPool } from "../db.js";
-import type { RailEdgeRow } from "../domain/transit/graph.js";
 import { emptyGraphs, graphsFromEdges, testConfig } from "../test-support/fixtures.js";
 
 function edge(
@@ -640,7 +639,6 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
 
   it("returns a non-empty locality-ranked list and labels every rent value", async () => {
     const { loadRailEdges } = await import("../domain/transit/loader.js");
-    const { buildGraphs } = await import("../domain/transit/graph.js");
     const edges = await loadRailEdges(pool);
     const graphs = buildGraphs(edges);
 
@@ -678,7 +676,6 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
 
   it("a destinationPoint near Shibuya produces real seeds and a non-zero itemized walk", async () => {
     const { loadRailEdges } = await import("../domain/transit/loader.js");
-    const { buildGraphs } = await import("../domain/transit/graph.js");
     const graphs = buildGraphs(await loadRailEdges(pool));
     const app = buildApp({ config: testConfig(), pool, graphs });
 
@@ -728,7 +725,6 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
 
   it("a point in the middle of the ocean -> 400 NO_ACCESS_STATIONS, not a 500 and not an empty ranked list", async () => {
     const { loadRailEdges } = await import("../domain/transit/loader.js");
-    const { buildGraphs } = await import("../domain/transit/graph.js");
     const graphs = buildGraphs(await loadRailEdges(pool));
     const app = buildApp({ config: testConfig(), pool, graphs });
 
@@ -758,7 +754,6 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
 
   it("a destinationStationGroupId request still works unchanged, with a zero destination walk", async () => {
     const { loadRailEdges } = await import("../domain/transit/loader.js");
-    const { buildGraphs } = await import("../domain/transit/graph.js");
     const graphs = buildGraphs(await loadRailEdges(pool));
     const app = buildApp({ config: testConfig(), pool, graphs });
 

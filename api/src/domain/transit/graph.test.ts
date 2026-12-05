@@ -1,8 +1,7 @@
-import { OFFPEAK_WAIT_MINUTES, PEAK_WAIT_MINUTES } from "@tokyo/shared";
+import { OFFPEAK_WAIT_MINUTES, PEAK_WAIT_MINUTES, buildGraph, buildGraphs } from "@tokyo/shared";
 import { describe, expect, it } from "vitest";
+import type { RailEdgeRow } from "@tokyo/shared";
 
-import { buildGraph, buildGraphs } from "./graph.js";
-import type { RailEdgeRow } from "./graph.js";
 
 const RIDE_ROW: RailEdgeRow = {
   fromStationGroupId: "sg-x",

@@ -1,6 +1,6 @@
 import type { Config } from "../config.js";
-import type { RailEdgeRow, TransitGraphs } from "../domain/transit/graph.js";
-import { buildGraphs } from "../domain/transit/graph.js";
+import { buildGraphs } from "@tokyo/shared";
+import type { RailEdgeRow, TransitGraphs } from "@tokyo/shared";
 
 export function testConfig(overrides: Partial<Config> = {}): Config {
   return {

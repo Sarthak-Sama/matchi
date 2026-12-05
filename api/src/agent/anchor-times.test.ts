@@ -1,8 +1,7 @@
-import type { Anchor, AreaFeatures } from "@tokyo/shared";
+import type { Anchor, AreaFeatures, RailEdgeRow } from "@tokyo/shared";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DbPool } from "../db.js";
-import type { RailEdgeRow } from "../domain/transit/graph.js";
 import { emptyGraphs, graphsFromEdges } from "../test-support/fixtures.js";
 import { createComputeAnchorTimes } from "./anchor-times.js";
 

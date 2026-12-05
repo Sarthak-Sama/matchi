@@ -1,7 +1,6 @@
-import type { ComputeAnchorTimes, CreateEngine } from "@tokyo/shared";
+import type { ComputeAnchorTimes, CreateEngine, TransitGraphs } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
-import type { TransitGraphs } from "../domain/transit/graph.js";
 import { createComputeAnchorTimes } from "./anchor-times.js";
 import type { FeatureStore } from "./feature-store.js";
 import { loadFeatureStore, loadLatestRelease } from "./feature-store.js";
