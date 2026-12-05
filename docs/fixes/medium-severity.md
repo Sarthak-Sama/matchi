@@ -8,7 +8,7 @@ Work happens on branch `feat/medium-severity-fixes`. The plan (the spec) is at `
 
 Status of all 50 findings after this round. The word is read from each entry's Status line. Round 3 (2026-12-05) took up R9, D12, E13 and R15. "Deploy step" marks H13 and H14, which count as fixed. Round 2 (2026-12-05) took up the items that were blocked, partly fixed or deferred, and added R19.
 
-Commits: ecb1a82 (data), 24a7389 (engine), c63d4e7 (harness), f0fc67b (web), c62e1ca (eval), b5b5e31 (fixes found by the persona runs and the branch review), 6c7a170 (`useCompare` snapshot). Round 2: 14410a7 (data), 44de950 (rent and area profile endpoint), 39d71a9 (web and Playwright).
+Commits: ecb1a82 (data), 24a7389 (engine), c63d4e7 (harness), f0fc67b (web), c62e1ca (eval), b5b5e31 (fixes found by the persona runs and the branch review), 6c7a170 (`useCompare` snapshot). Round 2: 14410a7 (data), 44de950 (rent and area profile endpoint), 39d71a9 (web and Playwright), bfe5c88 (eval and grounding), 550b014 (prompt). Round 3: c475a5f.
 
 Counts: 48 fixed, 3 partly fixed (R9, E13, R15), 0 blocked on input, 0 deferred. That is the 50 findings of the review (47 fixed, 3 partly fixed) plus R19, found in round 2. After round 2 the counts were 47 fixed, 3 partly fixed (R9, D12, E13), 1 deferred (R15). After round 1 the counts were 38 fixed, 6 partly fixed, 4 blocked on input, 2 deferred.
 
