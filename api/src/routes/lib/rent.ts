@@ -13,7 +13,7 @@ import {
   wardMedianLandValues,
 } from "@tokyo/shared";
 
-import { toModelParams } from "../../agent/feature-store.js";
+import { toModelParams } from "../../agent/model-params.js";
 import type { DbPool } from "../../db.js";
 
 export interface StoredRentInputs {

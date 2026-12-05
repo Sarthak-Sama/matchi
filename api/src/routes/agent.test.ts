@@ -31,6 +31,7 @@ function runtimeWith(session: AgentSession, save: AgentRuntime["sessions"]["save
       sources: {},
       aliases: [],
       release: null,
+      schemaVersion: null,
     },
     sessions: {
       create: () => Promise.reject(new Error("not used")),
