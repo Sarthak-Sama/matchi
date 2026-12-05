@@ -1,5 +1,3 @@
-import { Fragment } from "react";
-
 import type { Inline } from "../lib/markdown";
 import { aboutFigures, splitProseFigures } from "../lib/reply";
 import { JaText } from "./JaText";

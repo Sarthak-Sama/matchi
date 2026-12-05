@@ -1,12 +1,15 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { useMemo, useState } from "react";
 import type { ShortlistItem } from "./lib/types";
 import { presentReply } from "./lib/reply";
 import { useAgent } from "./lib/useAgent";
 import { useRankChanges } from "./lib/useRankChanges";
 import { hasBrief } from "./lib/derive";
-import { shortlistText } from "./lib/share";
+import { makeShareActions } from "./lib/shareActions";
+import { useMediaQuery } from "./lib/useMediaQuery";
+import { usePersistedFlag } from "./lib/usePersistedFlag";
+import { useToasts } from "./lib/useToasts";
+import { useViewportHeight } from "./lib/useViewportHeight";
 import { AgentHeader } from "./components/AgentHeader";
 import { AreaSheet } from "./components/AreaSheet";
 import { Chat } from "./components/Chat";
@@ -14,137 +17,72 @@ import { DetailsSheet } from "./components/DetailsSheet";
 import { QuestionTurn } from "./components/QuestionTurn";
 import { Sheet } from "./components/Sheet";
 import { ShortlistPane } from "./components/ShortlistPane";
-import { Toasts, type LocalToast } from "./components/Toasts";
+import { ShortlistPill } from "./components/ShortlistPill";
+import { Toasts } from "./components/Toasts";
 import { WorkingDrawer } from "./components/WorkingDrawer";
 import { btn } from "./components/ui";
 
+const NO_ITEMS: ShortlistItem[] = [];
+
 export default function AgentPage() {
-  const agent = useAgent();
-  const [viewportHeight, setViewportHeight] = useState<number>();
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-    const update = () => setViewportHeight(viewport.height);
-    update();
-    viewport.addEventListener("resize", update);
-    return () => viewport.removeEventListener("resize", update);
-  }, []);
-  const reduced = useReducedMotion();
-  const lastMessage = agent.messages.at(-1);
-  const replyHasChoices =
-    lastMessage?.role === "assistant" &&
-    presentReply(lastMessage.text, lastMessage.choices).choices.length > 0;
+  const toasts = useToasts();
+  const agent = useAgent(toasts.show);
+  const viewportHeight = useViewportHeight();
+  const mobile = useMediaQuery("(max-width: 1023px)");
+  const [workingOpen, setWorkingOpen] = usePersistedFlag("matchi.agent.working");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [area, setArea] = useState<ShortlistItem | null>(null);
-  const [workingOpen, setWorkingOpen] = useState(false);
   const [shortlistOpen, setShortlistOpen] = useState(false);
-  const [mobile, setMobile] = useState(false);
-  const [local, setLocal] = useState<LocalToast[]>([]);
-  const ranks = useRankChanges(agent.view?.recommendation?.shortlist ?? []);
-  const previousRemoved = useRef(new Set<string>());
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 1023px)");
-    const update = () => setMobile(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  useEffect(() => {
-    try {
-      setWorkingOpen(localStorage.getItem("matchi.agent.working") === "true");
-    } catch {
-      /* Storage may be disabled in private browsing. */
-    }
-  }, []);
-  useEffect(() => {
-    const added = agent.removed.filter((item) => !previousRemoved.current.has(item.id));
-    previousRemoved.current = new Set(agent.removed.map((item) => item.id));
-    if (added.length)
-      setLocal((toasts) => [
-        ...toasts,
-        ...added.map((item, i) => {
-          const id = Date.now() + i;
-          return {
-            id,
-            text: "Removed from your brief.",
-            undo: () => {
-              void agent.putBack(item);
-              setLocal((t) => t.filter((toast) => toast.id !== id));
-            },
-          };
-        }),
-      ]);
-  }, [agent.removed, agent.putBack]);
-  function working(open: boolean) {
-    setWorkingOpen(open);
-    try {
-      localStorage.setItem("matchi.agent.working", String(open));
-    } catch {
-      /* Storage may be disabled in private browsing. */
-    }
-  }
-  function toast(text: string) {
-    setLocal((t) => [...t, { id: Date.now(), text }]);
-  }
-  async function copyToClipboard(text: string, done: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(done);
-    } catch {
-      toast(`Copying failed. ${text.startsWith("http") ? text : "Your browser blocked the clipboard."}`);
-    }
-  }
-  async function share() {
-    const link = await agent.shareLink();
-    if (link) await copyToClipboard(link, "Link copied. It opens a copy of your brief.");
-  }
-  function copyShortlist() {
-    const list = agent.view?.recommendation?.shortlist ?? [];
-    if (list.length === 0) toast("There is no shortlist to copy yet.");
-    else void copyToClipboard(shortlistText(list), "Shortlist copied.");
-  }
+
+  const shortlistItems = agent.view?.recommendation?.shortlist ?? NO_ITEMS;
+  const ranks = useRankChanges(shortlistItems);
+  const { share, copyShortlist } = makeShareActions(agent.shareLink, shortlistItems, toasts.show);
+
+  const lastMessage = agent.messages.at(-1);
+  const replyHasChoices = useMemo(
+    () =>
+      lastMessage?.role === "assistant" &&
+      presentReply(lastMessage.text, lastMessage.choices).choices.length > 0,
+    [lastMessage],
+  );
+
   function restart() {
     setArea(null);
     setDetailsOpen(false);
     setShortlistOpen(false);
-    setLocal([]);
+    toasts.clear();
     void agent.startSession();
   }
+
   const shortlist = (
     <ShortlistPane
-      agent={agent}
-      busy={agent.streaming}
+      view={agent.view}
+      sessionId={agent.sessionId}
+      pinned={agent.pinned}
+      hiddenIds={agent.hiddenIds}
+      engineBusy={agent.busy}
+      streaming={agent.streaming}
+      actions={agent}
       deltas={ranks.deltas}
       summary={ranks.summary}
       onDetails={() => setDetailsOpen(true)}
-      onArea={(id) =>
-        setArea(agent.view?.recommendation?.shortlist.find((s) => s.localityId === id) ?? null)
-      }
+      onArea={(id) => setArea(shortlistItems.find((s) => s.localityId === id) ?? null)}
     />
   );
-  const count = hasBrief(agent.view?.profile)
-    ? (agent.view?.recommendation?.shortlist.length ?? 0)
-    : 0;
   const pill = (
-    <motion.button
-      animate={reduced || !ranks.newTop ? {} : { scale: [1, 1.025, 1] }}
-      transition={{ duration: reduced ? 0 : 0.4, ease: [0.22, 0.61, 0.36, 1] }}
-      className={`${btn} mb-3 w-full justify-between border-moss text-moss lg:hidden`}
-      onClick={() => setShortlistOpen(true)}
-    >
-      <span>Shortlist{count ? ` · ${count}` : ""}</span>
-      <span>{ranks.newTop ? "↑ new #1" : "View →"}</span>
-    </motion.button>
+    <ShortlistPill
+      count={hasBrief(agent.view?.profile) ? shortlistItems.length : 0}
+      newTop={ranks.newTop}
+      onOpen={() => setShortlistOpen(true)}
+    />
   );
+
   return (
-    <div
-      className="relative flex h-dvh flex-col overflow-hidden"
-      style={{ height: viewportHeight }}
-    >
+    <div className="relative flex h-dvh flex-col overflow-hidden" style={{ height: viewportHeight }}>
       <AgentHeader
         busy={agent.busy || agent.streaming}
         workingOpen={workingOpen}
-        onWorking={() => working(!workingOpen)}
+        onWorking={() => setWorkingOpen(!workingOpen)}
         onRestart={restart}
         onShare={() => void share()}
         onCopyShortlist={copyShortlist}
@@ -192,15 +130,15 @@ export default function AgentPage() {
       </Sheet>
       <DetailsSheet
         key={agent.sessionId}
-        agent={agent}
         open={detailsOpen}
         onClose={() => setDetailsOpen(false)}
+        profile={agent.view?.profile}
+        profileResult={agent.profileResult}
+        disabled={agent.busy || agent.streaming || !agent.sessionId}
+        onSave={agent.saveProfile}
         onSaved={(result) => {
           setDetailsOpen(false);
-          setLocal((t) => [
-            ...t,
-            { id: Date.now(), text: `${result.feasibleCount} areas fit your limits.` },
-          ]);
+          toasts.show(`${result.feasibleCount} areas fit your limits.`);
         }}
       />
       <AreaSheet
@@ -209,13 +147,8 @@ export default function AgentPage() {
         item={area}
         onClose={() => setArea(null)}
       />
-      <WorkingDrawer agent={agent} open={workingOpen} onClose={() => working(false)} />
-      <Toasts
-        notices={agent.notices}
-        dismissNotice={agent.dismissNotice}
-        local={local}
-        dismissLocal={(id) => setLocal((t) => t.filter((toast) => toast.id !== id))}
-      />
+      <WorkingDrawer agent={agent} open={workingOpen} onClose={() => setWorkingOpen(false)} />
+      <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
     </div>
   );
 }

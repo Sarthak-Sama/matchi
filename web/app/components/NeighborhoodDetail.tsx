@@ -115,7 +115,11 @@ export function NeighborhoodDetail({ result, destinationLabel, onClose }: Neighb
                 >
                   {localityDisplayName(result.nameEn, result.nameJa)}
                 </h2>
-                <GoogleMapsLink result={result} />
+                <GoogleMapsLink
+ lat={result.centroid.lat}
+ lon={result.centroid.lon}
+ name={localityDisplayName(result.nameEn, result.nameJa)}
+ />
               </div>
               <p className="mt-2 text-[14px] text-ink-muted">{localitySecondaryLabel(result)}</p>
               <p className="mt-1.5 font-mono text-[11px] text-ink-muted">

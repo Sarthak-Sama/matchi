@@ -3,256 +3,128 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiClientError } from "../../../lib/api";
-import { agentApi, streamTurn, turnIdFor, type SentTurn, type StoredTurn } from "./client";
-import { describeChatError, type ChatErrorInfo } from "./errors";
-import { choicesFor, type QuickChoice } from "./reply";
+import {
+  INITIAL_AGENT_STATE,
+  agentReducer,
+  type AgentAction,
+  type AgentStore,
+  type Explanation,
+} from "./agentState";
+import { agentApi, type StoredTurn } from "./client";
+import { OUTDATED_NOTICE, messageOf } from "./errors";
 import {
   dislikeArea,
   hideArea,
   likeArea,
-  makeNameOf,
   reasonEvidence,
   withoutId,
-  type NameOf,
+  type FeedbackKind,
   type Reason,
 } from "./evidence";
+import {
+  forgetBrief,
+  readBrief,
+  rememberSession,
+  savedSessionId,
+  writeBrief,
+  type StoredBrief,
+} from "./storage";
 import { track } from "./telemetry";
-import { engineEntry, entryFromEvent, stepLabel, type TraceEntry } from "./trace";
+import { engineEntry, type TraceEntry } from "./trace";
 import type {
   AgentStateView,
-  Comparison,
   Evidence,
   LoggedEvidence,
   Profile,
-  ProfileResult,
-  RelaxOption,
   ShortlistItem,
   Strength,
-  WhyNot,
 } from "./types";
+import { useCardPrefs } from "./useCardPrefs";
+import { useChatTurn } from "./useChatTurn";
+import type { ToastOptions } from "./useToasts";
 
-export interface ChatMessage {
-  id: number;
-  role: "user" | "assistant";
-  text: string;
-  /** Frozen with this reply so older cards never inherit a later shortlist. */
-  choices?: QuickChoice[];
-  grounding?: { pass: boolean; failures: { figure: string; context: string }[] };
-}
+export type {
+  ChatMessage,
+  ChatStatus,
+  Explanation,
+  TimelineItem,
+} from "./agentState";
 
-export type Explanation =
-  | { kind: "why_not"; result: WhyNot }
-  | { kind: "compare"; result: Comparison }
-  | { kind: "relax"; result: RelaxOption[] };
-
-/** Everything on the page, in the order it happened. `seq` is also the message id. */
-export type TimelineItem =
-  | { kind: "message"; seq: number; message: ChatMessage }
-  | { kind: "explanation"; seq: number; explanation: Explanation; names: NameOf }
-  | { kind: "receipt"; seq: number; label: string };
-
-type WithoutSeq<T> = T extends unknown ? Omit<T, "seq"> : never;
-
-/** chat: unknown until the first turn; "off" when an error says chat cannot work (no key, daily limit). */
-export type ChatStatus = "unknown" | "on" | "off";
-
-const SESSION_STORAGE_KEY = "matchi.agent.session";
-const HIDDEN_KEY = "matchi.agent.hidden";
-const PINNED_KEY = "matchi.agent.pinned";
-const BRIEF_KEY = "matchi.agent.brief";
-/** What the person is told when a session the server can no longer read is replaced (H14). */
-const OUTDATED_NOTICE =
-  "That chat was from an older version, so I started a new one with your brief carried over. Send your message again.";
-/** A turn that hit SESSION_BUSY is tried once more after this pause. */
-const BUSY_RETRY_MS = 1500;
-/** Shown when the old chat was unreadable and no brief had been saved for it. */
 const LOST_NOTICE =
   "That chat was from an older version and could not be restored, so I started a new one. Send your message again.";
 
-/** The shared link's `?s=` wins over the id this browser remembered. */
-function savedSessionId(): string | null {
-  const fromUrl = new URLSearchParams(window.location.search).get("s");
-  if (fromUrl) return fromUrl;
-  try {
-    return localStorage.getItem(SESSION_STORAGE_KEY);
-  } catch {
-    return null; // Storage may be disabled in private browsing.
-  }
+function storedBrief(sessionId: string | null): StoredBrief | null {
+  return sessionId ? readBrief(sessionId) : null;
 }
 
-function rememberSession(id: string): void {
-  try {
-    localStorage.setItem(SESSION_STORAGE_KEY, id);
-  } catch {
-    /* Storage may be disabled in private browsing. */
-  }
-  const url = new URL(window.location.href);
-  url.searchParams.set("s", id);
-  window.history.replaceState(window.history.state, "", url);
+function forkNotice(old: StoredBrief | null, rejected: number): string {
+  if (!old) return LOST_NOTICE;
+  if (rejected === 0) return OUTDATED_NOTICE;
+  return `${OUTDATED_NOTICE} ${rejected} item${rejected === 1 ? "" : "s"} could not be carried over.`;
 }
 
-/** Hidden and pinned cards are a per-session, per-browser choice; they are not engine state. */
-function readList<T>(key: string, sessionId: string): T[] {
-  try {
-    const raw = localStorage.getItem(`${key}.${sessionId}`);
-    return raw ? (JSON.parse(raw) as T[]) : [];
-  } catch {
-    return [];
-  }
+type Notify = (text: string, options?: ToastOptions) => void;
+
+function useAgentStore() {
+  const [state, setState] = useState(INITIAL_AGENT_STATE);
+  const latest = useRef(state);
+  const store = useMemo<AgentStore>(
+    () => ({
+      dispatch(action: AgentAction) {
+        latest.current = agentReducer(latest.current, action);
+        setState(latest.current);
+      },
+      getState: () => latest.current,
+    }),
+    [],
+  );
+  return { state, store };
 }
 
-function writeList(key: string, sessionId: string, list: unknown[]): void {
-  try {
-    localStorage.setItem(`${key}.${sessionId}`, JSON.stringify(list));
-  } catch {
-    /* Storage may be disabled in private browsing. */
-  }
-}
-
-interface StoredBrief {
-  profile: Profile | null;
-  evidence: LoggedEvidence[];
-}
-
-/** The latest brief, kept per session so an outdated session (which cannot be read) can still be forked. */
-function readBrief(sessionId: string): StoredBrief | null {
-  try {
-    const raw = localStorage.getItem(`${BRIEF_KEY}.${sessionId}`);
-    return raw ? (JSON.parse(raw) as StoredBrief) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeBrief(sessionId: string, brief: StoredBrief): void {
-  try {
-    localStorage.setItem(`${BRIEF_KEY}.${sessionId}`, JSON.stringify(brief));
-  } catch {
-    /* Storage may be disabled in private browsing. */
-  }
-}
-
-function forgetBrief(sessionId: string): void {
-  try {
-    localStorage.removeItem(`${BRIEF_KEY}.${sessionId}`);
-  } catch {
-    /* Storage may be disabled in private browsing. */
-  }
-}
-
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-function messageOf(err: unknown): string {
-  if (err instanceof ApiClientError) {
-    if (err.code === "ENGINE_UNAVAILABLE" || err.code === "GRAPH_UNAVAILABLE") {
-      return `The recommendation engine is not available on the server yet (${err.code}). ${err.message}`;
-    }
-    if (err.code === "SESSION_NOT_FOUND")
-      return "The session expired on the server. Use Start over.";
-    if (err.code === "SESSION_OUTDATED") return OUTDATED_NOTICE;
-    if (err.code === "DAILY_LIMIT" || err.code === "BUDGET_EXHAUSTED")
-      return describeChatError(err.code).message;
-    return err.message;
-  }
-  if (err instanceof Error) return err.message;
-  return "Something went wrong.";
-}
-
-export function useAgent() {
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [view, setView] = useState<AgentStateView | null>(null);
+export function useAgent(notify: Notify) {
+  const { state, store } = useAgentStore();
+  const { dispatch, getState } = store;
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notices, setNotices] = useState<string[]>([]);
-  const [profileResult, setProfileResult] = useState<ProfileResult | null>(null);
-  const [removed, setRemoved] = useState<LoggedEvidence[]>([]);
-  const [explanation, setExplanation] = useState<Explanation | null>(null);
-  const [trace, setTrace] = useState<TraceEntry[]>([]);
-  const [timeline, setTimeline] = useState<TimelineItem[]>([]);
-  const [chatStatus, setChatStatus] = useState<ChatStatus>("unknown");
-  const [chatError, setChatError] = useState<ChatErrorInfo | null>(null);
-  const [streaming, setStreaming] = useState(false);
-  const [step, setStep] = useState<string | null>(null);
-  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
-  const [pinned, setPinned] = useState<ShortlistItem[]>([]);
-
-  const idRef = useRef<string | null>(null);
-  const viewRef = useRef<AgentStateView | null>(null);
-  const seq = useRef(1);
-  const lastTurn = useRef<SentTurn | null>(null);
   const started = useRef(false);
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    if (!sessionId) return;
-    setHiddenIds(readList<string>(HIDDEN_KEY, sessionId));
-    setPinned(readList<ShortlistItem>(PINNED_KEY, sessionId));
-  }, [sessionId]);
+  const { hiddenIds, pinned, hide, togglePin } = useCardPrefs(state.sessionId);
 
   const messages = useMemo(
-    () => timeline.flatMap((item) => (item.kind === "message" ? [item.message] : [])),
-    [timeline],
+    () => state.timeline.flatMap((item) => (item.kind === "message" ? [item.message] : [])),
+    [state.timeline],
   );
 
-  const applyView = useCallback((next: AgentStateView) => {
-    viewRef.current = next;
-    setView(next);
-    if (idRef.current) writeBrief(idRef.current, { profile: next.profile ?? null, evidence: next.evidence });
-  }, []);
+  useEffect(() => {
+    if (!state.sessionId || !state.view) return;
+    writeBrief(state.sessionId, { profile: state.view.profile ?? null, evidence: state.view.evidence });
+  }, [state.sessionId, state.view]);
 
-  const log = useCallback((entry: TraceEntry) => setTrace((t) => [...t, entry]), []);
-  const notify = useCallback((text: string) => setNotices((n) => [...n.slice(-3), text]), []);
-  const dismissNotice = useCallback(
-    (index: number) => setNotices((n) => n.filter((_, i) => i !== index)),
-    [],
+  const log = useCallback((entry: TraceEntry) => dispatch({ type: "traceLogged", entry }), [dispatch]);
+
+  const applyView = useCallback(
+    (view: AgentStateView) => dispatch({ type: "viewChanged", view }),
+    [dispatch],
   );
 
-  const append = useCallback(
-    (item: WithoutSeq<TimelineItem>) =>
-      setTimeline((t) => [...t, { ...item, seq: seq.current++ } as TimelineItem]),
-    [],
+  const addReceipt = useCallback(
+    (label: string) => dispatch({ type: "receiptAdded", label }),
+    [dispatch],
   );
 
-  const addReceipt = useCallback((label: string) => append({ kind: "receipt", label }), [append]);
-
-  /** Makes a session the current one and rebuilds the page from what the server stored. */
   const adopt = useCallback(
-    (id: string, next: AgentStateView, turns: StoredTurn[]) => {
-      idRef.current = id;
-      setSessionId(id);
-      applyView(next);
-      setRemoved([]);
-      setTrace([]);
-      setExplanation(null);
-      setProfileResult(null);
-      setChatError(null);
-      setChatStatus("unknown");
-      const restored: TimelineItem[] = turns.map((turn, i) => {
-        const message: ChatMessage = { id: seq.current, role: turn.role, text: turn.content };
-        // The question cards belong to the last reply only.
-        if (turn.role === "assistant" && i === turns.length - 1) message.choices = choicesFor(next);
-        return { kind: "message", seq: seq.current++, message };
-      });
-      setTimeline(restored);
-      rememberSession(id);
-      log(engineEntry(turns.length > 0 ? "session resumed" : "session created", { sessionId: id }));
+    (sessionId: string, view: AgentStateView, turns: StoredTurn[]) => {
+      const summary = turns.length > 0 ? "session resumed" : "session created";
+      dispatch({ type: "adopted", sessionId, view, turns, trace: engineEntry(summary, { sessionId }) });
+      rememberSession(sessionId);
     },
-    [applyView, log],
+    [dispatch],
   );
 
-  /**
-   * H14: the server can no longer read this session, so it cannot be forked.
-   * Start a new one seeded from the brief the page last showed.
-   */
+  /** The server can no longer read this session, so start a new one seeded from the brief the page last showed. */
   const forkFromBrief = useCallback(async () => {
-    const oldId = idRef.current ?? savedSessionId();
-    // The live view is newest; after a reload there is none, so the stored brief stands in.
-    const old: StoredBrief | null = viewRef.current
-      ? { profile: viewRef.current.profile ?? null, evidence: viewRef.current.evidence }
-      : oldId
-        ? readBrief(oldId)
-        : null;
-    lastTurn.current = null;
+    const { sessionId, view } = getState();
+    const oldId = sessionId ?? savedSessionId();
+    const old = view ? { profile: view.profile ?? null, evidence: view.evidence } : storedBrief(oldId);
     try {
       const created = await agentApi.createSession();
       let next = created.view;
@@ -266,17 +138,13 @@ export function useAgent() {
       }
       adopt(created.sessionId, next, []);
       if (oldId && oldId !== created.sessionId) forgetBrief(oldId);
-      if (!old) notify(LOST_NOTICE);
-      else
-        notify(
-          rejected > 0
-            ? `${OUTDATED_NOTICE} ${rejected} item${rejected === 1 ? "" : "s"} could not be carried over.`
-            : OUTDATED_NOTICE,
-        );
+      notify(forkNotice(old, rejected));
     } catch (err) {
-      notify(messageOf(err));
+      notify(messageOf(err), { tone: "error" });
     }
-  }, [adopt, notify]);
+  }, [getState, adopt, notify]);
+
+  const chat = useChatTurn({ store, notify, forkFromBrief });
 
   const startSession = useCallback(async () => {
     setSessionError(null);
@@ -315,25 +183,22 @@ export function useAgent() {
 
   useEffect(() => {
     // Strict Mode runs effects twice in development; one session is enough.
-    if (!started.current) {
-      started.current = true;
-      void resumeSession();
-    }
-    return () => abortRef.current?.abort();
+    if (started.current) return;
+    started.current = true;
+    void resumeSession();
   }, [resumeSession]);
 
-  /** Runs one engine call; errors become a notice and a red trace line. */
+  /** Runs one engine call; errors become a toast and a red trace line. */
   const run = useCallback(
-    async <T>(label: string, fn: (id: string) => Promise<T>): Promise<T | null> => {
-      const id = idRef.current;
-      if (!id) {
-        notify("No session yet.");
+    async <T>(label: string, fn: (sessionId: string) => Promise<T>): Promise<T | null> => {
+      const sessionId = getState().sessionId;
+      if (!sessionId) {
+        notify("No session yet.", { tone: "error" });
         return null;
       }
       setBusy(true);
       try {
-        const out = await fn(id);
-        return out;
+        return await fn(sessionId);
       } catch (err) {
         if (err instanceof ApiClientError && err.code === "SESSION_OUTDATED") {
           await forkFromBrief();
@@ -341,102 +206,93 @@ export function useAgent() {
         }
         const message = messageOf(err);
         log(engineEntry(`${label} failed: ${message}`, undefined, "bad"));
-        notify(`${label} failed: ${message}`);
+        notify(`${label} failed: ${message}`, { tone: "error" });
         return null;
       } finally {
         setBusy(false);
       }
     },
-    [log, notify, forkFromBrief],
+    [getState, log, notify, forkFromBrief],
   );
 
   const saveProfile = useCallback(
     async (profile: Profile) => {
       const res = await run("Set profile", (id) => agentApi.putProfile(id, profile));
-      if (!res) return;
+      if (!res) return null;
       applyView(res.view);
-      setProfileResult(res.result);
+      dispatch({ type: "profileSaved", result: res.result });
       log(engineEntry(`profile set: ${res.result.feasibleCount} feasible areas`, res.result));
+      return res;
     },
-    [run, applyView, log],
+    [run, applyView, dispatch, log],
   );
 
+  /** True when the engine accepted every item. */
   const addEvidence = useCallback(
-    async (items: Evidence[]) => {
+    async (items: Evidence[]): Promise<boolean> => {
       const res = await run("Add evidence", (id) => agentApi.addEvidence(id, items));
-      if (!res) return;
+      if (!res) return false;
       applyView(res.view);
       res.results.forEach((r, i) => {
         const quote = items[i]?.quote ?? items[i]?.type ?? "evidence";
         if (!r.ok) {
-          notify(`Not accepted (“${quote}”): ${r.error.message}`);
+          notify(`Not accepted (“${quote}”): ${r.error.message}`, { tone: "error" });
           log(engineEntry(`observe rejected: ${r.error.code}`, r.error, "bad"));
-        } else {
-          log(
-            engineEntry(`observe ${items[i]?.type ?? ""} accepted`, r, r.surprising ? "bad" : "ok"),
-          );
-          if (r.surprising) {
-            notify(
-              `Surprising: “${quote}” cuts against the current picture${r.conflictsWith ? ` (conflicts with ${r.conflictsWith})` : ""}.`,
-            );
-          }
+          return;
+        }
+        log(engineEntry(`observe ${items[i]?.type ?? ""} accepted`, r, r.surprising ? "bad" : "ok"));
+        if (r.surprising) {
+          const conflict = r.conflictsWith ? ` (conflicts with ${r.conflictsWith})` : "";
+          notify(`Surprising: “${quote}” cuts against the current picture${conflict}.`, { tone: "error" });
         }
       });
+      return res.results.every((r) => r.ok);
     },
     [run, applyView, log, notify],
   );
 
-  const hide = useCallback((id: string, on: boolean) => {
-    const sid = idRef.current;
-    if (!sid) return;
-    setHiddenIds((h) => {
-      const next = on ? [...h.filter((x) => x !== id), id] : h.filter((x) => x !== id);
-      writeList(HIDDEN_KEY, sid, next);
-      return next;
-    });
-  }, []);
+  const putBack = useCallback(
+    async (item: LoggedEvidence) => {
+      dispatch({ type: "evidenceRestored", id: item.id });
+      const accepted = await addEvidence([withoutId(item)]);
+      // If the engine refused it, keep it available to try again.
+      if (!accepted) dispatch({ type: "evidenceRemoved", item });
+    },
+    [dispatch, addEvidence],
+  );
+
+  const notifyRemoved = useCallback(
+    (item: LoggedEvidence) => notify("Removed from your brief.", { undo: () => void putBack(item) }),
+    [notify, putBack],
+  );
 
   const removeEvidence = useCallback(
     async (item: LoggedEvidence) => {
       const res = await run("Remove evidence", (id) => agentApi.removeEvidence(id, item.id));
       if (!res) return;
       applyView(res.view);
-      setRemoved((r) => [...r.filter((x) => x.id !== item.id), item]);
+      dispatch({ type: "evidenceRemoved", item });
       if (item.type === "dislike_area") hide(item.area, false);
       log(engineEntry(`evidence removed: ${item.quote ?? item.type}`, item));
+      notifyRemoved(item);
     },
-    [run, applyView, log, hide],
+    [run, applyView, dispatch, hide, log, notifyRemoved],
   );
 
   const unhide = useCallback((id: string) => hide(id, false), [hide]);
 
-  const togglePin = useCallback((item: ShortlistItem) => {
-    const sid = idRef.current;
-    if (!sid) return;
-    setPinned((p) => {
-      const next = p.some((x) => x.localityId === item.localityId)
-        ? p.filter((x) => x.localityId !== item.localityId)
-        : [...p, item];
-      writeList(PINNED_KEY, sid, next);
-      return next;
-    });
-  }, []);
-
-  /** What FeedbackBar reports: a reason is sent with the dislike in one call; Hide also hides the card. */
   const giveFeedback = useCallback(
-    async (item: ShortlistItem, kind: "like" | "not_for_me" | "hide" | "pin", reason?: Reason) => {
-      if (kind === "pin") return togglePin(item);
-      if (kind === "like") return addEvidence([likeArea(item)]);
-      if (kind === "hide") {
+    async (item: ShortlistItem, kind: FeedbackKind, reason?: Reason) => {
+      if (kind === "pin") togglePin(item);
+      else if (kind === "like") await addEvidence([likeArea(item)]);
+      else if (kind === "hide") {
         hide(item.localityId, true);
-        return addEvidence([hideArea(item)]);
-      }
-      return addEvidence(reason ? [dislikeArea(item), reasonEvidence(reason)] : [dislikeArea(item)]);
+        await addEvidence([hideArea(item)]);
+      } else await addEvidence(reason ? [dislikeArea(item), reasonEvidence(reason)] : [dislikeArea(item)]);
     },
-    [addEvidence, hide, togglePin],
+    [hide, togglePin, addEvidence],
   );
 
-  /** UX11: edit a chip's strength; the server re-observes the same item. */
   const setEvidenceStrength = useCallback(
     async (evidenceId: string, strength: Strength) => {
       const res = await run("Change strength", (id) =>
@@ -444,34 +300,25 @@ export function useAgent() {
       );
       if (!res) return;
       applyView(res.view);
-      if (!res.result.ok) notify(`Not changed: ${res.result.error.message}`);
+      if (!res.result.ok) notify(`Not changed: ${res.result.error.message}`, { tone: "error" });
       else log(engineEntry(`evidence strength: ${strength}`, res.result));
     },
     [run, applyView, log, notify],
   );
 
-  /** R14: the person picked which of two conflicting statements holds. */
   const resolveConflict = useCallback(
     async (keepId: string, dropId: string) => {
-      const dropped = viewRef.current?.evidence.find((e) => e.id === dropId);
+      const dropped = getState().view?.evidence.find((e) => e.id === dropId);
       const res = await run("Resolve conflict", (id) => agentApi.resolveConflict(id, keepId, dropId));
       if (!res) return;
       applyView(res.view);
-      if (dropped) setRemoved((r) => [...r.filter((x) => x.id !== dropId), dropped]);
       log(engineEntry("conflict resolved", { keepId, dropId }));
+      if (dropped) {
+        dispatch({ type: "evidenceRemoved", item: dropped });
+        notifyRemoved(dropped);
+      }
     },
-    [run, applyView, log],
-  );
-
-  const putBack = useCallback(
-    async (item: LoggedEvidence) => {
-      setRemoved((r) => r.filter((x) => x.id !== item.id));
-      const before = viewRef.current?.evidence.length ?? 0;
-      await addEvidence([withoutId(item)]);
-      // If the engine refused it, keep it available to try again.
-      if ((viewRef.current?.evidence.length ?? 0) <= before) setRemoved((r) => [...r, item]);
-    },
-    [addEvidence],
+    [getState, run, applyView, dispatch, log, notifyRemoved],
   );
 
   const recommend = useCallback(async () => {
@@ -481,196 +328,56 @@ export function useAgent() {
     log(engineEntry("recommend", { shortlist: res.view.recommendation?.shortlist.length ?? 0 }));
   }, [run, applyView, log]);
 
-  const showExplanation = useCallback(
-    (explanation: Explanation, view?: AgentStateView) => {
-      setExplanation(explanation);
-      const shortlist = (view ?? viewRef.current)?.recommendation?.shortlist ?? [];
-      append({ kind: "explanation", explanation, names: makeNameOf(shortlist) });
+  const explain = useCallback(
+    async <T>(
+      label: string,
+      call: (sessionId: string) => Promise<{ result: T; view?: AgentStateView }>,
+      toExplanation: (result: T) => Explanation,
+      summary: (result: T) => string,
+    ) => {
+      const res = await run(label, call);
+      if (!res) return;
+      if (res.view) applyView(res.view);
+      dispatch({ type: "explanationShown", explanation: toExplanation(res.result) });
+      log(engineEntry(summary(res.result), res.result));
     },
-    [append],
+    [run, applyView, dispatch, log],
   );
 
   const whyNot = useCallback(
-    async (localityId: string) => {
-      const res = await run("Why not", (id) => agentApi.whyNot(id, localityId));
-      if (!res) return;
-      if (res.view) applyView(res.view);
-      showExplanation({ kind: "why_not", result: res.result }, res.view);
-      log(engineEntry(`why-not ${localityId}: ${res.result.kind}`, res.result));
-    },
-    [run, applyView, log, showExplanation],
+    (localityId: string) =>
+      explain(
+        "Why not",
+        (id) => agentApi.whyNot(id, localityId),
+        (result) => ({ kind: "why_not", result }),
+        (result) => `why-not ${localityId}: ${result.kind}`,
+      ),
+    [explain],
   );
 
   const compare = useCallback(
-    async (a: string, b: string) => {
-      const res = await run("Compare", (id) => agentApi.compare(id, a, b));
-      if (!res) return;
-      if (res.view) applyView(res.view);
-      showExplanation({ kind: "compare", result: res.result }, res.view);
-      log(engineEntry(`compare ${a} vs ${b}`, res.result));
-    },
-    [run, applyView, log, showExplanation],
-  );
-
-  const relax = useCallback(async () => {
-    const res = await run("Relax", (id) => agentApi.relax(id));
-    if (!res) return;
-    if (res.view) applyView(res.view);
-    showExplanation({ kind: "relax", result: res.result }, res.view);
-    log(
-      engineEntry(
-        `relax: ${res.result.length} option${res.result.length === 1 ? "" : "s"}`,
-        res.result,
+    (a: string, b: string) =>
+      explain(
+        "Compare",
+        (id) => agentApi.compare(id, a, b),
+        (result) => ({ kind: "compare", result }),
+        () => `compare ${a} vs ${b}`,
       ),
-    );
-  }, [run, applyView, log, showExplanation]);
+    [explain],
+  );
 
-  const updateMessage = useCallback(
-    (id: number, change: (message: ChatMessage) => ChatMessage) =>
-      setTimeline((t) =>
-        t.map((item) =>
-          item.kind === "message" && item.message.id === id
-            ? { ...item, message: change(item.message) }
-            : item,
-        ),
+  const relax = useCallback(
+    () =>
+      explain(
+        "Relax",
+        (id) => agentApi.relax(id),
+        (result) => ({ kind: "relax", result }),
+        (result) => `relax: ${result.length} option${result.length === 1 ? "" : "s"}`,
       ),
-    [],
+    [explain],
   );
 
-  /**
-   * Streams one attempt of a turn into the timeline. Returns "busy" when the
-   * server said SESSION_BUSY and `quietBusy` asked to keep that to ourselves.
-   */
-  const streamAttempt = useCallback(
-    async (
-      id: string,
-      message: string,
-      turnId: string,
-      signal: AbortSignal,
-      quietBusy: boolean,
-    ): Promise<"done" | "busy"> => {
-      let current: number | null = null; // id of the assistant message receiving the reply
-      let sawEvent = false;
-      let failed = false;
-      let replyChars = 0;
-      const fail = (code: string | undefined, text?: string) => {
-        failed = true;
-        const info = describeChatError(code, text);
-        setChatError(info);
-        if (info.disablesChat) setChatStatus("off");
-      };
-
-      for await (const event of streamTurn(id, message, turnId, signal)) {
-        sawEvent = true;
-        if (event.type === "error" && event.code === "SESSION_BUSY" && quietBusy) return "busy";
-        if (event.type === "error" && event.code === "SESSION_OUTDATED") {
-          await forkFromBrief();
-          return "done";
-        }
-        if (event.type === "text") {
-          replyChars += event.delta.length;
-          if (current !== null) {
-            updateMessage(current, (m) => ({ ...m, text: m.text + event.delta }));
-          } else {
-            const messageId = seq.current++;
-            current = messageId;
-            setTimeline((t) => [
-              ...t,
-              {
-                kind: "message",
-                seq: messageId,
-                message: { id: messageId, role: "assistant", text: event.delta },
-              },
-            ]);
-          }
-          continue;
-        }
-        if (event.type === "tool_call") {
-          setStep(stepLabel(event.name, event.input));
-        } else if (event.type === "state") {
-          applyView(event.state);
-          setStep(stepLabel("grounding"));
-        } else if (event.type === "grounding") {
-          const grounding = { pass: event.pass, failures: event.failures };
-          if (current !== null) updateMessage(current, (m) => ({ ...m, grounding }));
-        } else if (event.type === "error") {
-          if (event.code === "SESSION_SAVE_FAILED") {
-            // The reply is fine; only its saving failed, so chat stays on.
-            notify("Saving that turn failed; the next message may not see it.");
-          } else {
-            fail(event.code, event.message);
-          }
-        }
-        const entry = entryFromEvent(event);
-        if (entry) log(entry);
-        if (event.type === "done") {
-          const choices = choicesFor(viewRef.current);
-          if (current !== null) updateMessage(current, (m) => ({ ...m, choices }));
-          log(engineEntry(`assistant reply: ${replyChars} characters`));
-          if (!failed) {
-            setChatStatus("on");
-            setChatError(null);
-          }
-        }
-      }
-      if (!sawEvent && !signal.aborted) fail("STREAM_INTERRUPTED");
-      return "done";
-    },
-    [applyView, log, notify, updateMessage, forkFromBrief],
-  );
-
-  const sendMessage = useCallback(
-    async (text: string, options: { echo?: boolean; resend?: boolean } = {}) => {
-      const id = idRef.current;
-      const message = text.trim();
-      if (!id || message === "" || streaming) return;
-      // H11: a resend keeps its turn id, so a turn the server already finished is replayed, not run twice.
-      const turn = turnIdFor(lastTurn.current, message, options.resend === true);
-      lastTurn.current = turn;
-      setStreaming(true);
-      setChatError(null);
-      // A resend finds the person's message already on the page.
-      if (options.echo !== false) {
-        const userSeq = seq.current++;
-        setTimeline((t) => [
-          ...t,
-          {
-            kind: "message",
-            seq: userSeq,
-            message: { id: userSeq, role: "user", text: message },
-          },
-        ]);
-      }
-
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        // The previous turn may still be finishing its save: wait a moment, once.
-        const outcome = await streamAttempt(id, message, turn.turnId, controller.signal, true);
-        if (outcome === "busy") {
-          await delay(BUSY_RETRY_MS);
-          await streamAttempt(id, message, turn.turnId, controller.signal, false);
-        }
-      } finally {
-        setStreaming(false);
-        setStep(null);
-        abortRef.current = null;
-      }
-    },
-    [streaming, streamAttempt],
-  );
-
-  const resend = useCallback(
-    () => sendMessage(lastTurn.current?.message ?? "", { echo: false, resend: true }),
-    [sendMessage],
-  );
-
-  const stop = useCallback(() => abortRef.current?.abort(), []);
-
-  const retryChat = useCallback(() => {
-    setChatStatus("unknown");
-    setChatError(null);
-  }, []);
+  const retryChat = useCallback(() => dispatch({ type: "chatReset" }), [dispatch]);
 
   /** "Continue in a new chat": the brief carries over, the conversation does not. */
   const continueInNewChat = useCallback(async () => {
@@ -682,35 +389,34 @@ export function useAgent() {
   const shareLink = useCallback(async (): Promise<string | null> => {
     const res = await run("Share", (id) => agentApi.forkSession(id));
     if (!res) return null;
-    if (idRef.current) track("share", { sessionId: idRef.current });
+    const sessionId = getState().sessionId;
+    if (sessionId) track("share", { sessionId });
     return `${window.location.origin}/agent?s=${encodeURIComponent(res.sessionId)}`;
-  }, [run]);
+  }, [run, getState]);
 
   return {
-    sessionId,
-    view,
+    sessionId: state.sessionId,
+    view: state.view,
     sessionError,
     busy,
-    notices,
-    dismissNotice,
-    profileResult,
-    removed,
-    explanation,
-    trace,
-    timeline,
+    profileResult: state.profileResult,
+    removed: state.removed,
+    explanation: state.explanation,
+    trace: state.trace,
+    timeline: state.timeline,
     messages,
-    chatStatus,
-    chatError,
-    streaming,
-    step,
+    chatStatus: state.chatStatus,
+    chatError: state.chatError,
+    streaming: chat.streaming,
+    step: chat.step,
+    hiddenIds,
+    pinned,
     startSession,
     saveProfile,
     addEvidence,
     removeEvidence,
     setEvidenceStrength,
     resolveConflict,
-    hiddenIds,
-    pinned,
     giveFeedback,
     unhide,
     putBack,
@@ -718,9 +424,9 @@ export function useAgent() {
     whyNot,
     compare,
     relax,
-    sendMessage,
-    resend,
-    stop,
+    sendMessage: chat.sendMessage,
+    resend: chat.resend,
+    stop: chat.stop,
     retryChat,
     continueInNewChat,
     shareLink,

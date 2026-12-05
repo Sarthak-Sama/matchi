@@ -1,4 +1,4 @@
-import type { Profile } from "./types";
+import type { Profile, RelaxOption } from "./types";
 
 export interface ProfileForm {
   anchor: { label: string; stationId?: string; point?: { lat: number; lon: number } } | null;
@@ -79,4 +79,10 @@ export function formFromProfile(profile: Profile): ProfileForm {
     commuteCapFirm: profile.commuteCap?.firm ?? true,
     layout: profile.layout ?? "",
   };
+}
+
+/** The profile with one limit raised to what a relax option proposes; the limit keeps its firmness. */
+export function applyRelax(profile: Profile, option: RelaxOption): Profile {
+  const limit = option.limit === "budget" ? "budget" : "commuteCap";
+  return { ...profile, [limit]: { value: option.newValue, firm: profile[limit]?.firm ?? true } };
 }

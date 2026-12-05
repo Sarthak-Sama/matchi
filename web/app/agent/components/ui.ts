@@ -4,3 +4,4 @@ export const btnPrimary =
   "inline-flex min-h-11 items-center justify-center gap-2 bg-moss px-4 text-[13px] font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-moss-deep active:translate-y-px disabled:cursor-wait disabled:opacity-50 disabled:hover:bg-moss motion-reduce:transition-none motion-reduce:active:translate-y-0";
 export const linkBtn =
   "text-[12.5px] text-ink-muted underline decoration-line-strong underline-offset-[3px] transition-colors motion-reduce:transition-none hover:text-ink hover:decoration-ink disabled:cursor-wait disabled:opacity-50";
+export const field = "field-control mt-2 min-h-11 w-full px-3 text-base";

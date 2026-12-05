@@ -27,7 +27,7 @@ const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 &
 /** Rough rendered width: CJK glyphs are a full em, Latin about 0.56 em. */
 function textWidth(s: string, size: number): number {
   let w = 0;
-  for (const ch of s) w += /[　-鿿＀-￯]/.test(ch) ? size : size * 0.56;
+  for (const ch of s) w += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? size : size * 0.56;
   return w;
 }
 

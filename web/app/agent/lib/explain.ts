@@ -1,9 +1,15 @@
 import { yen } from "./format";
 import type { NameOf } from "./evidence";
-import { PARAM_LABELS, termLabel, type Comparison, type WhyNot } from "./types";
-import type { BreakdownTerm } from "./types";
+import {
+  PARAM_LABELS,
+  termLabel,
+  type Breakdown,
+  type BreakdownTerm,
+  type Comparison,
+  type FeatureKey,
+  type WhyNot,
+} from "./types";
 
-/** Plain wording for the engine's WhyNot result. Every figure is copied from the result. */
 export function describeWhyNot(w: WhyNot, names: NameOf): string {
   const name = names(w.localityId);
   switch (w.kind) {
@@ -52,14 +58,20 @@ export function compareVerdict(a: string, b: string, pABeatsB: number): string {
   return `${winner} comes out ahead for you more often than ${loser} (${inTen(share)}).`;
 }
 
-export function comparisonRows(c: Comparison): { term: BreakdownTerm; value: number }[] {
-  const d = c.diff;
-  const rows: { term: BreakdownTerm; value: number }[] = [
-    { term: "rent", value: d.rent },
-    { term: "timeCost", value: d.timeCost },
-    { term: "budgetPenalty", value: d.budgetPenalty },
-    { term: "capPenalty", value: d.capPenalty },
-    ...(Object.keys(d.features) as (keyof typeof d.features)[]).map((k) => ({ term: k as BreakdownTerm, value: d.features[k] })),
+type BreakdownRow = { term: BreakdownTerm; value: number };
+
+/** The terms of a breakdown that round to a non-zero monthly yen, largest first. */
+export function breakdownRows(b: Omit<Breakdown, "total">): BreakdownRow[] {
+  const rows: BreakdownRow[] = [
+    { term: "rent", value: b.rent },
+    { term: "timeCost", value: b.timeCost },
+    { term: "budgetPenalty", value: b.budgetPenalty },
+    { term: "capPenalty", value: b.capPenalty },
+    ...(Object.keys(b.features) as FeatureKey[]).map((term) => ({ term, value: b.features[term] })),
   ];
-  return rows.filter((r) => Math.round(r.value) !== 0).sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+  return rows.filter((r) => Math.round(r.value) !== 0).sort((a, c) => Math.abs(c.value) - Math.abs(a.value));
+}
+
+export function comparisonRows(c: Comparison): BreakdownRow[] {
+  return breakdownRows(c.diff);
 }

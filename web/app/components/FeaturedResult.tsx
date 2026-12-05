@@ -77,7 +77,11 @@ export function FeaturedResult({
               <h3 className="font-serif text-3xl leading-tight font-medium tracking-editorial text-balance break-words sm:text-4xl">
                 {localityDisplayName(result.nameEn, result.nameJa)}
               </h3>
-              <GoogleMapsLink result={result} />
+              <GoogleMapsLink
+ lat={result.centroid.lat}
+ lon={result.centroid.lon}
+ name={localityDisplayName(result.nameEn, result.nameJa)}
+ />
             </div>
             <p className="mt-1.5 text-[13px] text-ink-muted">{localitySecondaryLabel(result)}</p>
           </div>
