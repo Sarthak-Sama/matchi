@@ -33,6 +33,8 @@ export type {
   WhyNot,
 } from "../../../../shared/src/engine/types";
 
+export type { AreaProfile } from "../../../../shared/src/contracts/area-profile";
+
 import type {
   BreakdownTerm,
   FeatureKey,

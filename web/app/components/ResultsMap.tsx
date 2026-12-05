@@ -5,6 +5,7 @@ import { useMemo } from "react";
 
 import type { NeighborhoodResult } from "@tokyo/shared";
 
+import { JaText } from "../agent/components/JaText";
 import { formatYenCompact, localityDisplayName, localitySecondaryLabel } from "../../lib/format";
 
 const VIEW_W = 1000;
@@ -379,7 +380,7 @@ export function ResultsMap({
             {isTop && !isHighlighted && (
               <span className="pointer-events-none absolute top-1/2 left-[calc(100%-0.15rem)] hidden -translate-y-1/2 border-l-2 border-vermilion bg-paper/95 px-2.5 py-1.5 text-left shadow-[0_2px_10px_rgba(40,36,31,0.12)] sm:block">
                 <span className="block max-w-36 truncate font-serif text-[13px] leading-none tracking-editorial text-ink">
-                  {displayName}
+                  <JaText text={displayName} />
                 </span>
                 <span className="mt-1 block font-mono text-[9px] tracking-wide whitespace-nowrap text-ink-muted uppercase">
                   {detail ? detail(result) : `Best match · ${Math.round(result.overallScore)} pts`}
@@ -394,7 +395,7 @@ export function ResultsMap({
               } ${tooltipBelow ? "top-7" : "bottom-7"}`}
             >
               <span className="block font-serif text-[15px] leading-tight tracking-editorial">
-                {displayName}
+                <JaText text={displayName} />
               </span>
               <span className="mt-1 block text-[10px] leading-relaxed text-sage">
                 {detail

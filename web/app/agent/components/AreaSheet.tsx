@@ -9,6 +9,8 @@ import type { AgentController } from "../lib/useAgent";
 import { ExternalLinkIcon } from "../../components/icons";
 import { AreaMapLink } from "./AreaMapLink";
 import { AreaFacts, SafetyChips } from "./AreaCard";
+import { AreaLife } from "./AreaLife";
+import { useAreaProfile } from "../lib/useAreaProfile";
 import { ExplanationBody } from "./ExplanationTurn";
 import { useCompare, MAX_COMPARE } from "../lib/useCompare";
 import { Sheet } from "./Sheet";
@@ -26,6 +28,7 @@ export function AreaSheet({
   const { selected, toggle } = useCompare();
   const [chosen, setChosen] = useState(false);
   const openedId = item?.localityId;
+  const profile = useAreaProfile(openedId);
   useEffect(() => {
     if (openedId) trackAreaOnce("open", agent.sessionId, openedId);
   }, [openedId, agent.sessionId]);
@@ -109,6 +112,7 @@ export function AreaSheet({
               <span className="tnum text-xs">Total {yenSigned(current.breakdown.total)}</span>
             </div>
           </section>
+          <AreaLife state={profile} />
           <section className="border-t border-line pt-4">
             <h3 className="font-serif text-xl">Cost if I’ve misread you</h3>
             <p className="mt-2 text-sm leading-relaxed">

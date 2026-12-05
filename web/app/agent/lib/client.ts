@@ -3,6 +3,7 @@ import { SseParser } from "./sse";
 import type {
   AgentStateView,
   AgentStreamEvent,
+  AreaProfile,
   Comparison,
   Evidence,
   ObserveResult,
@@ -132,6 +133,9 @@ export const agentApi = {
       `/v1/agent/session/${encodeURIComponent(id)}/compare`,
       { a, b },
     ),
+  /** Daily-life counts and census figures for one area; read-only, served from memory. */
+  areaProfile: (localityId: string) =>
+    send<AreaProfile>("GET", `/v1/agent/areas/${encodeURIComponent(localityId)}/profile`),
   relax: (id: string) =>
     send<{ result: RelaxOption[]; view?: AgentStateView }>(
       "POST",
