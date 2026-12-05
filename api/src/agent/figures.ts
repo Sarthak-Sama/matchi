@@ -72,7 +72,11 @@ function spelledFigures(reply: string): Figure[] {
     const [raw, numeral = "", suffix = ""] = m;
     const n = kanjiToNumber(numeral);
     if (!Number.isFinite(n)) continue;
-    figures.push(suffix === "万円" ? { raw, value: n * 10_000, unit: "yen" } : { raw, value: n, unit: unitOf(suffix) ?? "count" });
+    if (suffix === "万円") {
+      figures.push({ raw, value: n * 10_000, unit: "yen" });
+    } else {
+      figures.push({ raw, value: n, unit: unitOf(suffix) ?? "count" });
+    }
   }
   return figures;
 }
@@ -84,7 +88,7 @@ export function extractFigures(reply: string): Figure[] {
     const scale = multiplier ? MULTIPLIER[multiplier.toLowerCase()] ?? 1 : 1;
     let unit = unitOf(suffix);
     // "¥82,000", "8.2万" and "8.2万円" are yen; a bare "82k" is not a figure.
-    if (yenPrefix || multiplier === "万" || multiplier === "千") unit = unit === undefined || unit === "yen" ? "yen" : unit;
+    if (yenPrefix || multiplier === "万" || multiplier === "千") unit ??= "yen";
     if (unit === undefined) continue;
     if (unit !== "yen" && multiplier && !yenPrefix) continue;
     const base = parseNumber(digits);
