@@ -24,6 +24,7 @@
     "backfill:station-names": "tsx --env-file-if-exists=.env scripts/src/backfill-station-names.ts",
     "import:rent": "tsx --env-file-if-exists=.env scripts/src/import-rent.ts",
     "import:osm": "tsx --env-file-if-exists=.env scripts/src/import-osm.ts",
+    "walk:download": "tsx --env-file-if-exists=.env scripts/src/walk-network/download.ts",
     "import:transit": "tsx --env-file-if-exists=.env scripts/src/import-transit.ts",
     "stage:mlit": "tsx --env-file-if-exists=.env scripts/src/stage-mlit.ts",
     "data:prepare": "tsx --env-file-if-exists=.env scripts/src/data-prepare.ts",
@@ -43,7 +44,9 @@
     "build:ward-plate": "tsx --env-file-if-exists=.env scripts/src/build-ward-plate.ts",
     "import:land-survey": "tsx --env-file-if-exists=.env scripts/src/import-land-survey.ts",
     "validate:quietness": "tsx --env-file-if-exists=.env scripts/src/validate-quietness.ts",
-    "import:locality-aliases": "tsx --env-file-if-exists=.env scripts/src/import-locality-aliases.ts"
+    "import:locality-aliases": "tsx --env-file-if-exists=.env scripts/src/import-locality-aliases.ts",
+    "fetch:census": "tsx --env-file-if-exists=.env scripts/src/fetch-census.ts",
+    "import:town-codes": "tsx --env-file-if-exists=.env scripts/src/import-town-codes.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

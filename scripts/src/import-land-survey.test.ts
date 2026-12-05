@@ -20,8 +20,8 @@ describe("land survey parsing", () => {
     expect(LAND_SURVEY_SOURCE).toBe("mlit-l02");
     expect(skippedOtherUse).toBe(1);
     expect(residential).toEqual([
-      { priceYenPerSqm: 780000, year: 2025, lon: 139.66, lat: 35.66 },
-      { priceYenPerSqm: 1120000, year: 2025, lon: 139.71, lat: 35.64 },
+      { priceYenPerSqm: 780000, year: 2026, lon: 139.66, lat: 35.66 },
+      { priceYenPerSqm: 1120000, year: 2026, lon: 139.71, lat: 35.64 },
     ]);
   });
 });

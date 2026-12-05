@@ -4,7 +4,7 @@ import path from "node:path";
 import type { PoolClient } from "pg";
 
 import { LAYOUTS, pickRentStat, sizeFactor } from "@tokyo/shared";
-import type { LayoutId, ModelParams, RentStatRow } from "@tokyo/shared";
+import type { LayoutId, RentStatRow } from "@tokyo/shared";
 
 import { DATA_DIR } from "./data-catalog.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
@@ -15,8 +15,12 @@ import { expectColumns } from "./lib/validate.js";
 const RUN_SOURCE = "rent-reference";
 const DEFAULT_CSV_PATH = path.join(DATA_DIR, "rent-reference.csv");
 
+// Survey rent is a sitting-tenant rent; asking rents sit about 1.6 to 1.8 times it
+// (fitted on 23 wards, data/rent-reference.csv: ward factors 1.57 to 1.81). The
+// first upper bound, 1.6, cut off most wards. The clamp only guards a bad
+// reference row, so it is wide: 0.8 to 2.5.
 const MARKET_FACTOR_MIN = 0.8;
-const MARKET_FACTOR_MAX = 1.6;
+const MARKET_FACTOR_MAX = 2.5;
 
 const REQUIRED_COLUMNS = [
   "ward_code",
@@ -103,9 +107,12 @@ export interface ModelledRent {
 }
 
 /**
- * Per ward: median((reference − fee) / perSqmPart) over its references,
- * clamped, so a perfect fit reproduces the reference. Wards without
- * references get the median of the fitted wards' factors.
+ * Per ward: median(reference / perSqmPart) over its references, clamped, so a
+ * perfect fit reproduces the reference. The reference is an asking rent
+ * without the management fee (as listing portals show it), the same basis as
+ * the survey rent per m2; the engine adds the fee on top, so the fee is not
+ * part of the ratio. Wards without references get the median of the fitted
+ * wards' factors.
  */
 export function fitMarketFactors(
   references: readonly RentReference[],
@@ -115,8 +122,8 @@ export function fitMarketFactors(
   const ratios = new Map<string, number[]>();
   for (const ref of references) {
     const list = ratios.get(ref.wardCode) ?? [];
-    const { perSqmPart, feeYen } = modelledRent(ref.wardCode, ref.layout);
-    list.push((ref.medianRentYen - feeYen) / perSqmPart);
+    const { perSqmPart } = modelledRent(ref.wardCode, ref.layout);
+    list.push(ref.medianRentYen / perSqmPart);
     ratios.set(ref.wardCode, list);
   }
   const fitted = [...ratios].map(([ward, list]): [string, MarketFactor] => [
@@ -135,27 +142,13 @@ interface WardRentStat extends RentStatRow {
   readonly ward_code: string;
 }
 
-// The size curve the engine applies to per-sqm rent (same query as the API's feature store).
-const RENT_SIZE_CURVE_SQL = `
-  SELECT tatami_min AS "tatamiMin", tatami_max AS "tatamiMax", relative_to_all AS "relativeToAll"
-  FROM agent.rent_size_curve
-  WHERE tenure = 'private_rental' AND size_class_code <> '0' AND relative_to_all IS NOT NULL
-    AND period = (SELECT max(period) FROM agent.rent_size_curve)
-  ORDER BY tatami_min
-`;
-
 // Modelled ward rent for a layout as the engine computes it, before the
-// land-value multiplier and the market factor: per-sqm rent × size-curve
-// factor × area, plus the fee. Leaving the size factor out would make the
-// fitted market factor absorb the small-unit premium the engine adds again.
+// land-value multiplier and the market factor: per-sqm rent x layout factor x
+// area, plus the fee. Leaving the layout factor out would make the fitted
+// market factor absorb the layout premium the engine adds again.
 async function loadModelledRent(
   client: PoolClient,
 ): Promise<(wardCode: string, layout: LayoutId) => ModelledRent> {
-  const { rows: curve } = await client.query<NonNullable<ModelParams["rentSizeCurve"]>[number]>(
-    RENT_SIZE_CURVE_SQL,
-  );
-  // sizeFactor reads only the curve; the other ModelParams fields are unused here.
-  const curveParams: ModelParams = { rentElasticity: 0, layoutAreaSqm: {}, rentSizeCurve: curve };
   const { rows } = await client.query<WardRentStat>(
     "SELECT ward_code, period, source, rent_per_sqm_yen, management_fee_yen FROM rent_stats",
   );
@@ -172,7 +165,7 @@ async function loadModelledRent(
     const { stat } = pickRentStat(stats, { currentYear });
     const sqm = LAYOUTS[layout].midSqm;
     return {
-      perSqmPart: stat.rent_per_sqm_yen * sizeFactor(sqm, curveParams) * sqm,
+      perSqmPart: stat.rent_per_sqm_yen * sizeFactor(sqm) * sqm,
       feeYen: stat.management_fee_yen,
     };
   };

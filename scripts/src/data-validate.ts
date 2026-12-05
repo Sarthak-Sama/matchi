@@ -224,8 +224,8 @@ const checks: readonly Check[] = [
     },
   },
   {
-    label: "rent_stats.market_factor outside 0.8–1.6",
-    sql: "SELECT count(*)::int AS value FROM rent_stats WHERE market_factor NOT BETWEEN 0.8 AND 1.6",
+    label: "rent_stats.market_factor outside 0.8–2.5 (the import:rent-reference clamp)",
+    sql: "SELECT count(*)::int AS value FROM rent_stats WHERE market_factor NOT BETWEEN 0.8 AND 2.5",
     expect: (n) => n === 0,
     skipWhenEmpty: {
       sql: "SELECT count(*)::int AS value FROM rent_reference",

@@ -15,8 +15,13 @@
 //   pop_20_39    age bands 20-24 + 25-29 + 30-34 + 35-39
 //   pop_65_plus  age bands 65-69 + 70-74 + 75-79 + 80-84 + 85 and over
 //   pop_foreign  外国人 of the nationality table
-// Rows are joined to localities by ward code and normalised name; rows with no
-// match are logged and skipped.
+// An empty cell means unknown (secret or not published) and gives a null share
+// for that locality; it is never read as zero. pop_foreign is empty in the
+// 2020 small-area tables (no nationality table), so share_foreign stays null.
+// An optional town_code column (the 9-digit town part of KEY_CODE, see
+// locality_town_codes) joins a row by code; rows without one, or with a code
+// not in the table, fall back to ward code plus normalised name. Rows with no
+// match are logged and skipped. `pnpm fetch:census` writes this file from e-Stat.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { PoolClient } from "pg";
@@ -32,53 +37,77 @@ const VINTAGE = "2020";
 const WRITE_CHUNK = 500;
 const UNMATCHED_EXAMPLES = 10;
 const COUNT_COLUMNS = ["pop_total", "pop_0_14", "pop_20_39", "pop_65_plus", "pop_foreign"] as const;
-const REQUIRED_COLUMNS = ["ward_code", "name_ja", ...COUNT_COLUMNS] as const;
 
 type CountColumn = (typeof COUNT_COLUMNS)[number];
 
 export interface CensusRow {
   readonly localityId: string;
-  readonly shares: readonly [age0to14: number, age20to39: number, age65Plus: number, foreign: number];
+  readonly shares: readonly [
+    age0to14: number | null,
+    age20to39: number | null,
+    age65Plus: number | null,
+    foreign: number | null,
+  ];
 }
 
 export interface CensusAggregate {
   readonly rows: CensusRow[];
   readonly unmatched: string[];
+  /** Rows joined by town code and by the name fallback. */
+  readonly matchedByCode: number;
+  readonly matchedByName: number;
 }
+
+type Sum = Record<CountColumn, number | null>;
 
 function localityKey(wardCode: string, rawName: string): string {
   return `${wardCode}\u0000${normalizeLocalityName(rawName)}`;
 }
 
-/** Sums chome rows per locality, then turns the counts into shares of the total. */
+/**
+ * Sums the rows of each locality (chome, or several town codes), then turns the
+ * counts into shares of the total. A column with any empty cell sums to null.
+ * Rows join by town_code through `idByTown` when they carry one the map knows,
+ * otherwise by ward code and name through `idByKey`.
+ */
 export function aggregateCensus(
   records: readonly Record<string, string>[],
   idByKey: ReadonlyMap<string, string>,
+  idByTown: ReadonlyMap<string, string> = new Map(),
 ): CensusAggregate {
-  const totals = new Map<string, Record<CountColumn, number>>();
+  const totals = new Map<string, Sum>();
   const unmatched: string[] = [];
+  let matchedByCode = 0;
+  let matchedByName = 0;
   records.forEach((record, index) => {
     const context = `census row ${String(index + 2)}`;
-    expectColumns(record, REQUIRED_COLUMNS, context);
-    const localityId = idByKey.get(localityKey(record["ward_code"] ?? "", record["name_ja"] ?? ""));
+    expectColumns(record, ["ward_code", "name_ja", "pop_total"], context);
+    const byCode = idByTown.get(record["town_code"] ?? "");
+    const localityId = byCode ?? idByKey.get(localityKey(record["ward_code"] ?? "", record["name_ja"] ?? ""));
     if (!localityId) {
       unmatched.push(`${record["ward_code"]} ${record["name_ja"]}`);
       return;
     }
-    const sum = totals.get(localityId) ?? { pop_total: 0, pop_0_14: 0, pop_20_39: 0, pop_65_plus: 0, pop_foreign: 0 };
-    for (const column of COUNT_COLUMNS) sum[column] += parseNumericCell(record[column], context) ?? 0;
+    if (byCode) matchedByCode++;
+    else matchedByName++;
+    const sum: Sum = totals.get(localityId) ?? { pop_total: 0, pop_0_14: 0, pop_20_39: 0, pop_65_plus: 0, pop_foreign: 0 };
+    for (const column of COUNT_COLUMNS) {
+      const value = parseNumericCell(record[column], context);
+      sum[column] = sum[column] === null || value === undefined ? null : sum[column] + value;
+    }
     totals.set(localityId, sum);
   });
   const rows = [...totals]
-    .filter(([, sum]) => sum.pop_total > 0)
+    .filter(([, sum]) => sum.pop_total !== null && sum.pop_total > 0)
     .map(([localityId, sum]): CensusRow => {
-      const share = (count: number): number => Math.min(1, count / sum.pop_total);
+      const total = sum.pop_total ?? 1;
+      const share = (count: number | null): number | null => (count === null ? null : Math.min(1, count / total));
       return {
         localityId,
         shares: [share(sum.pop_0_14), share(sum.pop_20_39), share(sum.pop_65_plus), share(sum.pop_foreign)],
       };
     });
-  return { rows, unmatched };
+  return { rows, unmatched, matchedByCode, matchedByName };
 }
 
 async function loadIdByKey(client: PoolClient): Promise<Map<string, string>> {
@@ -88,16 +117,34 @@ async function loadIdByKey(client: PoolClient): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [localityKey(r.ward_code, r.name_ja), r.locality_id]));
 }
 
+/** town_code -> locality_id; empty before migration 0034 or while the table is unfilled. */
+async function loadIdByTown(client: PoolClient): Promise<Map<string, string>> {
+  const exists = await client.query("SELECT to_regclass('public.locality_town_codes') AS t");
+  if ((exists.rows[0] as { t: string | null }).t === null) return new Map();
+  const { rows } = await client.query<{ town_code: string; locality_id: string }>(
+    "SELECT town_code, locality_id FROM locality_town_codes",
+  );
+  return new Map(rows.map((r) => [r.town_code, r.locality_id]));
+}
+
 export interface ImportCensusArgs {
   readonly file: string;
 }
 
 async function runCensusImport(client: PoolClient, args: ImportCensusArgs): Promise<ImportResult> {
   const text = (await readFile(args.file, "utf8")).replace(/^\uFEFF/, "");
-  const { rows, unmatched } = aggregateCensus(parseCsvRecords(text), await loadIdByKey(client));
+  const records = parseCsvRecords(text);
+  const { rows, unmatched, matchedByCode, matchedByName } = aggregateCensus(
+    records,
+    await loadIdByKey(client),
+    await loadIdByTown(client),
+  );
+  console.log(
+    `import:census — ${records.length} rows: ${matchedByCode} by town code, ${matchedByName} by name, ${unmatched.length} unmatched`,
+  );
   if (unmatched.length > 0) {
     const examples = unmatched.slice(0, UNMATCHED_EXAMPLES).join(", ");
-    console.warn(`import:census — ${unmatched.length} unmatched rows (e.g. ${examples})`);
+    console.warn(`import:census — unmatched rows (e.g. ${examples})`);
   }
   // A full reload, so a locality that dropped out of the file does not keep old shares.
   await client.query("DELETE FROM locality_census");

@@ -18,6 +18,7 @@ import type { RentStatRow } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
 import { lateNightConditionSql } from "./amenities.js";
+import { runWalkCatchments } from "./walk-catchments.js";
 import type { StepResult } from "./types.js";
 
 const LOCALITY_STATION_FALLBACK_RADIUS_M = 2500;
@@ -132,12 +133,33 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
       LOCALITY_STATION_LIMIT,
     ]);
 
+    // D13: walking-network catchments for the amenity counts. Samples are
+    // rebuilt above in this transaction, so the network step runs here.
+    const walk = await runWalkCatchments(client);
+    console.log(
+      `derive/localities: walk catchments ${walk.method}: ${String(walk.networkSamples)}/${String(walk.samples)} samples, ` +
+        `${String(walk.poiLinks)} poi links, graph ${String(walk.graphNodes)} nodes / ${String(walk.graphEdges)} edges, ` +
+        `${String(walk.skippedPois)} pois >100 m from a street`,
+    );
+
     const { rowCount } = await client.query(
       `WITH sample_catchments AS MATERIALIZED (
         SELECT ls.locality_id, ls.sample_number, ls.point,
           ST_Buffer(ls.point::geography, $1)::geometry AS geom,
           ST_Area(ST_Buffer(ls.point::geography, $1)::geometry::geography) AS area_sqm
         FROM locality_samples ls
+      ), catchment_pois AS MATERIALIZED (
+        -- Walking-network catchment where one was computed, else the circle.
+        SELECT w.locality_id, w.sample_number, p.category, p.cuisine, p.opening_hours
+        FROM locality_sample_walk_pois w
+        JOIN pois p ON p.id = w.poi_id
+        UNION ALL
+        SELECT sc.locality_id, sc.sample_number, p.category, p.cuisine, p.opening_hours
+        FROM sample_catchments sc
+        JOIN pois p ON ST_DWithin(p.point::geography, sc.point::geography, $1)
+        WHERE NOT EXISTS (
+          SELECT 1 FROM locality_sample_walk lw
+          WHERE lw.locality_id = sc.locality_id AND lw.sample_number = sc.sample_number)
       ), amenities AS MATERIALIZED (
         SELECT sc.locality_id, sc.sample_number,
           COALESCE(SUM((p.category = 'supermarket')::int), 0)::double precision AS supermarkets,
@@ -163,7 +185,8 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
             AND p.opening_hours IS NOT NULL)::int), 0)::double precision AS venues_with_hours,
           COUNT(DISTINCT p.cuisine) FILTER (WHERE p.category IN ('restaurant', 'cafe'))::double precision AS cuisine
         FROM sample_catchments sc
-        LEFT JOIN pois p ON ST_DWithin(p.point::geography, sc.point::geography, $1)
+        LEFT JOIN catchment_pois p
+          ON p.locality_id = sc.locality_id AND p.sample_number = sc.sample_number
         GROUP BY sc.locality_id, sc.sample_number
       ), residential_union AS MATERIALIZED (
         SELECT ST_UnaryUnion(ST_Collect(ST_CollectionExtract(ST_MakeValid(geom), 3))) AS geom
@@ -238,6 +261,16 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
           m.late_night IS NOT NULL AND m.late_night_coverage >= $17::double precision,
           false) AS enough_hours
         FROM medians m
+      ), methods AS (
+        SELECT ls.locality_id,
+          CASE count(lw.sample_number)
+            WHEN count(*) THEN 'network'
+            WHEN 0 THEN 'circle'
+            ELSE 'mixed' END AS catchment_method
+        FROM locality_samples ls
+        LEFT JOIN locality_sample_walk lw
+          ON lw.locality_id = ls.locality_id AND lw.sample_number = ls.sample_number
+        GROUP BY ls.locality_id
       ), source_vintage AS (
         SELECT jsonb_strip_nulls(jsonb_build_object(
           'pois', (SELECT max(source_updated_at) FROM pois),
@@ -253,7 +286,7 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
         norm_amenity_convenience, norm_amenity_cuisine_variety, norm_amenity_late_night, norm_amenity_health,
         norm_green_space, norm_quietness, residential_zoning_share, road_rail_exposure_share,
         bar_count, quietness_raw, daycare_count, school_primary_count, school_secondary_count,
-        hospital_count, library_count, gym_count, late_night_coverage, source_dates, derived_at
+        hospital_count, library_count, gym_count, late_night_coverage, catchment_method, source_dates, derived_at
       )
       SELECT locality_id, round(supermarket_equiv)::integer, round(restaurants)::integer, round(cafes)::integer, round(convenience)::integer,
         round(cuisine)::integer, CASE WHEN enough_hours THEN round(late_night)::integer END, round(health)::integer, green_share,
@@ -267,8 +300,8 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
         quietness, residential_share, road_rail_share, round(nightlife)::integer, quietness / 100,
         round(daycare)::integer, round(school_primary)::integer, round(school_secondary)::integer,
         round(hospital)::integer, round(library)::integer, round(gym)::integer,
-        late_night_coverage, sv.dates, now()
-      FROM gated CROSS JOIN source_vintage sv
+        late_night_coverage, me.catchment_method, sv.dates, now()
+      FROM gated JOIN methods me USING (locality_id) CROSS JOIN source_vintage sv
       ON CONFLICT (locality_id) DO UPDATE SET
         supermarket_count = EXCLUDED.supermarket_count, restaurant_count = EXCLUDED.restaurant_count,
         cafe_count = EXCLUDED.cafe_count, convenience_count = EXCLUDED.convenience_count,
@@ -292,6 +325,7 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
         library_count = EXCLUDED.library_count,
         gym_count = EXCLUDED.gym_count,
         late_night_coverage = EXCLUDED.late_night_coverage,
+        catchment_method = EXCLUDED.catchment_method,
         source_dates = EXCLUDED.source_dates,
         derived_at = EXCLUDED.derived_at`,
       [

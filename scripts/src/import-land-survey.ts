@@ -3,11 +3,14 @@
 // locality; L02 adds the survey's standard lots so more localities have a point
 // nearby (D9). derive/land-value.ts reads every residential row, whatever its source.
 //
-// Attribute names are assumptions from the L02 data specification and must be
-// checked against the real download (the example file is not in the repo):
-//   L02_001  use code, "000" = 住宅地 (residential); others are not loaded
-//   L02_004  survey reference date (7/1), "YYYYMMDD" or a bare year
-//   L02_006  price in yen per m2
+// Attribute names confirmed against the real 2026 Tokyo file (L02-26_13.geojson) and
+// the official attribute table, https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L02-2026.html,
+// and its use-category code list (L02_v5_0_IndexNumberCodeType):
+//   L02_001  用途区分 use code: "000" = 住宅地 (residential), "005" = 商業地,
+//            "009" = 工業地, "020" = 林地, "003" = 宅地見込地; only "000" is loaded
+//   L02_005  年度 survey year, an integer (prices are as of 1 July of that year)
+//   L02_006  調査価格 price in yen per m2
+// (L02_004 is the serial number within the municipality, not a date.)
 // Points are kept under source 'mlit-l02', so `import:mlit` (which replaces only
 // source 'mlit') leaves them alone and a re-run here replaces only its own rows.
 import { readFile } from "node:fs/promises";
@@ -28,7 +31,7 @@ import { expectColumns } from "./lib/validate.js";
 export const LAND_SURVEY_SOURCE = "mlit-l02";
 
 const USE_KEYS = ["L02_001", "use_category"];
-const DATE_KEYS = ["L02_004", "year"];
+const DATE_KEYS = ["L02_005", "year"];
 const PRICE_KEYS = ["L02_006", "price_yen_per_sqm"];
 const RESIDENTIAL_TOKENS = new Set(["000", "住宅地", "住宅", "residential"]);
 
@@ -131,7 +134,7 @@ export async function runLandSurveyImport(
   );
   if (residential.length === 0) {
     throw new Error(
-      `import:land-survey — no residential points in ${args.file}; check the L02_001 use code assumption in the file header`,
+      `import:land-survey — no residential points in ${args.file}; check the L02_001 use code in the file header`,
     );
   }
   await replaceSurveyPoints(client, residential, args.sourceDate ?? null);
@@ -155,7 +158,7 @@ export function parseArgs(argv: readonly string[]): ImportLandSurveyArgs {
 
 runImportCliIfMain(import.meta.url, {
   commandName: "import:land-survey",
-  commandExample: "pnpm import:land-survey --file data/raw/mlit/L02-25_13.geojson",
+  commandExample: "pnpm import:land-survey --file data/raw/mlit/l02/L02-26_13.geojson",
   parseArgs,
   source: () => LAND_SURVEY_SOURCE,
   run: runLandSurveyImport,
