@@ -20,8 +20,8 @@ const DEFAULT_CSV_PATH = path.join(DATA_DIR, "rent-reference.csv");
 // (fitted on 23 wards, data/rent-reference.csv: ward factors 1.57 to 1.81). The
 // first upper bound, 1.6, cut off most wards. The clamp only guards a bad
 // reference row, so it is wide: 0.8 to 2.5.
-const MARKET_FACTOR_MIN = 0.8;
-const MARKET_FACTOR_MAX = 2.5;
+export const MARKET_FACTOR_MIN = 0.8;
+export const MARKET_FACTOR_MAX = 2.5;
 
 const REQUIRED_COLUMNS = [
   "ward_code",
