@@ -14,7 +14,7 @@ import type { AreaFeatures, ModelParams } from '@tokyo/shared';
 
 import { runMain } from './cli.js';
 import { repoPath } from './repo.js';
-import { DEFAULT_ANCHOR_STATIONS, realDataset } from './simulate.js';
+import { DEFAULT_ANCHOR_STATIONS, realDataset } from './simulate/datasets.js';
 
 const OUT = repoPath('shared/src/engine/fixtures/real-80.json');
 const SAMPLE = 80;

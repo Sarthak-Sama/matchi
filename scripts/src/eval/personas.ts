@@ -33,7 +33,7 @@ import { diffBaseline, emptyBaseline, formatDiff, updateBaseline, type Baseline 
 import { calibrate, createJudgeModel, formatScores, judgeReply, meanScores, type JudgeModel, type JudgeScores } from './personas/judge.js';
 import { DEFAULT_MAX_P95_MS, DEFAULT_MAX_TOKENS_PER_TURN, formatPerf, perfFailures, summarisePerf, type PerfBudgets, type PerfSummary } from './personas/perf.js';
 import { assertMayTarget, collectRunInfo, type RunInfo } from './personas/run-info.js';
-import { wilsonInterval, type Interval } from './personas/stats.js';
+import { wilsonInterval, type Interval } from './stats.js';
 import { fetchTurnRecords, type TurnRecordPayload } from './personas/turn-records.js';
 
 export const DEFAULT_BASE_URL = 'http://localhost:4000';

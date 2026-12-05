@@ -1,10 +1,9 @@
-// Times the engine on the LOCAL real data: setProfile, observe like_area as the
-// log grows to 8 items, recommend, relax and whyNot. Run it before and after
-// engine changes to compare per-turn cost.
+// Times the engine on the LOCAL real data: setProfile, observe like_area as the log grows to 8 items,
+// recommend, relax and whyNot. Run it before and after engine changes to compare per-turn cost.
 //   DATABASE_URL=postgresql://tokyo:tokyo@localhost:5432/tokyo pnpm tsx scripts/src/eval/bench-engine.ts
 import { createEngine, DEFAULTS } from '@tokyo/shared';
 
-import { DEFAULT_ANCHOR_STATIONS, realDataset } from './simulate.js';
+import { DEFAULT_ANCHOR_STATIONS, realDataset } from './simulate/datasets.js';
 
 const ms = (start: bigint): number => Number(process.hrtime.bigint() - start) / 1e6;
 

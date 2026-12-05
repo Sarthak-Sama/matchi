@@ -2,8 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from '@tokyo/shared';
 
-import { loadEngine } from './engine-loader.js';
-import { assertLocalDatabaseUrl, formatTable, quantile, runSimulation, summarise, withUrbanTradeoff } from './simulate.js';
+import { assertLocalDatabaseUrl, withUrbanTradeoff } from './simulate/datasets.js';
+import { loadFormScoring } from './simulate/form.js';
+import { regretRows, runSimulation } from './simulate/simulation.js';
+import { quantile } from './stats.js';
 
 function syntheticInput(people: number, questions: number) {
   const areas = withUrbanTradeoff(syntheticAreas(60));
@@ -18,7 +20,7 @@ function syntheticInput(people: number, questions: number) {
   };
 }
 
-describe('quantile and summarise', () => {
+describe('quantile and regretRows', () => {
   it('interpolates and handles empty input', () => {
     expect(quantile([1, 2, 3, 4], 0.5)).toBe(2.5);
     expect(quantile([5], 0.9)).toBe(5);
@@ -26,7 +28,7 @@ describe('quantile and summarise', () => {
     expect(quantile([0, 10], 0.9)).toBeCloseTo(9);
   });
   it('gives one row per step', () => {
-    const rows = summarise([[1, 3], [2]]);
+    const rows = regretRows([[1, 3], [2]]);
     expect(rows.map((r) => r.questions)).toEqual([0, 1]);
     expect(rows[0]).toMatchObject({ n: 2, medianYen: 2, meanYen: 2 });
   });
@@ -50,10 +52,10 @@ describe('assertLocalDatabaseUrl', () => {
 
 describe('runSimulation (synthetic data)', () => {
   it('is deterministic for a seed and produces a well-formed table', async () => {
-    const eng = await loadEngine();
+    const scoring = await loadFormScoring();
     const input = syntheticInput(15, 3);
-    const a = runSimulation(eng, input);
-    const b = runSimulation(eng, input);
+    const a = runSimulation(scoring, input);
+    const b = runSimulation(scoring, input);
     expect(a).toEqual(b);
     expect(a.rows).toHaveLength(4);
     for (const r of a.rows) {
@@ -63,20 +65,19 @@ describe('runSimulation (synthetic data)', () => {
     }
     expect(a.observeErrors).toBe(0);
     expect(a.skippedPeople).toBe(0);
-    expect(formatTable(a).split('\n')).toHaveLength(5);
   }, 60_000);
 
   it('changes with the seed', async () => {
-    const eng = await loadEngine();
+    const scoring = await loadFormScoring();
     const input = syntheticInput(15, 2);
-    const a = runSimulation(eng, input);
-    const b = runSimulation(eng, { ...input, seed: 124 });
+    const a = runSimulation(scoring, input);
+    const b = runSimulation(scoring, { ...input, seed: 124 });
     expect(a.rows.map((r) => r.meanYen)).not.toEqual(b.rows.map((r) => r.meanYen));
   }, 60_000);
 
   it('answers reduce mean regret on the synthetic trade-off data', async () => {
-    const eng = await loadEngine();
-    const result = runSimulation(eng, syntheticInput(30, 4));
+    const scoring = await loadFormScoring();
+    const result = runSimulation(scoring, syntheticInput(30, 4));
     const first = result.rows[0]!.meanYen;
     const last = result.rows[4]!.meanYen;
     expect(last).toBeLessThanOrEqual(first);

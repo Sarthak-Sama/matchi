@@ -1,6 +1,6 @@
 // The tracked persona baseline (scripts/src/eval/personas-baseline.json) and the diff against it.
 import type { RunInfo } from './run-info.js';
-import { wilsonInterval } from './stats.js';
+import { wilsonInterval } from '../stats.js';
 
 /** Null counts: the persona is listed but no real run has been recorded for it yet. */
 export interface BaselineEntry {
