@@ -118,6 +118,15 @@ async function resolveAnchor(pool: DbPool, anchor: Anchor): Promise<Resolved> {
   return refuse("unknown_station", "Anchor has neither a stationId nor a point.");
 }
 
+/** The routing target of an anchor and its cache key, or null when it cannot be resolved (route facts use this). */
+export async function resolveAnchorTarget(
+  pool: DbPool,
+  anchor: Anchor,
+): Promise<{ key: string; destination: Destination } | null> {
+  const resolved = await resolveAnchor(pool, anchor);
+  return resolved.ok ? { key: resolved.key, destination: resolved.destination } : null;
+}
+
 /**
  * Per anchor, one-way door-to-door minutes to every area, in `areas` order.
  * Per area this is localityCommute (the /v1/optimize logic): the median over the

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildJudgeMessages, compactToolResults, judgeReply, parseJudgeResponse, withJudgeParams, type JudgeModel } from './judge.js';
+import { buildJudgeMessages, compactToolResults, detectionByDefect, judgeReply, parseJudgeResponse, withJudgeParams, type JudgeModel } from './judge.js';
 
 const scripted = (...answers: string[]): JudgeModel => {
   let i = 0;
@@ -36,5 +36,20 @@ describe('judge input', () => {
     const fake = (async (_url: string, init: { body: string }) => ((body = init.body), new Response('ok'))) as unknown as typeof fetch;
     await withJudgeParams(8_000, fake)('http://x', { method: 'POST', body: JSON.stringify({ max_tokens: 1_500, model: 'm' }) });
     expect(JSON.parse(body)).toMatchObject({ max_tokens: 8_000, temperature: 0, model: 'm' });
+  });
+});
+
+describe('detection by defect', () => {
+  it('counts a planted defect as caught when the judge is below good on a criterion the label marks bad, and clean replies marked down', () => {
+    const good = { faithful: 5, answers: 5, one_question: 5, no_jargon: 5 };
+    const bad = { ...good, faithful: 2 };
+    const { kinds, falseAlarms } = detectionByDefect([
+      { defect: 'wrong_area: x', human: bad, judged: { ...good, faithful: 1 } },
+      { defect: 'wrong_area: y', human: bad, judged: good },
+      { human: good, judged: { ...good, answers: 3 } },
+      { human: good, judged: good },
+    ]);
+    expect(kinds).toEqual({ wrong_area: { caught: 1, total: 2 } });
+    expect(falseAlarms).toEqual({ count: 1, total: 2 });
   });
 });

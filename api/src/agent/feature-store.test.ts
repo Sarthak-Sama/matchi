@@ -11,7 +11,7 @@ function area(id: string): Record<string, unknown> {
 function stubPool(
   areas: Record<string, unknown>[],
   params: { key: string; value: number }[],
-  extra: { sources?: unknown[]; aliases?: unknown[]; releases?: unknown[]; versions?: unknown[] } = {},
+  extra: { sources?: unknown[]; aliases?: unknown[]; releases?: unknown[]; versions?: unknown[]; terrain?: unknown[] } = {},
 ): DbPool {
   const missing = (): never => {
     throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
@@ -21,6 +21,7 @@ function stubPool(
       if (text.includes("agent.feature_sources")) return extra.sources ? { rows: extra.sources } : missing();
       if (text.includes("locality_aliases")) return extra.aliases ? { rows: extra.aliases } : missing();
       if (text.includes("feature_schema_versions")) return extra.versions ? { rows: extra.versions } : missing();
+      if (text.includes("locality_terrain")) return extra.terrain ? { rows: extra.terrain } : missing();
       if (text.includes("data_releases")) return extra.releases ? { rows: extra.releases } : missing();
       if (text.includes("agent.area_features") && text.includes("ORDER BY locality_id")) return { rows: areas };
       if (text.includes("agent.model_params")) return { rows: params };
@@ -75,10 +76,12 @@ describe("loadFeatureStore", () => {
           aliases: [{ alias_key: "shimokita", alias: "下北", locality_id: "a" }],
           releases: [{ id: "2026-12-05-ab12" }],
           versions: [{ version: 2 }],
+          terrain: [{ locality_id: "a", slope_median_pct: 4.2, building_median_year: 2001 }],
         },
       ),
     );
     expect(store.areas[0]).toMatchObject({ share_age_0_14: 0.1, school_primary_count: 3, persons_per_household: 1.8 });
+    expect(store.areas[0]).toMatchObject({ slope_median_pct: 4.2, building_median_year: 2001 });
     expect(store.sources["census"]).toEqual({ source: "e-Stat 2020", vintage: "2020", confidence: "high" });
     expect(store.aliases).toEqual([{ aliasKey: "shimokita", alias: "下北", localityId: "a" }]);
     expect(store.release).toBe("2026-12-05-ab12");

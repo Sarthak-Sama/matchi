@@ -6,6 +6,8 @@ import type { AnchorTimes, ComputeAnchorTimes, CreateEngine, Engine, SessionStat
 import type { DbPool } from "../db.js";
 import type { TransitGraphs } from "../domain/transit/graph.js";
 import { createComputeAnchorTimes } from "./anchor-times.js";
+import type { ComputeRouteFacts } from "./transit-facts.js";
+import { createComputeRouteFacts } from "./transit-facts.js";
 import type { FeatureStore } from "./feature-store.js";
 import { loadFeatureStore, loadLatestRelease } from "./feature-store.js";
 
@@ -402,6 +404,8 @@ export interface AgentRuntime {
   features: FeatureStore;
   sessions: SessionStore;
   computeAnchorTimes: ComputeAnchorTimes;
+  /** Transfers and lines per shortlist commute (R9). */
+  computeRouteFacts?: ComputeRouteFacts;
 }
 
 /** The release is checked at most this often per process (D15). */
@@ -469,7 +473,12 @@ export function createAgentRuntimeGetter(
       anchorTimesReported = true;
       reportColdStart({ first_anchor_times_ms: ms });
     });
-    return { features, sessions: new PgSessionStore(deps.pool, createEngine, features, { computeAnchorTimes }), computeAnchorTimes };
+    return {
+      features,
+      sessions: new PgSessionStore(deps.pool, createEngine, features, { computeAnchorTimes }),
+      computeAnchorTimes,
+      computeRouteFacts: createComputeRouteFacts(deps),
+    };
   };
 
   const reloadIfReleaseMoved = async (current: Promise<AgentRuntime>): Promise<AgentRuntime> => {

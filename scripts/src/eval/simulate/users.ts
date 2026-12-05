@@ -64,7 +64,8 @@ const BUNDLES: Record<HiddenArchetype, Bundle> = {
 const NEGATIVE_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['road_rail_exposure', 'station_walk']);
 
 export interface HiddenUser {
-  archetype: HiddenArchetype;
+  /** The simulator's own bundles, or (R15) an engine archetype name when the people are drawn from the engine's model. */
+  archetype: string;
   incomeYen: number;
   /** Packed like the engine's parameter vector: c_t, one weight per feature, lambda_b, gamma. */
   theta: number[];

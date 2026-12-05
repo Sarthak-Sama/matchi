@@ -3,6 +3,8 @@
 // zod schemas for everything that crosses the model or network boundary.
 import { z } from 'zod';
 
+import type { FittedPriors } from './priors.js';
+
 // ---------- Features and parameters ----------
 
 export const FEATURE_KEYS = [
@@ -120,6 +122,16 @@ export interface AreaFeatures {
   share_age_20_39?: number | null;
   share_age_65_plus?: number | null;
   share_foreign?: number | null;
+  /** Land slope (percent) inside the locality, GSI 5 m DEM (migration 0036). Median over sample points, and the steeper tenth. Null before import:terrain. */
+  slope_median_pct?: number | null;
+  slope_p90_pct?: number | null;
+  /** Median elevation of the locality's land in metres, and p90 minus p10. */
+  elevation_median_m?: number | null;
+  relief_m?: number | null;
+  /** WARD-level building age (2023 housing survey, migration 0036): every locality of a ward carries its ward's figure. */
+  building_median_year?: number | null;
+  building_share_before_1981?: number | null;
+  building_share_since_2001?: number | null;
 }
 
 export const PeriodSchema = z.enum(['peak', 'offpeak']);
@@ -158,6 +170,8 @@ export interface ModelParams {
    */
   rentWardCorrelation?: number;
   travelAnchorCorrelation?: number;
+  /** R15: archetype mix and scale priors fitted from consenting sessions (scripts/src/fit-priors.ts). Absent = the hand-set priors. */
+  fittedPriors?: FittedPriors;
 }
 
 export interface CommuteErrorBand {
@@ -331,6 +345,8 @@ export interface Belief {
   rejuvenated?: boolean;
   /** R1: ESS of the replayed weights before the move; confidence and stopping read this. */
   essBeforeMove?: number;
+  /** R15: set when the samples were drawn from fitted priors; absent = the hand-set priors. */
+  priors?: FittedPriors;
 }
 export interface ParamSummary {
   param: ParamKey;
@@ -620,7 +636,7 @@ export type BuildAreaContext = (areas: readonly AreaFeatures[], params: ModelPar
 
 /** belief.ts */
 /** layoutSqm: the profile's layout size, which conditions the archetype mix (R7); unknown gives a uniform mix. */
-export type SamplePrior = (scale: number, seed: number, n?: number, layoutSqm?: number) => Belief;
+export type SamplePrior = (scale: number, seed: number, n?: number, layoutSqm?: number, fitted?: FittedPriors) => Belief;
 export type EffectiveSampleSize = (weights: Float64Array) => number;
 /** Prior times every likelihood in the log; returns a new Belief with fresh weights. epsilon overrides the per-item SOURCE_EPSILON. */
 export type Replay = (prior: Belief, log: readonly LoggedEvidence[], likelihood: Likelihood, epsilon?: number) => Belief;

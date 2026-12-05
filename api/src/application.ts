@@ -17,6 +17,7 @@ import type { TransitGraphs } from "./domain/transit/graph.js";
 import { registerAgentRoute } from "./routes/agent.js";
 import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
 import { registerAgentDirectRoute } from "./routes/agent-direct.js";
+import { registerAgentOutcomeRoute } from "./routes/agent-outcome.js";
 import { registerAgentEventsRoute } from "./routes/agent-events.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
@@ -149,9 +150,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       ...(deps.graphMs !== undefined && { graphMs: deps.graphMs }),
     });
     registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+    registerAgentOutcomeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool, agentReadPool });
     registerAgentEventsRoute(instance, { pool: deps.pool });
-    registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime });
+    registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     done();
   });
 

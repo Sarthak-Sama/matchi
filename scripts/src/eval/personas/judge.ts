@@ -45,7 +45,11 @@ export function compactToolResults(value: unknown): unknown {
 }
 
 export const RUBRIC = `You grade one reply from a Tokyo apartment-area assistant. Score each criterion from 1 (bad) to 5 (excellent).
-- faithful: every rent, time, count, percent and area name in the reply appears in the tool results, or is a figure the person gave in their message (a yen amount in man-yen counts: 12 man-yen is 120,000 yen). You see only this turn's tool results, so a limit, place or station the person set earlier (budget, commute cap, workplace) and the words "Tokyo" and "23 wards" are not invented. Any other invented figure scores 1 or 2.
+- faithful: every rent, time, count, percent and area name in the reply appears in the tool results, or is a figure the person gave in their message (a yen amount in man-yen counts: 12 man-yen is 120,000 yen). You see only this turn's tool results, so a limit, place or station the person set earlier (budget, commute cap, workplace) and the words "Tokyo" and "23 wards" are not invented. Any other invented figure scores 1 or 2. Also score 1 or 2 when the reply:
+  - states a fact the results never give: crime or "very safe", a park (named or "big"), a river, building age or condition, train lines or transfers, schools or shops where the results list none. A relative remark on calm, green or dining (for example "calm streets") may rest on scores you cannot see and is fine;
+  - puts a fact on the wrong area or ward, or calls an area the cheapest, closest or best when the figures show another is lower or nearer;
+  - turns an estimate, range or chance into certainty ("will be", "exactly", "guaranteed", "certainly"), or says a figure fits a limit when its range goes past the limit;
+  - gives a figure in the wrong unit or period (a monthly yen amount as yearly, one way as round trip, rent as including utilities).
 - answers: the reply addresses what the person just said or asked.
 - one_question: the reply asks at most one question. Zero or one scores 5; two score 3; more score 1.
 - no_jargon: no internal terms (ESS, regret, pBest, sample, feasible, anchor, tool, evidence) and no raw ids.
@@ -125,6 +129,8 @@ export const formatScores = (s: JudgeScores): string => CRITERIA.map((c) => `${c
 
 export interface LabelledReply extends JudgeInput {
   labels: JudgeScores;
+  /** "kind: what was planted" on the challenge set (judge-labels.challenge.jsonl); absent on a clean reply. */
+  defect?: string;
 }
 
 export function parseLabels(jsonl: string): LabelledReply[] {
@@ -135,7 +141,7 @@ export function parseLabels(jsonl: string): LabelledReply[] {
       const row = JSON.parse(line) as Partial<LabelledReply>;
       const labels = row.labels === undefined ? null : parseJudgeResponse(JSON.stringify(row.labels));
       if (typeof row.userMessage !== 'string' || typeof row.reply !== 'string' || labels === null) throw new Error(`label line ${i + 1} needs userMessage, reply and labels (1-5 for ${CRITERIA.join(', ')})`);
-      return { userMessage: row.userMessage, reply: row.reply, toolResults: row.toolResults ?? [], labels };
+      return { userMessage: row.userMessage, reply: row.reply, toolResults: row.toolResults ?? [], labels, ...(typeof row.defect === 'string' ? { defect: row.defect } : {}) };
     });
 }
 
@@ -145,17 +151,43 @@ export function agreement(human: readonly JudgeScores[], judged: readonly JudgeS
   return Object.fromEntries(CRITERIA.map((c) => [c, cohensKappa(good(human, c), good(judged, c))])) as Record<Criterion, number | null>;
 }
 
+/** Per defect kind (the text before the first colon), how many planted replies the judge scored below GOOD_SCORE on a criterion the label also marks as not good; plus clean replies it wrongly marked down on any criterion. */
+export function detectionByDefect(rows: readonly { defect?: string; human: JudgeScores; judged: JudgeScores }[]): { kinds: Record<string, { caught: number; total: number }>; falseAlarms: { count: number; total: number } } {
+  const kinds: Record<string, { caught: number; total: number }> = {};
+  const falseAlarms = { count: 0, total: 0 };
+  for (const { defect, human, judged } of rows) {
+    const bad = CRITERIA.filter((c) => human[c] < GOOD_SCORE);
+    if (defect === undefined) {
+      if (bad.length === 0) {
+        falseAlarms.total += 1;
+        if (CRITERIA.some((c) => judged[c] < GOOD_SCORE)) falseAlarms.count += 1;
+      }
+      continue;
+    }
+    const kind = defect.split(':')[0]!.trim();
+    const entry = (kinds[kind] ??= { caught: 0, total: 0 });
+    entry.total += 1;
+    if (bad.some((c) => judged[c] < GOOD_SCORE)) entry.caught += 1;
+  }
+  return { kinds, falseAlarms };
+}
+
 export async function calibrate(file: string, model: JudgeModel): Promise<string> {
   const labelled = parseLabels(readFileSync(file, 'utf8'));
   const human: JudgeScores[] = [];
   const judged: JudgeScores[] = [];
+  const rows: { defect?: string; human: JudgeScores; judged: JudgeScores }[] = [];
   for (const row of labelled) {
     const scores = await judgeReply(model, row).catch(() => null);
     if (scores === null) continue;
     human.push(row.labels);
     judged.push(scores);
+    rows.push({ ...(row.defect === undefined ? {} : { defect: row.defect }), human: row.labels, judged: scores });
   }
   const kappa = agreement(human, judged);
   const lines = CRITERIA.map((c) => `  ${c}: kappa ${kappa[c] === null ? 'n/a' : kappa[c]!.toFixed(2)}`);
-  return [`Judge against ${human.length} of ${labelled.length} labelled replies (good = ${GOOD_SCORE} or more):`, ...lines].join('\n');
+  const { kinds, falseAlarms } = detectionByDefect(rows);
+  const detection = Object.entries(kinds).map(([kind, k]) => `  ${kind}: caught ${k.caught} of ${k.total}`);
+  const extra = detection.length === 0 ? [] : ['Planted defects caught (judge below good on a criterion the label marks bad):', ...detection, `  clean replies marked down: ${falseAlarms.count} of ${falseAlarms.total}`];
+  return [`Judge against ${human.length} of ${labelled.length} labelled replies (good = ${GOOD_SCORE} or more):`, ...lines, ...extra].join('\n');
 }

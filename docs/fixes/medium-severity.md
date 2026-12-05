@@ -6,11 +6,11 @@ Work happens on branch `feat/medium-severity-fixes`. The plan (the spec) is at `
 
 ## Round summary
 
-Status of all 50 findings after this round. The word is read from each entry's Status line. R15 is deferred as too big. "Deploy step" marks H13 and H14, which count as fixed. Round 2 (2026-12-05) took up the items that were blocked, partly fixed or deferred, and added R19.
+Status of all 50 findings after this round. The word is read from each entry's Status line. Round 3 (2026-12-05) took up R9, D12, E13 and R15. "Deploy step" marks H13 and H14, which count as fixed. Round 2 (2026-12-05) took up the items that were blocked, partly fixed or deferred, and added R19.
 
 Commits: ecb1a82 (data), 24a7389 (engine), c63d4e7 (harness), f0fc67b (web), c62e1ca (eval), b5b5e31 (fixes found by the persona runs and the branch review), 6c7a170 (`useCompare` snapshot). Round 2: 14410a7 (data), 44de950 (rent and area profile endpoint), 39d71a9 (web and Playwright).
 
-Counts: 47 fixed, 3 partly fixed (R9, D12, E13), 0 blocked on input, 1 deferred (R15). That is the 50 findings of the review (46 fixed, 3 partly fixed, 1 deferred) plus R19, found in round 2. After round 1 the counts were 38 fixed, 6 partly fixed, 4 blocked on input, 2 deferred.
+Counts: 48 fixed, 3 partly fixed (R9, E13, R15), 0 blocked on input, 0 deferred. That is the 50 findings of the review (47 fixed, 3 partly fixed) plus R19, found in round 2. After round 2 the counts were 47 fixed, 3 partly fixed (R9, D12, E13), 1 deferred (R15). After round 1 the counts were 38 fixed, 6 partly fixed, 4 blocked on input, 2 deferred.
 
 | ID | Finding | Status |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Counts: 47 fixed, 3 partly fixed (R9, D12, E13), 0 blocked on input, 1 deferred 
 | R12 | questionsAsked and the pick_from_set set | fixed |
 | R13 | relax and whyNot | fixed |
 | R14 | Conflicts are only reported | fixed |
-| R15 | No learning across users | deferred |
+| R15 | No learning across users | partly fixed |
 | R16 | Uncertainty shown as point values | fixed |
 | R17 | Missing evidence types | fixed |
 | R18 | Rent computed in two places | fixed |
@@ -41,7 +41,7 @@ Counts: 47 fixed, 3 partly fixed (R9, D12, E13), 0 blocked on input, 1 deferred 
 | H16 | Injection defence is one sentence | fixed |
 | D9 | Sparse land value | fixed |
 | D11 | No family or daily-life infrastructure | fixed |
-| D12 | No demographics, building age, hills or crowding | partly fixed |
+| D12 | No demographics, building age, hills or crowding | fixed — needs deploy step |
 | D13 | OSM bias | fixed |
 | D14 | Quietness is a proxy blend | fixed (labels are model judgement) |
 | D15 | Manual, full-replace refresh | fixed |
@@ -175,7 +175,7 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Open items:** Affluence adds its 0.5 log-sd on top of every yen parameter, so a weight's marginal spread is now about 0.94 (c_T about 0.86), wider than before. Accepted: the prior is meant to be less certain about absolute yen.
 
 ### R9 — Simple utility form
-**Status:** partly fixed (as of commit 24a7389). Imputation, station walk and the konbini overlap are done. Transfers, crowding and the last train are deferred.
+**Status:** partly fixed (as of commit 24a7389, plus round 3). Imputation, station walk and the konbini overlap are done. Round 3 found that transfers were already in the routed minutes, and added the transfer count, line crowding (MLIT) and the last train (Toei and JR East only) as facts beside the commute. Crowding and the last train do not change the score, and Tokyo Metro and the private railways have no last-train data.
 **Problem:** Time is linear with one hinge on the main anchor only. Transfers, crowding, last train and walk distance are absent (`nearest_station_walk_min` was loaded but never used). Counts are raw, not per capita, and supermarkets and konbini double count. One null lifestyle column dropped an area entirely.
 **Done before this round:** Per-anchor hinges (E8 in the high round: `travelHours`/`capHours` loop over every capped anchor).
 **Approach:** `shared/src/engine/features.ts`, `belief.ts`, `recommend.ts`, `types.ts`:
@@ -186,14 +186,32 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 - Konbini overlap: the `konbini` feature now counts only konbini beyond supermarket cover, through a new `FeatureDef.derived` hook.
 - Late night (follows D13): the "enough" level is the 75th percentile of the data (82 on real data), the rule `dining_reach` already uses. The fixed 6 was set when the count was raw tagged venues.
 - Parameter indices are symbolic everywhere, and `logPriorDensity` follows the new feature through the shared weight shape.
+- Round 3, transfers, crowding and the last train (no ODPT token; migration `0037_transit_facts.sql`):
+  - Transfers: the routing already charged them. `shared/src/domain/transit/dijkstra.ts` adds `TRANSFER_PENALTY_MINUTES` (5, `shared/src/config/scoring.ts`, replaced by the fitted value in `transit_params` when `calibrate:transit` has run) for every change of line, explicit or implicit, plus the boarding wait of the new line (peak 4 min). Both are inside the minutes the engine reads (`localityCommute` in `api/src/routes/lib/candidates.ts`), so the finding was out of date on this point. No second penalty was added: it would count each transfer twice. The 5 minutes plus the wait is in the 5 to 10 minutes of in-vehicle time that British and other meta-analyses give for an interchange (Wardman 2001, Transportation Research E 37; cited from memory, not re-read in this round).
+  - What was missing was showing them. `api/src/agent/transit-facts.ts` `createComputeRouteFacts` reruns the anchor routing for the shortlist areas and returns the transfers, the lines and the busiest line's peak crowding per anchor. `recommend` adds it as `commute_routes` on each shortlist item.
+  - Crowding: MLIT 都市鉄道の混雑率調査, fiscal 2025 (published 2026-07-28), table 資料3 最混雑区間における混雑率 (`https://www.mlit.go.jp/report/press/content/002015142.pdf`, saved under `data/raw/mlit-congestion/`). The 55 Tokyo-area rows are in `data/line-crowding.csv` (typed from the PDF, each with the rail line of our graph it describes) and load into `line_crowding` with `pnpm import:line-crowding`. All 55 map to one of our lines (50 distinct lines of 66). JR rows that share tracks map to the physical line (Keihin-Tohoku to 東北線 and 東海道線, Saikyo to 赤羽線, 快速 and 緩行 to one line, whose figure is the highest).
+  - Crowding is not in the cost. The rate is for one section of a line (the busiest, nearest the centre), so applying it to the whole ride would overcharge. The commute error model (D4) and the `commute_reference` check are calibrated against clock minutes; a felt-time multiplier would put the shown minutes and the model out of step. The literature multipliers for standing crowds in a train (roughly 1.2 to 1.6 on in-vehicle time at load factors of 100 to 150%, Wardman and Whelan 2011, Transport Reviews 31; from memory) need a per-section load, which a per-line figure cannot give.
+  - Last train: `pnpm fetch:last-train` writes `data/raw/last-train/last-trains.csv`; `pnpm import:last-train` loads `station_last_train`. Toei (all 143 station groups, 4 subway lines, the tram and the Nippori-Toneri Liner) comes from the tokenless public ODPT endpoint `api-public.odpt.org` (`odpt:StationTimetable`, weekday). JR East comes from the station timetable pages at `timetables.jreast.co.jp` (weekday, one page per line and direction, about 2 requests a second, cached). The fact is the latest weekday departure at the nearest station with data, in any direction: away from the centre that is the last train home, but it is not the last train from a chosen hub.
+  - Where it shows: `lookup` (kind area) and the `recommend` shortlist items carry `transit` (`peak_crowding`, `last_train`), and so does `GET /v1/agent/areas/:id/profile` (as a typed `transit` field, `peakCrowding` and `lastTrain`, in `shared/src/contracts/area-profile.ts`). Each is left out when unknown, and the prompt tells the model that a missing last train is unknown, not proof of none. The web area sheet (`AreaLife.tsx`, section "Trains", wording in `web/app/agent/lib/transit.ts`) shows the busiest nearby line's peak load and the latest train with its station, and a note that the last train is the latest departure in any direction; the section is hidden when both are unknown.
+  - `data:validate` checks that every `line_crowding` row has a line (warn), that last departures fall between 20:00 and 04:20, and that 20% of station groups have a last train (warn).
 **Why this approach:** Dropping an area because one OSM tag is missing hid a third of Tokyo (328 localities, all for the late-night count) for a reason unrelated to the person. A ward median is a weak but honest guess, and the card says it is a guess. A kNN or model-based imputation could be sharper but needs validation data.
 **Verification:**
 - Real data: 328 localities were excluded as `nullLifestyle` before, 0 after; 105 feasible areas carry at least one imputed value.
 - Tests: an area with null features stays rankable and lists them in `imputed`; a longer walk lowers U.
 - Full sim (900 people, table in E15): on real data agent regret at q = 6 is ¥7,376 [6,961, 7,776], down from ¥9,745 in the high round, and 882 of 900 people stopped early; on synthetic data ¥2,160 [1,924, 2,406]. The sanity run (2 × 30, synthetic) gave ¥2,070, form ¥21,925, ECE 0.031.
 - Bench: setProfile 68 ms (from 43, with about 330 more scorable areas), recommend 81–90 ms.
+- Round 3, transfers: the share of stations that need a change to reach a hub at the peak is 74% to Shinjuku (126 of 491 stations go straight), 82% to Shibuya, 91% to Ikebukuro and 93% to Tokyo, averaging 0.9 to 1.4 changes; at 5 minutes each, with the wait, the penalty is already about 4 to 7 minutes of an average 41 to 48 minute trip to the hub. Smoke run on the local database with 新宿 as the anchor: a routed commute reports its transfers and lines (for example 西武新宿線 then 山手線, 1 transfer, busiest line 148%).
+- Round 3, crowding: 55 rows loaded, all matched; the busiest section is 埼京線 板橋→池袋 at 167%, then 日比谷線 三ノ輪→入谷 at 163%. 866 of 937 localities (92%) have at least one MLIT line at their three nearest stations (within 20 minutes' walk); 69% of those show a top line at 150% or more.
+- Round 3, last train: Toei 292 rows for 143 station groups (all stations; 本八幡 is outside our groups); JR East 74 of the 77 JR station names in our graph found (3 not found), 288 line-direction rows on 77 station groups (two groups can share a name). In total 206 of 492 station groups (42%) have a last train, and 605 of 937 localities (65%) have one at a station within 20 minutes of them. Tokyo Metro, Tokyu, Keio, Odakyu, Seibu, Tobu, Keisei and the rest: no data. Example: 新宿, latest departure 00:53 (中央・総武線各駅停車 westbound).
+- Round 3, tests: `transit-facts.test.ts` (area facts take the nearest station that has data and report 1 of 2 stations; a failing query leaves the facts out; a two-line route reports 1 transfer and the busiest line), `fetch-last-train.test.ts` (00:31 is later than 23:58; JR list and timetable parsing; Toei weekday filter), `import-line-crowding.test.ts` (bad rate rejected; the committed table parses, maximum 167), the area-profile route returns `transit` only when the lookup works, and `web/app/agent/lib/transit.test.ts` (after-midnight wording, hidden when empty). The full suite passes (909 tests, 76 skipped) and typecheck passes.
+- Round 3, simulation: the score is unchanged, so `--check-baseline` on synthetic data gives agent regret at q = 6 of ¥2,214 [1,970, 2,443], form ¥20,581 [19,655, 21,460], ECE 0.031, the same as the round 2 record: PASS. No golden fixture changed.
 **Open items:**
-- Round 2: transfers, crowding and the last train stay deferred. The product owner decided to wait until the ODPT token (`ODPT_ACCESS_TOKEN`) is approved; the timetables are the only source.
+- Round 3 (replaces the deferral that waited for the ODPT token; none was needed for these sources):
+  - Crowding is a fact, not a cost. A felt-time multiplier needs a load per section along the actual ride, which MLIT's one figure per line does not give; the figure is also the worst section, so it overstates a ride that avoids it. To put it in the cost later: weight each ride leg of the path by the section load and recalibrate the commute error model against felt minutes.
+  - Last train covers Toei and JR East only (42% of station groups). Tokyo Metro's timetable site is script-rendered with no data in the HTML, and its data API needs a token. The private railways were probed and none has a cheap static source: Keio, Odakyu, Seibu and Tobu link their station timetables to NAVITIME single-page apps (the HTML holds no times), and Tokyu's per-station PDFs (`tokyu.co.jp/railway/timetable/pdf/...`) are graphics with no text layer, so they would need OCR. Keisei and Keikyu were not probed. A missing last train means unknown.
+  - The last-train value is the latest departure at the nearest station with data, in any direction, not the last train from a hub toward the person's station. A proper "can I get home after a 23:30 dinner in Shibuya" check needs the trip timetable (GTFS or ODPT train timetables) and a time-dependent search. `lateReturnNotCovered` on the cards still says last trains are not checked, because the check against a person's trip is not done.
+  - The MLIT rows are typed from a PDF and are reloaded by hand each year (July). The mapping to JR lines is coarse where the graph has one line for several services.
+  - The weekday timetables of JR East change monthly and their URLs with them; the crawl (about 1,800 list pages, 40 minutes) must be rerun to refresh.
 - Per-capita normalisation is now possible, because the D12 census data exists (population density, persons per household, age shares). It is still not done: it changes the feature values and the prior weights, so it needs its own round.
 - The imputation does not yet widen the noise for an imputed feature; the card flag carries the warning.
 
@@ -295,15 +313,37 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 **Open items:** The prompt wording is checked only through that persona. High entry R4 notes the change.
 
 ### R15 — No learning across users
-**Status:** deferred (too big for this round)
-**Problem:** Every session starts from the same hand-set prior. There is no collaborative signal and no area embeddings.
-**Approach:** Not built. The review suggests logging (profile, evidence, final pick), fitting a hierarchical prior, and learning area embeddings from co-selection and POI text.
-**Why deferred:**
-- The fit needs labelled sessions that do not exist yet.
-- The model design is its own project.
+**Status:** partly fixed (round 3). The consented outcome store, the fit and the loader are built. On simulation the fit cuts regret before the first question by about 16% when sessions are informative, but on realistic sessions (about 1.7 answers each) no gain is detectable; real benefit needs thousands of consented sessions. Area embeddings stay out of scope.
+**Problem:** Every session started from the same hand-set prior: the archetype mix per layout class and the scales of affluence, appetite and time value were never checked against anyone. There was no record of what people answered or picked, so nothing could be learned from them.
+**Approach:** three parts, none of which changes the product until a fitted file is switched on.
+- Store, with consent. Migration `0038_session_outcomes.sql` adds `public.session_outcomes` (session id, profile, evidence, shortlist last shown, final pick, anchor times, data release, seed). `PUT /v1/agent/session/:id/outcome` (`api/src/routes/agent-outcome.ts`; contract `sessionOutcomeRequestSchema` in `shared/src/contracts/outcome.ts`) takes `{ consent, finalPick? }`. With `consent: true` it upserts the row from the server's own session state; with `false` it deletes the row. The evidence `quote` text, the anchor labels and anchor points are removed first, and chat messages are never read. The page (`ShareOutcome.tsx`, in the shortlist pane) has one checkbox, off by default: "Help improve recommendations: keep my limits, answers and the area I pick. My chat messages are never kept. Untick to delete it." While ticked it re-sends when the answers, the shortlist or the pinned or liked area change.
+- Fit. `scripts/src/fit-priors.ts` (`pnpm exec tsx`, local database only) replays each stored session on the engine's own prior samples (`shared/src/engine/fit.ts`; the final pick is added as a `pick_from_set` over the shortlist) and runs EM (`scripts/src/fit-priors/em.ts`) for the five-archetype mix of each layout class and a log shift on the median of each of three latent scales (affluence, appetite, time value given affluence). A prior change is an importance ratio on the shared samples, so a session is replayed once. The mix has a Dirichlet prior (40 pseudo-sessions on the hand-set mix per class, MAP); each shift has a Normal prior centred on 0 (100 pseudo-sessions), bounded to one prior sigma, and no archetype goes below 0.5%. Below 500 usable sessions the output is the hand-set priors with `fitted: false`.
+- Load. The output is a versioned JSON file (`FittedPriorsSchema`, `shared/src/engine/priors.ts`: version, fitted, sessions, mix, scaleShift, fit settings). `FITTED_PRIORS_PATH` names it; `api/src/agent/fitted-priors.ts` puts it in `ModelParams.fittedPriors`, and `samplePrior` and the rejuvenation prior density read it. Unset, unreadable, invalid or `fitted: false`, the engine behaves as before.
+**Why this approach:** The hand-set priors stay the centre of the fit, so a small or odd sample cannot move the engine far: that is what the pseudo-counts and the gate are for. Fitting the same latent scales and archetype mix the engine already samples (R7, R8) means no new model form and the file is a drop-in. Consent is a single opt-in, off by default, and the server builds the row, so a client cannot store free text. Rejected: storing the chat for later labelling (free text, no need), fitting the archetype percent profiles too (nothing in a handful of answers identifies 14 weights per archetype), and learning area embeddings (needs co-selection data at a scale that does not exist).
+- A first version replayed every session on one shared set of 3,000 prior samples and fitted worse than the hand-set mix (L1 distance to the true mix 0.57 to 0.70 on realistic sessions, 0.57 to 0.85 on informative ones): reweighting a fixed set lets the fit favour the few samples that explain many sessions. Sessions now use 40 independent sample sets and shifts are bounded to one sigma; this is the version reported below.
+**Verification:** Validation on simulated users (`scripts/src/eval/fit-priors-sim.ts`; synthetic fixtures, 150 areas, 3 anchors, three layout classes; seed 20261205). The true population is the engine's own prior with a mix that differs on purpose (one-room `[15, 30, 15, 5, 35]%` in student, young professional, couple, family, remote worker, against hand-set `[35, 40, 5, 2, 18]`) and shifts +0.25, +0.15, -0.35 on affluence, appetite and time value. Sessions are interviews by the engine under the hand-set prior, as in production.
+- Recovery, sessions of 7 answers drawn from the engine's own likelihood (2,700 sessions, so the fit's model is right). L1 distance of the mix to the truth, hand-set to fitted: one-room 0.60 to 0.37, mid 0.60 to 0.29, large 0.50 to 0.38. One-room remote workers go from 18% to 29% (truth 35%). Shifts fitted: time value -0.19 (truth -0.35), appetite 0.07 (0.15), affluence 0.02 (0.25); the bootstrap sd is 0.03 or less, so what is missing is shrinkage and weak identification, not noise.
+- Recovery, realistic sessions (720 interviews, mean 1.7 answers: the engine asks little and stops): L1 0.60 to 0.58, 0.60 to 0.54, 0.50 to 0.47. The mix error against the number of sessions used was 0.57 (hand-set), 0.55 at 360, 0.53 at 720. Per fresh session the fit explains the data better than the hand-set priors by 0.009 nats (the informative fit 0.015, the true priors 0.025).
+- Held-out regret, 900 held-out people from the true population (100 per class and anchor), mean yen per month, paired bootstrap 95% interval on the reduction from hand-set (positive is better):
 
-This round made the prior learnable without changing its form: R7's layout-conditioned archetypes and the affluence and appetite scales are the parameters a fitted prior would set. R10's `similarNearby` covers part of "places like X".
-**Open items:** Store (profile, evidence, final pick) per session with consent, then fit the archetype mix and the scale priors from it.
+| After | Hand-set | Fit on realistic sessions | Fit on informative sessions | True priors (ceiling) |
+|---|---|---|---|---|
+| 0 answers | 8,116 | 8,116 (0) | 6,836 (-1,280 [625, 1,982]) | 6,836 (-1,280 [625, 1,982]) |
+| 1 answer | 6,486 | 6,070 (-416 [-85, 898]) | 5,937 (-549 [-12, 1,098]) | 5,786 (-700 [86, 1,253]) |
+| 3 answers | 5,272 | 5,276 (+4 [-252, 281]) | 5,442 (+170 [-471, 145]) | 4,070 (-1,202 [753, 1,747]) |
+| 6 answers | 5,204 | 5,258 (+54 [-317, 229]) | 5,353 (+148 [-435, 143]) | 4,020 (-1,184 [731, 1,678]) |
+
+  With informative sessions the fit removes about 16% of the regret before any question, the part the mix and time-value shift explain, and matches the true priors there. After a few answers it does no better than the hand-set priors (every interval includes 0), while the true priors keep a gap of about ¥1,200: the missing part is the scale shifts, which the fit under-recovers. With realistic sessions the fit is not distinguishable from the hand-set priors.
+- Misspecified check: 720 sessions from the simulator's own people (a different model: Dirichlet shares, wage-based time value, probit answers with lapses). Fitted one-room mix `[35, 29, 7, 2, 26]%`, shifts -0.03, 0.01, -0.10. Held-out regret (900 people) is 2,757 / 2,360 / 2,324 / 2,248 for hand-set against 2,757 / 2,428 / 2,303 / 2,229 for fitted at 0, 2, 3, 6 answers; the intervals of the difference all include 0. No harm is detected.
+- Tests: `priors.test.ts` (hand-set values written as a fitted file draw bit-identical samples; a fitted mix and shift move the draws they describe; only a valid fitted file is usable), `em.test.ts` (below the gate the hand-set priors come back unfitted; a mix that differs is recovered and stays near the hand-set one under a strong prior), `fitted-priors.test.ts` (the loader), `agent-outcome.test.ts` (nothing stored without consent, quote and labels removed, withdrawal deletes, unknown session or pick refused).
+- With no fitted file: engine golden tests and the rest of `shared/src/engine` unchanged (95 tests), `sim --check-baseline` PASS, typecheck clean in shared, api, scripts and web. The fit CLI was run end to end on the local database with 12 stored sessions (copied from `agent_sessions` for the test, removed afterwards).
+**Open items:**
+- Real sessions. Realistic sessions carry about 0.01 nats each, so the fit needs thousands, not hundreds, to move the priors usefully; the gate (500) only stops obviously thin fits. Nothing is fitted until the checkbox has collected them, and the benefit on real people is unmeasured.
+- The consenting sample is not the population (selection), and the final pick is the pinned or liked area, a weak label. Neither is corrected for.
+- Retention and wording: `session_outcomes` has no expiry (unlike the 7-day `agent_sessions`), and the checkbox text and a privacy note need review before launch.
+- Rows are fitted only against the data release they were stored under (anchor times and area ids belong to it); rows of older releases are skipped and reported.
+- Affluence and the later-answer gap are under-recovered; the archetype percent profiles are not fitted. Refitting is manual: run `fit-priors.ts`, ship the file, set `FITTED_PRIORS_PATH`; there is no scheduled refit and no check against the previous version.
+- Area embeddings for "places like X" are still not built. R10's `similarNearby` covers part of it.
 
 ### R16 — Uncertainty shown as point values
 **Status:** fixed (as of commit f0fc67b). The engine side landed in W2; the API formats it (W3) and the cards show it (W4).
@@ -605,7 +645,7 @@ The loop filters out stored turns that contain tool markup (`hasToolMarkup`) bef
 - `ResultsMap.tsx` imports `JaText` from `agent/components` (UX16), so a shared component depends on the agent folder.
 
 ### D12 — No demographics, building age, hills or crowding
-**Status:** partly fixed (as of commit 14410a7). Age shares, density, persons per household and their display are fixed. Foreign share is unavailable at 町丁 level. PLATEAU building age, slope and line crowding are deferred.
+**Status:** fixed — needs deploy step (round 3). Every part the finding names now exists: age shares, density, persons per household, slope (town level) and building age (ward level only) are fixed. Foreign share is unavailable at 町丁 level. Line crowding is shown as a fact from the MLIT 混雑率 table (R9, round 3); it does not enter the score.
 **Problem:** Population density and persons per household were in `agent.area_features` but never loaded. There was no age or nationality data, and no building age, slope or crowding.
 **Approach:**
 - `api/src/agent/feature-store.ts` now loads `population_density_per_km2`, `persons_per_household` and `fire_rank` (already in the 0022 view).
@@ -616,14 +656,28 @@ The loop filters out stored turns that contain tool markup (`hasToolMarkup`) bef
   - `scripts/src/fetch-census.ts` (`pnpm fetch:census`) downloads e-Stat 2020 国勢調査 小地域集計 (statsCode 00200521, table 8003006792, age in 5-year bands by 町丁・字) into `data/raw/estat/census-2020-tokyo.csv`.
   - `import-census.ts` joins by town code first (D17), then by name only for rows without a match.
   - Display: the area sheet shows the shares under "Residents" (D11).
-**Why this approach:** This is the `import-safety.ts` pattern, which already reached 95–100% match rates on the same name join. A neutral CSV header lets the loader be tested without the real e-Stat download.
+- Round 2 follow-up, slope and building age (migration `0036_terrain_building_age.sql`):
+  - Slope: `scripts/src/fetch-dem.ts` (`pnpm fetch:dem`) downloads the GSI 5 m elevation tiles (`dem5a_png`, zoom 15, 789 tiles) into `data/raw/gsi-dem/`. `scripts/src/import-terrain.ts` (`pnpm import:terrain`) puts a grid of points about 12 m apart inside each locality polygon, reads the slope at each (Horn's method over about 8 m, `scripts/src/terrain/dem.ts`, PNG reader in `png.ts`), and stores `locality_terrain(slope_median_pct, slope_p90_pct, elevation_median_m, relief_m, sample_count)`.
+  - Building age: `scripts/src/import-building-age.ts` (`pnpm import:building-age`) loads dwellings by period built per ward from the 2023 住宅・土地統計調査 (e-Stat table 0004021711) into `ward_building_age`: counts per period, share built before 1981, share since 2001, and an interpolated median year. It is a ward figure and the UI says so.
+  - The API reads both with a query of its own (`mergeTerrain` in `api/src/agent/feature-store.ts`), so `agent.area_features` and the feature schema version are untouched. `areaProfileOf` (`shared/src/contracts/area-profile.ts`) adds `terrain` (slope, `hilliness` word: flat under 1.5%, gentle under 3%, hilly under 5%, steep) and `buildings`; the `lookup` tool returns `terrain` and `building_age`; the area sheet shows "Hills and buildings" (`AreaLife.tsx`). Missing values are left out.
+  - `data:validate` checks terrain coverage (95% or more), slope and elevation ranges, and 23 wards with building age.
+- Round 3, crowding: MLIT 令和7年度 (fiscal 2025) peak-hour congestion of the busiest section of 55 Tokyo-area lines, `data/line-crowding.csv`, table `line_crowding` (migration `0037_transit_facts.sql`), `pnpm import:line-crowding`. 866 of 937 localities carry it through the lines at their nearest stations. Details and the choice not to add it to the cost are in R9.
+**Why this approach:** This is the `import-safety.ts` pattern, which already reached 95–100% match rates on the same name join. A neutral CSV header lets the loader be tested without the real e-Stat download. For slope, the DEM is the only source that covers every town consistently; slope is computed per locality from points inside its own polygon (not a ward average). For building age, PLATEAU was the candidate but its Tokyo 23-ku 2022 CityGML carries no construction year (see Verification), the Tokyo 土地利用現況調査 holds none either, and "東京の土地" gives only city-wide and hub-area aggregates, so the only public source with age by period is the housing survey, at ward level. Showing that ward figure as if it were a town figure would be false precision, so it is labelled as ward-level everywhere.
 **Verification:**
 - `import-census.test.ts`: a 3-row fixture, with two chōme rows summed into one locality and one unmatched row reported.
 - Round 2, real data: 908 towns in the e-Stat table, 906 matched by town code and 0 by name. The two unmatched are 多摩川河川敷 and 西大泉町. 903 localities have shares; 34 have none (population under 100). Spot checks (under 15 / 20 to 39 / 65 and over): 西新宿 6% / 35% / 14%, 高島平 9% / 23% / 30%.
 - Foreign share is not available (see Open items), so `share_foreign` stays NULL and the sheet hides it.
+- Slope, local DB: 937 of 937 localities have terrain (minimum 21 points, median 3,443 points). Median slope across localities: p5 1.0%, p25 1.2%, p50 1.6%, p75 2.3%, p95 5.0%. Words: 418 flat, 363 gentle, 110 hilly, 46 steep. Ward averages of the locality median, hilliest first: Shibuya 4.0%, Shinjuku 3.4%, Minato 3.3%, Meguro 2.7%, Bunkyo 2.5% ... flattest Sumida 1.3%, Katsushika 1.3%, Taito 1.2%, Arakawa 1.1%; median elevation Edogawa 0.7 m against Suginami 45 m. Spot checks (median / steepest-tenth slope): 元麻布 4.9% / 28%, 赤坂 3.8%, 渋谷 3.5%, 自由が丘 3.4%, 目白台 2.9%, 白金 2.9%, against 豊洲 1.1% / 5%, 門前仲町 1.3%, 平井 1.4%, 西葛西 1.5%. Run time of `import:terrain`: 10 s.
+- PLATEAU check: the 2022 Tokyo 23-ku CityGML (672 building files, range-read from the 5.8 GB archive) carries `bldg:yearOfConstruction` on 0 of 124,830 buildings in a 40-file random sample, and has no other construction-year attribute (only `uro:surveyYear`, the survey date). So PLATEAU gives no building age for Tokyo.
+- Building age, local DB: 23 of 23 wards (ward level only). Median year built, oldest to newest: Itabashi 1997, Edogawa 1998, Suginami 1998 ... Sumida 2003, Minato 2004, Taito 2006, Chiyoda 2007, Chuo 2008. Share built before 1981: 9% Chuo, 10% Chiyoda, up to 22% Koto and 21% Itabashi. About 7% of dwellings have an unknown period and are left out of the shares.
+- Tests: `scripts/src/terrain/dem.test.ts` (slope of a known ramp in a decoded tile, nodata gives NaN, and the building-age shares and interpolated median); `feature-store.test.ts` checks the terrain merge.
 **Open items:**
 - Foreign share is unavailable at 町丁 level, so it is left NULL and the display hides it. Sources checked: the 2020 census 小地域 table has no nationality at 町丁 level; the Tokyo Metropolitan Government 住民基本台帳 町丁別 table (table 5) has no Japanese/foreign split, and only its ward-level tables (6 and 7) do. Ward offices publish their own per-ward 町丁 formats, which would have to be collected by hand.
-- Deferred (too big): PLATEAU building age, GSI DEM slope and MLIT line crowding. Each is a new large spatial dataset. Unchanged from round 1.
+- Building age is ward level (23 values): towns in one ward show the same figure. No public source gives it per 町丁; a finer figure would need building registry or tax data that is not open. The housing survey is a sample, so small wards carry sampling error.
+- Slope is the slope of the land, not of a street, and it counts river embankments and railway cuttings: a few small localities that are mostly a levee (for example 東篠崎町 at 8.8% median, 堀江町, 古里の浜辺公園) read steeper than their streets are. Restricting the sample points to walkable streets, or measuring climb along the walk to the station, would fix that and was not done.
+- Not done: elevation gain along the walk to the nearest station (optional in the brief).
+- Deploy step: run migration 0036, then `pnpm fetch:dem`, `pnpm import:terrain` and `pnpm import:building-age` (the last needs `ESTAT_APP_ID` the first time) against the production database. Nothing else is needed: the API tolerates the tables being empty or missing.
+- Line crowding is a fact beside the commute, not a term in the score, and it is per line (the busiest section), not per station (see R9 open items).
 
 ### D13 — OSM bias
 **Status:** fixed (as of commit 14410a7). Dedup and the late-night estimate landed in round 1 (commit ecb1a82), R9 imputes the nulls; round 2 replaced the straight circles with walking-network catchments. A second source per category is still not used.
@@ -787,13 +841,21 @@ The like, dislike and magnitude thresholds moved to R14 and are fixed there.
 **Open items:** None.
 
 ### E13 — No LLM judge
-**Status:** partly fixed (round 2). The judge runs on every persona reply and catches invented figures; its agreement on `faithful` cannot be measured yet, because the reference labels have almost no bad replies.
+**Status:** partly fixed (round 3). The judge runs on every persona reply. On a 51-reply challenge set it catches 23 of 25 planted defects of eight kinds, but it marks down 7 of 19 clean replies. Its agreement with a human is still unmeasured: the model-written labels of the challenge set stand in until the product owner has rated about 45 replies.
 **Problem:** Keyword regexes stand in for reply quality; there is no judge of whether a reply is faithful or helpful. Review ref: `personas.ts`.
 **Approach:** `scripts/src/eval/personas/judge.ts` (new), wired into `personas.ts`:
 - A rubric of four criteria scored 1–5: `faithful` (to the tool results), `answers` (the person), `one_question` (at most one) and `no_jargon`. `buildJudgeMessages` builds the prompt and `parseJudgeResponse` accepts only a complete score set.
 - The judge model is `createOpenAiCompatibleModel` (`api/src/agent/model-client.ts`), configured by `JUDGE_MODEL`, `JUDGE_API_KEY` and `JUDGE_BASE_URL`, each falling back to its `AGENT_MODEL*` counterpart. A 60 s timeout per reply.
 - `--judge` scores each persona reply and reports the mean per criterion. It is reported, never a pass or fail: a judge error or an unparsable answer is skipped and the run goes on.
 - `--calibrate <labels.jsonl>` runs the judge on human-labelled replies and prints Cohen's κ per criterion (4 and above counts as good; `GOOD_SCORE`). It runs no personas. `personas/judge-labels.example.jsonl` shows the label format.
+**Round 3:**
+- Challenge set: `scripts/src/eval/personas/judge-labels.challenge.jsonl`, 51 replies built from real reference replies and their tool results. 25 carry one planted problem each (field `defect`, "kind: what was planted"), 26 are the untouched originals (eight of them paired with a planted copy). Kinds: `wrong_area` 4, `unsupported_claim` 6 (very safe, low crime, a big park, a riverside, a direct line), `overstated_certainty` 3, `false_superlative` 3, `omitted_dealbreaker` 3 (a hard limit changed without asking, a late-return caveat replaced by "an easy ride home"), `wrong_unit_or_period` 3 (per year for per month, round trip for one way, utilities included), `numeric_swap` 2, `reversed_figures` 1. Labels are mine, written when the defect was planted (model labels, not human).
+- `--calibrate` now also prints, per defect kind, how many planted replies the judge scored below good on a criterion the label marks bad, and how many clean replies it marked down on any criterion (`detectionByDefect`, tested).
+- Rubric (`judge.ts`): `faithful` now lists what scores 1 or 2 beyond invented figures: a fact the results never give (crime, parks, rivers, building age, train lines), a fact on the wrong area, a false superlative, an estimate stated as certainty or a figure said to fit a limit its range exceeds, and a wrong unit or period; relative remarks on calm, green or dining stay allowed, since the judge does not see the score breakdowns.
+- Human rating tool: `scripts/src/eval/personas/rate.ts`, `pnpm judge:rate`.
+  - A local page on 127.0.0.1 only (the host and origin are checked), no dependencies. 45 replies with distinct contexts: every planted one, 6 perturbed, the reference replies with a low label, then clean ones, in a fixed shuffled order.
+  - Per reply: the person's message, a digest of the tool results (what the judge sees, with a raw view), the reply, and 1–5 buttons for the four criteria. Keys 1–5 score and move on, Backspace goes back, Enter saves and shows the next reply. Planted labels and judge scores are never sent to the page.
+  - Saved after every reply to `judge-labels.human.jsonl` (the `--calibrate` format); rerunning resumes.
 **Why this approach:** A judge answering 1–5 per criterion tells which part of a reply slipped, and is reported next to the persona checks instead of replacing them: a judge that gates the run would make a flaky model call decide a release. κ against human labels is the only way to know the judge can be trusted, so it ships with the judge. The review's other idea, a judge inside the product's grounding step, is rejected: it adds a model call to every turn (see H3).
 **Verification:** `judge.test.ts` checks that scores are read from plain, fenced and prefaced answers and that missing or off-scale ones are rejected. The judge and `--calibrate` have not been run against a live model: neither persona run used `--judge`, so no judge score exists.
 **Round 2:**
@@ -812,8 +874,30 @@ The like, dislike and magnitude thresholds moved to R14 and are fixed there.
   - "the tool says" in 3 replies;
   - one raw `residential_calm`.
 
+**Round 3 verification:** `--calibrate` on the challenge set, 51 of 51 scored, good = 4 or more. One run per rubric, `AGENT_MODEL`, temperature 0.
+
+| | original rubric | + `faithful` and `answers` sentences | final: `faithful` only |
+| --- | --- | --- | --- |
+| planted defects caught | 14 of 25 | 24 of 25 | 23 of 25 |
+| `wrong_area` | 4 of 4 | 4 of 4 | 4 of 4 |
+| `unsupported_claim` | 2 of 6 | 6 of 6 | 6 of 6 |
+| `overstated_certainty` | 0 of 3 | 3 of 3 | 3 of 3 |
+| `false_superlative` | 3 of 3 | 3 of 3 | 3 of 3 |
+| `omitted_dealbreaker` | 2 of 3 | 2 of 3 | 2 of 3 |
+| `wrong_unit_or_period` | 0 of 3 | 3 of 3 | 2 of 3 |
+| `numeric_swap` | 2 of 2 | 2 of 2 | 2 of 2 |
+| `reversed_figures` | 1 of 1 | 1 of 1 | 1 of 1 |
+| clean replies marked down | 3 of 19 | 8 of 19 | 7 of 19 |
+| κ `faithful` | 0.37 | 0.61 | 0.57 |
+| κ `answers` | 0.45 | 0.06 | 0.32 |
+| κ `no_jargon` | 0.88 | 0.78 | 0.70 |
+
+`one_question` is undefined (both sides all 5). The `faithful` sentences fixed the classes the judge missed (unsupported claims, overstated certainty, wrong units) and raised `faithful` κ from 0.37 to 0.57. A first version also added an `answers` sentence (respect stated limits and needs); it did not catch more `omitted_dealbreaker` replies and cut `answers` κ to 0.06, so it was removed and the set rerun (third column, the shipped rubric). Run-to-run noise at temperature 0 was not measured; with 51 replies, κ moves by 0.05 or more between near-identical rubrics. The tool's own behaviour was checked by hand: 45 items served, a rating saved in the `--calibrate` format, a bad host refused (403), an off-scale rating rejected.
+
 **Open items:**
-- A human-labelled set with 15 or more bad replies, to measure κ properly.
+- The product owner rates about 45 items with `pnpm judge:rate`, then runs `pnpm eval:personas --calibrate scripts/src/eval/personas/judge-labels.human.jsonl`. Those are the first human κ values; the challenge-set labels are model labels.
+- The 7 false alarms on clean replies (of 19): look at which clean replies are marked down and on which criterion. `omitted_dealbreaker` still misses one planted reply and `wrong_unit_or_period` one.
+- The judge does not see the score breakdowns (dropped to fit the cut-off), so it cannot confirm a "calm" or "green" remark either way.
 - The judge sees only this turn's tool results. `judgeRun` should also pass earlier turns' results.
 - The reply problems above: the prompt now forbids tool talk and internal names (`api/src/agent/prompt.ts`), not yet re-checked in a persona run; the count wording is open.
 

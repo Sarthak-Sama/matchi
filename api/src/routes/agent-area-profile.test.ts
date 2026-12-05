@@ -3,6 +3,7 @@ import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../application.js";
+import type { DbPool } from "../db.js";
 import type { AgentRuntime } from "../agent/session.js";
 import { registerAgentAreaProfileRoute } from "./agent-area-profile.js";
 
@@ -13,7 +14,7 @@ const areas = [
   },
 ] as unknown as AreaFeatures[];
 
-function build() {
+function build(pool?: DbPool) {
   const app = Fastify();
   app.setErrorHandler((err: Error, _req, reply) => {
     if (err instanceof ApiError) {
@@ -23,7 +24,7 @@ function build() {
     void reply.status(500).send({ error: { code: "INTERNAL_ERROR", message: err.message } });
   });
   const features = { areas, areaIndex: new Map([["a", 0]]) } as unknown as AgentRuntime["features"];
-  registerAgentAreaProfileRoute(app, { getRuntime: async () => ({ features }) as AgentRuntime });
+  registerAgentAreaProfileRoute(app, { getRuntime: async () => ({ features }) as AgentRuntime, ...(pool ? { pool } : {}) });
   return app;
 }
 
@@ -42,5 +43,19 @@ describe("GET /v1/agent/areas/:localityId/profile", () => {
     const res = await build().inject({ method: "GET", url: "/v1/agent/areas/nope/profile" });
     expect(res.statusCode).toBe(404);
     expect((res.json() as { error: { code: string } }).error.code).toBe("AREA_NOT_FOUND");
+  });
+
+  it("adds the peak crowding of the nearest lines when the pool has it, and omits it when the lookup fails", async () => {
+    const rowsFor = (sql: string) =>
+      sql.includes("FROM near")
+        ? [{ localityId: "a", stationGroupId: "s1", walkMinutes: 5, stationJa: "木場" }]
+        : sql.includes("line_crowding")
+          ? [{ stationGroupId: "s1", operatorJa: "東京地下鉄", lineJa: "5号線東西線", peakPercent: 160, sectionJa: "木場→門前仲町", fiscalYear: 2025 }]
+          : [];
+    const ok = await build({ query: async (sql: string) => ({ rows: rowsFor(sql) }) } as DbPool).inject({ method: "GET", url: "/v1/agent/areas/a/profile" });
+    expect((ok.json() as { transit: { peakCrowding: { percent: number } } }).transit.peakCrowding.percent).toBe(160);
+    const broken = await build({ query: async () => Promise.reject(new Error("no table")) } as DbPool).inject({ method: "GET", url: "/v1/agent/areas/a/profile" });
+    expect(broken.statusCode).toBe(200);
+    expect(broken.json()).not.toHaveProperty("transit");
   });
 });

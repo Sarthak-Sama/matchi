@@ -33,6 +33,8 @@ import type { FeatureStore } from "./feature-store.js";
 import { applyProfile, assignAnchorIds } from "./profile.js";
 import type { AgentSession } from "./session.js";
 import { guardAgentSql } from "./sql-guard.js";
+import type { ComputeRouteFacts } from "./transit-facts.js";
+import { areaTransitFacts, formatAreaTransitFacts, formatRouteFact } from "./transit-facts.js";
 
 // ---------- Context and result types ----------
 
@@ -46,6 +48,8 @@ export interface ToolContext {
   /** sources (D16) and aliases (D18) are optional so a partial store still works. */
   features: Pick<FeatureStore, "areas" | "areaIndex"> & Partial<Pick<FeatureStore, "sources" | "aliases">>;
   computeAnchorTimes: ComputeAnchorTimes;
+  /** Transfers and lines of each shortlist commute (R9); without it recommend carries no route facts. */
+  computeRouteFacts?: ComputeRouteFacts;
   pool: AgentPool;
   /** AGENT_QUERY_AREAS === "1". */
   queryAreasEnabled: boolean;
@@ -493,7 +497,12 @@ const point = (lat: number, lon: number) => ({
  * Daily-life counts and census figures of an area, so "are there daycares near X" can be answered and
  * grounded. Missing figures are left out, never shown as 0.
  */
-function dailyLifeOf(a: AreaFeatures): { daily_life?: Record<string, unknown>; residents?: Record<string, number> } {
+function dailyLifeOf(a: AreaFeatures): {
+  daily_life?: Record<string, unknown>;
+  residents?: Record<string, number>;
+  terrain?: Record<string, unknown>;
+  building_age?: Record<string, unknown>;
+} {
   const p = areaProfileOf(a);
   const count = (key: keyof typeof p.dailyLife) => p.dailyLife[key];
   const snake = {
@@ -520,6 +529,28 @@ function dailyLifeOf(a: AreaFeatures): { daily_life?: Record<string, unknown>; r
       ? { daily_life: { ...counts, within: "about a 13-minute walk along streets from typical points in the area (OSM places, median over sample points)" } }
       : {}),
     ...(Object.keys(residents).length > 0 ? { residents } : {}),
+    ...(p.terrain.hilliness !== undefined
+      ? {
+          terrain: {
+            hilliness: p.terrain.hilliness,
+            typical_slope_pct: p.terrain.slopeMedianPct,
+            steepest_tenth_slope_pct: p.terrain.slopeP90Pct,
+            elevation_m: p.terrain.elevationM,
+            note: "slope of the land (GSI 5 m elevation model), not of a particular street; typical_slope_pct 3 means 3 m of rise per 100 m",
+          },
+        }
+      : {}),
+    ...(p.buildings.medianYearBuilt !== undefined
+      ? {
+          building_age: {
+            level: "ward",
+            median_year_built: p.buildings.medianYearBuilt,
+            share_built_before_1981: p.buildings.shareBefore1981,
+            share_built_since_2001: p.buildings.shareSince2001,
+            note: "figure for the whole ward (2023 housing survey), the same for every area in it; not known per area",
+          },
+        }
+      : {}),
   };
 }
 
@@ -763,6 +794,43 @@ function observeItem(engine: Engine, original: ModelEvidence, pending: ReturnTyp
   };
 }
 
+/**
+ * R9: adds, to each shortlist item, the transfers, lines and peak crowding of the commute to each anchor,
+ * and for the area itself the crowding of its nearest lines and the latest train. A failure leaves the
+ * recommendation as it was.
+ */
+async function withRouteFacts(
+  formatted: Record<string, unknown>,
+  rec: Recommendation,
+  ctx: ToolContext,
+): Promise<Record<string, unknown>> {
+  const shortlist = formatted["shortlist"] as Record<string, unknown>[] | undefined;
+  if (shortlist === undefined || shortlist.length === 0) return formatted;
+  const ids = rec.shortlist.map((item) => item.localityId);
+  try {
+    const anchors = ctx.session.engine.snapshot().profile.anchors;
+    const [routes, areaFacts] = await Promise.all([
+      ctx.computeRouteFacts !== undefined && anchors.length > 0 ? ctx.computeRouteFacts(anchors, ids) : Promise.resolve(new Map()),
+      areaTransitFacts(ctx.pool, ids),
+    ]);
+    return {
+      ...formatted,
+      shortlist: shortlist.map((entry, i) => {
+        const id = ids[i];
+        const route = id === undefined ? undefined : routes.get(id);
+        const transit = id === undefined ? null : formatAreaTransitFacts(areaFacts.get(id));
+        return {
+          ...entry,
+          ...(route !== undefined && route.length > 0 ? { commute_routes: route.map(formatRouteFact) } : {}),
+          ...(transit !== null ? { transit } : {}),
+        };
+      }),
+    };
+  } catch {
+    return formatted;
+  }
+}
+
 function defineTools(layouts: () => readonly string[]) {
   const lookup: ToolDef<z.ZodType<{ kind: "area" | "station" | "place"; query: string }>> = {
     name: "lookup",
@@ -779,17 +847,28 @@ function defineTools(layouts: () => readonly string[]) {
           point: point(a.lat, a.lon),
           ...dailyLifeOf(a),
         });
+        // R9/D12: peak crowding of the nearby lines and the latest train, left out where unknown.
+        const withTransit = async (matches: Record<string, unknown>[]) => {
+          const facts = await areaTransitFacts(ctx.pool, matches.map((m) => m["area_id"] as string));
+          return matches.map((m) => {
+            const transit = formatAreaTransitFacts(facts.get(m["area_id"] as string));
+            return transit === null ? m : { ...m, transit };
+          });
+        };
         const byName = searchAreas(ctx.features.areas, query);
-        if (byName.length > 0) return ok({ kind, matches: byName.map(areaMatch) });
+        if (byName.length > 0) return ok({ kind, matches: await withTransit(byName.map(areaMatch)) });
         const byAlias = areasByAlias(ctx, query);
         if (byAlias.length > 0) {
-          return ok({ kind, matches: byAlias.map(({ area, alias }) => ({ ...areaMatch(area), matched_via: { alias } })) });
+          return ok({
+            kind,
+            matches: await withTransit(byAlias.map(({ area, alias }) => ({ ...areaMatch(area), matched_via: { alias } }))),
+          });
         }
         const viaStation = await areasAroundStation(ctx, query);
         if (viaStation === null) return fail("lookup_failed", "The search could not be run; try again or use another kind.");
         return ok({
           kind,
-          matches: viaStation.map(({ area, stationNameJa }) => ({ ...areaMatch(area), matched_via: { station: stationNameJa } })),
+          matches: await withTransit(viaStation.map(({ area, stationNameJa }) => ({ ...areaMatch(area), matched_via: { station: stationNameJa } }))),
         });
       }
       try {
@@ -914,14 +993,15 @@ function defineTools(layouts: () => readonly string[]) {
       "The shortlist with each area's chance of being best, regret, role, yen breakdown and confidence; value at " +
       "risk; should_stop; next_question; excluded counts. The only source of rankings.",
     schema: recommendSchema,
-    run({ k }, ctx) {
+    async run({ k }, ctx) {
       let rec: Recommendation;
       try {
         rec = ctx.session.engine.recommend(k);
       } catch (err) {
         return fail("profile_incomplete", err instanceof Error ? err.message : "No recommendation is possible yet.");
       }
-      return ok(formatRecommendation(rec, ctx));
+      const formatted = formatRecommendation(rec, ctx);
+      return ok(await withRouteFacts(formatted, rec, ctx));
     },
   };
 

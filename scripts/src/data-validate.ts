@@ -210,6 +210,30 @@ const checks: readonly Check[] = [
     expect: (n) => n === 0,
   },
   {
+    // Warn only: a MLIT line that is not in the routing graph is stored without a line and shows nowhere.
+    label: "line_crowding rows without a rail line",
+    sql: "SELECT count(*)::int AS value FROM line_crowding WHERE rail_line_id IS NULL",
+    expect: (n) => n === 0,
+    warnOnly: true,
+    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM line_crowding", reason: "line_crowding is empty (run pnpm import:line-crowding)" },
+  },
+  {
+    label: "station_last_train last departures before 20:00 or after 04:20 (a parse slip)",
+    sql: "SELECT count(*)::int AS value FROM station_last_train WHERE last_departure_min NOT BETWEEN 1200 AND 1700",
+    expect: (n) => n === 0,
+    examplesSql:
+      "SELECT station_group_id || ' ' || line_ja || ' ' || last_departure AS example FROM station_last_train WHERE last_departure_min NOT BETWEEN 1200 AND 1700 LIMIT 5",
+    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM station_last_train", reason: "station_last_train is empty (run pnpm fetch:last-train and pnpm import:last-train)" },
+  },
+  {
+    // Warn only: coverage is Toei and JR East by design (Metro and the private railways are not public).
+    label: "station groups with a last train, percent (min 20)",
+    sql: "SELECT round(100.0 * count(DISTINCT t.station_group_id) / NULLIF((SELECT count(*) FROM station_groups), 0), 1)::float AS value FROM station_last_train t",
+    expect: (n) => n >= 20,
+    warnOnly: true,
+    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM station_last_train", reason: "station_last_train is empty" },
+  },
+  {
     label: "localities without a locality_metrics row",
     sql: "SELECT count(*)::int AS value FROM localities l WHERE NOT EXISTS (SELECT 1 FROM locality_metrics m WHERE m.locality_id = l.locality_id)",
     expect: (n) => n === 0,
@@ -231,6 +255,25 @@ const checks: readonly Check[] = [
       sql: "SELECT count(*)::int AS value FROM rent_reference",
       reason: "rent_reference is empty (no market factor was fitted)",
     },
+  },
+  {
+    label: "localities with a terrain row, percent (min 95)",
+    sql: "SELECT round(100.0 * count(t.locality_id) / NULLIF(count(*), 0), 1)::float AS value FROM localities l LEFT JOIN locality_terrain t USING (locality_id)",
+    expect: (n) => n >= 95,
+    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM locality_terrain", reason: "locality_terrain is empty (run pnpm fetch:dem and pnpm import:terrain)" },
+  },
+  {
+    label: "locality median slope above 30 percent, or median elevation outside -10 to 120 m",
+    sql: "SELECT count(*)::int AS value FROM locality_terrain WHERE slope_median_pct > 30 OR elevation_median_m NOT BETWEEN -10 AND 120",
+    expect: (n) => n === 0,
+    examplesSql: "SELECT locality_id || '=' || round(slope_median_pct::numeric, 1)::text AS example FROM locality_terrain WHERE slope_median_pct > 30 OR elevation_median_m NOT BETWEEN -10 AND 120 LIMIT 5",
+    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM locality_terrain", reason: "locality_terrain is empty" },
+  },
+  {
+    label: "wards with building age (want 23)",
+    sql: "SELECT count(*)::int AS value FROM ward_building_age WHERE median_year_built BETWEEN 1960 AND 2023",
+    expect: (n) => n === 23,
+    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM ward_building_age", reason: "ward_building_age is empty (run pnpm import:building-age)" },
   },
 ];
 

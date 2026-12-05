@@ -168,6 +168,7 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
             session,
             features: runtime.features,
             computeAnchorTimes: runtime.computeAnchorTimes,
+            ...(runtime.computeRouteFacts ? { computeRouteFacts: runtime.computeRouteFacts } : {}),
             pool: deps.pool,
             queryAreasEnabled,
             ...(deps.agentReadPool ? { agentReadPool: deps.agentReadPool } : {}),

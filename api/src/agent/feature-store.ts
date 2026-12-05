@@ -2,6 +2,7 @@ import { LAYOUTS } from "@tokyo/shared";
 import type { AreaFeatures, CommuteErrorBand, ModelParams } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
+import { fittedPriorsParam } from "./fitted-priors.js";
 
 export interface FeatureStore {
   /** One row per locality, ordered by locality_id. Anchor-time vectors align to this order. */
@@ -80,6 +81,46 @@ const ALIASES_SQL = `
 const RELEASE_SQL = `SELECT id FROM public.data_releases ORDER BY created_at DESC LIMIT 1`;
 
 const SCHEMA_VERSION_SQL = `SELECT max(version)::int AS version FROM agent.feature_schema_versions`;
+
+// Terrain (per locality) and building age (per ward), migration 0036. Their own query, not
+// part of agent.area_features, so the view and its schema version are untouched.
+const TERRAIN_SQL = `
+  SELECT l.locality_id,
+    t.slope_median_pct, t.slope_p90_pct, t.elevation_median_m, t.relief_m,
+    b.median_year_built AS building_median_year,
+    b.share_before_1981 AS building_share_before_1981,
+    b.share_since_2001 AS building_share_since_2001
+  FROM public.localities l
+  LEFT JOIN public.locality_terrain t ON t.locality_id = l.locality_id
+  LEFT JOIN public.ward_building_age b ON b.ward_code = l.ward_code
+`;
+
+type TerrainRow = Pick<
+  AreaFeatures,
+  | "slope_median_pct"
+  | "slope_p90_pct"
+  | "elevation_median_m"
+  | "relief_m"
+  | "building_median_year"
+  | "building_share_before_1981"
+  | "building_share_since_2001"
+> & { locality_id: string };
+
+/** Adds terrain and building age to the feature rows, in place. A missing row leaves the fields undefined. */
+export function mergeTerrain(areas: AreaFeatures[], rows: readonly TerrainRow[]): void {
+  const byId = new Map(rows.map((r) => [r.locality_id, r]));
+  for (const area of areas) {
+    const r = byId.get(area.locality_id);
+    if (r === undefined) continue;
+    area.slope_median_pct = r.slope_median_pct;
+    area.slope_p90_pct = r.slope_p90_pct;
+    area.elevation_median_m = r.elevation_median_m;
+    area.relief_m = r.relief_m;
+    area.building_median_year = r.building_median_year;
+    area.building_share_before_1981 = r.building_share_before_1981;
+    area.building_share_since_2001 = r.building_share_since_2001;
+  }
+}
 
 const UNDEFINED_TABLE = "42P01";
 
@@ -242,7 +283,7 @@ export async function loadLatestRelease(pool: DbPool): Promise<string | null> {
 }
 
 export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
-  const [areaResult, paramResult, commentResult, commuteResult, bandResult, sourceRows, aliasRows, release, versionRows] =
+  const [areaResult, paramResult, commentResult, commuteResult, bandResult, sourceRows, aliasRows, release, versionRows, terrainRows] =
     await Promise.all([
       pool.query(AREA_FEATURES_SQL) as Promise<{ rows: AreaFeatures[] }>,
       pool.query(MODEL_PARAMS_SQL) as Promise<{ rows: { key: string; value: number }[] }>,
@@ -255,6 +296,7 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
       rowsOrEmpty<{ alias_key: string; alias: string; locality_id: string }>(pool, ALIASES_SQL),
       loadLatestRelease(pool),
       rowsOrEmpty<{ version: number | null }>(pool, SCHEMA_VERSION_SQL),
+      rowsOrEmpty<TerrainRow>(pool, TERRAIN_SQL),
     ]);
   const schemaVersion = versionRows[0]?.version ?? null;
   if (schemaVersion !== null && schemaVersion !== FEATURE_SCHEMA_VERSION) {
@@ -268,6 +310,7 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
     throw new Error("loadFeatureStore: agent.area_features returned no rows");
   }
   const areaIndex = new Map<string, number>();
+  mergeTerrain(areas, terrainRows);
   areas.forEach((area, i) => areaIndex.set(area.locality_id, i));
   if (areaIndex.size !== areas.length) {
     throw new Error("loadFeatureStore: agent.area_features has duplicate locality_id values");
@@ -278,10 +321,13 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
     if (row.comment !== null) columnComments[row.column_name] = row.comment;
   }
 
-  const params = toModelParams(paramResult.rows, {
-    commuteError: commuteErrorByConfidence(commuteResult.rows),
-    rentSpreadByWard: rentSpreadByWard(bandResult.rows),
-  });
+  const params: ModelParams = {
+    ...toModelParams(paramResult.rows, {
+      commuteError: commuteErrorByConfidence(commuteResult.rows),
+      rentSpreadByWard: rentSpreadByWard(bandResult.rows),
+    }),
+    ...fittedPriorsParam(),
+  };
   return {
     areas,
     params,

@@ -136,6 +136,12 @@ export const agentApi = {
   /** Daily-life counts and census figures for one area; read-only, served from memory. */
   areaProfile: (localityId: string) =>
     send<AreaProfile>("GET", `/v1/agent/areas/${encodeURIComponent(localityId)}/profile`),
+  /** R15: opt in (or out) of keeping this session's structured outcome to improve recommendations; never the chat. */
+  putOutcome: (id: string, consent: boolean, finalPick?: string) =>
+    send<{ stored: boolean }>("PUT", `/v1/agent/session/${encodeURIComponent(id)}/outcome`, {
+      consent,
+      ...(finalPick ? { finalPick } : {}),
+    }),
   relax: (id: string) =>
     send<{ result: RelaxOption[]; view?: AgentStateView }>(
       "POST",

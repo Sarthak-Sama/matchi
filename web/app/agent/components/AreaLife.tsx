@@ -1,5 +1,7 @@
 import type { AreaProfile } from "../lib/types";
 import type { AreaProfileState } from "../lib/useAreaProfile";
+import { transitSentences } from "../lib/transit";
+import { JaText } from "./JaText";
 
 const pct = (share: number) => `${Math.round(share * 100)}%`;
 const num = (n: number) => n.toLocaleString("en-US");
@@ -29,6 +31,33 @@ export function residentParts(p: AreaProfile): string[] {
   ].filter((x): x is string => x !== null);
 }
 
+const HILLINESS_WORDS = {
+  flat: "Flat",
+  gentle: "Gently sloping",
+  hilly: "Hilly",
+  steep: "Steep",
+} as const;
+
+/** One plain sentence on how hilly the area is; empty when the slope is not imported. */
+export function terrainSentence(p: AreaProfile): string | null {
+  const t = p.terrain;
+  if (t.slopeMedianPct === undefined || t.hilliness === undefined) return null;
+  const rise = t.slopeMedianPct.toFixed(1);
+  const steepest =
+    (t.hilliness === "hilly" || t.hilliness === "steep") && t.slopeP90Pct !== undefined
+      ? `; the steepest tenth reaches about ${String(Math.round(t.slopeP90Pct))}%`
+      : "";
+  return `${HILLINESS_WORDS[t.hilliness]}: the ground typically rises about ${rise} m for every 100 m${steepest}.`;
+}
+
+/** Home age sentence; the figure is for the whole ward, and says so. */
+export function buildingSentence(p: AreaProfile): string | null {
+  const b = p.buildings;
+  if (b.medianYearBuilt === undefined) return null;
+  const old = b.shareBefore1981 !== undefined ? `, ${pct(b.shareBefore1981)} before 1981` : "";
+  return `A typical home in this ward was built around ${String(b.medianYearBuilt)}${old}.`;
+}
+
 /** "Daily life nearby" and "Residents" for the area sheet. Loading and failure show a quiet line, never an error. */
 export function AreaLife({ state }: { state: AreaProfileState }) {
   if (state.status === "idle") return null;
@@ -40,7 +69,12 @@ export function AreaLife({ state }: { state: AreaProfileState }) {
   }
   const life = dailyLifeParts(state.profile);
   const residents = residentParts(state.profile);
-  if (life.length === 0 && residents.length === 0) return null;
+  const terrain = terrainSentence(state.profile);
+  const buildings = buildingSentence(state.profile);
+  const transit = transitSentences(state.profile);
+  const t = state.profile.transit;
+  const getting = transit.crowding !== null || transit.lastTrain !== null;
+  if (life.length === 0 && residents.length === 0 && !getting && terrain === null && buildings === null) return null;
   const { walkMinutes } = state.profile.catchment;
   return (
     <section className="border-t border-line pt-4">
@@ -59,6 +93,36 @@ export function AreaLife({ state }: { state: AreaProfileState }) {
           <h3 className={`font-serif text-xl ${life.length > 0 ? "mt-4" : ""}`}>Residents</h3>
           <p className="mt-2 text-sm leading-relaxed">{residents.join(" · ")}</p>
           <p className="mt-1 text-xs text-ink-muted">2020 census.</p>
+        </>
+      )}
+      {getting && (
+        <>
+          <h3 className={`font-serif text-xl ${life.length > 0 || residents.length > 0 ? "mt-4" : ""}`}>Trains</h3>
+          {transit.crowding !== null && t?.peakCrowding && (
+            <p className="mt-2 text-sm leading-relaxed">
+              {transit.crowding} (<JaText text={`${t.peakCrowding.operatorJa} ${t.peakCrowding.lineJa}`} />)
+            </p>
+          )}
+          {transit.lastTrain !== null && t?.lastTrain && (
+            <p className="mt-2 text-sm leading-relaxed">
+              {transit.lastTrain} (<JaText text={t.lastTrain.stationJa} />, {t.lastTrain.walkMinutes} min walk)
+            </p>
+          )}
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+            {transit.crowding !== null && "Crowding is from the Ministry of Land, Infrastructure, Transport and Tourism (fiscal 2025): 100% is a seat or strap for everyone, 150% is shoulder to shoulder, and your part of the line may be quieter. "}
+            {transit.lastTrain !== null && "The last train is the latest departure in any direction, which away from the centre is usually the last train home. Only Toei and JR East timetables are checked; no time shown means unknown, not no late train."}
+          </p>
+        </>
+      )}
+      {(terrain !== null || buildings !== null) && (
+        <>
+          <h3 className={`font-serif text-xl ${life.length > 0 || residents.length > 0 || getting ? "mt-4" : ""}`}>Hills and buildings</h3>
+          {terrain !== null && <p className="mt-2 text-sm leading-relaxed">{terrain}</p>}
+          {buildings !== null && <p className="mt-2 text-sm leading-relaxed">{buildings}</p>}
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+            {terrain !== null && "Slope of the land from the GSI 5 m elevation model, not of one street. "}
+            {buildings !== null && "Home age is for the whole ward (2023 housing survey); it is not known for single areas."}
+          </p>
         </>
       )}
     </section>

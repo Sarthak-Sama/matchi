@@ -147,7 +147,7 @@ export const createEngine: CreateEngine = (areas: AreaFeatures[], params: ModelP
     built = true;
     ctx = buildAreaContext(areas, params, profile, anchorTimes);
     const layoutSqm = profile.layout !== undefined ? params.layoutAreaSqm[profile.layout] : undefined;
-    prior = samplePrior(ctx.scale, sessionSeed, DEFAULTS.samples, layoutSqm);
+    prior = samplePrior(ctx.scale, sessionSeed, DEFAULTS.samples, layoutSqm, params.fittedPriors);
     util = noiseFreeUtilities(prior, ctx, profile);
     priorWidths = undefined;
     likelihoodRows = new Map();

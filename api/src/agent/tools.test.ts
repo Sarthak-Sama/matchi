@@ -88,6 +88,10 @@ const tools = createAgentTools(() => ["1K", "1LDK"]);
 
 afterEach(() => vi.restoreAllMocks());
 
+/** How many times the station-to-localities search ran; the transit-facts queries are not counted. */
+const stationSearches = (pool: AgentPool): number =>
+  (pool.query as ReturnType<typeof vi.fn>).mock.calls.filter(([sql]) => String(sql).includes("ST_DWithin(l.geom")).length;
+
 describe("agent tools", () => {
   it("exposes nine tools with JSON schemas", () => {
     expect(tools.specs.map((s) => s.name)).toEqual([
@@ -139,9 +143,9 @@ describe("agent tools", () => {
     const r = await tools.run("lookup", { kind: "area", query: "下北沢" }, context);
     expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: "L2", matched_via: { station: "下北沢" } }] } });
     expect((r as { result: { matches: unknown[] } }).result.matches).toHaveLength(1);
-    // A locality-name hit never touches the pool.
+    // A locality-name hit never runs the station search (the transit facts query is separate).
     await tools.run("lookup", { kind: "area", query: "ebi" }, context);
-    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(stationSearches(pool)).toBe(1);
   });
 
   it("reports a failed station fallback as lookup_failed, not as no match", async () => {
@@ -268,7 +272,7 @@ describe("agent tools", () => {
     const { context } = ctx({ pool, features: { areas: AREAS, areaIndex: new Map(AREAS.map((a, i) => [a.locality_id, i])), aliases } });
     const r = await tools.run("lookup", { kind: "area", query: "Shimo-kita" }, context);
     expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: "L2", matched_via: { alias: "Shimokita" } }] } });
-    expect(pool.query).not.toHaveBeenCalled();
+    expect(stationSearches(pool)).toBe(0);
   });
 
   it("recommend rounds rent, minutes and probabilities and labels every figure", async () => {

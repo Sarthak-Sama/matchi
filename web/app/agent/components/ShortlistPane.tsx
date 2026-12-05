@@ -11,6 +11,7 @@ import { AreaCard } from "./AreaCard";
 import { CompareView } from "./CompareView";
 import { YourBrief } from "./YourBrief";
 import { DataSources, RelaxList } from "./Shortlist";
+import { ShareOutcome } from "./ShareOutcome";
 import { ShortlistMap } from "./ShortlistMap";
 import { btn, linkBtn } from "./ui";
 const COLLAPSED_COUNT = 3;
@@ -268,6 +269,7 @@ export function ShortlistPane({
           )}
         </>
       )}
+      {ready && rec && <ShareOutcome agent={agent} />}
       <DataSources />
     </div>
   );

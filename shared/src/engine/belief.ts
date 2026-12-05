@@ -5,6 +5,7 @@
 // from here; the cycle is safe because nothing is read at module load.
 import { bindLikelihood } from './evidence.js';
 import { noiseFreeUtilities } from './recommend.js';
+import { layoutClassOf, type FittedPriors, type LayoutClass } from './priors.js';
 import { createRng } from './rng.js';
 import {
   ARCHETYPES,
@@ -86,10 +87,6 @@ export const ARCHETYPE_TIME_MULTIPLIER: Readonly<Record<Archetype, number>> = {
   remote_worker: 0.5,
 };
 
-/** Layout size classes by mid size: one-room (1R, 1K), mid (1DK, 1LDK), large (2K/2DK and up). */
-const ONE_ROOM_MAX_SQM = 25;
-const MID_MAX_SQM = 40;
-type LayoutClass = 'one_room' | 'mid' | 'large';
 /** R7: archetype probabilities per layout class, in ARCHETYPES order (hand-set: who rents what size). */
 export const ARCHETYPE_PRIOR_BY_LAYOUT: Readonly<Record<LayoutClass, readonly number[]>> = {
   one_room: [0.35, 0.4, 0.05, 0.02, 0.18],
@@ -97,12 +94,22 @@ export const ARCHETYPE_PRIOR_BY_LAYOUT: Readonly<Record<LayoutClass, readonly nu
   large: [0.03, 0.1, 0.3, 0.42, 0.15],
 };
 
-/** Archetype probabilities for a layout size; null (uniform) when the layout is unknown. */
-export function archetypePrior(layoutSqm: number | undefined): readonly number[] | null {
+/** Archetype probabilities for a layout size; null (uniform) when the layout is unknown. R15: `fitted` replaces the hand-set table. */
+export function archetypePrior(layoutSqm: number | undefined, fitted?: FittedPriors): readonly number[] | null {
   if (layoutSqm === undefined || !Number.isFinite(layoutSqm)) return null;
-  const cls: LayoutClass = layoutSqm <= ONE_ROOM_MAX_SQM ? 'one_room' : layoutSqm <= MID_MAX_SQM ? 'mid' : 'large';
-  return ARCHETYPE_PRIOR_BY_LAYOUT[cls];
+  const cls: LayoutClass = layoutClassOf(layoutSqm);
+  return fitted ? fitted.mix[cls] : ARCHETYPE_PRIOR_BY_LAYOUT[cls];
 }
+
+/** The hand-set priors in the shape of a fitted file: what the fit shrinks toward, and what a fit below its sample gate reports. */
+export const HAND_SET_PRIORS: FittedPriors = {
+  kind: 'matchi-fitted-priors',
+  version: 'hand-set',
+  fitted: false,
+  sessions: 0,
+  mix: { one_room: [...ARCHETYPE_PRIOR_BY_LAYOUT.one_room], mid: [...ARCHETYPE_PRIOR_BY_LAYOUT.mid], large: [...ARCHETYPE_PRIOR_BY_LAYOUT.large] },
+  scaleShift: { affluence: 0, appetite: 0, timeValue: 0 },
+};
 
 const EITHER_SIGN: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['bars']);
 /** The one parameter that can take either sign; every other one keeps its sign. */
@@ -135,6 +142,11 @@ function weightShape(key: FeatureKey, percent: number, scale: number): WeightSha
   };
 }
 
+/** R15: the fitted priors travel with the samples, so the rejuvenation kernel scores them under the same prior they were drawn from. */
+function keepPriors(b: Belief): { priors?: FittedPriors } {
+  return b.priors ? { priors: b.priors } : {};
+}
+
 /** Index drawn from probabilities `probs` with one uniform. */
 function categorical(probs: readonly number[], u: number): number {
   let cum = 0;
@@ -151,12 +163,14 @@ function categorical(probs: readonly number[], u: number): number {
  * different scale is a deterministic rescale (E08). The archetype mix follows
  * the layout size when given (R7).
  */
-export const samplePrior: SamplePrior = (scale, seed, n = DEFAULT_SAMPLES, layoutSqm) => {
+export const samplePrior: SamplePrior = (scale, seed, n = DEFAULT_SAMPLES, layoutSqm, fitted) => {
   const rng = createRng(seed);
   const lateRng = createRng((seed ^ LATE_STREAM_SALT) >>> 0);
   const latent = createRng((seed ^ LATENT_STREAM_SALT) >>> 0);
   const walkRng = createRng((seed ^ WALK_STREAM_SALT) >>> 0);
-  const mix = archetypePrior(layoutSqm);
+  const mix = archetypePrior(layoutSqm, fitted);
+  // R15: log shifts on the medians of the latent scales; 0 (no fitted priors) leaves every draw bit-identical.
+  const shift = fitted?.scaleShift;
   const theta = new Float64Array(n * PARAM_COUNT);
   const archetype = new Uint8Array(n);
   const weights = new Float64Array(n).fill(n > 0 ? 1 / n : 0);
@@ -165,10 +179,10 @@ export const samplePrior: SamplePrior = (scale, seed, n = DEFAULT_SAMPLES, layou
     const name = ARCHETYPES[k]!;
     const percent = ARCHETYPE_PERCENT[name];
     const row = i * PARAM_COUNT;
-    const affluence = latent.lognormal(0, AFFLUENCE_SIGMA);
-    const appetite = latent.lognormal(0, APPETITE_SIGMA);
+    const affluence = latent.lognormal(shift?.affluence ?? 0, AFFLUENCE_SIGMA);
+    const appetite = latent.lognormal(shift?.appetite ?? 0, APPETITE_SIGMA);
     archetype[i] = k;
-    theta[row + C_T_INDEX] = (scale / C_T_DIVISOR) * ARCHETYPE_TIME_MULTIPLIER[name] * affluence * rng.lognormal(0, C_T_SIGMA);
+    theta[row + C_T_INDEX] = (scale / C_T_DIVISOR) * ARCHETYPE_TIME_MULTIPLIER[name] * affluence * rng.lognormal(shift?.timeValue ?? 0, C_T_SIGMA);
     for (let j = 0; j < FEATURE_KEYS.length; j++) {
       const key = FEATURE_KEYS[j]!;
       const own = OWN_STREAM_FEATURES.has(key);
@@ -190,7 +204,7 @@ export const samplePrior: SamplePrior = (scale, seed, n = DEFAULT_SAMPLES, layou
     theta[row + AFFLUENCE_INDEX] = affluence;
     theta[row + APPETITE_INDEX] = appetite;
   }
-  return { n, theta, archetype, weights, scale };
+  return fitted ? { n, theta, archetype, weights, scale, priors: fitted } : { n, theta, archetype, weights, scale };
 };
 
 /** ESS = 1 / sum of squared weights. */
@@ -236,7 +250,7 @@ export const replay: Replay = (prior, log, likelihood, epsilon) => {
     }
     for (let i = 0; i < n; i++) weights[i] = weights[i]! / sum;
   }
-  return { n, theta: prior.theta, archetype: prior.archetype, weights, scale: prior.scale };
+  return { n, theta: prior.theta, archetype: prior.archetype, weights, scale: prior.scale, ...keepPriors(prior) };
 };
 
 /** logw[i] += sum_e alpha_e log((1 - eps_e) L_e(theta_i) + eps_e), items in id order (E17). */
@@ -357,7 +371,7 @@ export function rejuvenate(
     curLik[i] = logLik[src]!;
   }
   const uniform = new Float64Array(n).fill(1 / n);
-  const moved: Belief = { n, theta, archetype, weights: uniform, scale: prior.scale, rejuvenated: true, essBeforeMove };
+  const moved: Belief = { n, theta, archetype, weights: uniform, scale: prior.scale, rejuvenated: true, essBeforeMove, ...keepPriors(prior) };
   for (let i = 0; i < n; i++) curPrior[i] = logPriorDensity(moved, i);
 
   for (let s = 0; s < MH_STEPS; s++) {
@@ -376,7 +390,7 @@ export function rejuvenate(
         }
       }
     }
-    const proposed: Belief = { n, theta: proposal, archetype, weights: uniform, scale: prior.scale };
+    const proposed: Belief = { n, theta: proposal, archetype, weights: uniform, scale: prior.scale, ...keepPriors(prior) };
     const propUtil = noiseFreeUtilities(proposed, ctx, profile);
     const propLik = new Float64Array(n);
     addLogLikelihood(propLik, proposed, log, bindLikelihood(propUtil, ctx, profile));
@@ -478,8 +492,9 @@ export function logPriorDensity(belief: Belief, i: number): number {
   const th = belief.theta;
   const affluence = th[row + AFFLUENCE_INDEX]!;
   const appetite = th[row + APPETITE_INDEX]!;
-  let lp = logLognormal(affluence, 1, AFFLUENCE_SIGMA) + logLognormal(appetite, 1, APPETITE_SIGMA);
-  lp += logLognormal(th[row + C_T_INDEX]!, (scale / C_T_DIVISOR) * ARCHETYPE_TIME_MULTIPLIER[name] * affluence, C_T_SIGMA);
+  const shift = belief.priors?.scaleShift;
+  let lp = logLognormal(affluence, shift ? Math.exp(shift.affluence) : 1, AFFLUENCE_SIGMA) + logLognormal(appetite, shift ? Math.exp(shift.appetite) : 1, APPETITE_SIGMA);
+  lp += logLognormal(th[row + C_T_INDEX]!, (scale / C_T_DIVISOR) * ARCHETYPE_TIME_MULTIPLIER[name] * affluence * (shift ? Math.exp(shift.timeValue) : 1), C_T_SIGMA);
   for (let j = 0; j < FEATURE_KEYS.length; j++) {
     const key = FEATURE_KEYS[j]!;
     const shape = weightShape(key, percent[key], scale);

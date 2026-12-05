@@ -33,6 +33,7 @@
     "data:reset-real": "tsx --env-file-if-exists=.env scripts/src/data-reset-real.ts",
     "eval:sim": "tsx --env-file-if-exists=.env scripts/src/eval/simulate.ts",
     "eval:personas": "tsx --env-file-if-exists=.env scripts/src/eval/personas.ts",
+    "judge:rate": "tsx scripts/src/eval/personas/rate.ts",
     "fetch:gtfs": "tsx --env-file-if-exists=.env scripts/src/fetch-gtfs.ts",
     "import:commute-reference": "tsx --env-file-if-exists=.env scripts/src/import-commute-reference.ts",
     "calibrate:transit": "tsx --env-file-if-exists=.env scripts/src/calibrate-transit.ts",
@@ -46,7 +47,13 @@
     "validate:quietness": "tsx --env-file-if-exists=.env scripts/src/validate-quietness.ts",
     "import:locality-aliases": "tsx --env-file-if-exists=.env scripts/src/import-locality-aliases.ts",
     "fetch:census": "tsx --env-file-if-exists=.env scripts/src/fetch-census.ts",
-    "import:town-codes": "tsx --env-file-if-exists=.env scripts/src/import-town-codes.ts"
+    "import:town-codes": "tsx --env-file-if-exists=.env scripts/src/import-town-codes.ts",
+    "fetch:dem": "tsx --env-file-if-exists=.env scripts/src/fetch-dem.ts",
+    "import:terrain": "tsx --env-file-if-exists=.env scripts/src/import-terrain.ts",
+    "import:building-age": "tsx --env-file-if-exists=.env scripts/src/import-building-age.ts",
+    "import:line-crowding": "tsx --env-file-if-exists=.env scripts/src/import-line-crowding.ts",
+    "fetch:last-train": "tsx --env-file-if-exists=.env scripts/src/fetch-last-train.ts",
+    "import:last-train": "tsx --env-file-if-exists=.env scripts/src/import-last-train.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

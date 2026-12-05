@@ -16,3 +16,8 @@ export { withAnchors } from './engine/features.js';
 export { noisyUtilities } from './engine/recommend.js';
 // SYNTHETIC test fixtures (seeded, not real data), shared by the engine tests and the simulation.
 export { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './engine/synthetic-fixtures.js';
+// R15: priors fitted from labelled sessions (schema, the hand-set values they shrink toward, and the posterior the fit reads).
+export * from './engine/priors.js';
+export { HAND_SET_PRIORS, ARCHETYPE_PRIOR_BY_LAYOUT, AFFLUENCE_SIGMA, APPETITE_SIGMA, C_T_SIGMA, samplePrior } from './engine/belief.js';
+export { proposalStats, sessionPosterior, simulateExactSession } from './engine/fit.js';
+export type { FitSession, ProposalStats, SessionPosterior } from './engine/fit.js';

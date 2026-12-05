@@ -6,6 +6,7 @@ dist
 data/*
 !data/.gitkeep
 !data/catalog.json
+!data/line-crowding.csv
 !data/locality-aliases.csv
 !data/quiet-labels.example.csv
 !data/rail-topology-overrides.json

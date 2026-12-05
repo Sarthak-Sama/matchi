@@ -61,6 +61,19 @@ export interface SimulationInput {
   seed?: number;
   /** Ignore the engine's stop rule and ask until `questions` (or until it has no question left). */
   noStop?: boolean;
+  /** R15: the hidden people, when they should come from somewhere other than generateUsers (given the engine's scale and the hidden seed). */
+  makeUsers?: (scale: number, seed: number) => HiddenUser[];
+  /** R15: called with what a finished interview left behind, to build labelled sessions. */
+  collect?: (session: SimulatedSession) => void;
+}
+
+/** What one simulated person leaves behind: the evidence log, the last shortlist and the area they choose from it. */
+export interface SimulatedSession {
+  person: number;
+  evidence: Evidence[];
+  shortlist: string[];
+  /** Chosen by the hidden person among the shortlist (probit choice), from a stream the interview does not use. */
+  finalPick: string;
 }
 
 export interface RegretRow {
@@ -181,7 +194,8 @@ export function runSimulation(eng: EngineModules, input: SimulationInput): Simul
   const profile = engine.snapshot().profile;
   const ctx = eng.buildAreaContext(areas, input.params, profile, input.anchorTimes);
   const hiddenSeed = (seed ^ 0x5bd1e995) >>> 0;
-  const users = generateUsers(people, hiddenSeed);
+  const users = input.makeUsers ? input.makeUsers(ctx.scale, hiddenSeed) : generateUsers(people, hiddenSeed);
+  const pickRng = createRng((seed ^ 0x9e3779b1) >>> 0);
   // Each person lives in one draw of the rent and travel-time errors the engine models, so "truly best" means best in their own world.
   const feasibleIdx = Array.from(ctx.feasible.keys()).filter((a) => ctx.feasible[a]);
   const truth = eng.noisyUtilities(asBelief(users, ctx.scale), ctx, profile, hiddenSeed, feasibleIdx);
@@ -246,6 +260,10 @@ export function runSimulation(eng: EngineModules, input: SimulationInput): Simul
     while (shares.length <= maxQ) shares.push(shares[shares.length - 1]!);
     regrets.forEach((r, q) => sample.agentRegret[q]!.push(r));
     shares.forEach((x, q) => sample.informationShare[q]!.push(x));
+    if (input.collect && rec.shortlist.length >= 2) {
+      const chosen = chooseProbit(rec.shortlist.map((x) => value(ctx.index.get(x.localityId)!)), ctx.scale, pickRng);
+      input.collect({ person: p, evidence: engine.snapshot().evidence as Evidence[], shortlist: rec.shortlist.map((x) => x.localityId), finalPick: rec.shortlist[chosen]!.localityId });
+    }
     const formValue = value(ctx.index.get(formPick)!);
     sample.formRegret.push(Math.max(0, best - formValue));
     sample.calibration.push(...judged);
@@ -346,13 +364,13 @@ export function formatCalibration(cal: Calibration): string {
 
 // ---------- Data ----------
 
-interface Scenario {
+export interface Scenario {
   /** Anchor name for the report. */
   label: string;
   anchorTimes: AnchorTimes;
 }
 
-interface Dataset {
+export interface Dataset {
   label: 'synthetic' | 'local-database';
   areas: AreaFeatures[];
   params: ModelParams;
@@ -393,7 +411,7 @@ export function withUrbanTradeoff(areas: readonly AreaFeatures[], seed = 5): Are
   });
 }
 
-async function syntheticDataset(): Promise<Dataset> {
+export async function syntheticDataset(): Promise<Dataset> {
   const syn = await loadSynthetic();
   const areas = withUrbanTradeoff(syn.syntheticAreas(150));
   // The fixtures pin the evidence noise shares; leaving them out makes the engine use its own fallbacks, which is what CI should measure.
