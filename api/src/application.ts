@@ -15,6 +15,7 @@ import { createPool } from "./db.js";
 import type { DbPool } from "./db.js";
 import type { TransitGraphs } from "./domain/transit/graph.js";
 import { registerAgentRoute } from "./routes/agent.js";
+import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
 import { registerAgentDirectRoute } from "./routes/agent-direct.js";
 import { registerAgentEventsRoute } from "./routes/agent-events.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
@@ -150,6 +151,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool, agentReadPool });
     registerAgentEventsRoute(instance, { pool: deps.pool });
+    registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime });
     done();
   });
 

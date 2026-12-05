@@ -1,4 +1,5 @@
 import type { Confidence } from "../config/scoring.js";
+import type { ModelParams } from "../engine/types.js";
 import {
   HIGH_ESTIMATE_FACTOR,
   LAND_PRICE_MULTIPLIER_EXPONENT,
@@ -51,6 +52,119 @@ export function computeLandPriceMultiplier(
   return { multiplier, usedFallback: false };
 }
 
+/** Within this distance of the nearest land price point the land multiplier is kept whole. */
+export const NEAR_PRICE_POINT_M = 300;
+/** D9: the land multiplier shrinks linearly to 1 between NEAR_PRICE_POINT_M and this distance to the nearest price point. */
+export const LAND_SHRINK_FAR_M = 1500;
+
+function isFiniteNumber(v: number | null | undefined): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+/**
+ * D9: how much of the land multiplier to keep. 1 within NEAR_PRICE_POINT_M,
+ * linear to 0 at LAND_SHRINK_FAR_M: a point that far away says little about
+ * this locality's land. Unknown distance keeps nothing.
+ */
+export function landShrink(nearestM: number | null): number {
+  if (!isFiniteNumber(nearestM)) return 0;
+  if (nearestM <= NEAR_PRICE_POINT_M) return 1;
+  return Math.max(0, (LAND_SHRINK_FAR_M - nearestM) / (LAND_SHRINK_FAR_M - NEAR_PRICE_POINT_M));
+}
+
+export interface LocalLandMultiplierInput {
+  /** The locality's IDW land value, yen per m2. */
+  readonly landValueYenPerSqm: number | null;
+  readonly wardMedianLandValue: number | null;
+  /** Distance to the nearest land price point, metres. */
+  readonly landValueNearestM: number | null;
+  readonly usedFallback: boolean | null;
+}
+
+/**
+ * m = clip((L / wardMedian)^eps, clamp), shrunk toward 1 by the distance to the
+ * nearest price point (D9) and 1 when the land value is a fallback. Null land
+ * value or ward median: m = 1. The one multiplier for /find and the engine.
+ */
+export function localLandMultiplier(
+  input: LocalLandMultiplierInput,
+  params: Pick<ModelParams, "rentElasticity" | "rentClamp">,
+): number {
+  const { landValueYenPerSqm: land, wardMedianLandValue: median } = input;
+  if (!(isFiniteNumber(land) && land > 0 && isFiniteNumber(median) && median > 0)) return 1;
+  const [lo, hi] = params.rentClamp ?? [LAND_PRICE_MULTIPLIER_MIN, LAND_PRICE_MULTIPLIER_MAX];
+  const m = Math.min(hi, Math.max(lo, Math.pow(land / median, params.rentElasticity)));
+  return input.usedFallback === true ? 1 : 1 + (m - 1) * landShrink(input.landValueNearestM);
+}
+
+/**
+ * Asking rent per m2 of each layout relative to the ward's survey rent per m2
+ * after the ward market factor, fitted on listing averages (data/rent-reference.csv,
+ * 23 wards x 7 layouts, LIFULL HOME'S 家賃相場, 2026-12-05) with
+ * `pnpm tsx scripts/src/rent-reference/evaluate.ts` (the "all wards" line).
+ * Geometric mean over layouts is 1, so the level sits in the ward factors.
+ *
+ * This replaces the survey's size curve (rent per tatami by 居住室 size class),
+ * which gave 0.86 at 1K and 0.56 at 2LDK. That curve compares different
+ * dwellings (big old flats in outer areas against small central ones) and was
+ * read with the layout's whole floor area where the survey classes count
+ * habitable rooms only (about 0.63 of the floor area), so it overstated the
+ * class for big layouts. Held-out wards: median error 2.8% with these factors
+ * against 9.0% for the survey curve with a habitable-room ratio of 0.63.
+ */
+export const LAYOUT_RENT_FACTOR: Readonly<Record<LayoutId, number>> = {
+  "1R": 1.084,
+  "1K": 1.015,
+  "1DK": 1.017,
+  "1LDK": 1.057,
+  "2K_2DK": 0.841,
+  "2LDK": 1.017,
+  "3LDK": 0.988,
+};
+
+/**
+ * The layout's size factor for a floor area. Areas come from LAYOUTS (the
+ * engine and /find both pass a layout midpoint); any other area takes the
+ * layout whose midpoint is nearest in log terms.
+ */
+export function rentSizeFactor(layoutAreaSqm: number): number {
+  let best: LayoutId = "1LDK";
+  let bestDistance = Infinity;
+  for (const id of LAYOUT_IDS) {
+    const distance = Math.abs(Math.log(layoutAreaSqm / LAYOUTS[id].midSqm));
+    if (distance < bestDistance) {
+      best = id;
+      bestDistance = distance;
+    }
+  }
+  return LAYOUT_RENT_FACTOR[best];
+}
+
+/** Median land value per ward over non-null localities (E18: not a column). */
+export function wardMedianLandValues(
+  areas: readonly {
+    readonly ward_code: string;
+    readonly land_value_yen_per_sqm: number | null;
+  }[],
+): Map<string, number> {
+  const byWard = new Map<string, number[]>();
+  for (const a of areas) {
+    if (!isFiniteNumber(a.land_value_yen_per_sqm)) continue;
+    const list = byWard.get(a.ward_code);
+    if (list) list.push(a.land_value_yen_per_sqm);
+    else byWard.set(a.ward_code, [a.land_value_yen_per_sqm]);
+  }
+  const out = new Map<string, number>();
+  for (const [ward, list] of byWard) {
+    const v = list.sort((x, y) => x - y);
+    const pos = (v.length - 1) * 0.5;
+    const lo = Math.floor(pos);
+    const hi = Math.ceil(pos);
+    out.set(ward, v[lo]! + (v[hi]! - v[lo]!) * (pos - lo));
+  }
+  return out;
+}
+
 export interface ModelledRentInput {
   readonly rentPerSqmYen: number;
   readonly managementFeeYen: number;
@@ -83,7 +197,7 @@ export interface RentEstimateInput {
 
   readonly currentYear: number;
 
-  /** Rent size curve factor for the median; defaults to 1. */
+  /** Rent size curve factor, applied to the median and to the low and high ends; defaults to 1. */
   readonly sizeFactor?: number;
 }
 
@@ -132,11 +246,11 @@ export function estimateRent(input: RentEstimateInput): RentEstimateResult {
     }),
   );
   const lowYen = Math.round(
-    wardRentPerSqmYen * layoutDef.minSqm * LOW_ESTIMATE_FACTOR * landPriceMultiplier +
+    wardRentPerSqmYen * layoutDef.minSqm * LOW_ESTIMATE_FACTOR * landPriceMultiplier * sizeFactor +
       managementFeeYen,
   );
   const highYen = Math.round(
-    wardRentPerSqmYen * layoutDef.maxSqm * HIGH_ESTIMATE_FACTOR * landPriceMultiplier +
+    wardRentPerSqmYen * layoutDef.maxSqm * HIGH_ESTIMATE_FACTOR * landPriceMultiplier * sizeFactor +
       managementFeeYen,
   );
 

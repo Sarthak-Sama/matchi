@@ -23,6 +23,7 @@ import type {
 } from "./lib/candidates.js";
 import { buildCandidate, CANDIDATES_SQL } from "./lib/candidates.js";
 import { loadLatestSuccessfulImportRuns } from "./lib/data-vintages.js";
+import { buildRentModel, loadRentModelParams } from "./lib/rent.js";
 import { assertDevResponseShape } from "./lib/dev-response-check.js";
 import type { NameLookups } from "./lib/station-names.js";
 import { loadNameLookups } from "./lib/station-names.js";
@@ -96,12 +97,15 @@ export function registerOptimizeRoute(app: FastifyInstance, deps: AppDeps): void
       );
     }
 
-    const [nameLookups, candidateRowsResult] = await Promise.all([
+    const [nameLookups, candidateRowsResult, rentModelParams] = await Promise.all([
       loadNameLookups(deps.pool),
       deps.pool.query(CANDIDATES_SQL) as Promise<{
         rows: CandidateRow[];
       }>,
+      loadRentModelParams(deps.pool),
     ]);
+    // Ward medians over every locality, as the engine takes them, before any candidate is excluded.
+    const rentModel = buildRentModel(rentModelParams, candidateRowsResult.rows);
 
     const destination = await resolveDestinationSeeds(deps.pool, body, nameLookups);
 
@@ -114,6 +118,7 @@ export function registerOptimizeRoute(app: FastifyInstance, deps: AppDeps): void
       dijkstraResult,
       destination,
       layout: body.layout,
+      rentModel,
       currentYear: new Date().getFullYear(),
       nameLookups,
       log: request.log,

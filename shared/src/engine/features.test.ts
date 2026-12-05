@@ -1,7 +1,7 @@
 // features.ts on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from 'vitest';
 
-import { buildAreaContext, dataGap, featureTable, modelledRent, monthlyHours, pRentWithin, saturate } from './features.js';
+import { buildAreaContext, dataGap, featureTable, modelledRent, monthlyHours, pRentWithin, saturate, sizeFactor } from './features.js';
 import { samplePrior } from './belief.js';
 import { noiseFreeUtilities } from './recommend.js';
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
@@ -31,25 +31,27 @@ describe('featureTable', () => {
 
 describe('modelledRent', () => {
   const base = syntheticAreas(1)[0]!;
+  // The 24 m2 layout (1K) carries its fitted layout factor.
+  const k = sizeFactor(24);
   it('is r * m * A + f with m clamped to the fallback [0.85, 1.15] (D7)', () => {
     const a: AreaFeatures = { ...base, rent_per_sqm_yen: 3000, management_fee_yen: 5000, land_value_yen_per_sqm: 1e6, land_value_nearest_m: 100 };
-    expect(modelledRent(a, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 24 + 5000, 6);
+    expect(modelledRent(a, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 24 * k + 5000, 6);
     const rich = { ...a, land_value_yen_per_sqm: 1e9 };
-    expect(modelledRent(rich, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 1.15 * 24 + 5000, 6);
+    expect(modelledRent(rich, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 1.15 * 24 * k + 5000, 6);
     const poor = { ...a, land_value_yen_per_sqm: 1 };
-    expect(modelledRent(poor, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 0.85 * 24 + 5000, 6);
+    expect(modelledRent(poor, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 0.85 * 24 * k + 5000, 6);
   });
   it('D9: shrinks m to exactly 1 at 1,500 m or more and with the fallback flag', () => {
     const rich: AreaFeatures = { ...base, rent_per_sqm_yen: 3000, management_fee_yen: 5000, land_value_yen_per_sqm: 1e9 };
-    const flat = 3000 * 24 + 5000;
-    expect(modelledRent({ ...rich, land_value_nearest_m: 1500 }, 1e6, 24, SYNTHETIC_PARAMS)).toBe(flat);
-    expect(modelledRent({ ...rich, land_value_nearest_m: 4000 }, 1e6, 24, SYNTHETIC_PARAMS)).toBe(flat);
-    expect(modelledRent({ ...rich, land_value_nearest_m: 100, land_price_used_fallback: true }, 1e6, 24, SYNTHETIC_PARAMS)).toBe(flat);
-    expect(modelledRent({ ...rich, land_value_nearest_m: 900 }, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 1.075 * 24 + 5000, 6);
+    const flat = 3000 * 24 * k + 5000;
+    expect(modelledRent({ ...rich, land_value_nearest_m: 1500 }, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(flat, 6);
+    expect(modelledRent({ ...rich, land_value_nearest_m: 4000 }, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(flat, 6);
+    expect(modelledRent({ ...rich, land_value_nearest_m: 100, land_price_used_fallback: true }, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(flat, 6);
+    expect(modelledRent({ ...rich, land_value_nearest_m: 900 }, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 1.075 * 24 * k + 5000, 6);
   });
   it('uses m = 1 for a null land value and NaN for null rent inputs (E04)', () => {
     const a: AreaFeatures = { ...base, rent_per_sqm_yen: 3000, management_fee_yen: 5000, land_value_yen_per_sqm: null };
-    expect(modelledRent(a, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(77000, 6);
+    expect(modelledRent(a, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 24 * k + 5000, 6);
     expect(modelledRent({ ...a, rent_per_sqm_yen: null }, 1e6, 24, SYNTHETIC_PARAMS)).toBeNaN();
   });
 });

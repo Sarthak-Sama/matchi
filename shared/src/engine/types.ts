@@ -145,8 +145,6 @@ export interface ModelParams {
   rentClamp?: readonly [number, number];
   /** Commute model error per path confidence (agent.commute_error_model). Empty or absent when no reference journeys are loaded. */
   commuteError?: Readonly<Partial<Record<'high' | 'medium' | 'low', CommuteErrorBand>>>;
-  /** Private-rental rent per tatami relative to all sizes, by living-room size class, ascending tatamiMin. Classes without a published median are left out. */
-  rentSizeCurve?: readonly RentSizeClass[];
   /** ward_code -> interquartile ratio (75th / 25th percentile rent) of the ward's rented dwellings, from the survey rent bands. */
   rentSpreadByWard?: Readonly<Record<string, number>>;
   /** Choice noise beta and statement noise tau as shares of scale (model_params evidence_beta_share / evidence_tau_share). */
@@ -167,14 +165,6 @@ export interface CommuteErrorBand {
   meanErrorMinutes: number;
   maeMinutes: number;
   p90AbsErrorMinutes: number;
-}
-
-export interface RentSizeClass {
-  /** Living-room space in tatami, lower bound inclusive. */
-  tatamiMin: number;
-  /** Upper bound exclusive; null for the top class. */
-  tatamiMax: number | null;
-  relativeToAll: number;
 }
 
 export interface EngineDefaults {

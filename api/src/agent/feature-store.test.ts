@@ -11,7 +11,7 @@ function area(id: string): Record<string, unknown> {
 function stubPool(
   areas: Record<string, unknown>[],
   params: { key: string; value: number }[],
-  extra: { sources?: unknown[]; aliases?: unknown[]; releases?: unknown[] } = {},
+  extra: { sources?: unknown[]; aliases?: unknown[]; releases?: unknown[]; versions?: unknown[] } = {},
 ): DbPool {
   const missing = (): never => {
     throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
@@ -20,10 +20,11 @@ function stubPool(
     query: vi.fn(async (text: string) => {
       if (text.includes("agent.feature_sources")) return extra.sources ? { rows: extra.sources } : missing();
       if (text.includes("locality_aliases")) return extra.aliases ? { rows: extra.aliases } : missing();
+      if (text.includes("feature_schema_versions")) return extra.versions ? { rows: extra.versions } : missing();
       if (text.includes("data_releases")) return extra.releases ? { rows: extra.releases } : missing();
       if (text.includes("agent.area_features") && text.includes("ORDER BY locality_id")) return { rows: areas };
       if (text.includes("agent.model_params")) return { rows: params };
-      if (/agent\.(commute_error_model|rent_size_curve|ward_rent_bands)/.test(text)) return { rows: [] };
+      if (/agent\.(commute_error_model|ward_rent_bands)/.test(text)) return { rows: [] };
       if (text.includes("col_description")) {
         return {
           rows: [
@@ -73,6 +74,7 @@ describe("loadFeatureStore", () => {
           sources: [{ feature: "census", source: "e-Stat 2020", vintage: "2020", confidence: "high" }],
           aliases: [{ alias_key: "shimokita", alias: "下北", locality_id: "a" }],
           releases: [{ id: "2026-12-05-ab12" }],
+          versions: [{ version: 2 }],
         },
       ),
     );
@@ -80,6 +82,7 @@ describe("loadFeatureStore", () => {
     expect(store.sources["census"]).toEqual({ source: "e-Stat 2020", vintage: "2020", confidence: "high" });
     expect(store.aliases).toEqual([{ aliasKey: "shimokita", alias: "下北", localityId: "a" }]);
     expect(store.release).toBe("2026-12-05-ab12");
+    expect(store.schemaVersion).toBe(2);
   });
 
   it("loads with empty sources, aliases and no release while those tables are missing", async () => {
@@ -87,6 +90,7 @@ describe("loadFeatureStore", () => {
     expect(store.sources).toEqual({});
     expect(store.aliases).toEqual([]);
     expect(store.release).toBeNull();
+    expect(store.schemaVersion).toBeNull();
   });
 
   it("rejects an empty view and duplicate ids", async () => {

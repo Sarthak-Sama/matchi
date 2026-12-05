@@ -2,7 +2,15 @@
 // travel hours and the per-profile AreaContext (docs/plans/engine-spec.md,
 // "The value of an area, in yen"). Pure: no DB, no model, no randomness.
 import { LAND_PRICE_MULTIPLIER_MAX, LAND_PRICE_MULTIPLIER_MIN } from '../config/scoring.js';
-import { modelledRentYen } from '../domain/rent.js';
+import {
+  LAND_SHRINK_FAR_M,
+  NEAR_PRICE_POINT_M,
+  landShrink,
+  localLandMultiplier,
+  modelledRentYen,
+  rentSizeFactor,
+  wardMedianLandValues,
+} from '../domain/rent.js';
 import {
   FEATURE_KEYS,
   type AnchorTimes,
@@ -20,21 +28,20 @@ import {
   type Saturate,
 } from './types.js';
 
+// The land-shrink and size-curve helpers live in domain/rent.ts, shared with /find; re-exported for existing importers.
+export { LAND_SHRINK_FAR_M, NEAR_PRICE_POINT_M, landShrink, wardMedianLandValues };
+export { rentSizeFactor as sizeFactor };
+
 /** Local rent multiplier clamp when ModelParams.rentClamp is absent (same as model_params rent_local_multiplier_min/max). */
 export const FALLBACK_RENT_CLAMP: readonly [number, number] = [LAND_PRICE_MULTIPLIER_MIN, LAND_PRICE_MULTIPLIER_MAX];
 /** Fallback sigma_R, for wards without survey rent bands: land_value_nearest_m <= NEAR_PRICE_POINT_M, and otherwise (also for null land value, E04). */
 export const SIGMA_RENT_NEAR = 0.08;
 export const SIGMA_RENT_FAR = 0.12;
-export const NEAR_PRICE_POINT_M = 300;
-/** D9: the land multiplier shrinks linearly to 1 between NEAR_PRICE_POINT_M and this distance to the nearest price point. */
-export const LAND_SHRINK_FAR_M = 1500;
 /** Fallback commute noise when uncalibrated: sd = max(TRAVEL_NOISE_MIN_MINUTES, TRAVEL_NOISE_SHARE * t). */
 export const TRAVEL_NOISE_SHARE = 0.15;
 export const TRAVEL_NOISE_MIN_MINUTES = 3;
 /** R6: a firm limit holds when P(rent <= budget), or P(minutes <= cap) per anchor, is at least this. */
 export const FIRM_LIMIT_CONFIDENCE = 0.8;
-/** Floor area of one tatami, m2, for the size curve's tatami classes. */
-export const SQM_PER_TATAMI = 1.62;
 /** Fewer residents than this: offices, parks or port land, never recommended (D5). */
 export const MIN_POPULATION = 100;
 /** Percentile of x across areas that counts as "enough" for a feature with h = null (dining_reach, late_night). */
@@ -89,8 +96,8 @@ export const saturate: Saturate = (x, h) => {
 
 /**
  * R(a) = r_w * m(a) * k(A) * A + f_w, m = clip((L_a / wardMedian)^eps, rentClamp),
- * k = the size curve's rent per tatami relative to all sizes (D7: small units
- * cost more per m2). NaN when rent or fee is null (E04). Null land value or
+ * k = the layout's fitted asking rent per m2 relative to the ward rate
+ * (LAYOUT_RENT_FACTOR). NaN when rent or fee is null (E04). Null land value or
  * ward median: m = 1 (E04). D9: m is shrunk toward 1 by the distance to the
  * nearest price point (landShrink), and is 1 when the land value is a fallback.
  */
@@ -98,47 +105,23 @@ export const modelledRent: ModelledRent = (area, wardMedianLandValue, layoutArea
   const r = area.rent_per_sqm_yen;
   const f = area.management_fee_yen;
   if (!isNum(r) || !isNum(f) || !Number.isFinite(layoutAreaSqm)) return NaN;
-  let m = 1;
-  const land = area.land_value_yen_per_sqm;
-  if (isNum(land) && land > 0 && isNum(wardMedianLandValue) && wardMedianLandValue > 0) {
-    const [lo, hi] = params.rentClamp ?? FALLBACK_RENT_CLAMP;
-    m = Math.min(hi, Math.max(lo, Math.pow(land / wardMedianLandValue, params.rentElasticity)));
-    m = area.land_price_used_fallback === true ? 1 : 1 + (m - 1) * landShrink(area.land_value_nearest_m);
-  }
+  const m = localLandMultiplier(
+    {
+      landValueYenPerSqm: area.land_value_yen_per_sqm,
+      wardMedianLandValue: wardMedianLandValue,
+      landValueNearestM: area.land_value_nearest_m,
+      usedFallback: area.land_price_used_fallback,
+    },
+    params,
+  );
   return modelledRentYen({
     rentPerSqmYen: r,
     managementFeeYen: f,
     landMultiplier: m,
     layoutSqm: layoutAreaSqm,
-    sizeFactor: sizeFactor(layoutAreaSqm, params),
+    sizeFactor: rentSizeFactor(layoutAreaSqm),
   });
 };
-
-/**
- * D9: how much of the land multiplier to keep. 1 within NEAR_PRICE_POINT_M,
- * linear to 0 at LAND_SHRINK_FAR_M: a point that far away says little about
- * this locality's land. Unknown distance keeps nothing.
- */
-export function landShrink(nearestM: number | null): number {
-  if (!isNum(nearestM)) return 0;
-  if (nearestM <= NEAR_PRICE_POINT_M) return 1;
-  return Math.max(0, (LAND_SHRINK_FAR_M - nearestM) / (LAND_SHRINK_FAR_M - NEAR_PRICE_POINT_M));
-}
-
-/**
- * relativeToAll of the size class holding the layout's tatami count: the
- * highest class starting at or below it. Classes without a published median
- * are absent, so a layout below the first known class (or in a gap) takes the
- * nearest known class below it, else the first. 1 with no curve.
- */
-export function sizeFactor(layoutAreaSqm: number, params: ModelParams): number {
-  const curve = params.rentSizeCurve;
-  if (!curve || curve.length === 0) return 1;
-  const tatami = layoutAreaSqm / SQM_PER_TATAMI;
-  let factor = curve[0]!.relativeToAll;
-  for (const c of curve) if (c.tatamiMin <= tatami) factor = c.relativeToAll;
-  return factor;
-}
 
 /**
  * sigma_R: the distance-based base, scaled by how wide the ward's survey rent
@@ -242,20 +225,6 @@ export function quantile(values: readonly number[], q: number): number {
   const lo = Math.floor(pos);
   const hi = Math.ceil(pos);
   return v[lo]! + (v[hi]! - v[lo]!) * (pos - lo);
-}
-
-/** Median land value per ward over non-null localities (E18: not a column). */
-export function wardMedianLandValues(areas: readonly AreaFeatures[]): Map<string, number> {
-  const byWard = new Map<string, number[]>();
-  for (const a of areas) {
-    if (!isNum(a.land_value_yen_per_sqm)) continue;
-    const list = byWard.get(a.ward_code);
-    if (list) list.push(a.land_value_yen_per_sqm);
-    else byWard.set(a.ward_code, [a.land_value_yen_per_sqm]);
-  }
-  const out = new Map<string, number>();
-  for (const [ward, list] of byWard) out.set(ward, median(list));
-  return out;
 }
 
 /**

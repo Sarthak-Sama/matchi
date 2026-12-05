@@ -1,6 +1,6 @@
 // The nine agent tools: zod-validated input, compact rounded JSON out, and
 // typed error results instead of exceptions (docs/plans/agent-harness-plan.md, "Tools").
-import { AnchorSchema, FeatureKeySchema, LimitSchema, ModelEvidenceSchema, ProfileSchema } from "@tokyo/shared";
+import { AnchorSchema, areaProfileOf, FeatureKeySchema, LimitSchema, ModelEvidenceSchema, ProfileSchema } from "@tokyo/shared";
 import type {
   Anchor,
   AreaFeatures,
@@ -489,6 +489,40 @@ const point = (lat: number, lon: number) => ({
   label: "WGS84 degrees",
 });
 
+/**
+ * Daily-life counts and census figures of an area, so "are there daycares near X" can be answered and
+ * grounded. Missing figures are left out, never shown as 0.
+ */
+function dailyLifeOf(a: AreaFeatures): { daily_life?: Record<string, unknown>; residents?: Record<string, number> } {
+  const p = areaProfileOf(a);
+  const count = (key: keyof typeof p.dailyLife) => p.dailyLife[key];
+  const snake = {
+    daycare: count("daycare"),
+    school_primary: count("schoolPrimary"),
+    school_secondary: count("schoolSecondary"),
+    hospital: count("hospital"),
+    library: count("library"),
+    gym: count("gym"),
+  };
+  const counts = Object.fromEntries(Object.entries(snake).filter(([, v]) => v !== undefined));
+  const residents = Object.fromEntries(
+    Object.entries({
+      density_per_km2: p.residents.densityPerKm2,
+      persons_per_household: p.residents.personsPerHousehold,
+      share_under_15: p.residents.shareUnder15,
+      share_20_to_39: p.residents.share20to39,
+      share_65_plus: p.residents.share65Plus,
+      share_foreign: p.residents.shareForeign,
+    }).filter(([, v]) => v !== undefined),
+  ) as Record<string, number>;
+  return {
+    ...(Object.keys(counts).length > 0
+      ? { daily_life: { ...counts, within: "about a 13-minute walk along streets from typical points in the area (OSM places, median over sample points)" } }
+      : {}),
+    ...(Object.keys(residents).length > 0 ? { residents } : {}),
+  };
+}
+
 function searchAreas(areas: readonly AreaFeatures[], query: string): AreaFeatures[] {
   const q = query.normalize("NFKC").toLowerCase();
   const qKey = romanizedKey(query);
@@ -743,6 +777,7 @@ function defineTools(layouts: () => readonly string[]) {
           ward_code: a.ward_code,
           names: areaNames(a),
           point: point(a.lat, a.lon),
+          ...dailyLifeOf(a),
         });
         const byName = searchAreas(ctx.features.areas, query);
         if (byName.length > 0) return ok({ kind, matches: byName.map(areaMatch) });

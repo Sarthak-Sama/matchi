@@ -10,8 +10,8 @@ import { haversineMeters } from "@tokyo/shared";
 import { walkMinutesForMetres } from "./access-stations.js";
 import type { LifestyleMetricColumns } from "./lifestyle-columns.js";
 import { readLifestyleNormScores, readLifestyleRawCounts } from "./lifestyle-columns.js";
-import { readStoredRentInputs, recomputeRentForLayout } from "./rent.js";
-import type { StoredRentInputRow } from "./rent.js";
+import { readLocalityRentInputs, recomputeLocalityRent } from "./rent.js";
+import type { LocalityRentInputRow, RentModel } from "./rent.js";
 import type { NameLookups } from "./station-names.js";
 import { resolvePathNames } from "./station-names.js";
 
@@ -28,7 +28,8 @@ export const CANDIDATES_SQL = `
     ST_Y(l.centroid) AS lat, ST_X(l.centroid) AS lon,
     ST_AsGeoJSON(l.geom)::jsonb AS polygon,
     lm.rent_per_sqm_yen AS "rentPerSqmYen", lm.management_fee_yen AS "managementFeeYen",
-    lm.land_price_multiplier AS "landPriceMultiplier", lm.land_price_point_count AS "landPricePointCount",
+    lm.land_value_yen_per_sqm AS "landValueYenPerSqm", lm.land_value_nearest_m AS "landValueNearestM",
+    lm.land_price_point_count AS "landPricePointCount",
     lm.land_price_used_fallback AS "landPriceUsedFallback", lm.rent_source AS "rentSource",
     lm.rent_source_period AS "rentSourcePeriod",
     lm.norm_amenity_supermarket AS "normAmenitySupermarket", lm.norm_amenity_restaurant AS "normAmenityRestaurant",
@@ -55,7 +56,7 @@ export interface ExclusionCounts {
   missingLifestyleMetrics: number;
 }
 
-export interface CandidateRow extends LifestyleMetricColumns, StoredRentInputRow {
+export interface CandidateRow extends LifestyleMetricColumns, LocalityRentInputRow {
   readonly localityId: string;
   readonly nameEn: string | null;
   readonly nameJa: string;
@@ -195,6 +196,8 @@ export interface BuildCandidateContext {
   readonly dijkstraResult: ReturnType<typeof reverseDijkstra>;
   readonly destination: Destination;
   readonly layout: LayoutId;
+  /** The engine's elasticity, clamp, size curve and ward land medians (R18). */
+  readonly rentModel: RentModel;
   readonly currentYear: number;
   readonly nameLookups: NameLookups;
   readonly log: FastifyBaseLogger;
@@ -205,8 +208,16 @@ export function buildCandidate(
   row: CandidateRow,
   context: BuildCandidateContext,
 ): Candidate | null {
-  const { dijkstraResult, destination, layout, currentYear, nameLookups, log, exclusionCounts } =
-    context;
+  const {
+    dijkstraResult,
+    destination,
+    layout,
+    rentModel,
+    currentYear,
+    nameLookups,
+    log,
+    exclusionCounts,
+  } = context;
 
   if (row.wardCode === null || row.wardNameEn === null || row.wardNameJa === null) {
     log.warn(
@@ -216,7 +227,7 @@ export function buildCandidate(
     return null;
   }
 
-  const rentInputs = readStoredRentInputs(row);
+  const rentInputs = readLocalityRentInputs(row);
   if (rentInputs === null) {
     log.warn(
       { localityId: row.localityId, wardCode: row.wardCode },
@@ -235,7 +246,7 @@ export function buildCandidate(
     return null;
   }
 
-  const rent = recomputeRentForLayout(rentInputs, layout, currentYear);
+  const rent = recomputeLocalityRent(rentInputs, row.wardCode, layout, currentYear, rentModel);
 
   const commute = localityCommute(row.samples, destination, dijkstraResult, nameLookups);
 

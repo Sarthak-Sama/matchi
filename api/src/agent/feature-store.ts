@@ -1,5 +1,5 @@
 import { LAYOUTS } from "@tokyo/shared";
-import type { AreaFeatures, CommuteErrorBand, ModelParams, RentSizeClass } from "@tokyo/shared";
+import type { AreaFeatures, CommuteErrorBand, ModelParams } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
 
@@ -17,7 +17,12 @@ export interface FeatureStore {
   aliases: LocalityAlias[];
   /** Id of the latest data release (public.data_releases); null before migration 0032 or when none is recorded. */
   release: string | null;
+  /** Highest row of agent.feature_schema_versions (migration 0034): the version of the area_features column set. Null before 0034. */
+  schemaVersion?: number | null;
 }
+
+/** The area_features column set this code reads (AREA_FEATURES_SQL). A database on another version is logged, not refused. */
+export const FEATURE_SCHEMA_VERSION = 2;
 
 export interface FeatureSource {
   source: string;
@@ -58,15 +63,6 @@ const COMMUTE_ERROR_SQL = `
   FROM agent.commute_error_model
 `;
 
-// Private rentals, latest survey year; size class 0 is the all-sizes row.
-const RENT_SIZE_CURVE_SQL = `
-  SELECT tatami_min, tatami_max, relative_to_all
-  FROM agent.rent_size_curve
-  WHERE tenure = 'private_rental' AND size_class_code <> '0' AND relative_to_all IS NOT NULL
-    AND period = (SELECT max(period) FROM agent.rent_size_curve)
-  ORDER BY tatami_min
-`;
-
 const RENT_BANDS_SQL = `
   SELECT ward_code, band_low_yen, band_high_yen, dwellings
   FROM agent.ward_rent_bands
@@ -82,6 +78,8 @@ const ALIASES_SQL = `
 `;
 
 const RELEASE_SQL = `SELECT id FROM public.data_releases ORDER BY created_at DESC LIMIT 1`;
+
+const SCHEMA_VERSION_SQL = `SELECT max(version)::int AS version FROM agent.feature_schema_versions`;
 
 const UNDEFINED_TABLE = "42P01";
 
@@ -113,16 +111,10 @@ interface CommuteErrorRow {
   p90_abs_error_minutes: number;
 }
 
-interface SizeCurveRow {
-  tatami_min: number;
-  tatami_max: number | null;
-  relative_to_all: number;
-}
-
 /** Tables the engine reads beyond model_params. All may be empty, and the engine then falls back to its constants. */
 export type CalibrationTables = Pick<
   ModelParams,
-  "commuteError" | "rentSizeCurve" | "rentSpreadByWard"
+  "commuteError" | "rentSpreadByWard"
 >;
 
 /**
@@ -223,14 +215,6 @@ function optionalParam<K extends keyof ModelParams>(key: K, value: number | unde
   return value !== undefined && Number.isFinite(value) ? ({ [key]: value } as Partial<Pick<ModelParams, K>>) : {};
 }
 
-function rentSizeCurve(rows: readonly SizeCurveRow[]): RentSizeClass[] {
-  return rows.map((row) => ({
-    tatamiMin: Number(row.tatami_min),
-    tatamiMax: row.tatami_max === null ? null : Number(row.tatami_max),
-    relativeToAll: Number(row.relative_to_all),
-  }));
-}
-
 /** Rows of a query on a table a later migration adds; empty when the table does not exist yet. */
 async function rowsOrEmpty<Row>(pool: DbPool, sql: string): Promise<Row[]> {
   try {
@@ -258,7 +242,7 @@ export async function loadLatestRelease(pool: DbPool): Promise<string | null> {
 }
 
 export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
-  const [areaResult, paramResult, commentResult, commuteResult, curveResult, bandResult, sourceRows, aliasRows, release] =
+  const [areaResult, paramResult, commentResult, commuteResult, bandResult, sourceRows, aliasRows, release, versionRows] =
     await Promise.all([
       pool.query(AREA_FEATURES_SQL) as Promise<{ rows: AreaFeatures[] }>,
       pool.query(MODEL_PARAMS_SQL) as Promise<{ rows: { key: string; value: number }[] }>,
@@ -266,12 +250,18 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
         rows: { column_name: string; comment: string | null }[];
       }>,
       pool.query(COMMUTE_ERROR_SQL) as Promise<{ rows: CommuteErrorRow[] }>,
-      pool.query(RENT_SIZE_CURVE_SQL) as Promise<{ rows: SizeCurveRow[] }>,
       pool.query(RENT_BANDS_SQL) as Promise<{ rows: WardRentBand[] }>,
       rowsOrEmpty<FeatureSourceRow>(pool, FEATURE_SOURCES_SQL),
       rowsOrEmpty<{ alias_key: string; alias: string; locality_id: string }>(pool, ALIASES_SQL),
       loadLatestRelease(pool),
+      rowsOrEmpty<{ version: number | null }>(pool, SCHEMA_VERSION_SQL),
     ]);
+  const schemaVersion = versionRows[0]?.version ?? null;
+  if (schemaVersion !== null && schemaVersion !== FEATURE_SCHEMA_VERSION) {
+    console.warn(
+      `loadFeatureStore: agent.area_features is schema version ${String(schemaVersion)}, this code reads ${String(FEATURE_SCHEMA_VERSION)}`,
+    );
+  }
 
   const areas = areaResult.rows;
   if (areas.length === 0) {
@@ -290,7 +280,6 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
 
   const params = toModelParams(paramResult.rows, {
     commuteError: commuteErrorByConfidence(commuteResult.rows),
-    rentSizeCurve: rentSizeCurve(curveResult.rows),
     rentSpreadByWard: rentSpreadByWard(bandResult.rows),
   });
   return {
@@ -301,5 +290,6 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
     sources: featureSources(sourceRows),
     aliases: aliasRows.map((r) => ({ aliasKey: r.alias_key, alias: r.alias, localityId: r.locality_id })),
     release,
+    schemaVersion,
   };
 }

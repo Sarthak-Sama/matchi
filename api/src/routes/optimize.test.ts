@@ -67,7 +67,8 @@ function makeCandidateRow(overrides: Record<string, unknown> = {}): Record<strin
     ],
     rentPerSqmYen: 3500,
     managementFeeYen: 5000,
-    landPriceMultiplier: 1.0,
+    landValueYenPerSqm: 1_000_000,
+    landValueNearestM: 100,
     landPricePointCount: 5,
     landPriceUsedFallback: false,
     rentSource: "reins",
@@ -114,6 +115,15 @@ function fakeOptimizePool(
     query: vi.fn((text: string) => {
       if (text.includes("localities l")) {
         return Promise.resolve({ rows: candidates });
+      }
+      if (text.includes("FROM agent.model_params")) {
+        return Promise.resolve({
+          rows: [
+            { key: "rent_land_elasticity", value: 0.3555 },
+            { key: "rent_local_multiplier_min", value: 0.85 },
+            { key: "rent_local_multiplier_max", value: 1.15 },
+          ],
+        });
       }
       if (text.includes("FROM public.rail_lines")) {
         return Promise.resolve({ rows: RAIL_LINE_NAME_ROWS });

@@ -11,6 +11,7 @@ import { rentEstimateSchema } from "../contracts/response.js";
 import { modelledRent, sizeFactor } from "../engine/features.js";
 import { SYNTHETIC_PARAMS, syntheticAreas } from "../engine/synthetic-fixtures.js";
 import {
+  LAYOUT_RENT_FACTOR,
   computeLandPriceMultiplier,
   estimateRent,
   modelledRentYen,
@@ -418,6 +419,20 @@ describe("rentStatBaseConfidence", () => {
   });
 });
 
+describe("rentSizeFactor", () => {
+  it("is the fitted factor of the layout at every layout midpoint, and of the nearest layout elsewhere", () => {
+    for (const id of LAYOUT_IDS) expect(sizeFactor(LAYOUTS[id].midSqm)).toBe(LAYOUT_RENT_FACTOR[id]);
+    expect(sizeFactor(26)).toBe(LAYOUT_RENT_FACTOR["1K"]);
+    expect(sizeFactor(200)).toBe(LAYOUT_RENT_FACTOR["3LDK"]);
+  });
+  it("keeps asking rent per m2 within 10% of the ward rate across layouts, except 2K/2DK", () => {
+    // The survey curve gave 0.86 at 1K and 0.56 at 2LDK: composition, not a same-place discount.
+    for (const id of LAYOUT_IDS) {
+      if (id !== "2K_2DK") expect(Math.abs(LAYOUT_RENT_FACTOR[id] - 1)).toBeLessThan(0.1);
+    }
+  });
+});
+
 describe("one rent formula", () => {
   it("estimateRent and the engine's modelledRent both reduce to modelledRentYen", () => {
     const { wardRentPerSqmYen, managementFeeYen } = FIXED_INPUT_BASE;
@@ -439,10 +454,7 @@ describe("one rent formula", () => {
     });
     expect(estimate.medianYen).toBe(Math.round(expected));
 
-    const params = {
-      ...SYNTHETIC_PARAMS,
-      rentSizeCurve: [{ tatamiMin: 0, tatamiMax: null, relativeToAll: 1.12 }],
-    };
+    const params = SYNTHETIC_PARAMS;
     const area = {
       ...syntheticAreas(1)[0]!,
       rent_per_sqm_yen: wardRentPerSqmYen,
@@ -461,7 +473,7 @@ describe("one rent formula", () => {
         managementFeeYen,
         landMultiplier: engineMultiplier,
         layoutSqm,
-        sizeFactor: sizeFactor(layoutSqm, params),
+        sizeFactor: sizeFactor(layoutSqm),
       }),
       9,
     );
