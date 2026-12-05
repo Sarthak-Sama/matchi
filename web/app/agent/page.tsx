@@ -26,7 +26,9 @@ const NO_ITEMS: ShortlistItem[] = [];
 
 export default function AgentPage() {
   const toasts = useToasts();
-  const agent = useAgent(toasts.show);
+  const agent = useAgent((text, options) =>
+    toasts.show(text, { ...options, notice: !options?.undo }),
+  );
   const viewportHeight = useViewportHeight();
   const mobile = useMediaQuery("(max-width: 1023px)");
   const [workingOpen, setWorkingOpen] = usePersistedFlag("matchi.agent.working");
@@ -50,7 +52,7 @@ export default function AgentPage() {
     setArea(null);
     setDetailsOpen(false);
     setShortlistOpen(false);
-    toasts.clear();
+    toasts.clearLocal();
     void agent.startSession();
   }
 
@@ -78,7 +80,10 @@ export default function AgentPage() {
   );
 
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden" style={{ height: viewportHeight }}>
+    <div
+      className="relative flex h-dvh flex-col overflow-hidden"
+      style={{ height: viewportHeight }}
+    >
       <AgentHeader
         busy={agent.busy || agent.streaming}
         workingOpen={workingOpen}

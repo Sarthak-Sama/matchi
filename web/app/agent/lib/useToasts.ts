@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 export interface Toast {
   id: number;
@@ -11,12 +11,15 @@ export interface Toast {
 export interface ToastOptions {
   tone?: Toast["tone"];
   undo?: () => void;
+  /** The agent's messages: at most four are kept, and "Start over" leaves them in place. */
+  notice?: boolean;
 }
 
-const MAX_TOASTS = 4;
+const MAX_NOTICES = 4;
 
 export function useToasts() {
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [notices, setNotices] = useState<Toast[]>([]);
+  const [local, setLocal] = useState<Toast[]>([]);
   const nextId = useRef(1);
 
   const show = useCallback((text: string, options: ToastOptions = {}) => {
@@ -26,14 +29,18 @@ export function useToasts() {
       tone: options.tone ?? "info",
       undo: options.undo,
     };
-    setToasts((current) => [...current.slice(-(MAX_TOASTS - 1)), toast]);
+    if (options.notice) setNotices((current) => [...current.slice(-(MAX_NOTICES - 1)), toast]);
+    else setLocal((current) => [...current, toast]);
   }, []);
 
   const dismiss = useCallback((id: number) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id));
+    setNotices((current) => current.filter((toast) => toast.id !== id));
+    setLocal((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
-  const clear = useCallback(() => setToasts([]), []);
+  const clearLocal = useCallback(() => setLocal([]), []);
 
-  return { toasts, show, dismiss, clear };
+  const toasts = useMemo(() => [...notices, ...local], [notices, local]);
+
+  return { toasts, show, dismiss, clearLocal };
 }

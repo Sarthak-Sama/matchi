@@ -43,12 +43,9 @@ import { useCardPrefs } from "./useCardPrefs";
 import { useChatTurn } from "./useChatTurn";
 import type { ToastOptions } from "./useToasts";
 
-export type {
-  ChatMessage,
-  ChatStatus,
-  Explanation,
-  TimelineItem,
-} from "./agentState";
+export type { ChatMessage, ChatStatus, Explanation, TimelineItem } from "./agentState";
+
+const REMOVED_NOTICE = "Removed from your brief.";
 
 const LOST_NOTICE =
   "That chat was from an older version and could not be restored, so I started a new one. Send your message again.";
@@ -96,10 +93,16 @@ export function useAgent(notify: Notify) {
 
   useEffect(() => {
     if (!state.sessionId || !state.view) return;
-    writeBrief(state.sessionId, { profile: state.view.profile ?? null, evidence: state.view.evidence });
+    writeBrief(state.sessionId, {
+      profile: state.view.profile ?? null,
+      evidence: state.view.evidence,
+    });
   }, [state.sessionId, state.view]);
 
-  const log = useCallback((entry: TraceEntry) => dispatch({ type: "traceLogged", entry }), [dispatch]);
+  const log = useCallback(
+    (entry: TraceEntry) => dispatch({ type: "traceLogged", entry }),
+    [dispatch],
+  );
 
   const applyView = useCallback(
     (view: AgentStateView) => dispatch({ type: "viewChanged", view }),
@@ -114,7 +117,13 @@ export function useAgent(notify: Notify) {
   const adopt = useCallback(
     (sessionId: string, view: AgentStateView, turns: StoredTurn[]) => {
       const summary = turns.length > 0 ? "session resumed" : "session created";
-      dispatch({ type: "adopted", sessionId, view, turns, trace: engineEntry(summary, { sessionId }) });
+      dispatch({
+        type: "adopted",
+        sessionId,
+        view,
+        turns,
+        trace: engineEntry(summary, { sessionId }),
+      });
       rememberSession(sessionId);
     },
     [dispatch],
@@ -123,7 +132,9 @@ export function useAgent(notify: Notify) {
   const forkFromBrief = useCallback(async () => {
     const { sessionId, view } = getState();
     const oldId = sessionId ?? savedSessionId();
-    const old = view ? { profile: view.profile ?? null, evidence: view.evidence } : storedBrief(oldId);
+    const old = view
+      ? { profile: view.profile ?? null, evidence: view.evidence }
+      : storedBrief(oldId);
     try {
       const created = await agentApi.createSession();
       let next = created.view;
@@ -139,7 +150,7 @@ export function useAgent(notify: Notify) {
       if (oldId && oldId !== created.sessionId) forgetBrief(oldId);
       notify(forkNotice(old, rejected));
     } catch (err) {
-      notify(messageOf(err), { tone: "error" });
+      notify(messageOf(err));
     }
   }, [getState, adopt, notify]);
 
@@ -236,10 +247,14 @@ export function useAgent(notify: Notify) {
           log(engineEntry(`observe rejected: ${r.error.code}`, r.error, "bad"));
           return;
         }
-        log(engineEntry(`observe ${items[i]?.type ?? ""} accepted`, r, r.surprising ? "bad" : "ok"));
+        log(
+          engineEntry(`observe ${items[i]?.type ?? ""} accepted`, r, r.surprising ? "bad" : "ok"),
+        );
         if (r.surprising) {
           const conflict = r.conflictsWith ? ` (conflicts with ${r.conflictsWith})` : "";
-          notify(`Surprising: “${quote}” cuts against the current picture${conflict}.`, { tone: "error" });
+          notify(`Surprising: “${quote}” cuts against the current picture${conflict}.`, {
+            tone: "error",
+          });
         }
       });
       return res.results.every((r) => r.ok);
@@ -247,19 +262,16 @@ export function useAgent(notify: Notify) {
     [run, applyView, log, notify],
   );
 
-  const putBack = useCallback(
-    async (item: LoggedEvidence) => {
+  const putBack: (item: LoggedEvidence) => Promise<void> = useCallback(
+    async (item) => {
       dispatch({ type: "evidenceRestored", id: item.id });
       const accepted = await addEvidence([withoutId(item)]);
-      // If the engine refused it, keep it available to try again.
-      if (!accepted) dispatch({ type: "evidenceRemoved", item });
+      if (accepted) return;
+      // The engine refused it: keep it available to try again.
+      dispatch({ type: "evidenceRemoved", item });
+      notify(REMOVED_NOTICE, { undo: () => void putBack(item) });
     },
-    [dispatch, addEvidence],
-  );
-
-  const notifyRemoved = useCallback(
-    (item: LoggedEvidence) => notify("Removed from your brief.", { undo: () => void putBack(item) }),
-    [notify, putBack],
+    [dispatch, addEvidence, notify],
   );
 
   const removeEvidence = useCallback(
@@ -270,9 +282,9 @@ export function useAgent(notify: Notify) {
       dispatch({ type: "evidenceRemoved", item });
       if (item.type === "dislike_area") hide(item.area, false);
       log(engineEntry(`evidence removed: ${item.quote ?? item.type}`, item));
-      notifyRemoved(item);
+      notify(REMOVED_NOTICE, { undo: () => void putBack(item) });
     },
-    [run, applyView, dispatch, hide, log, notifyRemoved],
+    [run, applyView, dispatch, hide, log, notify, putBack],
   );
 
   const unhide = useCallback((id: string) => hide(id, false), [hide]);
@@ -284,7 +296,10 @@ export function useAgent(notify: Notify) {
       else if (kind === "hide") {
         hide(item.localityId, true);
         await addEvidence([hideArea(item)]);
-      } else await addEvidence(reason ? [dislikeArea(item), reasonEvidence(reason)] : [dislikeArea(item)]);
+      } else
+        await addEvidence(
+          reason ? [dislikeArea(item), reasonEvidence(reason)] : [dislikeArea(item)],
+        );
     },
     [hide, togglePin, addEvidence],
   );
@@ -296,7 +311,7 @@ export function useAgent(notify: Notify) {
       );
       if (!res) return;
       applyView(res.view);
-      if (!res.result.ok) notify(`Not changed: ${res.result.error.message}`, { tone: "error" });
+      if (!res.result.ok) notify(`Not changed: ${res.result.error.message}`);
       else log(engineEntry(`evidence strength: ${strength}`, res.result));
     },
     [run, applyView, log, notify],
@@ -305,16 +320,18 @@ export function useAgent(notify: Notify) {
   const resolveConflict = useCallback(
     async (keepId: string, dropId: string) => {
       const dropped = getState().view?.evidence.find((e) => e.id === dropId);
-      const res = await run("Resolve conflict", (id) => agentApi.resolveConflict(id, keepId, dropId));
+      const res = await run("Resolve conflict", (id) =>
+        agentApi.resolveConflict(id, keepId, dropId),
+      );
       if (!res) return;
       applyView(res.view);
       log(engineEntry("conflict resolved", { keepId, dropId }));
       if (dropped) {
         dispatch({ type: "evidenceRemoved", item: dropped });
-        notifyRemoved(dropped);
+        notify(REMOVED_NOTICE, { undo: () => void putBack(dropped) });
       }
     },
-    [getState, run, applyView, dispatch, log, notifyRemoved],
+    [getState, run, applyView, dispatch, log, notify, putBack],
   );
 
   const recommend = useCallback(async () => {
