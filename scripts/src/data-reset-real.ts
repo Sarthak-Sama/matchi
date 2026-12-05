@@ -1,4 +1,4 @@
-import { fileURLToPath } from "node:url";
+import { runIfMain } from "./lib/cli.js";
 import { createPool, withTransaction } from "./lib/db.js";
 import { runMigrations } from "./migrate.js";
 
@@ -32,8 +32,4 @@ export async function runDataResetReal(): Promise<void> {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url))
-  runDataResetReal().catch((error: unknown) => {
-    console.error(error);
-    process.exit(1);
-  });
+runIfMain(import.meta.url, runDataResetReal);

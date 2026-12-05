@@ -4,8 +4,9 @@ import path from "node:path";
 import type { Confidence } from "@tokyo/shared";
 import type { PoolClient } from "pg";
 
+import { readIfExists } from "./lib/files.js";
 import type { ImportResult } from "./lib/import-run.js";
-import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
+import { parseDateFlag, parseFlagValues, runImportCliIfMain } from "./lib/cli.js";
 import { computeFallbackEdges } from "./import-transit/fallback-topology.js";
 import { buildGtfsPlan } from "./import-transit/gtfs-plan.js";
 import { resolveGtfsSource } from "./import-transit/gtfs-source.js";
@@ -166,16 +167,6 @@ async function fetchRailLineCandidates(client: PoolClient): Promise<RailLineCand
   return rows.map((r) => ({ railLineId: r.rail_line_id, nameJa: r.name_ja, nameEn: r.name_en }));
 }
 
-async function readOptionalFile(filePath: string): Promise<string> {
-  try {
-    return await readFile(filePath, "utf8");
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return "";
-    throw err;
-  }
-}
-
 export interface TransitImportResult extends ImportResult {
   readonly rideEdgesWritten: number;
   readonly transferEdgesWritten: number;
@@ -198,8 +189,8 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
       readFile(path.join(resolved.dir, "stops.txt"), "utf8"),
       readFile(path.join(resolved.dir, "routes.txt"), "utf8"),
       readFile(path.join(resolved.dir, "trips.txt"), "utf8"),
-      readOptionalFile(path.join(resolved.dir, "calendar.txt")),
-      readOptionalFile(path.join(resolved.dir, "calendar_dates.txt")),
+      readIfExists(path.join(resolved.dir, "calendar.txt")),
+      readIfExists(path.join(resolved.dir, "calendar_dates.txt")),
     ]);
 
     const stops = parseGtfsStops(stopsText);
@@ -374,17 +365,6 @@ export async function runTransitImport(
   };
 }
 
-function parseFlagValues(argv: readonly string[], flag: string): string[] {
-  const values: string[] = [];
-  argv.forEach((arg, index) => {
-    if (arg !== flag) return;
-    const value = argv[index + 1];
-    if (value === undefined || value.startsWith("--")) throw new Error(`${flag} requires a value`);
-    values.push(value);
-  });
-  return values;
-}
-
 export function parseArgs(argv: readonly string[]): ImportTransitArgs {
   const gtfsPaths = parseFlagValues(argv, "--gtfs");
   const fromTopology = argv.includes("--from-topology");
@@ -410,17 +390,7 @@ export function parseArgs(argv: readonly string[]): ImportTransitArgs {
     );
   }
 
-  const sourceDateRaw = parseFlagValue(argv, "--source-date");
-  let sourceDate: Date | undefined;
-  if (sourceDateRaw !== undefined) {
-    const parsed = new Date(sourceDateRaw);
-    if (Number.isNaN(parsed.getTime())) {
-      throw new Error(`--source-date "${sourceDateRaw}" is not a valid date`);
-    }
-    sourceDate = parsed;
-  }
-
-  return { gtfsPaths, fromTopology, sourceDate };
+  return { gtfsPaths, fromTopology, sourceDate: parseDateFlag(argv, "--source-date") };
 }
 
 runImportCliIfMain(import.meta.url, {

@@ -13,6 +13,7 @@ import type { RailEdgeRow, TransitPeriod } from "@tokyo/shared";
 
 import { runImportCliIfMain } from "./lib/cli.js";
 import type { ImportResult } from "./lib/import-run.js";
+import { median } from "./lib/stats.js";
 
 type Mode = keyof typeof FALLBACK_SPEEDS_KMH;
 
@@ -60,13 +61,6 @@ function periodOf(arrivalTime: string): TransitPeriod {
   return minuteOfDay >= PEAK_WINDOW.startMinutes && minuteOfDay < PEAK_WINDOW.endMinutes
     ? "peak"
     : "offpeak";
-}
-
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const upper = sorted[middle] ?? 0;
-  return sorted.length % 2 === 1 ? upper : ((sorted[middle - 1] ?? 0) + upper) / 2;
 }
 
 async function loadEdges(client: PoolClient): Promise<RideEdge[]> {

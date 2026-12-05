@@ -24,7 +24,7 @@ import {
 } from "./import-mlit/geojson.js";
 import type { GeoJSONFeature } from "./import-mlit/geojson.js";
 import { inChunks } from "./lib/chunks.js";
-import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
+import { parseDateFlag, parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import type { ImportResult } from "./lib/import-run.js";
 import { expectColumns } from "./lib/validate.js";
 
@@ -148,12 +148,7 @@ export async function runLandSurveyImport(
 export function parseArgs(argv: readonly string[]): ImportLandSurveyArgs {
   const file = parseFlagValue(argv, "--file");
   if (!file) throw new Error("import:land-survey requires --file <L02 geojson>");
-  const rawDate = parseFlagValue(argv, "--source-date");
-  const sourceDate = rawDate === undefined ? undefined : new Date(rawDate);
-  if (sourceDate && Number.isNaN(sourceDate.getTime())) {
-    throw new Error(`--source-date "${String(rawDate)}" is not a valid date`);
-  }
-  return { file, sourceDate };
+  return { file, sourceDate: parseDateFlag(argv, "--source-date") };
 }
 
 runImportCliIfMain(import.meta.url, {

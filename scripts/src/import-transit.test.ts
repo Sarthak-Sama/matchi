@@ -37,7 +37,6 @@ import {
   computeHeadways,
   directionKey,
   expectedWaitFromHeadway,
-  median,
 } from "./import-transit/travel-stats.js";
 import { validateGraph } from "./import-transit/validate-graph.js";
 import type { ImportTransitArgs, TransitImportResult } from "./import-transit.js";
@@ -147,20 +146,6 @@ describe("selectWeekdayServiceIds", () => {
       [{ serviceId: "SPECIAL", date: "20260307", exceptionType: 1 }],
     );
     expect(ids.has("SPECIAL")).toBe(false);
-  });
-});
-
-describe("median", () => {
-  it("computes the middle value for an odd-length array", () => {
-    expect(median([6, 4, 5])).toBe(5);
-  });
-
-  it("averages the two middle values for an even-length array", () => {
-    expect(median([2, 3])).toBe(2.5);
-  });
-
-  it("throws on an empty array", () => {
-    expect(() => median([])).toThrow(/empty/);
   });
 });
 

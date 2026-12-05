@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -10,6 +9,7 @@ import {
   RAW_JP_POST_DIR,
   RAW_MLIT_DIR,
 } from "./data-catalog.js";
+import { runIfMain } from "./lib/cli.js";
 import { runStageMlit } from "./stage-mlit.js";
 
 function archivePath(id: string, entries: readonly { id: string; archive: string }[]): string {
@@ -117,9 +117,4 @@ export async function runDataPrepare(): Promise<void> {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  runDataPrepare().catch((error: unknown) => {
-    console.error(error);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, runDataPrepare);

@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { PoolClient } from "pg";
@@ -9,7 +8,9 @@ import type { LayoutId, RentStatRow } from "@tokyo/shared";
 import { DATA_DIR } from "./data-catalog.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import { parseCsvRecords, parseNumericCell } from "./lib/csv.js";
+import { readUserFile } from "./lib/files.js";
 import type { ImportResult } from "./lib/import-run.js";
+import { median } from "./lib/stats.js";
 import { expectColumns } from "./lib/validate.js";
 
 const RUN_SOURCE = "rent-reference";
@@ -30,6 +31,11 @@ const REQUIRED_COLUMNS = [
   "collected_on",
 ] as const;
 
+const HOW_TO_CREATE_CSV =
+  "Collect median asking rents per ward and layout by hand from listing sites into a CSV with " +
+  "the header ward_code,layout,median_rent_yen,source_note,collected_on (or pass --file <path>). " +
+  `Layouts: ${Object.keys(LAYOUTS).join(", ")}.`;
+
 export interface ImportRentReferenceArgs {
   readonly csvPath: string;
 }
@@ -45,23 +51,6 @@ export interface RentReference {
 export interface MarketFactor {
   readonly factor: number;
   readonly refs: number;
-}
-
-async function readCsv(csvPath: string): Promise<string> {
-  try {
-    return await readFile(csvPath, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(
-        `import:rent-reference — ${csvPath} does not exist. Collect median asking rents per ward ` +
-          `and layout by hand from listing sites into a CSV with the header ` +
-          `ward_code,layout,median_rent_yen,source_note,collected_on (or pass --file <path>). ` +
-          `Layouts: ${Object.keys(LAYOUTS).join(", ")}.`,
-        { cause: err },
-      );
-    }
-    throw err;
-  }
 }
 
 function isLayoutId(value: string): value is LayoutId {
@@ -88,12 +77,6 @@ export function parseRentReferenceCsv(text: string): RentReference[] {
     if (sourceNote === "") throw new Error(`${context}: source_note is required`);
     return { wardCode: record["ward_code"] ?? "", layout, medianRentYen, sourceNote, collectedOn };
   });
-}
-
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
 function clampFactor(factor: number): number {
@@ -212,7 +195,8 @@ export async function runRentReferenceImport(
   client: PoolClient,
   args: ImportRentReferenceArgs,
 ): Promise<ImportResult> {
-  const references = parseRentReferenceCsv(await readCsv(args.csvPath));
+  const text = await readUserFile(args.csvPath, "import:rent-reference", HOW_TO_CREATE_CSV);
+  const references = parseRentReferenceCsv(text);
   if (references.length === 0) {
     throw new Error(`import:rent-reference — ${args.csvPath} has a header but no rows.`);
   }

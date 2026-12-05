@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 
 const SIMPLIFY_TOLERANCE_DEG = 0.0016;
@@ -466,20 +467,16 @@ export async function buildWardPlate(): Promise<PlateSources> {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+async function main(): Promise<void> {
   if (!process.env["DATABASE_URL"]) {
     console.error("DATABASE_URL is required for build:ward-plate");
     process.exit(1);
   }
-  buildWardPlate()
-    .then(async (sources) => {
-      await writeFile(WARDS_PATH, sources.wards, "utf8");
-      await writeFile(LOCALITIES_PATH, sources.localities, "utf8");
-      console.log(`build:ward-plate — wrote ${fileURLToPath(WARDS_PATH)}`);
-      console.log(`build:ward-plate — wrote ${fileURLToPath(LOCALITIES_PATH)}`);
-    })
-    .catch((error: unknown) => {
-      console.error(error);
-      process.exit(1);
-    });
+  const sources = await buildWardPlate();
+  await writeFile(WARDS_PATH, sources.wards, "utf8");
+  await writeFile(LOCALITIES_PATH, sources.localities, "utf8");
+  console.log(`build:ward-plate — wrote ${fileURLToPath(WARDS_PATH)}`);
+  console.log(`build:ward-plate — wrote ${fileURLToPath(LOCALITIES_PATH)}`);
 }
+
+runIfMain(import.meta.url, main);

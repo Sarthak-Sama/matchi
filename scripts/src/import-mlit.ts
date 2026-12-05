@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 
 import type { ImportResult } from "./lib/import-run.js";
-import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
+import { parseDateFlag, parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import { inChunks } from "./lib/chunks.js";
 import { expectRowCount } from "./lib/validate.js";
 import { parseFeatureCollection, pointWKT } from "./import-mlit/geojson.js";
@@ -456,27 +456,17 @@ export async function runMlitImport(
 }
 
 export function parseArgs(argv: readonly string[]): ImportMlitArgs {
-  const date = (flag: string): Date | undefined => {
-    const raw = parseFlagValue(argv, flag);
-    if (raw === undefined) return undefined;
-    const parsed = new Date(raw);
-    if (Number.isNaN(parsed.getTime())) {
-      throw new Error(`${flag} "${raw}" is not a valid date`);
-    }
-    return parsed;
-  };
-
   return {
     wardsPath: parseFlagValue(argv, "--wards"),
     stationsPath: parseFlagValue(argv, "--stations"),
     railLinesPath: parseFlagValue(argv, "--rail-lines"),
     landPricesPath: parseFlagValue(argv, "--land-prices"),
     zoningPath: parseFlagValue(argv, "--zoning"),
-    sourceDate: date("--source-date"),
-    n03SourceDate: date("--n03-source-date"),
-    n02SourceDate: date("--n02-source-date"),
-    l01SourceDate: date("--l01-source-date"),
-    a55SourceDate: date("--a55-source-date"),
+    sourceDate: parseDateFlag(argv, "--source-date"),
+    n03SourceDate: parseDateFlag(argv, "--n03-source-date"),
+    n02SourceDate: parseDateFlag(argv, "--n02-source-date"),
+    l01SourceDate: parseDateFlag(argv, "--l01-source-date"),
+    a55SourceDate: parseDateFlag(argv, "--a55-source-date"),
   };
 }
 

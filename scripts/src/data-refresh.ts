@@ -4,6 +4,7 @@ import path from "node:path";
 import { runDataPrepare } from "./data-prepare.js";
 import { loadDataCatalog } from "./data-catalog.js";
 import { runDataValidation } from "./data-validate.js";
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 import { recordDataRelease } from "./lib/data-release.js";
 import { runDerive } from "./derive.js";
@@ -71,9 +72,4 @@ export async function runDataRefresh(source: RefreshSource): Promise<void> {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  runDataRefresh(parseRefreshSource(process.argv.slice(2))).catch((error: unknown) => {
-    console.error(error);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, () => runDataRefresh(parseRefreshSource(process.argv.slice(2))));

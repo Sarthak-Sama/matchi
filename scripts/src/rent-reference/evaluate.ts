@@ -24,8 +24,13 @@ import type { LayoutId, ModelParams } from "@tokyo/shared";
 import { Pool } from "pg";
 
 import { parseCsvRecords } from "../lib/csv.js";
-import { fitTwoWay, median, wardFactorGiven } from "./fit.js";
+import { median } from "../lib/stats.js";
+import { fitTwoWay, wardFactorGiven } from "./fit.js";
 import type { RatioCell } from "./fit.js";
+
+function medianOrNaN(values: readonly number[]): number {
+  return values.length === 0 ? Number.NaN : median(values);
+}
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -105,7 +110,7 @@ type SizeModel = (layout: LayoutId, areaSqm: number) => number;
 function wardModelled(d: Data, ward: string, layout: LayoutId, k: SizeModel, factor: number): number {
   const sqm = LAYOUTS[layout].midSqm;
   const list = d.areasByWard.get(ward) ?? [];
-  return median(
+  return medianOrNaN(
     list.flatMap((a) => {
       if (a.rent_per_sqm_yen === null || a.management_fee_yen === null) return [];
       const m = localLandMultiplier(
@@ -135,7 +140,7 @@ function wardBase(d: Data, ward: string, layout: LayoutId): { base: number; fee:
   // The engine rent is r*m*k*A + fee with the fee added after, so the reference (rent without
   // fee) is compared with the per-sqm part: median(r*m)*A.
   const one = wardModelled(d, ward, layout, () => 1, 1);
-  const fee = median((d.areasByWard.get(ward) ?? []).map((a) => a.management_fee_yen ?? NaN));
+  const fee = medianOrNaN((d.areasByWard.get(ward) ?? []).map((a) => a.management_fee_yen ?? NaN));
   return { base: one - fee, fee };
 }
 
@@ -148,10 +153,10 @@ export function summarise(rows: { layout: LayoutId; err: number }[]): string {
   const lines = [`layout  n   median|err|   bias`];
   for (const l of layouts) {
     const e = rows.filter((r) => r.layout === l).map((r) => r.err);
-    lines.push(`${l.padEnd(7)} ${String(e.length).padEnd(3)} ${pct(median(e.map(Math.abs))).padStart(10)} ${pct(median(e)).padStart(9)}`);
+    lines.push(`${l.padEnd(7)} ${String(e.length).padEnd(3)} ${pct(medianOrNaN(e.map(Math.abs))).padStart(10)} ${pct(medianOrNaN(e)).padStart(9)}`);
   }
   const all = rows.map((r) => r.err);
-  lines.push(`all     ${String(all.length).padEnd(3)} ${pct(median(all.map(Math.abs))).padStart(10)} ${pct(median(all)).padStart(9)}`);
+  lines.push(`all     ${String(all.length).padEnd(3)} ${pct(medianOrNaN(all.map(Math.abs))).padStart(10)} ${pct(medianOrNaN(all)).padStart(9)}`);
   return lines.join("\n");
 }
 

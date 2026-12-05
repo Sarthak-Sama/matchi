@@ -4,18 +4,13 @@
 // Fitted in log space by alternating medians (robust to one odd ward or layout).
 import type { LayoutId } from "@tokyo/shared";
 
+import { median } from "../lib/stats.js";
+
 export interface RatioCell {
   readonly ward: string;
   readonly layout: LayoutId;
   /** reference asking rent / base(w, l), no size or market factor applied. */
   readonly ratio: number;
-}
-
-export function median(values: readonly number[]): number {
-  if (values.length === 0) return NaN;
-  const s = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
 export interface TwoWayFit {

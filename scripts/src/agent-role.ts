@@ -1,5 +1,4 @@
-import { fileURLToPath } from "node:url";
-
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 
 const AGENT_ROLE = "matchi_agent_ro";
@@ -47,10 +46,4 @@ async function main(): Promise<void> {
   );
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, main);
