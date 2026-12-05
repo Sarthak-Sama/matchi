@@ -15,9 +15,6 @@ import type { DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
 import { parseOrThrow } from "./lib/validation.js";
 
-// loop.ts imports buildView from here.
-export { buildView };
-
 export interface AgentDirectDeps {
   getRuntime: () => Promise<AgentRuntime>;
   pool: DbPool;

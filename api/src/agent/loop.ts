@@ -7,7 +7,6 @@ import type {
   NextQuestion,
 } from "@tokyo/shared";
 
-import { buildView } from "../routes/agent-direct.js";
 import type { Figure } from "./grounding.js";
 import type { GroundingResult } from "./grounding.js";
 import { TOOL_MARKUP, checkGrounding, hasToolMarkup, knownAreaNames, systemPromptLeak } from "./grounding.js";
@@ -20,8 +19,11 @@ import type {
 } from "./model-client.js";
 import { buildContextMessages } from "./prompt.js";
 import type { AgentSession } from "./session.js";
-import type { AgentTools, ToolContext, ToolResult } from "./tools.js";
-import { MUTATING_TOOLS, toPercent } from "./tools.js";
+import { buildView } from "./state-view.js";
+import { toPercent } from "./tool-format.js";
+import type { ToolContext, ToolResult } from "./tool-types.js";
+import type { AgentTools } from "./tools.js";
+import { MUTATING_TOOLS } from "./tools.js";
 
 export const MAX_TOOL_CALLS_PER_TURN = 6;
 /** Including the one grounding retry: up to 6 tool-phase calls plus 1 retry. */
