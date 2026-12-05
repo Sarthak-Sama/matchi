@@ -61,7 +61,6 @@ describe("parseArgs", () => {
   it("accepts --gtfs alone", () => {
     expect(parseArgs(["--gtfs", "/tmp/feed"])).toEqual({
       gtfsPaths: ["/tmp/feed"],
-      fromTopology: false,
       sourceDate: undefined,
     });
   });
@@ -69,7 +68,6 @@ describe("parseArgs", () => {
   it("accepts --from-topology alone", () => {
     expect(parseArgs(["--from-topology"])).toEqual({
       gtfsPaths: [],
-      fromTopology: true,
       sourceDate: undefined,
     });
   });
@@ -600,7 +598,7 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
     );
     expect(Number(geomRows[0]?.count)).toBe(0);
 
-    const args: ImportTransitArgs = { gtfsPaths: [], fromTopology: true };
+    const args: ImportTransitArgs = { gtfsPaths: [] };
     await expect(
       runImport({ source: "mlit-topology", pool }, (client) => runTransitImport(client, args)),
     ).rejects.toThrow(/produced 0 ride edges/);
@@ -624,7 +622,7 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
       await addLineMembersFromEdges(pool, line);
     }
 
-    const args: ImportTransitArgs = { gtfsPaths: [], fromTopology: true };
+    const args: ImportTransitArgs = { gtfsPaths: [] };
     const result = (await runImport({ source: "mlit-topology", pool }, (client) =>
       runTransitImport(client, args),
     )) as TransitImportResult;
@@ -795,7 +793,7 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
         ["Yoyogi", 35.679, 139.704],
       ]);
 
-      const args: ImportTransitArgs = { gtfsPaths: [metro, toei], fromTopology: false };
+      const args: ImportTransitArgs = { gtfsPaths: [metro, toei] };
       await runImport({ source: "gtfs", pool }, (client) => runTransitImport(client, args));
 
       const { rows: edges } = await pool.query<{ line: string; from_id: string; to_id: string }>(

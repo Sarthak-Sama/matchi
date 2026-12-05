@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { Confidence } from "@tokyo/shared";
 import type { PoolClient } from "pg";
 
+import { inChunks } from "./lib/chunks.js";
 import { readIfExists } from "./lib/files.js";
 import type { ImportResult } from "./lib/import-run.js";
 import { parseDateFlag, parseFlagValues, runImportCliIfMain } from "./lib/cli.js";
@@ -25,13 +25,13 @@ import type {
   NewGtfsRef,
 } from "./import-transit/stop-matching.js";
 import type { RailLineCandidate } from "./import-transit/route-line-mapping.js";
+import { FALLBACK_SOURCE, GTFS_SOURCE, writeRideEdges } from "./import-transit/ride-edges.js";
+import type { NewRideEdge } from "./import-transit/ride-edges.js";
 import { writeTransferEdges } from "./import-transit/transfer-edges.js";
 import { validateGraph } from "./import-transit/validate-graph.js";
 
-const GTFS_SOURCE = "gtfs";
-const FALLBACK_SOURCE = "mlit-topology";
-
 const MIN_RAIL_EDGES = 1;
+const STATION_REF_INSERT_CHUNK = 500;
 
 const MANUAL_GTFS_URL =
   "https://developer.odpt.org/ (Open Data Platform for Transportation in Tokyo — publishes GTFS " +
@@ -40,80 +40,8 @@ const MANUAL_GTFS_URL =
   "several feeds).";
 
 export interface ImportTransitArgs {
-  /** One path per feed; every feed's edges are written in the same run. */
   readonly gtfsPaths: readonly string[];
-  readonly fromTopology: boolean;
   readonly sourceDate?: Date;
-}
-
-interface RideEdgeInput {
-  readonly fromStationGroupId: string;
-  readonly toStationGroupId: string;
-  readonly railLineId: string;
-  readonly edgeType: "ride";
-  readonly peakTravelMinutes: number;
-  readonly offpeakTravelMinutes: number;
-  readonly peakWaitMinutes: number;
-  readonly offpeakWaitMinutes: number;
-  readonly confidence: Confidence;
-}
-
-async function writeRideEdges(
-  client: PoolClient,
-  source: string,
-  sourceUpdatedAt: Date | null,
-  edges: readonly RideEdgeInput[],
-): Promise<number> {
-  for (const e of edges) {
-    await client.query(
-      `INSERT INTO rail_edges
-         (from_station_group_id, to_station_group_id, rail_line_id, edge_type,
-          peak_travel_minutes, offpeak_travel_minutes, peak_wait_minutes, offpeak_wait_minutes,
-          confidence, source, source_updated_at)
-       VALUES ($1, $2, $3, 'ride', $4, $5, $6, $7, $8, $9, $10)
-       ON CONFLICT (from_station_group_id, to_station_group_id, rail_line_id, edge_type)
-       DO UPDATE SET
-         peak_travel_minutes = EXCLUDED.peak_travel_minutes,
-         offpeak_travel_minutes = EXCLUDED.offpeak_travel_minutes,
-         peak_wait_minutes = EXCLUDED.peak_wait_minutes,
-         offpeak_wait_minutes = EXCLUDED.offpeak_wait_minutes,
-         confidence = EXCLUDED.confidence,
-         source = EXCLUDED.source,
-         source_updated_at = EXCLUDED.source_updated_at,
-         imported_at = now()`,
-      [
-        e.fromStationGroupId,
-        e.toStationGroupId,
-        e.railLineId,
-        e.peakTravelMinutes,
-        e.offpeakTravelMinutes,
-        e.peakWaitMinutes,
-        e.offpeakWaitMinutes,
-        e.confidence,
-        source,
-        sourceUpdatedAt,
-      ],
-    );
-  }
-
-  const fromIds = edges.map((e) => e.fromStationGroupId);
-  const toIds = edges.map((e) => e.toStationGroupId);
-  const lineIds = edges.map((e) => e.railLineId);
-
-  await client.query(
-    `DELETE FROM rail_edges
-     WHERE edge_type = 'ride'
-       AND source = $4
-       AND NOT EXISTS (
-         SELECT 1 FROM unnest($1::text[], $2::text[], $3::text[]) AS seen(from_id, to_id, line_id)
-         WHERE seen.from_id = rail_edges.from_station_group_id
-           AND seen.to_id = rail_edges.to_station_group_id
-           AND seen.line_id = rail_edges.rail_line_id
-       )`,
-    [fromIds, toIds, lineIds, source],
-  );
-
-  return edges.length;
 }
 
 async function fetchCandidateGroups(client: PoolClient): Promise<CandidateStationGroup[]> {
@@ -175,12 +103,11 @@ export interface TransitImportResult extends ImportResult {
 }
 
 interface FeedPlan {
-  readonly edges: readonly RideEdgeInput[];
+  readonly edges: readonly NewRideEdge[];
   readonly newRefs: readonly NewGtfsRef[];
   readonly warnings: readonly string[];
 }
 
-/** Reads and plans one feed against the database; writes nothing. Ids never leave this feed's plan. */
 async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedPlan> {
   const feed = feedName(gtfsPath);
   const resolved = await resolveGtfsSource(gtfsPath);
@@ -250,16 +177,37 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
   }
 }
 
-/**
- * Plans every feed, then writes all their ride edges with one delete: writeRideEdges removes this
- * source's edges that the run did not write, so a second call would delete the first feed's edges.
- */
+interface ModeResult {
+  readonly edgesWritten: number;
+  readonly newRefsWritten: number;
+  readonly warnings: string[];
+}
+
+async function writeStationRefs(client: PoolClient, newRefs: readonly NewGtfsRef[]): Promise<void> {
+  const stationBySourceId = new Map(newRefs.map((ref) => [ref.sourceId, ref.stationGroupId]));
+  await inChunks([...stationBySourceId], STATION_REF_INSERT_CHUNK, async (chunk) => {
+    await client.query(
+      `INSERT INTO station_source_refs (station_group_id, source, source_id)
+       SELECT r.station_group_id, $3::text, r.source_id
+       FROM unnest($1::text[], $2::text[]) AS r(source_id, station_group_id)
+       ON CONFLICT (source, source_id) DO UPDATE SET station_group_id = EXCLUDED.station_group_id`,
+      [
+        chunk.map(([sourceId]) => sourceId),
+        chunk.map(([, stationGroupId]) => stationGroupId),
+        GTFS_SOURCE,
+      ],
+    );
+  });
+}
+
+// writeRideEdges removes this source's edges that the run did not write, so a second call would
+// delete the first feed's edges: every feed is planned first and all edges are written once.
 async function runGtfsMode(
   client: PoolClient,
   gtfsPaths: readonly string[],
   sourceUpdatedAt: Date | null,
-): Promise<{ rideEdgesWritten: number; newStationRefsWritten: number; warnings: string[] }> {
-  const edges: RideEdgeInput[] = [];
+): Promise<ModeResult> {
+  const edges: NewRideEdge[] = [];
   const newRefs: NewGtfsRef[] = [];
   const warnings: string[] = [];
   for (const gtfsPath of gtfsPaths) {
@@ -269,26 +217,45 @@ async function runGtfsMode(
     warnings.push(...plan.warnings);
   }
 
-  for (const ref of newRefs) {
-    await client.query(
-      `INSERT INTO station_source_refs (station_group_id, source, source_id)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (source, source_id) DO UPDATE SET station_group_id = EXCLUDED.station_group_id`,
-      [ref.stationGroupId, GTFS_SOURCE, ref.sourceId],
-    );
-  }
-
-  const rideEdgesWritten = await writeRideEdges(client, GTFS_SOURCE, sourceUpdatedAt, edges);
-  return { rideEdgesWritten, newStationRefsWritten: newRefs.length, warnings };
+  await writeStationRefs(client, newRefs);
+  const edgesWritten = await writeRideEdges(client, GTFS_SOURCE, sourceUpdatedAt, edges);
+  return { edgesWritten, newRefsWritten: newRefs.length, warnings };
 }
 
 async function runFallbackMode(
   client: PoolClient,
   sourceUpdatedAt: Date | null,
-): Promise<{ rideEdgesWritten: number; warnings: string[] }> {
+): Promise<ModeResult> {
   const { edges, warnings } = await computeFallbackEdges(client);
-  const rideEdgesWritten = await writeRideEdges(client, FALLBACK_SOURCE, sourceUpdatedAt, edges);
-  return { rideEdgesWritten, warnings: [...warnings] };
+  const edgesWritten = await writeRideEdges(client, FALLBACK_SOURCE, sourceUpdatedAt, edges);
+  return { edgesWritten, newRefsWritten: 0, warnings: [...warnings] };
+}
+
+function sourceFor(args: ImportTransitArgs): string {
+  return args.gtfsPaths.length > 0 ? GTFS_SOURCE : FALLBACK_SOURCE;
+}
+
+function zeroEdgesError(source: string): Error {
+  let causeAndRemedy: string;
+  if (source === GTFS_SOURCE) {
+    causeAndRemedy =
+      "every GTFS route was unmapped to an existing rail_lines row, or every adjacent-stop " +
+      "pair involved an unmatched stop (see the warnings above for which). Remedy: run " +
+      "import:mlit first so rail_lines/station_groups exist for these feeds' routes/stops to " +
+      "resolve against, or check that route_id/route_short_name/route_long_name align with " +
+      "rail_lines.name_ja/name_en.";
+  } else {
+    causeAndRemedy =
+      "every candidate rail_lines row was skipped (see the warnings above — most likely every " +
+      "line has geom IS NULL, or no station_groups fall within STATION_MERGE_RADIUS_M of any " +
+      "line's geometry). Remedy: run import:mlit first to populate rail_lines.geom, or use " +
+      "--gtfs instead of --from-topology.";
+  }
+  return new Error(
+    `import:transit — this run (source='${source}') produced 0 ride edges. Aborting rather than ` +
+      `report success while silently deleting this source's prior edges and contributing ` +
+      `nothing. Likely cause: ${causeAndRemedy}`,
+  );
 }
 
 export async function runTransitImport(
@@ -296,71 +263,46 @@ export async function runTransitImport(
   args: ImportTransitArgs,
 ): Promise<TransitImportResult> {
   const sourceUpdatedAt = args.sourceDate ?? null;
+  const source = sourceFor(args);
 
-  let rideEdgesWritten: number;
+  const primary =
+    source === GTFS_SOURCE
+      ? await runGtfsMode(client, args.gtfsPaths, sourceUpdatedAt)
+      : await runFallbackMode(client, sourceUpdatedAt);
+  const warnings = [...primary.warnings];
+
   let fallbackEdgesWritten = 0;
-  let newStationRefsWritten = 0;
-  let warnings: string[];
-  const source = args.gtfsPaths.length > 0 ? GTFS_SOURCE : FALLBACK_SOURCE;
-
-  if (args.gtfsPaths.length > 0) {
-    const result = await runGtfsMode(client, args.gtfsPaths, sourceUpdatedAt);
-    rideEdgesWritten = result.rideEdgesWritten;
-    newStationRefsWritten = result.newStationRefsWritten;
-    warnings = result.warnings;
-    if (rideEdgesWritten > 0) {
-      // Rail lines no feed covers (JR, private lines) keep their topology edges.
-      const fallback = await runFallbackMode(client, sourceUpdatedAt);
-      fallbackEdgesWritten = fallback.rideEdgesWritten;
-      warnings.push(...fallback.warnings);
-    }
-  } else {
-    const result = await runFallbackMode(client, sourceUpdatedAt);
-    rideEdgesWritten = result.rideEdgesWritten;
-    warnings = result.warnings;
+  if (source === GTFS_SOURCE && primary.edgesWritten > 0) {
+    // Rail lines no feed covers (JR, private lines) keep their topology edges.
+    const fallback = await runFallbackMode(client, sourceUpdatedAt);
+    fallbackEdgesWritten = fallback.edgesWritten;
+    warnings.push(...fallback.warnings);
   }
 
   for (const warning of warnings) {
     console.warn(`import:transit — ${warning}`);
   }
 
-  if (rideEdgesWritten === 0) {
-    const causeAndRemedy =
-      source === GTFS_SOURCE
-        ? "every GTFS route was unmapped to an existing rail_lines row, or every adjacent-stop " +
-          "pair involved an unmatched stop (see the warnings above for which). Remedy: run " +
-          "import:mlit first so rail_lines/station_groups exist for these feeds' routes/stops to " +
-          "resolve against, or check that route_id/route_short_name/route_long_name align with " +
-          "rail_lines.name_ja/name_en."
-        : "every candidate rail_lines row was skipped (see the warnings above — most likely every " +
-          "line has geom IS NULL, or no station_groups fall within STATION_MERGE_RADIUS_M of any " +
-          "line's geometry). Remedy: run import:mlit first to populate rail_lines.geom, or use " +
-          "--gtfs instead of --from-topology.";
-    throw new Error(
-      `import:transit — this run (source='${source}') produced 0 ride edges. Aborting rather than ` +
-        `report success while silently deleting this source's prior edges and contributing ` +
-        `nothing. Likely cause: ${causeAndRemedy}`,
-    );
-  }
+  if (primary.edgesWritten === 0) throw zeroEdgesError(source);
 
   const transferEdgesWritten = await writeTransferEdges(client, source, sourceUpdatedAt);
 
   const graphSummary = await validateGraph(client, { minEdges: MIN_RAIL_EDGES });
 
   console.log(
-    `import:transit — mode=${source} ride_edges=${String(rideEdgesWritten)} ` +
+    `import:transit — mode=${source} ride_edges=${String(primary.edgesWritten)} ` +
       `fallback_ride_edges=${String(fallbackEdgesWritten)} ` +
-      `transfer_edges=${String(transferEdgesWritten)} new_station_refs=${String(newStationRefsWritten)} ` +
+      `transfer_edges=${String(transferEdgesWritten)} new_station_refs=${String(primary.newRefsWritten)} ` +
       `total_graph_edges=${String(graphSummary.totalEdges)} orphan_station_groups=${String(graphSummary.orphanStationGroupIds.length)}/${String(graphSummary.totalStationGroups)}`,
   );
 
   return {
     rowsImported:
-      rideEdgesWritten + fallbackEdgesWritten + transferEdgesWritten + newStationRefsWritten,
+      primary.edgesWritten + fallbackEdgesWritten + transferEdgesWritten + primary.newRefsWritten,
     sourceUpdatedAt: sourceUpdatedAt ?? undefined,
-    rideEdgesWritten: rideEdgesWritten + fallbackEdgesWritten,
+    rideEdgesWritten: primary.edgesWritten + fallbackEdgesWritten,
     transferEdgesWritten,
-    newStationRefsWritten,
+    newStationRefsWritten: primary.newRefsWritten,
     warnings,
   };
 }
@@ -390,13 +332,13 @@ export function parseArgs(argv: readonly string[]): ImportTransitArgs {
     );
   }
 
-  return { gtfsPaths, fromTopology, sourceDate: parseDateFlag(argv, "--source-date") };
+  return { gtfsPaths, sourceDate: parseDateFlag(argv, "--source-date") };
 }
 
 runImportCliIfMain(import.meta.url, {
   commandName: "import:transit",
   commandExample: "pnpm import:transit --from-topology",
   parseArgs,
-  source: (args) => (args.gtfsPaths.length > 0 ? GTFS_SOURCE : FALLBACK_SOURCE),
+  source: sourceFor,
   run: runTransitImport,
 });
