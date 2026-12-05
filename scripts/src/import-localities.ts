@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
 import {
@@ -8,6 +7,7 @@ import {
   parseJapanPostCsv,
   resolveLocalityNames,
 } from "./import-localities/romanization.js";
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 import { runImport } from "./lib/import-run.js";
 
@@ -181,12 +181,18 @@ export async function importLocalities(
   return result.rowsImported;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (!process.env["DATABASE_URL"])
+async function main(): Promise<void> {
+  if (!process.env["DATABASE_URL"]) {
     throw new Error("DATABASE_URL is required for import:localities");
+  }
   const source = process.argv[2] ?? "data/localities.geojson";
   const pool = createPool();
-  importLocalities(pool, source)
-    .then((rows) => console.log(`import:localities — ${rows} localities`))
-    .finally(() => pool.end());
+  try {
+    const rows = await importLocalities(pool, source);
+    console.log(`import:localities — ${rows} localities`);
+  } finally {
+    await pool.end();
+  }
 }
+
+runIfMain(import.meta.url, main);

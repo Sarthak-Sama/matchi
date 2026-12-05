@@ -16,7 +16,9 @@ function rec(value: unknown, label: string): JsonRecord {
 }
 
 function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : value === undefined ? [] : [value];
+  if (Array.isArray(value)) return value;
+  if (value === undefined) return [];
+  return [value];
 }
 
 // Parses a getStatsData response into cells. "-" is the survey's zero; any
@@ -89,21 +91,25 @@ export const PER_TATAMI_BANDS = [
   { code: "18", label: "8,000円以上", low: 8000, high: null },
 ] as const;
 
-export function classLabels(raw: unknown, classId: string): Map<string, string> {
-  const get = rec(rec(raw, "root")["GET_STATS_DATA"], "GET_STATS_DATA");
-  const stat = rec(get["STATISTICAL_DATA"], "STATISTICAL_DATA");
-  const classInf = rec(stat["CLASS_INF"], "CLASS_INF (request metaGetFlg=Y)");
-  for (const obj of list(classInf["CLASS_OBJ"])) {
-    const o = rec(obj, "CLASS_OBJ");
-    if (o["@id"] !== classId) continue;
-    return new Map(
-      list(o["CLASS"]).map((c) => {
-        const r = rec(c, "CLASS");
-        return [String(r["@code"]), String(r["@name"])];
-      }),
-    );
+export function parseMetaLabels(
+  raw: unknown,
+  classId: string,
+  tableId: string,
+): Map<string, string> {
+  const metaInfo = rec(rec(raw, "root")["GET_META_INFO"], "GET_META_INFO");
+  const classInf = rec(rec(metaInfo["METADATA_INF"], "METADATA_INF")["CLASS_INF"], "CLASS_INF");
+  const classObject = list(classInf["CLASS_OBJ"])
+    .map((obj) => rec(obj, "CLASS_OBJ"))
+    .find((obj) => obj["@id"] === classId);
+  if (classObject === undefined || classObject["CLASS"] === undefined) {
+    throw new Error(`meta-${tableId}.json has no class ${classId}`);
   }
-  throw new Error(`e-Stat: class ${classId} not in metadata`);
+  return new Map(
+    list(classObject["CLASS"]).map((entry) => {
+      const cls = rec(entry, "CLASS");
+      return [String(cls["@code"]), String(cls["@name"])];
+    }),
+  );
 }
 
 export function assertLabels(
@@ -144,9 +150,17 @@ export function buildRentBands(cells: readonly EstatCell[]): RentBandRow[] {
     let sum = 0;
     for (const band of RENT_BANDS) {
       const dwellings = m.get(band.code);
-      if (dwellings === undefined) throw new Error(`rent bands: ward ${ward} lacks band ${band.code}`);
+      if (dwellings === undefined)
+        throw new Error(`rent bands: ward ${ward} lacks band ${band.code}`);
       sum += dwellings;
-      rows.push({ wardCode: ward, bandCode: band.code, low: band.low, high: band.high, dwellings, wardTotal: total });
+      rows.push({
+        wardCode: ward,
+        bandCode: band.code,
+        low: band.low,
+        high: band.high,
+        dwellings,
+        wardTotal: total,
+      });
     }
     // Survey counts are rounded independently, so allow a small residual.
     if (Math.abs(sum - total) > Math.max(50, total * 0.005))
@@ -164,7 +178,11 @@ export interface SizeCurveRow {
   readonly relativeToAll: number | null;
 }
 
-export function buildSizeCurve(cells: readonly EstatCell[], area = "13100", tenure = "13"): SizeCurveRow[] {
+export function buildSizeCurve(
+  cells: readonly EstatCell[],
+  area = "13100",
+  tenure = "13",
+): SizeCurveRow[] {
   const counts = new Map<string, Map<string, number>>();
   for (const cell of cells) {
     if (cell.dims["area"] !== area || cell.dims["cat01"] !== tenure) continue;
@@ -194,15 +212,4 @@ export function buildSizeCurve(cells: readonly EstatCell[], area = "13100", tenu
     ...r,
     relativeToAll: all && r.medianRentPerTatami !== null ? r.medianRentPerTatami / all : null,
   }));
-}
-
-export function buildWardPopulation(cells: readonly EstatCell[]): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const cell of cells) {
-    const area = cell.dims["area"] ?? "";
-    if (cell.dims["cat01"] === "0" && TOKYO_WARD_CODES.includes(area)) out.set(area, cell.value);
-  }
-  const missing = TOKYO_WARD_CODES.filter((w) => !out.has(w));
-  if (missing.length) throw new Error(`census totals: missing ward(s) ${missing.join(", ")}`);
-  return out;
 }

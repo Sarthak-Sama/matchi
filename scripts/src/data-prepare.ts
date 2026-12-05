@@ -1,8 +1,8 @@
-import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  catalogEntry,
   DATA_DIR,
   loadDataCatalog,
   prepareArchives,
@@ -10,12 +10,12 @@ import {
   RAW_JP_POST_DIR,
   RAW_MLIT_DIR,
 } from "./data-catalog.js";
+import type { CatalogEntry } from "./data-catalog.js";
+import { runIfMain } from "./lib/cli.js";
 import { runStageMlit } from "./stage-mlit.js";
 
-function archivePath(id: string, entries: readonly { id: string; archive: string }[]): string {
-  const archive = entries.find((entry) => entry.id === id)?.archive;
-  if (!archive) throw new Error(`catalog is missing ${id}`);
-  return path.join(RAW_MLIT_DIR, archive);
+function archivePath(id: string, entries: readonly CatalogEntry[]): string {
+  return path.join(RAW_MLIT_DIR, catalogEntry(entries, id).archive);
 }
 
 function zipEntries(zip: string): string[] {
@@ -73,15 +73,13 @@ export async function runDataPrepare(): Promise<void> {
   const n03 = archivePath("n03", entries);
   const n02 = archivePath("n02", entries);
   const l01 = archivePath("l01", entries);
-  const localityEntry = entries.find((entry) => entry.id === "estat-localities-2020");
-  if (!localityEntry) throw new Error("catalog is missing estat-localities-2020");
+  const localityEntry = catalogEntry(entries, "estat-localities-2020");
   ogrToGeoJson(
     path.join(RAW_ESTAT_BOUNDARY_DIR, localityEntry.archive),
     /\.shp$/i,
     path.join(DATA_DIR, "localities.geojson"),
   );
-  const jpPostEntry = entries.find((entry) => entry.id === "japanpost-rome");
-  if (!jpPostEntry) throw new Error("catalog is missing japanpost-rome");
+  const jpPostEntry = catalogEntry(entries, "japanpost-rome");
   // Written as raw Shift-JIS bytes (no encoding option): a later stage decodes with iconv-lite.
   const romanizationCsv = execFileSync(
     "unzip",
@@ -117,9 +115,4 @@ export async function runDataPrepare(): Promise<void> {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  runDataPrepare().catch((error: unknown) => {
-    console.error(error);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, runDataPrepare);

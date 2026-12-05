@@ -1,4 +1,4 @@
-// A walking graph and bounded shortest-path catchments (finding D13). Straight
+// A walking graph and bounded shortest-path catchments. Straight
 // 800 m circles overcount across rivers, rail lines and expressways, because a
 // person cannot walk through them. Here an amenity counts only when it can be
 // reached by walking at most the same 800 m along streets.

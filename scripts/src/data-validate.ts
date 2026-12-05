@@ -1,18 +1,43 @@
-import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
+import { MARKET_FACTOR_MAX, MARKET_FACTOR_MIN } from "./import-rent-reference.js";
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
+import { RAIL_MODES } from "./stage-mlit/rail-mode.js";
 
 interface Check {
   readonly label: string;
   readonly sql: string;
   readonly expect: (value: number) => boolean;
-  // Warn and skip, rather than fail, while the count of this query is zero.
-  // Appended to the failure message, so a failing count shows what to look at.
   readonly examplesSql?: string;
   readonly skipWhenEmpty?: { readonly sql: string; readonly reason: string };
-  // Report a failing value as a warning, not a failure.
   readonly warnOnly?: boolean;
+}
+
+interface ZeroCountSpec {
+  readonly label: string;
+  readonly table: string;
+  readonly where: string;
+  readonly examples?: { readonly select: string; readonly orderBy?: string };
+}
+
+const EXAMPLE_LIMIT = 5;
+
+export function zeroCountCheck(spec: ZeroCountSpec): Check {
+  const { label, table, where, examples } = spec;
+  let examplesSql: string | undefined;
+  if (examples !== undefined) {
+    examplesSql = `SELECT ${examples.select} AS example FROM ${table} WHERE ${where}`;
+    if (examples.orderBy !== undefined) {
+      examplesSql += ` ORDER BY ${examples.orderBy} LIMIT ${String(EXAMPLE_LIMIT)}`;
+    }
+  }
+  return {
+    label,
+    sql: `SELECT count(*)::int AS value FROM ${table} WHERE ${where}`,
+    expect: (n) => n === 0,
+    examplesSql,
+  };
 }
 
 const GOLDEN_REFERENCE_MAX_MAE_MINUTES = 4;
@@ -23,6 +48,10 @@ const CENSUS_TOLERANCE = 0.05;
 // Same horizon as DATA_STALE_DAYS in api/src/routes/lib/data-vintages.ts.
 const RELEASE_STALE_DAYS = 400;
 const MIN_SAFETY_MATCH_PERCENT = 90;
+const NOT_COMPARED_MAE_MINUTES = 1e9;
+const RAIL_MODE_LIST_SQL = RAIL_MODES.map((mode) => `'${mode}'`).join(",");
+const OUT_OF_RANGE_NORMALIZED_SCORE =
+  "norm_amenity_supermarket NOT BETWEEN 0 AND 100 OR norm_amenity_restaurant NOT BETWEEN 0 AND 100 OR norm_quietness NOT BETWEEN 0 AND 100";
 const POI_CATEGORIES_SQL =
   "unnest(ARRAY['supermarket','convenience','restaurant','cafe','bar','health']) AS c(category)";
 
@@ -51,88 +80,90 @@ const checks: readonly Check[] = [
     sql: "SELECT count(*)::int AS value FROM wards",
     expect: (n) => n === 23,
   },
-  {
+  zeroCountCheck({
     label: "valid ward geometry",
-    sql: "SELECT count(*)::int AS value FROM wards WHERE NOT ST_IsValid(geom)",
-    expect: (n) => n === 0,
-  },
+    table: "wards",
+    where: "NOT ST_IsValid(geom)",
+  }),
   {
     label: "station coverage (450–550)",
     sql: "SELECT count(*)::int AS value FROM station_groups",
     expect: (n) => n >= 450 && n <= 550,
   },
-  {
+  zeroCountCheck({
     label: "stations missing wards",
-    sql: "SELECT count(*)::int AS value FROM station_groups WHERE ward_code IS NULL",
-    expect: (n) => n === 0,
-  },
-  {
+    table: "station_groups",
+    where: "ward_code IS NULL",
+  }),
+  zeroCountCheck({
     label: "unclassified rail lines",
-    sql: "SELECT count(*)::int AS value FROM rail_lines WHERE mode NOT IN ('subway','local_rail','commuter_rail','monorail')",
-    expect: (n) => n === 0,
-  },
-  {
+    table: "rail_lines",
+    where: `mode NOT IN (${RAIL_MODE_LIST_SQL})`,
+  }),
+  zeroCountCheck({
     label: "orphan topology stations",
-    sql: "SELECT count(*)::int AS value FROM station_groups s WHERE NOT EXISTS (SELECT 1 FROM rail_edges e WHERE e.from_station_group_id=s.station_group_id OR e.to_station_group_id=s.station_group_id)",
-    expect: (n) => n === 0,
-  },
+    table: "station_groups s",
+    where:
+      "NOT EXISTS (SELECT 1 FROM rail_edges e WHERE e.from_station_group_id=s.station_group_id OR e.to_station_group_id=s.station_group_id)",
+  }),
   {
     label: "2023 e-Stat rows",
     sql: "SELECT count(*)::int AS value FROM rent_stats WHERE source='estat' AND period='2023'",
     expect: (n) => n === 23,
   },
-  {
+  zeroCountCheck({
     label: "seed/fixture rows",
-    sql: "SELECT count(*)::int AS value FROM (SELECT source FROM wards UNION ALL SELECT source FROM station_groups UNION ALL SELECT source FROM rail_lines UNION ALL SELECT source FROM land_prices UNION ALL SELECT source FROM zoning_areas) x WHERE source IN ('seed','fixture')",
-    expect: (n) => n === 0,
-  },
+    table:
+      "(SELECT source FROM wards UNION ALL SELECT source FROM station_groups UNION ALL SELECT source FROM rail_lines UNION ALL SELECT source FROM land_prices UNION ALL SELECT source FROM zoning_areas) x",
+    where: "source IN ('seed','fixture')",
+  }),
   {
     label: "residential L01 points",
     sql: "SELECT count(*)::int AS value FROM land_prices WHERE source='mlit' AND use_category='residential'",
     expect: (n) => n > 0,
   },
-  {
+  zeroCountCheck({
     label: "valid A55 geometry",
-    sql: "SELECT count(*)::int AS value FROM zoning_areas WHERE source='mlit' AND NOT ST_IsValid(geom)",
-    expect: (n) => n === 0,
-  },
-  {
+    table: "zoning_areas",
+    where: "source='mlit' AND NOT ST_IsValid(geom)",
+  }),
+  zeroCountCheck({
     label: "complete normalized metrics",
-    sql: "SELECT count(*)::int AS value FROM neighborhood_metrics WHERE norm_amenity_supermarket NOT BETWEEN 0 AND 100 OR norm_amenity_restaurant NOT BETWEEN 0 AND 100 OR norm_quietness NOT BETWEEN 0 AND 100",
-    expect: (n) => n === 0,
-  },
-  {
+    table: "neighborhood_metrics",
+    where: OUT_OF_RANGE_NORMALIZED_SCORE,
+  }),
+  zeroCountCheck({
     label: "valid locality geometry",
-    sql: "SELECT count(*)::int AS value FROM localities WHERE NOT ST_IsValid(geom) OR NOT ST_Covers(geom, centroid)",
-    expect: (n) => n === 0,
-  },
+    table: "localities",
+    where: "NOT ST_IsValid(geom) OR NOT ST_Covers(geom, centroid)",
+  }),
   {
     label: "locality boundary coverage",
     sql: "SELECT count(*)::int AS value FROM localities",
     expect: (n) => n > 0,
   },
-  {
+  zeroCountCheck({
     label: "nine contained samples per locality",
-    sql: "SELECT count(*)::int AS value FROM localities l WHERE (SELECT count(*) FROM locality_samples s WHERE s.locality_id=l.locality_id) <> 9 OR EXISTS (SELECT 1 FROM locality_samples s WHERE s.locality_id=l.locality_id AND NOT ST_Covers(l.geom, s.point))",
-    expect: (n) => n === 0,
-  },
-  {
+    table: "localities l",
+    where:
+      "(SELECT count(*) FROM locality_samples s WHERE s.locality_id=l.locality_id) <> 9 OR EXISTS (SELECT 1 FROM locality_samples s WHERE s.locality_id=l.locality_id AND NOT ST_Covers(l.geom, s.point))",
+  }),
+  zeroCountCheck({
     label: "complete locality metrics",
-    sql: "SELECT count(*)::int AS value FROM locality_metrics WHERE norm_amenity_supermarket NOT BETWEEN 0 AND 100 OR norm_amenity_restaurant NOT BETWEEN 0 AND 100 OR norm_quietness NOT BETWEEN 0 AND 100",
-    expect: (n) => n === 0,
-  },
-  {
+    table: "locality_metrics",
+    where: OUT_OF_RANGE_NORMALIZED_SCORE,
+  }),
+  zeroCountCheck({
     label: "romanized locality names",
-    sql: "SELECT count(*)::int AS value FROM localities WHERE name_en IS NULL OR btrim(name_en) = '' OR name_en = name_ja",
-    expect: (n) => n === 0,
-  },
-  {
+    table: "localities",
+    where: "name_en IS NULL OR btrim(name_en) = '' OR name_en = name_ja",
+  }),
+  zeroCountCheck({
     label: "romanized station names (name_en with no Latin letters)",
-    sql: "SELECT count(*)::int AS value FROM station_groups WHERE name_en !~ '[A-Za-z]'",
-    expect: (n) => n === 0,
-    examplesSql:
-      "SELECT name_ja AS example FROM station_groups WHERE name_en !~ '[A-Za-z]' ORDER BY name_ja LIMIT 5",
-  },
+    table: "station_groups",
+    where: "name_en !~ '[A-Za-z]'",
+    examples: { select: "name_ja", orderBy: "name_ja" },
+  }),
   {
     label: "Yamanote line is a closed ring (stations not at degree 2)",
     sql: `WITH members AS (
@@ -145,15 +176,14 @@ const checks: readonly Check[] = [
           FROM members`,
     expect: (n) => n === 0,
   },
-  {
+  zeroCountCheck({
     label: "Shinkansen ride edges",
-    sql: "SELECT count(*)::int AS value FROM rail_edges e JOIN rail_lines l USING (rail_line_id) WHERE e.edge_type = 'ride' AND l.name_ja LIKE '%新幹線%'",
-    expect: (n) => n === 0,
-  },
+    table: "rail_edges e JOIN rail_lines l USING (rail_line_id)",
+    where: "e.edge_type = 'ride' AND l.name_ja LIKE '%新幹線%'",
+  }),
   {
     label: `golden reference MAE (minutes, max ${String(GOLDEN_REFERENCE_MAX_MAE_MINUTES)})`,
-    // 1e9 when journeys are loaded but not compared yet, so it fails loudly.
-    sql: "SELECT COALESCE(avg(abs(model_minutes - reference_minutes)), 1e9) AS value FROM commute_reference WHERE model_minutes IS NOT NULL",
+    sql: `SELECT COALESCE(avg(abs(model_minutes - reference_minutes)), ${NOT_COMPARED_MAE_MINUTES}) AS value FROM commute_reference WHERE model_minutes IS NOT NULL`,
     expect: (n) => n <= GOLDEN_REFERENCE_MAX_MAE_MINUTES,
     skipWhenEmpty: EMPTY_REFERENCE_SET,
   },
@@ -163,27 +193,27 @@ const checks: readonly Check[] = [
     expect: (n) => n > 0,
     skipWhenEmpty: EMPTY_REFERENCE_SET,
   },
-  {
+  zeroCountCheck({
     label: "localities with missing or impossible population",
-    sql: "SELECT count(*)::int AS value FROM localities WHERE population IS NULL OR population < 0 OR (population = 0 AND households > 0)",
-    expect: (n) => n === 0,
-    examplesSql:
-      "SELECT name_ja AS example FROM localities WHERE population IS NULL OR population < 0 OR (population = 0 AND households > 0) ORDER BY name_ja LIMIT 5",
-  },
+    table: "localities",
+    where: "population IS NULL OR population < 0 OR (population = 0 AND households > 0)",
+    examples: { select: "name_ja", orderBy: "name_ja" },
+  }),
   {
     label: `23-ward population within ${String(CENSUS_TOLERANCE * 100)}% of the 2020 census (${String(CENSUS_2020_TOTAL_POPULATION)})`,
     sql: `SELECT COALESCE(abs(sum(population) - ${String(CENSUS_2020_TOTAL_POPULATION)}) / ${String(CENSUS_2020_TOTAL_POPULATION)}.0, 1) AS value FROM localities`,
     expect: (n) => n <= CENSUS_TOLERANCE,
   },
-  {
+  zeroCountCheck({
     label: "locality rent_per_sqm_yen outside 1,500–8,000",
-    sql: "SELECT count(*)::int AS value FROM locality_metrics WHERE rent_per_sqm_yen IS NOT NULL AND rent_per_sqm_yen NOT BETWEEN 1500 AND 8000",
-    expect: (n) => n === 0,
-    examplesSql:
-      "SELECT locality_id || '=' || round(rent_per_sqm_yen)::text AS example FROM locality_metrics WHERE rent_per_sqm_yen NOT BETWEEN 1500 AND 8000 ORDER BY rent_per_sqm_yen LIMIT 5",
-  },
+    table: "locality_metrics",
+    where: "rent_per_sqm_yen IS NOT NULL AND rent_per_sqm_yen NOT BETWEEN 1500 AND 8000",
+    examples: {
+      select: "locality_id || '=' || round(rent_per_sqm_yen)::text",
+      orderBy: "rent_per_sqm_yen",
+    },
+  }),
   {
-    // Warn only: the nearest point comes from L01 alone until the prefectural L02 survey is imported.
     label: "localities with nearest land-value point over 1 km (percent, max 15)",
     sql: "SELECT COALESCE(round(100.0 * count(*) FILTER (WHERE land_value_nearest_m > 1000) / NULLIF(count(*), 0), 1), 100)::float AS value FROM locality_metrics",
     expect: (n) => n <= 15,
@@ -192,13 +222,13 @@ const checks: readonly Check[] = [
   safetyMatchCheck("quake_rank"),
   safetyMatchCheck("flood_share"),
   safetyMatchCheck("crime_per_1k"),
-  {
+  zeroCountCheck({
     label:
       "POI categories with fewer than 100 rows (supermarket, convenience, restaurant, cafe, bar, health)",
-    sql: `SELECT count(*)::int AS value FROM ${POI_CATEGORIES_SQL} WHERE (SELECT count(*) FROM pois p WHERE p.category = c.category) < 100`,
-    expect: (n) => n === 0,
-    examplesSql: `SELECT c.category AS example FROM ${POI_CATEGORIES_SQL} WHERE (SELECT count(*) FROM pois p WHERE p.category = c.category) < 100`,
-  },
+    table: POI_CATEGORIES_SQL,
+    where: "(SELECT count(*) FROM pois p WHERE p.category = c.category) < 100",
+    examples: { select: "c.category" },
+  }),
   {
     label: "largest POI category share (percent, max 60)",
     sql: "SELECT COALESCE(round(100.0 * max(n) / NULLIF(sum(n), 0), 1), 100)::float AS value FROM (SELECT count(*) AS n FROM pois GROUP BY category) c",
@@ -209,11 +239,11 @@ const checks: readonly Check[] = [
     sql: "SELECT count(*)::int AS value FROM (SELECT locality_id FROM localities GROUP BY locality_id HAVING count(*) > 1) d",
     expect: (n) => n === 0,
   },
-  {
+  zeroCountCheck({
     label: "localities without a locality_metrics row",
-    sql: "SELECT count(*)::int AS value FROM localities l WHERE NOT EXISTS (SELECT 1 FROM locality_metrics m WHERE m.locality_id = l.locality_id)",
-    expect: (n) => n === 0,
-  },
+    table: "localities l",
+    where: "NOT EXISTS (SELECT 1 FROM locality_metrics m WHERE m.locality_id = l.locality_id)",
+  }),
   {
     label: `data release age (days, max ${String(RELEASE_STALE_DAYS)})`,
     sql: "SELECT floor(extract(epoch FROM now() - max(created_at)) / 86400)::int AS value FROM data_releases",
@@ -224,9 +254,11 @@ const checks: readonly Check[] = [
     },
   },
   {
-    label: "rent_stats.market_factor outside 0.8–2.5 (the import:rent-reference clamp)",
-    sql: "SELECT count(*)::int AS value FROM rent_stats WHERE market_factor NOT BETWEEN 0.8 AND 2.5",
-    expect: (n) => n === 0,
+    ...zeroCountCheck({
+      label: `rent_stats.market_factor outside ${String(MARKET_FACTOR_MIN)}–${String(MARKET_FACTOR_MAX)} (the import:rent-reference clamp)`,
+      table: "rent_stats",
+      where: `market_factor NOT BETWEEN ${String(MARKET_FACTOR_MIN)} AND ${String(MARKET_FACTOR_MAX)}`,
+    }),
     skipWhenEmpty: {
       sql: "SELECT count(*)::int AS value FROM rent_reference",
       reason: "rent_reference is empty (no market factor was fitted)",
@@ -268,13 +300,12 @@ export async function runDataValidation(): Promise<void> {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+async function main(): Promise<void> {
   if (!process.env["DATABASE_URL"]) {
     console.error("DATABASE_URL is required for data:validate");
     process.exit(1);
   }
-  runDataValidation().catch((error: unknown) => {
-    console.error(error);
-    process.exit(1);
-  });
+  await runDataValidation();
 }
+
+runIfMain(import.meta.url, main);

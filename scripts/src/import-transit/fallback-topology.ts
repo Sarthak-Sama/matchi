@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 
-import type { Confidence } from "@tokyo/shared";
 import {
   DWELL_SECONDS_PER_INTERMEDIATE_STATION,
   FALLBACK_SPEEDS_KMH,
@@ -10,17 +10,9 @@ import {
 } from "@tokyo/shared";
 import type { PoolClient } from "pg";
 
-export interface NewFallbackEdge {
-  readonly fromStationGroupId: string;
-  readonly toStationGroupId: string;
-  readonly railLineId: string;
-  readonly edgeType: "ride";
-  readonly peakTravelMinutes: number;
-  readonly offpeakTravelMinutes: number;
-  readonly peakWaitMinutes: number;
-  readonly offpeakWaitMinutes: number;
-  readonly confidence: Confidence;
-}
+import { DATA_DIR } from "../data-catalog.js";
+import { GTFS_SOURCE } from "./ride-edges.js";
+import type { NewRideEdge } from "./ride-edges.js";
 
 type Mode = keyof typeof FALLBACK_SPEEDS_KMH;
 type SpeedsKmh = Record<Mode, number>;
@@ -46,12 +38,13 @@ export interface LineLink {
 }
 
 export interface FallbackTopologyResult {
-  readonly edges: readonly NewFallbackEdge[];
+  readonly edges: readonly NewRideEdge[];
   readonly warnings: readonly string[];
 }
 
-const OVERRIDES_PATH = "data/rail-topology-overrides.json";
-const GTFS_SOURCE = "gtfs";
+const OVERRIDES_FILE = "rail-topology-overrides.json";
+const OVERRIDES_PATH = path.join(DATA_DIR, OVERRIDES_FILE);
+export const SPEED_PARAM_PREFIX = "speed_kmh.";
 
 // Track is longer than the straight line between stations.
 const RAIL_DETOUR_FACTOR = 1.15;
@@ -66,7 +59,6 @@ function link(a: TopologyStation, b: TopologyStation): LineLink {
   return { fromId: a.stationGroupId, toId: b.stationGroupId, distanceM: distanceM(a, b) };
 }
 
-/** Prim's minimum spanning tree over the stations, weighted by straight-line distance. */
 function minimumSpanningTree(stations: readonly TopologyStation[]): LineLink[] {
   const [first, ...rest] = stations;
   if (first === undefined) return [];
@@ -90,7 +82,7 @@ function minimumSpanningTree(stations: readonly TopologyStation[]): LineLink[] {
   return links;
 }
 
-/** A reference is a station_group_id or a name_ja; members win over other stations on a name clash. */
+// A reference is a station_group_id or a name_ja; members win over other stations on a name clash.
 function resolveStation(
   ref: string,
   members: readonly TopologyStation[],
@@ -146,10 +138,6 @@ function closeRing(
   return [...links, link(a, b)];
 }
 
-/**
- * The undirected links of one line: a chain in the overridden order if there is one, otherwise the
- * minimum spanning tree of its member stations, closed into a ring if the line is a loop.
- */
 export function planLineLinks(
   railLineId: string,
   members: readonly TopologyStation[],
@@ -163,8 +151,8 @@ export function planLineLinks(
   return overrides.loops.includes(railLineId) ? closeRing(links, chainStations, railLineId) : links;
 }
 
-function minutesForLink(distance: number, speedKmh: number): number {
-  const travelMinutes = ((distance * RAIL_DETOUR_FACTOR) / 1000 / speedKmh) * 60;
+export function fallbackRideMinutes(straightLineM: number, speedKmh: number): number {
+  const travelMinutes = ((straightLineM * RAIL_DETOUR_FACTOR) / 1000 / speedKmh) * 60;
   return travelMinutes + DWELL_SECONDS_PER_INTERMEDIATE_STATION / 60;
 }
 
@@ -187,7 +175,7 @@ function lineWarnings(
     for (const m of members.filter((m) => !linked.has(m.stationGroupId))) {
       warnings.push(
         `rail_line "${railLineId}": member ${m.stationGroupId} is missing from its ordered override ` +
-          `in data/rail-topology-overrides.json, so this line gives it no edges.`,
+          `in data/${OVERRIDES_FILE}, so this line gives it no edges.`,
       );
     }
     return warnings;
@@ -196,7 +184,7 @@ function lineWarnings(
     if (degree >= BRANCH_DEGREE) {
       warnings.push(
         `rail_line "${railLineId}": station ${stationGroupId} has ${String(degree)} neighbours and ` +
-          `is not covered by data/rail-topology-overrides.json.`,
+          `is not covered by data/${OVERRIDES_FILE}.`,
       );
     }
   }
@@ -208,37 +196,42 @@ async function loadOverrides(): Promise<TopologyOverrides> {
   return { loops: parsed.loops ?? [], ordered: parsed.ordered ?? {} };
 }
 
-/** Fitted speeds from transit_params when the table exists and has them, else the defaults. */
 async function loadSpeeds(client: PoolClient): Promise<SpeedsKmh> {
   const speeds: SpeedsKmh = { ...FALLBACK_SPEEDS_KMH };
-  const { rows: exists } = await client.query<{ present: boolean }>(
-    `SELECT to_regclass('transit_params') IS NOT NULL AS present`,
-  );
-  if (exists[0]?.present !== true) return speeds;
-
   const { rows } = await client.query<{ key: string; value: number }>(
-    `SELECT key, value FROM transit_params WHERE key LIKE 'speed_kmh.%'`,
+    `SELECT key, value FROM transit_params WHERE key LIKE $1`,
+    [`${SPEED_PARAM_PREFIX}%`],
   );
   for (const { key, value } of rows) {
-    const mode = key.slice("speed_kmh.".length);
+    const mode = key.slice(SPEED_PARAM_PREFIX.length);
     if (mode in speeds && value > 0) speeds[mode as Mode] = value;
   }
   return speeds;
 }
 
-interface MemberRow {
-  readonly rail_line_id: string;
-  readonly mode: Mode;
+interface StationRow {
   readonly station_group_id: string;
   readonly name_ja: string;
   readonly lat: number;
   readonly lon: number;
 }
 
-export async function computeFallbackEdges(client: PoolClient): Promise<FallbackTopologyResult> {
-  const overrides = await loadOverrides();
-  const speeds = await loadSpeeds(client);
+interface MemberRow extends StationRow {
+  readonly rail_line_id: string;
+}
 
+function toStation(row: StationRow): TopologyStation {
+  return { stationGroupId: row.station_group_id, nameJa: row.name_ja, lat: row.lat, lon: row.lon };
+}
+
+interface TopologyInputs {
+  readonly lines: readonly { readonly rail_line_id: string; readonly mode: Mode }[];
+  readonly membersByLine: ReadonlyMap<string, readonly TopologyStation[]>;
+  readonly allStations: readonly TopologyStation[];
+  readonly gtfsLineIds: ReadonlySet<string>;
+}
+
+async function loadTopologyInputs(client: PoolClient): Promise<TopologyInputs> {
   const { rows: lines } = await client.query<{ rail_line_id: string; mode: Mode }>(
     `SELECT rail_line_id, mode FROM rail_lines`,
   );
@@ -253,27 +246,54 @@ export async function computeFallbackEdges(client: PoolClient): Promise<Fallback
      WHERE source = $1 AND edge_type = 'ride' AND rail_line_id IS NOT NULL`,
     [GTFS_SOURCE],
   );
-  const { rows: allRows } = await client.query<Omit<MemberRow, "rail_line_id" | "mode">>(
+  const { rows: allRows } = await client.query<StationRow>(
     `SELECT station_group_id, name_ja, ST_Y(point) AS lat, ST_X(point) AS lon FROM station_groups`,
   );
 
-  const toStation = (r: Omit<MemberRow, "rail_line_id" | "mode">): TopologyStation => ({
-    stationGroupId: r.station_group_id,
-    nameJa: r.name_ja,
-    lat: r.lat,
-    lon: r.lon,
-  });
-  const allStations = allRows.map(toStation);
   const membersByLine = new Map<string, TopologyStation[]>();
   for (const row of memberRows) {
     const members = membersByLine.get(row.rail_line_id) ?? [];
     members.push(toStation(row));
     membersByLine.set(row.rail_line_id, members);
   }
-  const gtfsLineIds = new Set(gtfsLines.map((l) => l.rail_line_id));
+  return {
+    lines,
+    membersByLine,
+    allStations: allRows.map(toStation),
+    gtfsLineIds: new Set(gtfsLines.map((l) => l.rail_line_id)),
+  };
+}
+
+function edgesForLine(
+  railLineId: string,
+  links: readonly LineLink[],
+  speedKmh: number,
+): NewRideEdge[] {
+  return links.flatMap(({ fromId, toId, distanceM: distance }) => {
+    const minutes = fallbackRideMinutes(distance, speedKmh);
+    const edge = {
+      railLineId,
+      edgeType: "ride" as const,
+      peakTravelMinutes: minutes,
+      offpeakTravelMinutes: minutes,
+      peakWaitMinutes: PEAK_WAIT_MINUTES,
+      offpeakWaitMinutes: OFFPEAK_WAIT_MINUTES,
+      confidence: "low" as const,
+    };
+    return [
+      { ...edge, fromStationGroupId: fromId, toStationGroupId: toId },
+      { ...edge, fromStationGroupId: toId, toStationGroupId: fromId },
+    ];
+  });
+}
+
+export async function computeFallbackEdges(client: PoolClient): Promise<FallbackTopologyResult> {
+  const overrides = await loadOverrides();
+  const speeds = await loadSpeeds(client);
+  const { lines, membersByLine, allStations, gtfsLineIds } = await loadTopologyInputs(client);
 
   const warnings: string[] = [];
-  const edges: NewFallbackEdge[] = [];
+  const edges: NewRideEdge[] = [];
 
   for (const line of lines) {
     if (gtfsLineIds.has(line.rail_line_id)) continue;
@@ -289,21 +309,7 @@ export async function computeFallbackEdges(client: PoolClient): Promise<Fallback
 
     const links = planLineLinks(line.rail_line_id, members, allStations, overrides);
     warnings.push(...lineWarnings(line.rail_line_id, members, links, overrides));
-
-    for (const { fromId, toId, distanceM: distance } of links) {
-      const minutes = minutesForLink(distance, speeds[line.mode]);
-      const commonFields = {
-        railLineId: line.rail_line_id,
-        edgeType: "ride" as const,
-        peakTravelMinutes: minutes,
-        offpeakTravelMinutes: minutes,
-        peakWaitMinutes: PEAK_WAIT_MINUTES,
-        offpeakWaitMinutes: OFFPEAK_WAIT_MINUTES,
-        confidence: "low" as const,
-      };
-      edges.push({ ...commonFields, fromStationGroupId: fromId, toStationGroupId: toId });
-      edges.push({ ...commonFields, fromStationGroupId: toId, toStationGroupId: fromId });
-    }
+    edges.push(...edgesForLine(line.rail_line_id, links, speeds[line.mode]));
   }
 
   return { edges, warnings };

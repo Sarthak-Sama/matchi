@@ -4,7 +4,7 @@ import { AMENITY_WEIGHTS, CATCHMENT_RADIUS_M } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
 import { assertCatchmentsDerived } from "./prerequisites.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
 export function lateNightConditionSql(openingHoursColumn: string): string {
   return `(
@@ -13,8 +13,7 @@ export function lateNightConditionSql(openingHoursColumn: string): string {
   )`;
 }
 
-export async function runAmenitiesStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runAmenitiesStep(pool: Pool): Promise<StepOutput> {
   await assertCatchmentsDerived(pool);
 
   const rowsWritten = await withTransaction(pool, async (client) => {
@@ -69,5 +68,5 @@ export async function runAmenitiesStep(pool: Pool): Promise<StepResult> {
     return rowCount ?? 0;
   });
 
-  return { name: "amenities", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

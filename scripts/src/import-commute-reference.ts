@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { PoolClient } from "pg";
@@ -6,6 +5,7 @@ import type { PoolClient } from "pg";
 import { DATA_DIR } from "./data-catalog.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import { parseCsvRecords, parseNumericCell } from "./lib/csv.js";
+import { readUserFile } from "./lib/files.js";
 import type { ImportResult } from "./lib/import-run.js";
 import { expectColumns } from "./lib/validate.js";
 
@@ -21,6 +21,11 @@ const REQUIRED_COLUMNS = [
   "collected_on",
 ] as const;
 
+const HOW_TO_CREATE_CSV =
+  "Collect journeys by hand into a CSV with the header origin_name_ja,destination_name_ja," +
+  "arrival_time,reference_minutes,reference_transfers,line_note,source_note,collected_on " +
+  "(or pass --file <path>).";
+
 export interface ImportCommuteReferenceArgs {
   readonly csvPath: string;
 }
@@ -34,22 +39,6 @@ interface CommuteReferenceRow {
   readonly lineNote: string | null;
   readonly sourceNote: string;
   readonly collectedOn: string;
-}
-
-async function readCsv(csvPath: string): Promise<string> {
-  try {
-    return await readFile(csvPath, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(
-        `import:commute-reference — ${csvPath} does not exist. Collect journeys by hand into a ` +
-          `CSV with the header origin_name_ja,destination_name_ja,arrival_time,reference_minutes,` +
-          `reference_transfers,line_note,source_note,collected_on (or pass --file <path>).`,
-        { cause: err },
-      );
-    }
-    throw err;
-  }
 }
 
 export function parseCommuteReferenceCsv(text: string): CommuteReferenceRow[] {
@@ -103,7 +92,8 @@ export async function runCommuteReferenceImport(
   client: PoolClient,
   args: ImportCommuteReferenceArgs,
 ): Promise<ImportResult> {
-  const rows = parseCommuteReferenceCsv(await readCsv(args.csvPath));
+  const text = await readUserFile(args.csvPath, "import:commute-reference", HOW_TO_CREATE_CSV);
+  const rows = parseCommuteReferenceCsv(text);
   if (rows.length === 0) {
     throw new Error(`import:commute-reference — ${args.csvPath} has a header but no journeys.`);
   }

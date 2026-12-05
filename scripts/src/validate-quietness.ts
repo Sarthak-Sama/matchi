@@ -1,13 +1,12 @@
-// Checks the quietness features against hand-made labels (D14).
+// Checks the quietness features against hand-made labels.
 //   pnpm validate:quietness --labels data/quiet-labels.csv
 // The labels CSV has `label` (1 = loud, 5 = quiet) and either `locality_id` or
 // `name_ja` + `ward_code`. Prints Spearman rho of each feature against the labels
 // and exits 1 when the blended quietness_raw falls below MIN_RHO.
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 
 import { createPool } from "./lib/db.js";
-import { parseFlagValue } from "./lib/cli.js";
+import { parseFlagValue, runIfMain } from "./lib/cli.js";
 import { parseCsvRecords } from "./lib/csv.js";
 
 export const MIN_RHO = 0.4;
@@ -142,9 +141,4 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, main);

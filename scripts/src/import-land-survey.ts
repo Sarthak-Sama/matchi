@@ -1,7 +1,7 @@
 // Loads the prefectural land survey (都道府県地価調査, MLIT 国土数値情報 L02) into
 // land_prices next to the posted-price L01 points. L01 gives about 0.85 points per
 // locality; L02 adds the survey's standard lots so more localities have a point
-// nearby (D9). derive/land-value.ts reads every residential row, whatever its source.
+// nearby. derive/land-value.ts reads every residential row, whatever its source.
 //
 // Attribute names confirmed against the real 2026 Tokyo file (L02-26_13.geojson) and
 // the official attribute table, https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L02-2026.html,
@@ -24,7 +24,7 @@ import {
 } from "./import-mlit/geojson.js";
 import type { GeoJSONFeature } from "./import-mlit/geojson.js";
 import { inChunks } from "./lib/chunks.js";
-import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
+import { parseDateFlag, parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import type { ImportResult } from "./lib/import-run.js";
 import { expectColumns } from "./lib/validate.js";
 
@@ -148,12 +148,7 @@ export async function runLandSurveyImport(
 export function parseArgs(argv: readonly string[]): ImportLandSurveyArgs {
   const file = parseFlagValue(argv, "--file");
   if (!file) throw new Error("import:land-survey requires --file <L02 geojson>");
-  const rawDate = parseFlagValue(argv, "--source-date");
-  const sourceDate = rawDate === undefined ? undefined : new Date(rawDate);
-  if (sourceDate && Number.isNaN(sourceDate.getTime())) {
-    throw new Error(`--source-date "${String(rawDate)}" is not a valid date`);
-  }
-  return { file, sourceDate };
+  return { file, sourceDate: parseDateFlag(argv, "--source-date") };
 }
 
 runImportCliIfMain(import.meta.url, {

@@ -9,11 +9,8 @@ import { parseFeatureCollection } from "./import-mlit/geojson.js";
 import { classifyLandUseCategory, parseLandPrices } from "./import-mlit/land-prices.js";
 import { parseRailLineFeature, parseRailLines } from "./import-mlit/rail-lines.js";
 import { mergeStations, normalizeStationName } from "./import-mlit/station-merge.js";
-import {
-  applyStationRomanization,
-  parseStations,
-  romanizedStationName,
-} from "./import-mlit/stations.js";
+import { applyStationRomanization, romanizedStationName } from "./import-mlit/station-names.js";
+import { parseStations } from "./import-mlit/stations.js";
 import { MIN_WARDS_ROWS, parseWards } from "./import-mlit/wards.js";
 import { classifyZoningCategory, parseZoningAreas } from "./import-mlit/zoning.js";
 import type { ImportMlitArgs, MlitImportResult } from "./import-mlit.js";
