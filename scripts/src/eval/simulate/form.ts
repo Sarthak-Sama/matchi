@@ -42,7 +42,6 @@ function axisShares(user: HiddenUser): AxisShares {
 }
 
 export interface FormFiller {
-  /** The form's preferences for one hidden person. */
   preferences(user: HiddenUser): OptimizationRequest['preferences'];
 }
 
@@ -94,25 +93,25 @@ function lifestyleOf(area: AreaFeatures): FormCandidate['lifestyle'] {
   };
 }
 
-/** One form candidate per feasible area, with the engine's modelled rent and the main anchor's minutes. */
+/** One form candidate per feasible area, with the engine's modelled rent and the main anchor's minutes. confidence and sourcePeriod are placeholders: the ranking does not read them. */
 export function formCandidates(ctx: AreaContext, layout: string): FormCandidate[] {
-  const candidates: FormCandidate[] = [];
-  ctx.areas.forEach((area, a) => {
-    if (!ctx.feasible[a]) return;
-    candidates.push({
-      localityId: area.locality_id,
-      nameEn: area.name_en ?? area.name_ja,
-      nameJa: area.name_ja,
-      wardCode: area.ward_code,
-      wardNameEn: area.ward_name_en ?? '',
-      wardNameJa: area.ward_name_ja ?? '',
-      centroid: { lat: area.lat, lon: area.lon },
-      rent: { medianYen: ctx.rent[a]!, layout, confidence: 'medium', sourcePeriod: '' },
-      commute: { totalMinutes: ctx.minutes[0]![a]!, confidence: 'medium', path: [] },
-      lifestyle: lifestyleOf(area),
-    });
+  return ctx.areas.flatMap((area, a) => {
+    if (!ctx.feasible[a]) return [];
+    return [
+      {
+        localityId: area.locality_id,
+        nameEn: area.name_en ?? area.name_ja,
+        nameJa: area.name_ja,
+        wardCode: area.ward_code,
+        wardNameEn: area.ward_name_en ?? '',
+        wardNameJa: area.ward_name_ja ?? '',
+        centroid: { lat: area.lat, lon: area.lon },
+        rent: { medianYen: ctx.rent[a]!, layout, confidence: 'medium', sourcePeriod: '' },
+        commute: { totalMinutes: ctx.minutes[0]![a]!, confidence: 'medium', path: [] },
+        lifestyle: lifestyleOf(area),
+      },
+    ];
   });
-  return candidates;
 }
 
 /** The form's top pick among the candidates that pass its hard filters; null when none do. */
