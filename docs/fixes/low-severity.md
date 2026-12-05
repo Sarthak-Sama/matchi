@@ -131,7 +131,7 @@ At 10 ms the p50 wait went from 24.0 ms to 0.2 ms and the p95 turn time from 354
 - `describeShortlistChange(prev, next)` (`derive.ts`, pure): "New #1: X. Added: A, B and 1 more. Dropped: C.", else "Same places, new order." `useRankChanges.ts` uses it and takes the session id, so a new session does not report a change against the old list (`page.tsx` passes it).
 - `ShortlistPane.tsx` shows it under the "Your shortlist" header, muted; that line is the polite live region, so screen readers hear it once.
 **Why this approach:** One rounding rule and one phrase on both surfaces, so a person can match the chat to the card. Naming entries and exits answers "what changed" directly; a diff of scores was rejected as engine detail.
-**Verification:** `derive.test.ts`: new #1, entries, exits with "and N more", and "Same places, new order" (13 tests in the file pass).
+**Verification:** `derive.test.ts`: new #1, entries, exits with "and N more", and "Same places, new order" (13 tests in the file pass). The Playwright smoke test (`web/e2e/agent.spec.ts`) expected the old top-card word "Best fit so far" and failed (2 of 4); it now expects "chance it’s your best fit", and all 4 pass (port 4101).
 **Open items:** None.
 ### UX20 — Two empty states, bare anchor refusal
 **Status:** fixed (as of commit 62cf351)
