@@ -28,7 +28,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createRng } from '@tokyo/shared';
+import { createRng, usableFittedPriors } from '@tokyo/shared';
 import type { AnchorTimes, AreaContext, AreaFeatures, Evidence, ModelParams, NextQuestion, Profile, Recommendation, Rng } from '@tokyo/shared';
 
 import { loadEngine, loadSynthetic, type EngineModules } from './engine-loader.js';
@@ -585,6 +585,13 @@ export async function main(argv: readonly string[]): Promise<void> {
 
   const eng = await loadEngine();
   const data = synthetic ? await syntheticDataset() : await realDataset(anchors);
+  // R15: --priors PATH runs the engine with a priors file (public statistics or a session fit) instead of the hand-set prior.
+  const priorsPath = arg('--priors', argv);
+  if (priorsPath) {
+    const priors = usableFittedPriors(JSON.parse(readFileSync(resolve(priorsPath), 'utf8')));
+    if (!priors) throw new Error(`${priorsPath} is not a usable priors file`);
+    data.params = { ...data.params, fittedPriors: priors };
+  }
   const t0 = Date.now();
   const noStop = argv.includes('--no-stop');
   if (noStop && (checkBaseline || argv.includes('--write-baseline'))) throw new Error('--no-stop runs a policy the product does not run; it cannot be checked against or recorded as the baseline.');
@@ -628,6 +635,9 @@ export async function main(argv: readonly string[]): Promise<void> {
     informationShareMeanByQuestions: infoShare,
     stopReasons: pooled.stopReasons,
     regretByQuestions: rows,
+    priors: priorsPath ?? 'hand-set',
+    // --dump-samples: every person's regret per question count (same people for the same seeds), for paired comparisons between runs.
+    ...(argv.includes('--dump-samples') ? { regretSamples: pooled.agentRegret.map((col) => col.map((x) => Math.round(x))), formRegretSamples: pooled.formRegret.map((x) => Math.round(x)) } : {}),
     calibration,
     runSeconds: seconds,
     note: 'Hidden people come from a different model than the engine prior; real people are still not modelled by this.',

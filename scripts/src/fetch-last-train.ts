@@ -4,6 +4,7 @@
 //
 //   pnpm fetch:last-train              # Toei, then JR East; caches everything in data/raw/last-train
 //   pnpm fetch:last-train --toei-only
+//   pnpm fetch:last-train --no-private  # skip the private railways
 //
 // Sources and coverage:
 //   - Toei (4 subway lines, Arakawa tram, Nippori-Toneri Liner): the tokenless
@@ -17,9 +18,11 @@
 //     timetables of the stations whose name matches a station of ours that has a JR
 //     East line (DATABASE_URL, read only). Shinkansen, limited express and airport
 //     services are skipped: they are not what a commuter takes home.
-//   - Tokyo Metro (its timetable site is a script-rendered page with no data in the
-//     HTML, and the data API needs a token) and the private railways are NOT covered.
-//     The importer leaves those stations without a last train; nothing is guessed.
+//   - Keio, Odakyu, Seibu and Tokyu: fetch-last-train-private.ts (the operators' linked
+//     NAVITIME / ekitan timetable pages and Tokyu's PDFs; see that file).
+//   - Tokyo Metro, Tobu, Keisei, Keikyu and the small lines are NOT covered (reasons in
+//     fetch-last-train-private.ts). The importer leaves those stations without a
+//     last train; nothing is guessed.
 //
 // Output header: operator_ja,station_ja,line_ja,direction_ja,last_departure,source_url,fetched_on
 import { existsSync } from "node:fs";
@@ -245,6 +248,17 @@ async function jrStationNames(): Promise<Set<string>> {
   }
 }
 
+/** Every station group name of ours: the private railway fetchers read only these stations. */
+async function allStationNames(): Promise<Set<string>> {
+  const pool = createPool();
+  try {
+    const { rows } = await pool.query<{ name_ja: string }>("SELECT name_ja FROM station_groups");
+    return new Set(rows.map((r) => r.name_ja));
+  } finally {
+    await pool.end();
+  }
+}
+
 async function jrStationIndex(): Promise<Map<string, number[]>> {
   const indexFile = path.join(JR_DIR, "station-index.json");
   const index: Record<string, string> = existsSync(indexFile)
@@ -329,6 +343,11 @@ async function main(): Promise<void> {
   const rows = await fetchToei();
   console.log(`fetch:last-train — Toei: ${String(rows.length)} station line directions`);
   if (!process.argv.includes("--toei-only")) rows.push(...(await fetchJrEast()));
+  if (!process.argv.includes("--toei-only") && !process.argv.includes("--no-private")) {
+    // Dynamic import: that module imports this one for the shared parsing helpers.
+    const { fetchPrivateRailways } = await import("./fetch-last-train-private.js");
+    rows.push(...(await fetchPrivateRailways(await allStationNames())));
+  }
   const fetchedOn = new Date().toISOString().slice(0, 10);
   await writeFile(path.join(OUT_DIR, "last-trains.csv"), toCsv(rows, fetchedOn));
   console.log(

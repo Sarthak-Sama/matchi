@@ -5,8 +5,8 @@
 //
 // A row is attached to the station group with the same Japanese name (the groups
 // merge stations within 300 m, so 新宿 is one group for JR, Metro and Toei). A row whose
-// station name matches no group is reported and dropped. Only Toei and JR East rows
-// exist: a station with no row has no known last train, not "none". A full reload.
+// station name matches no group is reported and dropped. Only Toei, JR East, Keio, Odakyu, Seibu
+// and Tokyu rows exist: a station with no row has no known last train, not "none". A full reload.
 import { readFile } from "node:fs/promises";
 
 import type { PoolClient } from "pg";

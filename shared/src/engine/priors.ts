@@ -44,6 +44,8 @@ export const FittedPriorsSchema = z.object({
   /** Archetype probabilities per layout class, in ARCHETYPES order. */
   mix: z.object({ one_room: MixSchema, mid: MixSchema, large: MixSchema }),
   scaleShift: ScaleShiftSchema,
+  /** What the numbers come from: consented sessions (the default when absent) or public statistics (derive-public-priors.ts). */
+  source: z.enum(['session-fit', 'public-statistics']).optional(),
   fittedAt: z.string().optional(),
   /** How it was fitted (gate, pseudo-counts, sessions per class); not read by the engine. */
   info: z.record(z.string(), z.unknown()).optional(),

@@ -1,5 +1,5 @@
 // R15: fits the archetype mix (per layout class) and the three latent-scale
-// shifts from session posteriors, by EM with shrinkage toward the hand-set priors.
+// shifts from session posteriors, by EM with shrinkage toward the hand-set priors (or the `base` option: R15 public statistics).
 //
 // Model. A session's person is drawn from the prior: archetype k ~ pi_class, and
 // three latent log scales a (affluence), p (appetite), r (time-value residual)
@@ -28,6 +28,8 @@ export interface FitOptions {
   maxIterations: number;
   tolerance: number;
   version?: string;
+  /** What the fit shrinks toward and returns below the gate: the hand-set priors, or a public-statistics file (derive-public-priors.ts). */
+  base?: FittedPriors;
 }
 
 export const DEFAULT_FIT_OPTIONS: FitOptions = { minSessions: 500, mixPseudoCount: 40, shiftPseudoCount: 100, minEss: 20, maxIterations: 150, tolerance: 1e-5 };
@@ -67,6 +69,7 @@ function shiftRatio(stats: ProposalStats, shift: FittedPriors['scaleShift']): Fl
 /** The fitted priors, or the hand-set ones (fitted: false) when the gate is not met. */
 export function fitPriors(blocks: readonly ProposalStats[], sessions: readonly SessionPosteriorInBlock[], options: Partial<FitOptions> = {}): { priors: FittedPriors; report: FitReport } {
   const opt = { ...DEFAULT_FIT_OPTIONS, ...options };
+  const base = opt.base ?? HAND_SET_PRIORS;
   const usableSessions = sessions.filter((s) => s.ess >= opt.minEss);
   const report: FitReport = {
     usable: usableSessions.length,
@@ -78,11 +81,11 @@ export function fitPriors(blocks: readonly ProposalStats[], sessions: readonly S
   const version = opt.version ?? `fit-${usableSessions.length}`;
   const info = { minSessions: opt.minSessions, mixPseudoCount: opt.mixPseudoCount, shiftPseudoCount: opt.shiftPseudoCount, ...report };
   if (usableSessions.length < opt.minSessions) {
-    return { priors: { ...HAND_SET_PRIORS, version: `${version}-below-gate`, sessions: usableSessions.length, info }, report };
+    return { priors: { ...base, version: `${version}-below-gate`, sessions: usableSessions.length, info }, report };
   }
 
-  const mix: Record<LayoutClass, number[]> = { one_room: [...HAND_SET_PRIORS.mix.one_room], mid: [...HAND_SET_PRIORS.mix.mid], large: [...HAND_SET_PRIORS.mix.large] };
-  const shift = { affluence: 0, appetite: 0, timeValue: 0 };
+  const mix: Record<LayoutClass, number[]> = { one_room: [...base.mix.one_room], mid: [...base.mix.mid], large: [...base.mix.large] };
+  const shift = { ...base.scaleShift };
 
   for (let iter = 0; iter < opt.maxIterations; iter++) {
     report.iterations = iter + 1;
@@ -133,7 +136,7 @@ export function fitPriors(blocks: readonly ProposalStats[], sessions: readonly S
 
     let change = 0;
     for (const c of LAYOUT_CLASSES) {
-      const next = HAND_SET_PRIORS.mix[c].map((p0, k) => (opt.mixPseudoCount * p0 + counts[c][k]!) / (opt.mixPseudoCount + perClass[c]));
+      const next = base.mix[c].map((p0, k) => (opt.mixPseudoCount * p0 + counts[c][k]!) / (opt.mixPseudoCount + perClass[c]));
       const floored = next.map((p) => Math.max(p, MIN_ARCHETYPE_PROB));
       const sum = floored.reduce((a, b) => a + b, 0);
       floored.forEach((p, k) => {
@@ -143,15 +146,16 @@ export function fitPriors(blocks: readonly ProposalStats[], sessions: readonly S
     }
     for (const { key, sigma } of LATENTS) {
       // Within one sigma of the hand-set median: a larger shift puts the importance ratios in the tails of the shared samples, where the fit chases noise.
+      // The Normal prior on the shift is centred on the base's shift (0 for the hand-set priors).
       const bound = Math.min(MAX_LOG_SHIFT, sigma);
-      const next = Math.max(-bound, Math.min(bound, sums[key] / (usableSessions.length + opt.shiftPseudoCount)));
+      const next = Math.max(-bound, Math.min(bound, (opt.shiftPseudoCount * base.scaleShift[key] + sums[key]) / (usableSessions.length + opt.shiftPseudoCount)));
       change = Math.max(change, Math.abs(next - shift[key]));
       shift[key] = next;
     }
     if (change < opt.tolerance) break;
   }
 
-  return { priors: { kind: 'matchi-fitted-priors', version, fitted: true, sessions: usableSessions.length, mix, scaleShift: shift, info: { ...info, iterations: report.iterations } }, report };
+  return { priors: { kind: 'matchi-fitted-priors', version, fitted: true, source: 'session-fit', sessions: usableSessions.length, mix, scaleShift: shift, info: { ...info, iterations: report.iterations } }, report };
 }
 
 /**

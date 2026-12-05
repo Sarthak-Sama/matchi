@@ -6,13 +6,14 @@
 //
 // Usage (from the repo root; the LOCAL database only, never through a script that loads .env):
 //   DATABASE_URL=<local tokyo db> npx tsx scripts/src/fit-priors.ts [--out data/fitted-priors.json]
-//        [--min-sessions 500] [--samples 3000] [--mix-pseudo 40] [--shift-pseudo 100]
+//        [--min-sessions 500] [--samples 3000] [--mix-pseudo 40] [--shift-pseudo 100] [--base data/public-priors.json]
+// --base PATH shrinks toward a public-statistics file (pnpm derive:public-priors) instead of the hand-set priors; below the gate the output is that file.
 // Flags: --out PATH (default data/fitted-priors.json)   --dry-run (print, write nothing)
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { proposalStats, sessionPosterior } from '@tokyo/shared';
+import { proposalStats, sessionPosterior, usableFittedPriors } from '@tokyo/shared';
 import type { AnchorTimes, AreaFeatures, Evidence, FitSession, FittedPriors, ModelParams, ProposalStats, Profile } from '@tokyo/shared';
 
 import { assertLocalDatabaseUrl } from './eval/simulate.js';
@@ -98,6 +99,12 @@ export async function main(argv: readonly string[]): Promise<void> {
       ...(arg('--mix-pseudo', argv) ? { mixPseudoCount: Number(arg('--mix-pseudo', argv)) } : {}),
       ...(arg('--shift-pseudo', argv) ? { shiftPseudoCount: Number(arg('--shift-pseudo', argv)) } : {}),
     };
+    const basePath = arg('--base', argv);
+    if (basePath) {
+      const base = usableFittedPriors(JSON.parse(readFileSync(resolve(basePath), 'utf8')));
+      if (!base) throw new Error(`${basePath} is not a usable priors file`);
+      options.base = base;
+    }
     const { priors, report } = fitFromSessions(store.areas, store.params, sessions, { ...options, version: new Date().toISOString().slice(0, 10) }, Number(arg('--samples', argv) ?? FIT_SAMPLES));
     priors.fittedAt = new Date().toISOString();
     console.log(JSON.stringify({ fitted: priors.fitted, version: priors.version, report, mix: priors.mix, scaleShift: priors.scaleShift }, null, 2));

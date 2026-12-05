@@ -16,6 +16,7 @@
     "test": "vitest run",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/src/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env scripts/src/seed.ts",
+    "derive:public-priors": "tsx --env-file-if-exists=.env scripts/src/derive-public-priors.ts",
     "derive": "tsx --env-file-if-exists=.env scripts/src/derive.ts",
     "import:mlit": "tsx --env-file-if-exists=.env scripts/src/import-mlit.ts",
     "import:localities": "tsx --env-file-if-exists=.env scripts/src/import-localities.ts",

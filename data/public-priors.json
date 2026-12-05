@@ -1,0 +1,52 @@
+{
+  "kind": "matchi-fitted-priors",
+  "version": "public-statistics-2023",
+  "fitted": true,
+  "source": "public-statistics",
+  "sessions": 0,
+  "mix": {
+    "one_room": [
+      0.1662,
+      0.7142,
+      0.0133,
+      0.0101,
+      0.0962
+    ],
+    "mid": [
+      0.0435,
+      0.5369,
+      0.1888,
+      0.1349,
+      0.0959
+    ],
+    "large": [
+      0.0235,
+      0.2143,
+      0.2141,
+      0.4915,
+      0.0566
+    ]
+  },
+  "scaleShift": {
+    "affluence": 0.456,
+    "appetite": 0,
+    "timeValue": 0.162
+  },
+  "info": {
+    "scope": "23 wards (特別区部), renting households; 住宅・土地統計調査 2023",
+    "rentToIncomeQuantiles": {
+      "p10": 0.116,
+      "p25": 0.155,
+      "p50": 0.211,
+      "p75": 0.294,
+      "p90": 0.417
+    },
+    "privateRenterEmployeeHouseholds": 653000,
+    "budgetToRent": 1,
+    "medianRentToIncome": 0.21123966942148759,
+    "budgetToIncome": 0.21123966942148759,
+    "affluence": 0.456,
+    "timeValue": 0.162,
+    "remoteWorkerShareOfWorkingAdults": 0.117
+  }
+}
