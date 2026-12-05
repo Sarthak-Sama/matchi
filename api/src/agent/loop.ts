@@ -7,9 +7,8 @@ import type {
   NextQuestion,
 } from "@tokyo/shared";
 
-import type { Figure } from "./grounding.js";
-import type { GroundingResult } from "./grounding.js";
-import { TOOL_MARKUP, checkGrounding, hasToolMarkup, knownAreaNames, systemPromptLeak } from "./grounding.js";
+import type { GroundingIssue, GroundingResult } from "./grounding.js";
+import { checkGrounding, knownAreaNames } from "./grounding.js";
 import type {
   ChatMessage,
   ModelClient,
@@ -18,6 +17,7 @@ import type {
   ModelToolCall,
 } from "./model-client.js";
 import { buildContextMessages } from "./prompt.js";
+import { TOOL_MARKUP, hasToolMarkup, systemPromptLeak } from "./reply-safety.js";
 import type { AgentSession } from "./session.js";
 import { buildView } from "./state-view.js";
 import { toPercent } from "./tool-format.js";
@@ -101,7 +101,7 @@ function sentenceAround(text: string, raw: string): string {
   return (sentences.find((s) => s.normalize("NFKC").includes(raw)) ?? raw).trim();
 }
 
-function toFailures(text: string, unmatched: readonly Figure[]): GroundingFailure[] {
+function toFailures(text: string, unmatched: readonly GroundingIssue[]): GroundingFailure[] {
   return unmatched.map((f) => ({ figure: f.raw, context: sentenceAround(text, f.raw) }));
 }
 
@@ -130,7 +130,7 @@ function dropClausesIn(sentence: string, bad: (s: string) => boolean): string {
  * Second miss: drop only the clauses carrying unmatched figures or claims; the
  * cards still show. A sentence loses its failing clauses, not the whole sentence.
  */
-function dropClauses(text: string, unmatched: readonly Figure[]): string {
+function dropClauses(text: string, unmatched: readonly GroundingIssue[]): string {
   // Figures are found in the NFKC form of the reply, so compare in that form:
   // full-width "￥８５，０００" in the text is "¥85,000" in f.raw.
   const bad = (s: string) => {
@@ -165,7 +165,7 @@ function tidy(line: string): string {
 /** Last resort when even the fallback has nothing left to say; the cards carry the answer. */
 const EMPTY_REPLY = "The cards show the details.";
 
-function correctionMessage(unmatched: readonly Figure[]): string {
+function correctionMessage(unmatched: readonly GroundingIssue[]): string {
   return (
     `Your reply contains figures or claims that are not in this turn's tool results: ${unmatched.map((f) => f.raw).join(", ")}. ` +
     "Rewrite the reply using only figures, area names and comparisons copied exactly from the tool results, or leave them out. " +
