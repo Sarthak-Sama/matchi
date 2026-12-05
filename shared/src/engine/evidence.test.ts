@@ -60,7 +60,7 @@ describe('prefer_area', () => {
 });
 
 describe('pick_from_set', () => {
-  it('sums to 1 over the members and never underflows (E05)', () => {
+  it('sums to 1 over the members and never underflows', () => {
     const set = [id(1), id(2), id(3), id(4)];
     const total = new Float64Array(belief.n);
     for (const c of set) L({ type: 'pick_from_set', chosen: c, set, strength: 'normal' }).forEach((x, i) => (total[i] = total[i]! + x));
@@ -117,7 +117,7 @@ describe('predictive and surprise', () => {
     expect(predictive(belief.weights, new Float64Array(belief.n).fill(1))).toBeCloseTo(1, 12);
     expect(predictive(belief.weights, new Float64Array(belief.n), 0.05)).toBeCloseTo(0.05, 12);
   });
-  it('thresholds follow E06, and R14 for magnitude and area reactions', () => {
+  it('thresholds are half of chance for picks, with their own scales for magnitude and area reactions', () => {
     expect(surpriseThreshold({ type: 'prefer_area', a: 'x', b: 'y', strength: 'normal' })).toBe(0.15);
     expect(surpriseThreshold({ type: 'pick_from_set', chosen: 'x', set: ['x', 'y', 'z', 'w', 'v'], strength: 'normal' })).toBeCloseTo(0.1, 12);
     expect(surpriseThreshold({ type: 'magnitude', feature: 'bars', tier: 'low', strength: 'normal' })).toBe(0.1);
@@ -135,7 +135,7 @@ describe('validateEvidence', () => {
   });
 });
 
-describe('R17 new evidence types move the belief the right way', () => {
+describe('new evidence types move the belief the right way', () => {
   const col = (k: (typeof FEATURE_KEYS)[number]): number => FEATURE_OFFSET + FEATURE_KEYS.indexOf(k);
   const th = (i: number, p: number): number => belief.theta[i * PARAM_COUNT + p]!;
   /** Index of the sample with the smallest and the largest `by`. */

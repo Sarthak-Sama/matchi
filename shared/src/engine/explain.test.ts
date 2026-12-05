@@ -1,18 +1,12 @@
-// explain.ts via createEngine on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
+// explain.ts through an engine on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from 'vitest';
 
-import { createEngine } from './index.js';
-import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
+import { createSyntheticEngine, syntheticAreas, syntheticProfile } from './synthetic-fixtures.js';
 import { FEATURE_KEYS } from './types.js';
 
 const areas = syntheticAreas(60);
-const times = syntheticTimes(areas);
 
-function engine(profile = syntheticProfile()) {
-  const e = createEngine(areas, SYNTHETIC_PARAMS, 2);
-  e.setProfile(profile, times);
-  return e;
-}
+const engine = (profile = syntheticProfile()) => createSyntheticEngine(profile, 2);
 
 describe('whyNot', () => {
   it('handles unknown, firm-limit and ordinary areas', () => {
@@ -30,7 +24,7 @@ describe('whyNot', () => {
         expect(w.limit).toBe('budget');
         expect(w.by).toBeGreaterThan(0);
       }
-      // A weight must grow (factor > 1); a rent must fall to that share of itself (R13: factor < 1).
+      // A weight must grow (factor > 1); a rent must fall to that share of itself (factor < 1).
       if (w.kind === 'needs_weight_change') expect(w.term === 'rent' ? w.factor < 1 : w.factor > 1).toBe(true);
     }
     expect(kinds.has('is_top_pick')).toBe(true);
@@ -73,7 +67,7 @@ describe('relax', () => {
   });
 });
 
-describe('R13 minimum relaxation and whyNot', () => {
+describe('minimum relaxation and whyNot', () => {
   it('a ¥30k firm budget gets the minimum budget that feasibly fits k areas; a cheaper area that can win is not dominated', () => {
     const profile = syntheticProfile({ budget: { value: 30000, firm: true } });
     const e = engine(profile);

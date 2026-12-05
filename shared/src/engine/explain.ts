@@ -1,6 +1,5 @@
 // whyNot and compare (docs/plans/engine-spec.md, "Explanations"). Computed
 // from the same samples and utilities as the recommendation.
-import { areaTerms } from './area-terms.js';
 import { distinguishingParam } from './belief.js';
 import { breakdownAt, subtractBreakdown } from './breakdown.js';
 import { dataGap } from './features.js';

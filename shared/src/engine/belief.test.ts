@@ -27,7 +27,7 @@ const median = (xs: number[]): number => {
 };
 
 describe('samplePrior', () => {
-  it('is deterministic per seed and a pure rescale in scale (E08)', () => {
+  it('is deterministic per seed and a pure rescale in scale', () => {
     const a = samplePrior(100000, 1, 200);
     const b = samplePrior(100000, 1, 200);
     const c = samplePrior(200000, 1, 200);
@@ -53,7 +53,7 @@ describe('samplePrior', () => {
     expect(bars.some((x) => x > 0) && bars.some((x) => x < 0)).toBe(true);
   });
 
-  it('is deterministic per seed with a layout, and a 2LDK leans family (R7)', () => {
+  it('is deterministic per seed with a layout, and a 2LDK leans family', () => {
     const a = samplePrior(100000, 9, 2000, 55);
     const b = samplePrior(100000, 9, 2000, 55);
     expect(Array.from(b.theta)).toEqual(Array.from(a.theta));
@@ -127,19 +127,19 @@ describe('replay', () => {
     expect(b.weights[prior.n - 1]! / b.weights[0]!).toBeCloseTo(0.05, 12);
   });
 
-  it('is independent of log order (E17: canonical id order)', () => {
+  it('is independent of log order (canonical id order)', () => {
     const a = replay(prior, [item('a'), item('b')], halfOut);
     const b = replay(prior, [item('b'), item('a')], halfOut);
     expect(Array.from(b.weights)).toEqual(Array.from(a.weights));
   });
 
-  it('strength scales the exponent (R4: strong is 1.5)', () => {
+  it('strength scales the exponent (strong is 1.5)', () => {
     const strong = replay(prior, [{ ...item('a'), strength: 'strong' }], halfOut, 0.05);
     expect(strong.weights[prior.n - 1]! / strong.weights[0]!).toBeCloseTo(Math.pow(0.05, 1.5), 12);
   });
 });
 
-describe('rejuvenate (R1)', () => {
+describe('rejuvenate', () => {
   const areas = syntheticAreas(60);
   const profile = syntheticProfile();
   const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, syntheticTimes(areas));
