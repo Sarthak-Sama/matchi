@@ -234,6 +234,11 @@ export function numericColumns(table: { header: string[]; rows: string[][] }): N
   return out;
 }
 
+/** The model bolds the row it recommends. */
+export function isLeadRow(row: readonly string[]): boolean {
+  return /^\s*\*\*.*\*\*\s*$/.test(row[0] ?? "");
+}
+
 /** "北沢 (Setagaya)" -> ["北沢", "Setagaya"]. */
 export function splitName(cell: string): [string, string | null] {
   const clean = cell.replace(/\*\*/g, "").trim();

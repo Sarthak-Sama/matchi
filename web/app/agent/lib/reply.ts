@@ -63,6 +63,29 @@ const YEN_FIGURE =
 /** Rent-sized amounts only; smaller yen figures (trade-offs, fees) stay exact. */
 const ROUNDING_FLOOR = 10_000;
 
+const PROSE_FIGURE = new RegExp(
+  [
+    String.raw`(?:(?:about|around|roughly|approximately)\s+|[~≈]\s*)?(?:`,
+    String.raw`¥\s*\d[\d,]*(?:\.\d+)?(?:\s*[–-]\s*¥?\s*\d[\d,]*)?(?:\s*(?:yen\b|円))?`,
+    String.raw`|\d[\d,]*(?:\.\d+)?(?:\s*[–-]\s*\d[\d,]*(?:\.\d+)?)?\s*(?:万円?|円|yen\b|minutes?\b|mins?\b|分|hours?\b|hrs?\b|時間|%|percent\b)`,
+    ")",
+  ].join(""),
+  "gi",
+);
+
+/** Splits prose into plain runs and the money, time and percent figures the renderer sets in heavier ink. */
+export function splitProseFigures(text: string): { text: string; figure: boolean }[] {
+  const parts: { text: string; figure: boolean }[] = [];
+  let last = 0;
+  for (const m of text.matchAll(PROSE_FIGURE)) {
+    if (m.index > last) parts.push({ text: text.slice(last, m.index), figure: false });
+    parts.push({ text: m[0], figure: true });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last), figure: false });
+  return parts;
+}
+
 /** Display only: "63,000 yen" becomes "about ¥63k", as on the cards. */
 export function aboutFigures(text: string): string {
   return text.replace(YEN_FIGURE, (match, mark, lo, hi, unit) => {
