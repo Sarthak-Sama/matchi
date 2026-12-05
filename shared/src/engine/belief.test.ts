@@ -2,23 +2,24 @@
 // and SYNTHETIC areas (synthetic-fixtures.ts) for rejuvenation.
 import { describe, expect, it } from 'vitest';
 
+import { effectiveSampleSize, replay, summarizeBelief } from './belief.js';
+import { bindLikelihood } from './evidence.js';
+import { buildAreaContext } from './features.js';
+import { logPriorDensity, samplePrior } from './prior.js';
+import { rejuvenate } from './rejuvenate.js';
+import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
+import { noiseFreeUtilities } from './utility.js';
 import {
   AFFLUENCE_INDEX,
   APPETITE_INDEX,
+  ARCHETYPES,
   C_T_INDEX,
+  FEATURE_KEYS,
   FEATURE_OFFSET,
-  effectiveSampleSize,
-  logPriorDensity,
-  rejuvenate,
-  replay,
-  samplePrior,
-  summarizeBelief,
-} from './belief.js';
-import { bindLikelihood } from './evidence.js';
-import { buildAreaContext } from './features.js';
-import { noiseFreeUtilities } from './recommend.js';
-import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
-import { ARCHETYPES, FEATURE_KEYS, PARAM_COUNT, type Likelihood, type LoggedEvidence } from './types.js';
+  PARAM_COUNT,
+  type BoundLikelihood,
+  type LoggedEvidence,
+} from './types.js';
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
@@ -110,7 +111,7 @@ describe('samplePrior', () => {
 
 describe('replay', () => {
   const prior = samplePrior(100000, 5, 300);
-  const halfOut: Likelihood = (_e, b, _u, _c, _p, out) => {
+  const halfOut: BoundLikelihood = (_e, b, out) => {
     for (let i = 0; i < b.n; i++) out[i] = i < b.n / 2 ? 1 : 0;
   };
   const item = (id: string): LoggedEvidence => ({ id, type: 'direction', feature: 'bars', sign: 1, strength: 'normal' });

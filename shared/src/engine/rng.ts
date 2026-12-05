@@ -1,7 +1,7 @@
-import type { CreateRng, Rng } from './types.js';
+import type { Rng } from './types.js';
 
 /** Seeded generator (mulberry32) with Box-Muller normals. Same seed, same stream. */
-export const createRng: CreateRng = (seed: number): Rng => {
+export const createRng = (seed: number): Rng => {
   let state = seed >>> 0;
   let spare: number | null = null;
 

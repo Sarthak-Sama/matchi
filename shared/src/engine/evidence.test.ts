@@ -1,12 +1,12 @@
 // evidence.ts on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from 'vitest';
 
-import { C_T_INDEX, FEATURE_OFFSET, samplePrior } from './belief.js';
 import { likelihood, predictive, surpriseThreshold, validateEvidence } from './evidence.js';
 import { buildAreaContext } from './features.js';
+import { samplePrior } from './prior.js';
 import { buildUtilities } from './recommend.js';
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
-import { FEATURE_KEYS, PARAM_COUNT, type Evidence } from './types.js';
+import { C_T_INDEX, FEATURE_KEYS, FEATURE_OFFSET, PARAM_COUNT, type Evidence } from './types.js';
 
 const areas = syntheticAreas(40);
 const times = syntheticTimes(areas);

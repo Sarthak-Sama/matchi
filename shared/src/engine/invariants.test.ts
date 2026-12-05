@@ -2,7 +2,8 @@
 // tests", on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from 'vitest';
 
-import { samplePrior, summarizeBelief } from './belief.js';
+import { summarizeBelief } from './belief.js';
+import { samplePrior } from './prior.js';
 import { createEngine } from './index.js';
 import { buildAreaContext } from './features.js';
 import { buildUtilities, greedyShortlist, riskOfSet } from './recommend.js';

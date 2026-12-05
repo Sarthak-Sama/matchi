@@ -1,10 +1,13 @@
 // features.ts on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from 'vitest';
 
-import { buildAreaContext, dataGap, featureTable, modelledRent, monthlyHours, pRentWithin, saturate, sizeFactor } from './features.js';
-import { samplePrior } from './belief.js';
-import { noiseFreeUtilities } from './recommend.js';
+import { monthlyHours } from './area-terms.js';
+import { buildAreaContext, dataGap, featureTable, modelledRent, saturate } from './features.js';
+import { pRentWithin } from './firm-limits.js';
+import { samplePrior } from './prior.js';
+import { noiseFreeUtilities } from './utility.js';
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
+import { rentSizeFactor } from '../domain/rent.js';
 import { FEATURE_KEYS, type AreaFeatures } from './types.js';
 
 describe('saturate', () => {
@@ -32,7 +35,7 @@ describe('featureTable', () => {
 describe('modelledRent', () => {
   const base = syntheticAreas(1)[0]!;
   // The 24 m2 layout (1K) carries its fitted layout factor.
-  const k = sizeFactor(24);
+  const k = rentSizeFactor(24);
   it('is r * m * A + f with m clamped to the fallback [0.85, 1.15] (D7)', () => {
     const a: AreaFeatures = { ...base, rent_per_sqm_yen: 3000, management_fee_yen: 5000, land_value_yen_per_sqm: 1e6, land_value_nearest_m: 100 };
     expect(modelledRent(a, 1e6, 24, SYNTHETIC_PARAMS)).toBeCloseTo(3000 * 24 * k + 5000, 6);

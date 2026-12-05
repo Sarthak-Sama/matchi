@@ -8,7 +8,7 @@ import {
   MIN_LAND_PRICE_POINTS,
 } from "../config/scoring.js";
 import { rentEstimateSchema } from "../contracts/response.js";
-import { modelledRent, sizeFactor } from "../engine/features.js";
+import { modelledRent } from "../engine/features.js";
 import { SYNTHETIC_PARAMS, syntheticAreas } from "../engine/synthetic-fixtures.js";
 import {
   LAYOUT_RENT_FACTOR,
@@ -16,6 +16,7 @@ import {
   estimateRent,
   modelledRentYen,
   pickRentStat,
+  rentSizeFactor,
   rentStatBaseConfidence,
 } from "./rent.js";
 
@@ -421,9 +422,9 @@ describe("rentStatBaseConfidence", () => {
 
 describe("rentSizeFactor", () => {
   it("is the fitted factor of the layout at every layout midpoint, and of the nearest layout elsewhere", () => {
-    for (const id of LAYOUT_IDS) expect(sizeFactor(LAYOUTS[id].midSqm)).toBe(LAYOUT_RENT_FACTOR[id]);
-    expect(sizeFactor(26)).toBe(LAYOUT_RENT_FACTOR["1K"]);
-    expect(sizeFactor(200)).toBe(LAYOUT_RENT_FACTOR["3LDK"]);
+    for (const id of LAYOUT_IDS) expect(rentSizeFactor(LAYOUTS[id].midSqm)).toBe(LAYOUT_RENT_FACTOR[id]);
+    expect(rentSizeFactor(26)).toBe(LAYOUT_RENT_FACTOR["1K"]);
+    expect(rentSizeFactor(200)).toBe(LAYOUT_RENT_FACTOR["3LDK"]);
   });
   it("keeps asking rent per m2 within 10% of the ward rate across layouts, except 2K/2DK", () => {
     // The survey curve gave 0.86 at 1K and 0.56 at 2LDK: composition, not a same-place discount.
@@ -473,7 +474,7 @@ describe("one rent formula", () => {
         managementFeeYen,
         landMultiplier: engineMultiplier,
         layoutSqm,
-        sizeFactor: sizeFactor(layoutSqm),
+        sizeFactor: rentSizeFactor(layoutSqm),
       }),
       9,
     );

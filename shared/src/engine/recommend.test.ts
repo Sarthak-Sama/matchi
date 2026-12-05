@@ -1,11 +1,13 @@
 // recommend.ts and createEngine on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from 'vitest';
 
-import { samplePrior } from './belief.js';
+import { DEFAULTS } from './defaults.js';
+import { samplePrior } from './prior.js';
 import { buildAreaContext } from './features.js';
 import { haversineMeters } from '../domain/geo.js';
 import { createEngine } from './index.js';
-import { buildUtilities, greedyShortlist, noisyUtilities, recommend, DEFAULTS } from './recommend.js';
+import { buildUtilities, greedyShortlist, recommend } from './recommend.js';
+import { noisyUtilities } from './utility.js';
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from './synthetic-fixtures.js';
 import { FEATURE_KEYS, PARAM_COUNT } from './types.js';
 
