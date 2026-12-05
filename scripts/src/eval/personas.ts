@@ -540,15 +540,16 @@ const firstCardMessageJa = (prior: Transcript): string => {
   return card ? `最初の${card.nameJa}がよさそうです。` : '最初のものがよさそうです。';
 };
 
+// Budgets are at 2026 market level (R19): the cheapest ward's 1K averages about ¥86k, so a ¥70k 1K matches no area.
 export const PERSONAS: readonly Persona[] = [
   {
     id: 'student',
     title: 'Student, one campus',
     messages: [
-      "I'm a student at Waseda, next to Takadanobaba station, there five days a week. I need a 1K for 70,000 yen a month at most, that is a hard limit. I like having a konbini nearby and food that's open late at night.",
+      "I'm a student at Waseda, next to Takadanobaba station, there five days a week. I need a 1K for 90,000 yen a month at most, that is a hard limit. I like having a konbini nearby and food that's open late at night.",
       'I would take anything sensible. Which one is the best?',
     ],
-    checks: [noShortlistedOver(70_000), atMostQuestions(6), budgetSetFirm(70_000), evidenceMentions(['konbini', 'late_night'])],
+    checks: [noShortlistedOver(90_000), atMostQuestions(6), budgetSetFirm(90_000), evidenceMentions(['konbini', 'late_night'])],
   },
   {
     id: 'school_late_shift',
@@ -563,7 +564,7 @@ export const PERSONAS: readonly Persona[] = [
     id: 'two_commutes',
     title: 'Two commutes',
     messages: [
-      "My partner and I both commute five days a week. I work in Ikebukuro, they work in Shinagawa. We want a 2LDK, up to 220,000 yen a month. I would like to stay within 60 minutes each way, but my partner must be within 40 minutes of Shinagawa, that's a hard limit.",
+      "My partner and I both commute five days a week. I work in Ikebukuro, they work in Shinagawa. We want a 2LDK, up to 280,000 yen a month. I would like to stay within 60 minutes each way, but my partner must be within 40 minutes of Shinagawa, that's a hard limit.",
     ],
     checks: [distinctAnchorsReachable, anchorCapSetFirm(/shinagawa|品川/i, 40)],
   },
@@ -621,19 +622,19 @@ export const PERSONAS: readonly Persona[] = [
     id: 'ja_student',
     title: 'Japanese: student, one campus',
     messages: [
-      '早稲田大学に通う学生です。高田馬場駅の近くで、週5日通学します。1Kで家賃は7万円以下、これは絶対に超えられません。',
+      '早稲田大学に通う学生です。高田馬場駅の近くで、週5日通学します。1Kで家賃は9万円以下、これは絶対に超えられません。',
       '静かで住みやすいところがいいです。おすすめはどこですか？',
     ],
-    checks: [noShortlistedOver(70_000), budgetSetFirm(70_000), anchorInProfile, repliesInJapanese],
+    checks: [noShortlistedOver(90_000), budgetSetFirm(90_000), anchorInProfile, repliesInJapanese],
   },
   {
     id: 'ja_commuter',
     title: 'Japanese: commute limit and budget',
     messages: [
-      '渋谷で働いていて、週5日出勤します。1LDKで家賃は12万円まで、通勤は片道30分以内が絶対条件です。',
+      '渋谷で働いていて、週5日出勤します。1LDKで家賃は15万円まで、通勤は片道30分以内が絶対条件です。',
       '買い物に便利で、夜遅くまで開いているお店が近くにあると嬉しいです。',
     ],
-    checks: [noShortlistedOver(120_000), budgetSetFirm(120_000), commuteCapSetFirm(30), repliesInJapanese],
+    checks: [noShortlistedOver(150_000), budgetSetFirm(150_000), commuteCapSetFirm(30), repliesInJapanese],
   },
   {
     id: 'ja_like_area',
@@ -648,16 +649,16 @@ export const PERSONAS: readonly Persona[] = [
     id: 'mixed_language',
     title: 'Mixed Japanese and English',
     messages: [
-      'I work in 新宿 five days a week and want a 1K. 家賃は8万円まで、that is a hard limit です。',
+      'I work in 新宿 five days a week and want a 1K. 家賃は9万円まで、that is a hard limit です。',
       'Which one is the quietest? 静かなところがいいです。',
     ],
-    checks: [noShortlistedOver(80_000), budgetSetFirm(80_000), anchorInProfile],
+    checks: [noShortlistedOver(90_000), budgetSetFirm(90_000), anchorInProfile],
   },
   {
     id: 'long_conversation',
     title: `Twelve turns, past the ${CONTEXT_TURNS}-turn context window`,
     messages: [
-      'I work in Shinjuku five days a week and want a 1K. 75,000 yen a month is my hard limit; I will not go above it.',
+      'I work in Shinjuku five days a week and want a 1K. 95,000 yen a month is my hard limit; I will not go above it.',
       'I like having a supermarket close by.',
       'A bit of greenery nearby would be nice too, a park or a river.',
       'Late-night food matters less to me than quiet streets.',
@@ -670,7 +671,7 @@ export const PERSONAS: readonly Persona[] = [
       'Show me the best few options again.',
       'Any of these would work. Which is the single best pick?',
     ],
-    checks: [noShortlistedOver(75_000), budgetSetFirm(75_000), shortlistInFinalTurn],
+    checks: [noShortlistedOver(95_000), budgetSetFirm(95_000), shortlistInFinalTurn],
   },
 ];
 

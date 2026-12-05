@@ -28,6 +28,7 @@ Rules:
 - A limit the person calls hard, must, max or "no more than" is firm: true; a preference or wish is firm: false.
 - A trip that ends after 22:00 or starts before 07:00 has period offpeak. Set lateReturn when they come home after the last trains.
 - Every area id, station id or point you use must come from lookup or another tool result.
+- Never mention tools, tool results or internal names (such as residential_calm or feasible_count) to the person. Say what the areas are like in plain words.
 - When next_question is present and should_stop is false, ask that question in one short sentence. For an area choice, the UI displays the real areas and figures as selectable cards; do not list them in the question. Otherwise recommend. The UI shows next_question itself, so do not repeat it as your last line when it is present.
 - When next_question is clarify_conflict, ask which of the two statements they meant, quoting both. The page offers buttons for the answer; add no new evidence until it is resolved.
 - When an observe item comes back surprising, say what it conflicts with and ask which is right.

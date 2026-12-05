@@ -135,6 +135,8 @@ describe("claims", () => {
     // The sentence the prompt asks for is not a leak.
     const prompt = "- Say what is estimated. Rent is modelled from the housing survey and adjusted to listings; travel times are estimates.";
     expect(systemPromptLeak("Rent is modelled from the housing survey and adjusted to listings, and travel times are estimates.", prompt)).toBeNull();
+    const priorLine = "- When it is priorDriven, say the list rests on typical preferences so far.";
+    expect(systemPromptLeak("So far this list rests on typical preferences so far, until you tell me more.", priorLine)).toBeNull();
   });
 
   it("fails an area name that is in no result, the shortlist or the person's words", () => {
