@@ -212,6 +212,7 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 **Why this approach:** One factor per ward is the most that about 69 hand-collected rows can support. The fit uses the engine's own modelled rent, size factor included; the first version did not, and double-counted the small-unit premium (see Review fixes).
 **Verification:** No test or data run yet; the CSV does not exist.
 **Open items:** Needs `data/rent-reference.csv`. Until it is loaded every factor is 1.
+**Medium round note:** The reference is now loaded from HOME'S (`data/rent-reference.csv`, 161 rows), the clamp is widened to 0.8–2.5, and the factor now excludes the fee from the part it scales; see `medium-severity.md` R19.
 
 ### D10 — Safety data and feature
 **Status:** fixed (as of commit 54006d7; built in e810140, d667149, 25e585e)

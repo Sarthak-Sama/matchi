@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { judgeReply, parseJudgeResponse, type JudgeModel } from './judge.js';
+import { buildJudgeMessages, compactToolResults, judgeReply, parseJudgeResponse, withJudgeParams, type JudgeModel } from './judge.js';
 
 const scripted = (...answers: string[]): JudgeModel => {
   let i = 0;
@@ -19,5 +19,22 @@ describe('judge response parsing', () => {
     expect(parseJudgeResponse('not json')).toBeNull();
     expect(await judgeReply(scripted(plain), INPUT)).toMatchObject({ no_jargon: 3 });
     expect(await judgeReply(scripted('sorry'), INPUT)).toBeNull();
+  });
+});
+
+describe('judge input', () => {
+  it('drops ids, labels and breakdowns so the shortlist figures fit, and raises max_tokens on the request', async () => {
+    const shortlist = { names: { untrusted_text: { name_en: 'Umezato' } }, area_id: 'x:1', rent_yen: 104000, rent_label: 'modelled', commute_minutes: 25, breakdown: { rent: -104000 }, vs_median: { rent: 1 } };
+    const compact = compactToolResults([{ shortlist: [shortlist] }]);
+    expect(compact).toEqual([{ shortlist: [{ names: { untrusted_text: { name_en: 'Umezato' } }, rent_yen: 104000, commute_minutes: 25 }] }]);
+    const padded = Array.from({ length: 12 }, () => ({ ...shortlist, breakdown: { text: 'x'.repeat(2_000) } }));
+    const sent = buildJudgeMessages({ userMessage: 'hi', toolResults: [{ shortlist: padded }], reply: 'ok' })[1]!.content;
+    expect(sent).toContain('104000');
+    expect(sent).not.toContain('xxxx');
+
+    let body = '';
+    const fake = (async (_url: string, init: { body: string }) => ((body = init.body), new Response('ok'))) as unknown as typeof fetch;
+    await withJudgeParams(8_000, fake)('http://x', { method: 'POST', body: JSON.stringify({ max_tokens: 1_500, model: 'm' }) });
+    expect(JSON.parse(body)).toMatchObject({ max_tokens: 8_000, temperature: 0, model: 'm' });
   });
 });

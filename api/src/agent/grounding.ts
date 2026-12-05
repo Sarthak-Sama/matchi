@@ -326,6 +326,7 @@ export const SYSTEM_LEAK_CHARS = 40;
 const SANCTIONED_PHRASES = [
   "Which of these feels like the better fit?",
   "Rent is modelled from the housing survey and adjusted to listings; travel times are estimates.",
+  "the list rests on typical preferences so far",
 ];
 const squash = (text: string): string => text.normalize("NFKC").replace(/\s+/g, " ").toLowerCase();
 

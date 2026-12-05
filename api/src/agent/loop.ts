@@ -459,7 +459,11 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
       text = clean.flagged || clean.text === "" ? useFallback() : clean.text;
     }
     const knownAreas = knownAreaNames(ctx.features.areas);
-    const shortlist = after.recommendation?.shortlist.map((s) => s.localityId) ?? [];
+    // Areas on the shortlist or named in the person's evidence (a liked area, a dislike) may be named again.
+    const shortlist = [
+      ...(after.recommendation?.shortlist.map((s) => s.localityId) ?? []),
+      ...after.evidence.flatMap((e) => ("area" in e && typeof e.area === "string" ? [e.area] : [])),
+    ];
     const systemPrompt = messages[0]?.role === "system" ? messages[0].content : undefined;
     const ground = (reply: string): GroundingResult =>
       checkGrounding({

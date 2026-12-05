@@ -457,7 +457,8 @@ export async function realDataset(anchorStations: readonly string[]): Promise<Da
     profile: {
       anchors: [anchorAt(anchorStations[0]!)],
       layout: '1K',
-      budget: { value: 100000, firm: false },
+      // 95% of areas' 1K rents fall under it, as ¥100k did before rents were calibrated to market (R19).
+      budget: { value: 180000, firm: false },
       commuteCap: { value: 60, firm: true },
       enoughMultipliers: {},
     },

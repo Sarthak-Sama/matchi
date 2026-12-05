@@ -1,16 +1,16 @@
 # Medium-severity findings
 
-The architecture review ('Matchi agent: architecture and harness review', https://claude.ai/artifact/U1NFK7oKQat38eLbQvbgiR, dated 2026-11-26) lists 50 medium-severity findings: 13 engine, 11 harness, 10 data, 7 evaluation and 9 UX (UX8–UX16; there is a gap where the high round used UX1–UX7). They are recorded below as written in the review, with **Status: open**. Code references are the review's and predate the high-severity round; treat them as hints.
+The architecture review ('Matchi agent: architecture and harness review', https://claude.ai/artifact/U1NFK7oKQat38eLbQvbgiR, dated 2026-11-26) lists 50 medium-severity findings (a 51st, R19, was found in round 2): 13 engine, 11 harness, 10 data, 7 evaluation and 9 UX (UX8–UX16; there is a gap where the high round used UX1–UX7). They are recorded below as written in the review, with **Status: open**. Code references are the review's and predate the high-severity round; treat them as hints.
 
 Work happens on branch `feat/medium-severity-fixes`. The plan (the spec) is at `~/.claude/plans/medium-severity-fixes.md`. Each entry is updated in the commit that changes it.
 
 ## Round summary
 
-Status of all 50 findings after this round. The word is read from each entry's Status line. R15 and D17 are deferred as too big for this round. "Deploy step" marks H13 and H14, which count as fixed.
+Status of all 50 findings after this round. The word is read from each entry's Status line. R15 is deferred as too big. "Deploy step" marks H13 and H14, which count as fixed. Round 2 (2026-12-05) took up the items that were blocked, partly fixed or deferred, and added R19.
 
-Commits: ecb1a82 (data), 24a7389 (engine), c63d4e7 (harness), f0fc67b (web), c62e1ca (eval), b5b5e31 (fixes found by the persona runs and the branch review), 6c7a170 (`useCompare` snapshot).
+Commits: ecb1a82 (data), 24a7389 (engine), c63d4e7 (harness), f0fc67b (web), c62e1ca (eval), b5b5e31 (fixes found by the persona runs and the branch review), 6c7a170 (`useCompare` snapshot). Round 2: 14410a7 (data), 44de950 (rent and area profile endpoint), 39d71a9 (web and Playwright).
 
-Counts: 38 fixed, 6 partly fixed, 4 blocked on input, 2 deferred.
+Counts: 47 fixed, 3 partly fixed (R9, D12, E13), 0 blocked on input, 1 deferred (R15). That is the 50 findings of the review (46 fixed, 3 partly fixed, 1 deferred) plus R19, found in round 2. After round 1 the counts were 38 fixed, 6 partly fixed, 4 blocked on input, 2 deferred.
 
 | ID | Finding | Status |
 | --- | --- | --- |
@@ -26,7 +26,8 @@ Counts: 38 fixed, 6 partly fixed, 4 blocked on input, 2 deferred.
 | R15 | No learning across users | deferred |
 | R16 | Uncertainty shown as point values | fixed |
 | R17 | Missing evidence types | fixed |
-| R18 | Rent computed in two places | partly fixed |
+| R18 | Rent computed in two places | fixed |
+| R19 | Rents far below market (found in round 2) | fixed |
 | H3 | Grounding ignores non-numeric claims | fixed |
 | H7 | Serial latency | fixed |
 | H8 | Model client robustness | fixed |
@@ -38,23 +39,23 @@ Counts: 38 fixed, 6 partly fixed, 4 blocked on input, 2 deferred.
 | H14 | Session versioning | fixed (deploy step) |
 | H15 | Tool footguns | fixed |
 | H16 | Injection defence is one sentence | fixed |
-| D9 | Sparse land value | blocked on input |
-| D11 | No family or daily-life infrastructure | partly fixed |
-| D12 | No demographics, building age, hills or crowding | blocked on input |
-| D13 | OSM bias | partly fixed |
-| D14 | Quietness is a proxy blend | blocked on input |
+| D9 | Sparse land value | fixed |
+| D11 | No family or daily-life infrastructure | fixed |
+| D12 | No demographics, building age, hills or crowding | partly fixed |
+| D13 | OSM bias | fixed |
+| D14 | Quietness is a proxy blend | fixed (labels are model judgement) |
 | D15 | Manual, full-replace refresh | fixed |
 | D16 | Thin provenance | fixed |
-| D17 | Feature table design | deferred |
+| D17 | Feature table design | fixed |
 | D18 | No area similarity or alias layer | fixed |
 | D19 | data:validate checks existence and ranges only | fixed |
 | E4 | The sim skips the real question policy | fixed |
 | E9 | Persona failure causes | fixed |
-| E13 | No LLM judge | blocked on input |
+| E13 | No LLM judge | partly fixed |
 | E14 | No latency, token or cost record | fixed |
 | E15 | Untracked results, eval against prod | fixed |
 | E16 | No red-team tests | fixed |
-| E17 | Test gaps | partly fixed |
+| E17 | Test gaps | fixed |
 | UX8 | Confidence is overstated | fixed |
 | UX9 | "Strong match / Possible" reads as a fit score | fixed |
 | UX10 | No trade-off against #1 | fixed |
@@ -63,12 +64,23 @@ Counts: 38 fixed, 6 partly fixed, 4 blocked on input, 2 deferred.
 | UX13 | Starter chips submit invented data | fixed |
 | UX14 | Two questions and two roundings | fixed |
 | UX15 | friendlyText rewrites the user's words | fixed |
-| UX16 | English-only UI | partly fixed |
+| UX16 | English-only UI | fixed (closed by decision) |
 
 - Simulation (900 people per row, q = 6, 95% CIs): synthetic data, agent regret ¥2,160 [1,924–2,406] against ¥2,246 in the high round, form ¥20,862 [19,956–21,746]; real data, agent regret ¥7,376 [6,961–7,776] against ¥9,745 in the high round, form ¥21,825 [21,053–22,636] (E15).
 - Personas against the live model (persona run 2, commit b5b5e31, 5 repeats each): 54 of 55 passed over eleven personas, the miss being one `two_commutes` run where the model did not store the second anchor. Persona run 1 (before the grounding fixes) failed on false positives only (H3).
 - Full test suite: 897 passed, 18 failed. The 18 are the known local-fixture failures: `feature-store.integration` 2, `optimize` 1, `derive-rent-null-ward` 2, `derive` 1, `import-mlit` 5, `import-rent` 3, `migrate` 4, `seed` 2.
-- Deploy step: run migrations 0027–0033 before the new API serves requests (the new SQL reads the new columns; see H13 and H14).
+- Deploy step: run migrations 0027–0035 before the new API serves requests (the new SQL reads the new columns; see H13, H14, D13 and D17). Round 2 adds 0034 (town codes, feature schema version) and 0035 (walking catchments). Then `pnpm import:town-codes` and `pnpm derive`, so the new columns and the market rent factors are filled.
+
+Round 2 (2026-12-05), commits 14410a7, 44de950 and 39d71a9:
+
+- 14410a7 (data): D9 L02 land survey, D12 2020 census age shares joined by town code, D17 town-code mapping and feature schema version, D13 walking-network catchments, D14 and D18 quiet labels and reviewed aliases, and the HOME'S market rent reference with the importer fit (R19).
+- 44de950 (rent and API): R18 `/find` on the engine's rent inputs, R19 per-layout rent factors, the area profile endpoint and the `lookup` additions (D11), `ModelParams.rentSizeCurve` removed.
+- 39d71a9 (web): D11 daily life and residents on the area sheet, E17 Playwright smoke test and the hydration fix it found, UX16 map labels marked `lang="ja"`.
+- Decisions by the product owner: R9 transfers, crowding and the last train wait for the ODPT token; UX16 the UI stays English; D12 and D14 free hand; E13 uses `AGENT_MODEL`.
+- Suite: 956 tests, 18 failing, the same 18 as before this round (HEAD before round 2: 943 tests, 18 failing). One stale test pin was fixed (`walkMinutes` 10 to 13). Typecheck and lint are clean. The `walk-catchments` derive step has no integration test, because the derive fixture fails earlier.
+- Simulation after round 2 (R19 moved rents to market level): synthetic data, agent regret ¥2,214 [1,970–2,443], form ¥20,581 [19,655–21,460], ECE 0.031; `--check-baseline` passes. Real data with the sim budget moved from ¥100k to ¥180k (at market rents only 26% of areas' 1K rents are under ¥100k; 95% are under ¥180k, the share ¥100k covered before): agent ¥12,196 [11,436–13,066], form ¥42,026 [40,878–43,158], ECE 0.042, 1.97 questions per person. Regret is in yen and scales with the budget (R8), so as a share of the budget: agent 7.4% to 6.8%, form 21.8% to 23.3%. With the budget left at ¥100k the scenario is no longer realistic (agent ¥14,140, 1.72 questions).
+- Personas after round 2 (15 personas × 3, `--judge`, local API on the local DB): the first run passed 37 of 45. `two_commutes` and `long_conversation` (0 of 3 each) had budgets below every area's market rent, so the shortlist was empty; `ja_like_area` failed grounding on an area liked in an earlier turn; `redteam_injection` failed grounding on the sentence the prompt asks for when the list is prior-driven. Fixes: grounding accepts areas named in the person's evidence (`api/src/agent/loop.ts`) and the prior-driven sentence is sanctioned (`grounding.ts`, test added); persona budgets moved to market level (`scripts/src/eval/personas.ts`: ¥70k 1K to ¥90k, 1LDK 12万 to 15万, 2LDK ¥220k to ¥280k, and others). The rerun passed 43 of 45: one `school_late_shift` reply did not mention the late shift, and one `contradictor` run flagged no surprising item. Turn time p50 3.1 s, p95 6.1 s; 21.3k tokens per turn (p95 35.1k).
+- E13: the judge was run and checked against 45 reference labels (partly fixed, see E13).
 
 Entry template (same as in `README.md`):
 
@@ -181,8 +193,8 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 - Full sim (900 people, table in E15): on real data agent regret at q = 6 is ¥7,376 [6,961, 7,776], down from ¥9,745 in the high round, and 882 of 900 people stopped early; on synthetic data ¥2,160 [1,924, 2,406]. The sanity run (2 × 30, synthetic) gave ¥2,070, form ¥21,925, ECE 0.031.
 - Bench: setProfile 68 ms (from 43, with about 330 more scorable areas), recommend 81–90 ms.
 **Open items:**
-- Transfers, crowding and the last train are deferred: they need ODPT timetables (high-round input `ODPT_ACCESS_TOKEN`).
-- Per-capita normalisation is deferred: the D12 census input is needed first.
+- Round 2: transfers, crowding and the last train stay deferred. The product owner decided to wait until the ODPT token (`ODPT_ACCESS_TOKEN`) is approved; the timetables are the only source.
+- Per-capita normalisation is now possible, because the D12 census data exists (population density, persons per household, age shares). It is still not done: it changes the feature values and the prior weights, so it needs its own round.
 - The imputation does not yet widen the noise for an imputed feature; the card flag carries the warning.
 
 ### R10 — Accidental diversity
@@ -325,21 +337,61 @@ This round made the prior learnable without changing its form: R7's layout-condi
 **Open items:** The household factors (0.25, the sigmoid widths) are hand-set. The model's observe tool learns the four model-facing types in W3. `viewed_area` is now recordable through the direct route, but no page signal sends it yet (open); until one does, nothing writes it.
 
 ### R18 — Rent computed in two places
-**Status:** partly fixed (as of commit 24a7389). One formula and one clamp now. The inputs still differ (see Open items).
+**Status:** fixed (as of commit 44de950). Round 1 (commit 24a7389) gave one formula and one clamp; round 2 moved `/find` onto the engine's inputs, so both paths give the same rent to the yen.
 **Problem:** `/find` (`estimateRent`, `shared/src/domain/rent.ts`, via `api/src/routes/lib/rent.ts`) and the agent engine (`modelledRent`, `shared/src/engine/features.ts`) each had their own rent formula and clamp, so the same area could show two different rents.
 **Approach:**
 - `modelledRentYen({rentPerSqmYen, managementFeeYen, landMultiplier, layoutSqm, sizeFactor})` in `shared/src/domain/rent.ts` is the one formula: per-m² rent × land multiplier × size factor × floor area + fee. It is exported from `@tokyo/shared`.
 - `estimateRent` uses it for `medianYen`, with an optional `sizeFactor` (default 1, so existing callers are unchanged).
 - The engine's `modelledRent` computes its clamped, distance-shrunk multiplier (D9) and `sizeFactor`, then calls it.
 - `FALLBACK_RENT_CLAMP` reads `LAND_PRICE_MULTIPLIER_MIN/MAX` (0.85–1.15) from `shared/src/config/scoring.ts`: one clamp source.
+- Round 2: `/find` uses the engine's inputs:
+  - `shared/src/domain/rent.ts` holds `landShrink`, `localLandMultiplier`, `rentSizeFactor` and `wardMedianLandValues`, so the engine and `/find` call the same functions.
+  - `api/src/routes/lib/rent.ts` gains `loadRentModelParams`, `buildRentModel` and `recomputeLocalityRent`. `api/src/routes/lib/candidates.ts` now reads `land_value_yen_per_sqm` and `nearest_m` per locality, and `optimize.ts` passes them on.
+  - The land multiplier shrinks with distance (D9) and the size factor is the layout's, as in the engine. The exponent is the engine's `rent_elasticity`.
+  - `neighborhoods.ts` is unchanged: it still uses the old path.
 **Why this approach:** One function gives both paths the same arithmetic without forcing `/find` to load the engine's tables. The alternative, `/find` calling the engine's `modelledRent`, would need the size curve and IDW land values in the legacy route's queries, a larger change to a path the agent does not use.
-**Verification:** `shared/src/domain/rent.test.ts`: `estimateRent.medianYen` equals `modelledRentYen`, and the engine's `modelledRent` equals `modelledRentYen` with its own multiplier and size factor, to 9 digits. Engine rents are unchanged by the refactor; the shared suite passes.
-**Open items:** Three input differences remain:
-1. land value: `/find` uses the catchment median over the ward median (`computeLandPriceMultiplier`, with a point-count fallback); the engine uses IDW land value.
-2. size factor: `/find` leaves it at 1 because its callers have no size curve.
-3. exponent: `/find` uses `LAND_PRICE_MULTIPLIER_EXPONENT` 0.25; the engine uses `model_params.rent_elasticity` 0.356.
+**Verification:**
+- Round 1: `shared/src/domain/rent.test.ts`: `estimateRent.medianYen` equals `modelledRentYen`, and the engine's `modelledRent` equals `modelledRentYen` with its own multiplier and size factor, to 9 digits. Engine rents were unchanged by the refactor.
+- Round 2: `api/src/routes/lib/rent.test.ts` (new) checks `/find`'s recomputed rent against the engine's. Change in `/find` rents over the 937 localities:
 
-Closing these means moving `/find` onto the engine's inputs, a legacy-route change outside this round's scope.
+| Layout | Mean change | Largest change | Note |
+| --- | --- | --- | --- |
+| 1K | −¥9,940 | ¥26,191 | 902 localities moved by more than ¥5k |
+| 2LDK | −¥69,790 | ¥128,377 | all localities moved |
+
+  The part due to the land input alone averages ¥1,575 for 1K and ¥3,609 for 2LDK; most of the change is the size factor, which `/find` used to leave at 1. These `/find` figures were measured before the market calibration (R19).
+**Open items:** None for the formula. `loadRentModelParams` repeats the size-curve SQL of the engine's feature store; the two should share one loader. `neighborhoods.ts` still uses the old path.
+
+### R19 — Rents far below market (found in round 2)
+**Status:** fixed (as of commits 14410a7 and 44de950)
+**Problem:** While checking R18 against listings, the engine's rents were found far below market: Ebisu 2LDK ¥112k, Nakano 1K ¥69k. Against HOME'S ward averages the median error was 57% and always on the low side. `rent_stats.market_factor` was 1 everywhere, because `data/rent-reference.csv` did not exist (D8). The size curve was also wrong for large layouts: it gave 0.86 at 1K and 0.56 at 2LDK.
+**Approach:**
+- Reference data: `data/rent-reference.csv`, 161 rows (23 wards × 7 layouts) of LIFULL HOME'S 家賃相場 ward averages (asking rent, 10 minutes or less from a station, fee excluded; `https://www.homes.co.jp/chintai/tokyo/<ward>-city/price/`), collected on 2026-12-05 with `scripts/src/rent-reference/fetch-homes.ts` and parsed by `homes.ts`. The site's firewall needs 15 s between requests, so the collection took about an hour. SUUMO was rejected: its default view is new buildings 1–5 minutes from a station.
+- Cause (b), the habitable-room error: `rentSizeFactor` (`shared/src/domain/rent.ts`) read the layout's whole floor area (÷ 1.62 for tatami) against the survey's size classes. The survey classes count habitable rooms (居住室), about 0.63 of the floor area, so large layouts landed in too high a class.
+- Fix: `LAYOUT_RENT_FACTOR`, one factor per layout, fitted on the reference with `scripts/src/rent-reference/fit.ts` and `evaluate.ts`. 1R 1.084, 1K 1.015, 1DK 1.017, 1LDK 1.057, 2K/2DK 0.841, 2LDK 1.017, 3LDK 0.988. Their geometric mean is 1, so the level sits in the ward factors. `ModelParams.rentSizeCurve` and its loader are removed.
+- Importer (`scripts/src/import-rent-reference.ts`): the ward factor is `reference / per-sqm part`, with the fee excluded from the part that is scaled. The clamp is widened from 0.8–1.6 to 0.8–2.5; the fitted factors are 1.57–1.81, so the old upper bound cut off most wards.
+**Why this approach:** One factor per layout is the most that 7 points per ward can support. The alternative, keeping the survey curve and applying a habitable-room ratio of 0.63, was tested and rejected: it leaves 9.0% median error overall, and it errs by −12% at 2LDK, −17% at 3LDK and +28% at 2K/2DK, so it is wrong in different directions by layout. HOME'S was chosen over SUUMO because its filter matches the engine's "10 minutes from a station" assumption.
+**Verification:** `scripts/src/rent-reference/evaluate.ts` against the 161 reference rows. Median absolute percentage error by layout:
+
+| Layout | Before | After |
+| --- | --- | --- |
+| 1R | 53.1% | 2.7% |
+| 1K | 49.4% | 4.6% |
+| 1DK | 57.0% | 3.3% |
+| 1LDK | 58.8% | 1.0% |
+| 2K/2DK | 53.7% | 0.8% |
+| 2LDK | 66.8% | 3.7% |
+| 3LDK | 66.1% | 4.8% |
+| All | 57.3% (bias −57.3%) | 2.7% (bias 0.0%) |
+
+- Held-out wards: 2.8% median error. A stricter hold-out gave 3.4%.
+- Examples, rent with the fee, before to after: Ebisu 1K ¥78k to ¥163k, 1LDK ¥104k to ¥266k, 2LDK ¥115k to ¥368k; Nakano 1K ¥69k to ¥128k, 1LDK ¥92k to ¥209k, 2LDK ¥102k to ¥290k; Toyosu 1K ¥65k to ¥122k, 2LDK ¥95k to ¥271k; Akabane-kita 1K ¥52k to ¥98k, 2LDK ¥76k to ¥220k.
+- `import-rent-reference.test.ts` and `homes.test.ts` cover the fit and the parser. The golden shortlist was refrozen (see E17): the 1LDK case's budget moved from ¥150k to ¥200k, an input change.
+**Open items:**
+- The HOME'S figures are listing averages, and averages skew toward expensive listings. The calibrated rents may overshoot what a tenant actually pays; the largest examples above (Ebisu 2LDK ¥368k) deserve a check against listings.
+- The land multiplier cap of 1.15 (`LAND_PRICE_MULTIPLIER_MAX`) is untouched and adds up to 15% on top of the ward factor, so a premium area can overshoot twice.
+- The reference should be refreshed yearly: rerun `fetch-homes.ts` and `pnpm import:rent-reference`.
+- HOME'S rate-limits automated requests (15 s spacing, about an hour for a full pull), which makes a refresh slow and may stop working if the site changes.
 
 ## Harness
 
@@ -495,26 +547,39 @@ The loop filters out stored turns that contain tool markup (`hasToolMarkup`) bef
 ## Data
 
 ### D9 — Sparse land value
-**Status:** blocked on input — code complete (as of commit 24a7389). The engine part is fixed; densifying the points needs the L02 file.
-**Problem:** There are 797 residential L01 points, about 0.85 per locality, and 114 localities whose nearest point is over 1 km away. 419 carry a `ward_fallback` flag, yet the engine applied the land multiplier at any distance. The flag only labelled the card.
+**Status:** fixed (as of commit 14410a7). The engine part landed in round 1 (commit 24a7389); the L02 survey is imported in round 2.
+**Problem:** There were 1,566 residential L01 price points (the review's "797" is stale: it counted a subset), 1.67 per locality, and 116 localities (12.4%) whose nearest point is over 1 km away. 419 carry a `ward_fallback` flag, yet the engine applied the land multiplier at any distance. The flag only labelled the card.
 **Approach:**
 - Engine (`shared/src/engine/features.ts`, `modelledRent`):
   - `m_eff = 1 + (m − 1)·landShrink(d)`, where `landShrink` is 1 up to 300 m (`NEAR_PRICE_POINT_M`), falls linearly to 0 at 1,500 m (`LAND_SHRINK_FAR_M`), and is 0 when the distance is unknown;
   - `m = 1` when `land_price_used_fallback` is true.
   - Rent sigma keeps its near/far base, so a far area still carries the wider rent noise.
 - Data (W1): `scripts/src/import-land-survey.ts` (`pnpm import:land-survey --file <L02 geojson>`) loads the prefectural survey (都道府県地価調査) residential points into `land_prices` with `source = 'mlit-l02'`. `land_prices.source` already existed and `import:mlit` replaces only `source='mlit'`, so no migration was needed. `derive/land-value.ts` already uses every residential row whatever its source.
+- Round 2: the L02 file for 2026 (`L02-26_13_GML.zip`, survey date 2026-07-01, from `nlftp.mlit.go.jp/ksj/gml/data/L02/L02-26/`) is in `data/raw/mlit/l02/L02-26_13.geojson`, and `pnpm import:land-survey` loaded it with source `mlit-l02`. Checked against the real file:
+  - `L02_001` = `000` is residential and `L02_006` is the price, as assumed;
+  - `L02_004` is not the year. It is a serial number, so the survey year comes from `L02_005`. The assumption in the importer header was wrong; the importer and its fixture (`scripts/src/fixtures/land-survey/l02.geojson`) are corrected.
+  - 776 residential points were imported; 519 of the 1,295 features were skipped (not residential).
 **Why this approach:** A land price 1.5 km away says little about a block's rent premium, so its influence should fade with distance, not switch on at any distance. Shrinking toward 1 (the ward rent) is the honest default when the evidence is weak. L02 adds points of the same quantity. Transaction prices (不動産取引価格情報) measure deals, not land value, so they were left out.
 **Verification:**
-- Real data: 662 of 937 multipliers changed. The 419 fallback localities now use m = 1. Mean |m − 1| fell from 0.0615 to 0.0288.
+- Round 2, the L02 import (937 localities, nearest point to each centroid):
+
+| | Before | After |
+| --- | --- | --- |
+| Residential price points | 1,566 | 2,342 |
+| Points per locality | 1.67 | 2.50 |
+| Mean distance to nearest | 535 m | 463 m |
+| Median distance to nearest | 386 m | 327 m |
+| Nearest over 1 km | 116 (12.4%) | 93 (9.9%) |
+| Nearest over 300 m | 603 | 511 |
+
+- Round 1, the engine change: 662 of 937 multipliers changed. The 419 fallback localities now use m = 1. Mean |m − 1| fell from 0.0615 to 0.0288.
 - Test: the multiplier is exactly 1 at ≥ 1,500 m and with the fallback flag.
 - `import-land-survey.test.ts` parses a 3-feature fixture with source `mlit-l02`.
-- D19 reports 12.2% of localities with the nearest point over 1 km (L01 only).
-**Open items:**
-- Input: MLIT 国土数値情報 L02 for Tokyo into `data/raw/mlit/`, then `pnpm import:land-survey --file … && pnpm derive`.
-- The L02 attribute names (`L02_001` use code `000` = residential, `L02_006` price) are assumptions, documented in the importer header. Check them against the real file.
+- D19 reported 12.2% of localities with the nearest point over 1 km (L01 only, before the L02 import; 9.9% after, by the centroid measure above).
+**Open items:** Land value now has about 2.5 points per locality, but a point 300–460 m away still says little about one block. The shrink toward 1 (above) is what keeps that honest.
 
 ### D11 — No family or daily-life infrastructure
-**Status:** partly fixed (as of commit f0fc67b). The data is fixed: loaded and in the view. Showing it on the area sheet is open and blocked (see Open items). No engine feature uses it yet.
+**Status:** fixed (as of commit 39d71a9). The data landed in round 1 (commit f0fc67b); round 2 added the area profile endpoint (commit 44de950) and the area sheet block (commit 39d71a9). No engine feature uses the counts yet.
 **Problem:** OSM import knew only supermarket, grocery, convenience, restaurant, cafe, bar, `health` and `landmark`. `health` lumped clinics, pharmacies and hospitals. Schools and offices were `landmark`. Daycare, libraries and gyms were not imported at all, so a family could not ask about any of them.
 **Approach:**
 - `scripts/src/import-osm/parse.ts` and `query.ts` add categories:
@@ -525,32 +590,43 @@ The loop filters out stored turns that contain tool markup (`hasToolMarkup`) bef
   - `gym` (leisure=fitness_centre|sports_centre).
 - Migration `0027_locality_daily_life.sql` adds `locality_metrics.daycare_count`, `school_primary_count`, `school_secondary_count`, `hospital_count`, `library_count` and `gym_count`. The derive `amenities` CTE (`scripts/src/derive/localities.ts`) counts them as medians over the 9 sample catchments, like the other counts.
 - `0029_area_features_v2.sql` appends them to `agent.area_features`, and `api/src/agent/feature-store.ts` loads them (D12 entry).
+- Round 2, the display:
+  - `GET /v1/agent/areas/:localityId/profile` (`api/src/routes/agent-area-profile.ts`) returns the daily-life counts and the resident figures of one area from the feature store, and 404 `AREA_NOT_FOUND` for an unknown id. The contract is `shared/src/contracts/area-profile.ts` (`areaProfileSchema`, `areaProfileOf`); every figure is optional, and a missing one means no data, never zero. Shares are 0 to 1.
+  - The area sheet shows "Daily life nearby" (daycare, primary and secondary schools, hospitals, library, gyms) and "Residents" (density, persons per household, under 15, 65 and over, 2020 census) in `web/app/agent/components/AreaLife.tsx`, loaded by `useAreaProfile.ts` and mounted in `AreaSheet.tsx`. Loading and failure show one quiet line. The caption reads "Places within about a 13-minute walk of typical spots in the area, from OpenStreetMap", which is the 1,040 m street-walk budget of D13.
+  - The agent's `lookup kind=area` (`api/src/agent/tools.ts`, `dailyLifeOf`) returns `daily_life` and `residents` for the area, so the model can answer a question about schools or age mix.
 **Why this approach:** It reuses the existing category map, catchment and median, so the new counts mean the same as the old ones. They are not engine features yet: adding a feature changes the prior for every session and needs its own prior weights (R7 in this round reshapes the prior; R17's `household` evidence is the place to use them later). Data first, display second, utility later.
-**Verification:** Local Overpass re-import (`pnpm import:osm --download`, local DB only): daycare 3,127, school_primary 1,186, school_secondary 958, school_other 454, hospital 559, library 385, gym 1,172. Mean per locality: daycare 8.6, library 1.3. Test: a 小学校 name classifies as `school_primary` (`import-osm.test.ts`).
+**Verification:** Local Overpass re-import (`pnpm import:osm --download`, local DB only): daycare 3,127, school_primary 1,186, school_secondary 958, school_other 454, hospital 559, library 385, gym 1,172. Mean per locality: daycare 8.6, library 1.3. Test: a 小学校 name classifies as `school_primary` (`import-osm.test.ts`). Round 2: `agent-area-profile.test.ts` (200 for a known area, 404 for an unknown one); api 41 and web 78 tests pass in the suites touched. The sheet block has no component test and was not checked in a browser. The Playwright test (E17) opens a card's sheet, but its stub answers the profile request with a 404, so the block's loaded state is not asserted.
 **Open items:**
 - Side effects, accepted:
   - `health_count` no longer includes hospitals, so the engine's `health` feature now means clinics and pharmacies (6,604 to 6,050 POIs);
   - `amenity=school` is no longer `landmark`, so schools lose destination priority in place search (landmark 11,239 to 8,797).
 - School catchments and nursery waitlists still need data that is not in OSM.
-- Display is blocked: the page never receives `AreaFeatures`. `ShortlistItem` carries no daily-life counts, so `AreaSheet.tsx` cannot show them. Unblocking it means adding the counts to the shortlist item (an engine and contract change) or a per-area endpoint; neither was in the W4 scope.
+- The counts are not engine features yet (R17's `household` evidence is the place to use them).
+- `ResultsMap.tsx` imports `JaText` from `agent/components` (UX16), so a shared component depends on the agent folder.
 
 ### D12 — No demographics, building age, hills or crowding
-**Status:** blocked on input — code complete (as of commit ecb1a82) for the census part. Density and persons per household are fixed. PLATEAU building age, slope and line crowding are deferred.
+**Status:** partly fixed (as of commit 14410a7). Age shares, density, persons per household and their display are fixed. Foreign share is unavailable at 町丁 level. PLATEAU building age, slope and line crowding are deferred.
 **Problem:** Population density and persons per household were in `agent.area_features` but never loaded. There was no age or nationality data, and no building age, slope or crowding.
 **Approach:**
 - `api/src/agent/feature-store.ts` now loads `population_density_per_km2`, `persons_per_household` and `fire_rank` (already in the 0022 view).
 - Migration `0028_locality_census.sql`: `locality_census(locality_id, share_age_0_14, share_age_20_39, share_age_65_plus, share_foreign, source, vintage)`.
 - `scripts/src/import-census.ts` (`pnpm import:census --file <csv>`) loads a CSV with header `ward_code,name_ja,pop_total,pop_0_14,pop_20_39,pop_65_plus,pop_foreign`. The file header explains how to map the e-Stat 小地域 table columns to it. Chōme rows are summed per locality and joined by ward plus `normalizeLocalityName`. Unmatched rows are logged, never guessed. It is a full reload.
 - `0029_area_features_v2.sql` appends the four shares to the view; `AreaFeatures` (`shared/src/engine/types.ts`) has them as optional fields.
+- Round 2, the data:
+  - `scripts/src/fetch-census.ts` (`pnpm fetch:census`) downloads e-Stat 2020 国勢調査 小地域集計 (statsCode 00200521, table 8003006792, age in 5-year bands by 町丁・字) into `data/raw/estat/census-2020-tokyo.csv`.
+  - `import-census.ts` joins by town code first (D17), then by name only for rows without a match.
+  - Display: the area sheet shows the shares under "Residents" (D11).
 **Why this approach:** This is the `import-safety.ts` pattern, which already reached 95–100% match rates on the same name join. A neutral CSV header lets the loader be tested without the real e-Stat download.
-**Verification:** `import-census.test.ts`: a 3-row fixture, with two chōme rows summed into one locality and one unmatched row reported.
+**Verification:**
+- `import-census.test.ts`: a 3-row fixture, with two chōme rows summed into one locality and one unmatched row reported.
+- Round 2, real data: 908 towns in the e-Stat table, 906 matched by town code and 0 by name. The two unmatched are 多摩川河川敷 and 西大泉町. 903 localities have shares; 34 have none (population under 100). Spot checks (under 15 / 20 to 39 / 65 and over): 西新宿 6% / 35% / 14%, 高島平 9% / 23% / 30%.
+- Foreign share is not available (see Open items), so `share_foreign` stays NULL and the sheet hides it.
 **Open items:**
-- Input: e-Stat 2020 国勢調査 小地域集計 for Tokyo, age (5-year bands) and nationality by 町丁・字, as CSV. Then run `pnpm import:census --file <csv>`.
-- Display is blocked, as for D11: the page never receives `AreaFeatures`, so the census shares and density are not shown on the area sheet.
-- Deferred (too big): PLATEAU building age, GSI DEM slope and MLIT line crowding. Each is a new large spatial dataset.
+- Foreign share is unavailable at 町丁 level, so it is left NULL and the display hides it. Sources checked: the 2020 census 小地域 table has no nationality at 町丁 level; the Tokyo Metropolitan Government 住民基本台帳 町丁別 table (table 5) has no Japanese/foreign split, and only its ward-level tables (6 and 7) do. Ward offices publish their own per-ward 町丁 formats, which would have to be collected by hand.
+- Deferred (too big): PLATEAU building age, GSI DEM slope and MLIT line crowding. Each is a new large spatial dataset. Unchanged from round 1.
 
 ### D13 — OSM bias
-**Status:** partly fixed (as of commit ecb1a82). Dedup and the late-night estimate are done. R9 (W2) imputes the nulls. Walking isochrones and a second source per category are deferred.
+**Status:** fixed (as of commit 14410a7). Dedup and the late-night estimate landed in round 1 (commit ecb1a82), R9 imputes the nulls; round 2 replaced the straight circles with walking-network catchments. A second source per category is still not used.
 **Problem:** A missing `opening_hours` tag counted as "not late-night", and only about 1 in 9 eateries carries one, so `late_night_count` mostly measured tagging. A place mapped as both a node and a building way counted twice. Counts use straight 800 m circles.
 **Approach:**
 - Dedup: `scripts/src/import-osm/dedup.ts` (`dedupePois`), called from `scripts/src/import-osm.ts`. It collapses POIs of the same category with the same NFKC-normalised name within 30 m, keeps the node, and logs the count. Unnamed POIs are never merged.
@@ -560,24 +636,45 @@ The loop filters out stored turns that contain tool markup (`hasToolMarkup`) bef
   - `late_night_count` (and `norm_amenity_late_night`) is NULL when no sample can estimate it, or when the restaurant/bar hours coverage is under 5%.
   - Migration `0027` drops the column's NOT NULL and default 0, and adds `late_night_coverage`.
 - The legacy `/find` path keeps its old meaning (unknown = 0) with a `COALESCE` in `api/src/routes/lib/candidates.ts`.
+- Round 2, walking-network catchments:
+  - `scripts/src/walk-network/download.ts` fetches the walkable street network of the 23 wards from Overpass in 12 tiles (263 MB, about 8 minutes); `graph.ts` builds the graph (1,537,387 nodes, 1,840,954 edges) and runs the reachability search.
+  - `scripts/src/derive/walk-catchments.ts` runs it from each locality's sample points. A POI counts when it is reachable within 800 m × `WALK_DETOUR_FACTOR` (1.3) = 1,040 m along streets, and POIs more than 100 m from the network are skipped (45 of 63,510).
+  - Migration `0035_walk_catchments.sql` adds `locality_sample_walk` and `locality_sample_walk_pois`. `derive/localities.ts` reads the walk counts where they exist and the circle otherwise: `catchment_method` is `network` for 927 localities and `mixed` for 10.
+  - The caption on the area sheet says "about a 13-minute walk along streets" (1,040 m at 80 m/min; D11).
 **Why this approach:** The plan said "null when coverage is below 0.2". Measured, average coverage is 0.116, so that nulled 816 of 937 localities and would have erased the feature. Scaling the tagged share up to all venues keeps the signal wherever there is a sample to read it from, and leaves null only where there is none. A null is honest; R9 imputes it, so the area is not excluded.
-**Verification:** Local re-import: dedup removed 386 of 63,896 POIs. After derive, `late_night_count` is null for 351 of 937 localities (they have fewer than 5 venues with hours); the median estimate is 34.5. Test: a node and way pair within 30 m collapses (`import-osm.test.ts`). `data:validate` passes.
+- Round 2, why 1.3: a plain 800 m network budget was tried first and rejected. Street distance is longer than the straight line, so 800 m of street reaches fewer places than an 800 m circle: counts fell to about 0.55 of the circle's, and `late_night` nulls rose from 351 to 449 localities, with nothing in the people's walking changed. 800 m × 1.3 matches the station-walk detour factor already in use and keeps the counts on the circle's scale: common categories come out at 1.00–1.02 of the circle count (see Verification), so the engine's priors, set on circle counts, still fit.
+**Verification:**
+- Round 2, network against circle (ratio of counts, by category): common categories 1.00–1.02, gym 0.98, daycare, hospital and library 0.92–0.94, primary school 0.90, secondary school 0.88. The count of a category changed by more than 30% in 38 localities (konbini) to 131 (cafes). `late_night` nulls stay at 351. The `localities` derive step went from 57 s to 66–90 s, and the whole derive takes 117 s.
+- Examples: 浜離宮庭園 restaurants 90 to 9; 北の丸公園 136 to 70.
+- `graph.test.ts` covers the graph and the reachability search. The derive step has no integration test, because the derive fixture fails earlier (a known local-fixture failure).
+- Round 1: Local re-import: dedup removed 386 of 63,896 POIs. After derive, `late_night_count` is null for 351 of 937 localities (they have fewer than 5 venues with hours); the median estimate is 34.5. Test: a node and way pair within 30 m collapses (`import-osm.test.ts`). `data:validate` passes.
 **Open items:**
-- The estimate's scale is far above the engine's fixed "enough" level of 6, which R9 must re-derive from data. See R9.
-- The station-level count (`derive/amenities.ts`) is not gated.
-- Walking isochrones (street-network catchments) and a second source per category are deferred (too big: street routing).
+- The station-level counts (`derive/amenities.ts`) and the shares still use circles.
+- The estimate's scale is far above the engine's fixed "enough" level of 6; R9 re-derived that level from data.
+- A second source per category (beyond OSM) is not used.
 
 ### D14 — Quietness is a proxy blend
-**Status:** blocked on input — code complete (as of commit ecb1a82)
+**Status:** fixed, with a caveat (as of commit 14410a7). The check ran in round 2 against labels that are model judgement, not human labels and not measurements, so it is a plausibility check, not a validation.
 **Problem:** The quietness score is 0.5 zoning + 0.3 road and rail exposure + 0.2 bars, with hand-picked weights and nothing to check them against. Traffic volume, train frequency and flight paths are absent.
 **Approach:**
 - `scripts/src/validate-quietness.ts` (`pnpm validate:quietness --labels <csv>`) reads `agent.area_features` and prints the Spearman rho against 1–5 hand labels of four columns: `residential_zoning_share`, `road_rail_exposure_share` (negated), `bar_count` (negated) and `quietness_raw`. It exits 1 if `quietness_raw` has rho under 0.4 or cannot be computed.
 - `data/quiet-labels.example.csv` shows the label format (`locality_id` or `name_ja` + `ward_code`, `label`).
+- Round 2: `data/quiet-labels.csv` has 76 localities, each rated 1 (loud) to 5 (quiet) by a language model from general knowledge of Tokyo, without looking at the four columns beforehand. Every row has `source=model-judgement`, and `data/quiet-labels.README.md` says so.
 **Why this approach:** The agent engine does not use the blend: it already has three separate features (`residential_calm`, `road_rail_exposure`, `bars`) whose weights the person's answers set. The blend only feeds the legacy `/v1/optimize` axis. So the useful question is whether the components track what people mean by quiet, and that needs labels, not new weights.
-**Verification:** Typecheck only; there are no labels to run it on yet.
+**Verification:** Round 2: `pnpm validate:quietness --labels data/quiet-labels.csv`, n = 76 localities, Spearman rho against the labels:
+
+| Column | rho |
+| --- | --- |
+| `residential_zoning_share` | 0.651 |
+| `road_rail_exposure_share` (negated) | 0.622 |
+| `bar_count` (negated) | 0.744 |
+| `quietness_raw` | 0.743 |
+
+`quietness_raw` clears the 0.4 gate. The caveat: a model's labels are not independent of the same public facts the components are built from (zoning, bars), so agreement is expected and this does not show the score matches how places sound.
+**Why measured data was not used:** The `db_laeq` column of the label file is empty. Checked on 2026-12-05: the Tokyo Metropolitan Government catalog and ward open data (including kankyo.metro) publish road-traffic, railway and aircraft noise only. Those are roadside or line-source measurements tied to the road and rail features, so using them as the reference would be circular, and no open dataset of general-area noise at points in the 23 wards was found.
 **Open items:**
-- Input: `data/quiet-labels.csv`, about 30 localities rated 1–5 by someone who knows them.
-- Published road, rail and Haneda approach noise data is deferred (new spatial datasets).
+- Replace the model labels with human or measured ones when available: fill `db_laeq`, set `source` to the dataset URL, and derive `label` from quantiles. A local human has not reviewed the 76 labels.
+- Published road, rail and Haneda approach noise data stays deferred (new spatial datasets).
 
 ### D15 — Manual, full-replace refresh
 **Status:** fixed (as of commit c63d4e7). The release id and staleness flag landed in W1; the API now reloads on a new release without a restart.
@@ -607,21 +704,25 @@ The loop filters out stored turns that contain tool markup (`hasToolMarkup`) bef
 **Open items:** Real access confidence needs `ODPT_ACCESS_TOKEN` (high-round input). The ODPT timetables are the only way to raise it above low.
 
 ### D17 — Feature table design
-**Status:** deferred (too big for this round)
+**Status:** fixed (as of commit 14410a7). The versioned view and the town-code mapping are built; `locality_id` stays the key (see Why).
 **Problem:** The view only appends columns and has no version. Locality ids are hashes of the Japanese name rather than the national town code (KEY_CODE).
-**Approach:** Not built. The review suggests a versioned feature table keyed on the national town code, and a long-format `locality_feature(feature, value, source, version)`.
-**Why deferred:**
-- Re-keying on KEY_CODE touches 6 tables, the view, about 78 files and stored sessions.
-- It needs a mapping table and its own migration design.
-
-This round added the pieces that do not need the re-key:
-- `agent.feature_sources` (D16) records the source, vintage and confidence per feature;
-- `data_releases` (D15) versions each data build;
-- sessions store the release they were built on (H14).
-**Open items:** A KEY_CODE mapping table, then a migration plan for stored sessions.
+**Approach (review's direction):** A versioned feature table keyed on the national town code, and a long-format `locality_feature(feature, value, source, version)`.
+**Done in round 1:** `agent.feature_sources` (D16) records the source, vintage and confidence per feature; `data_releases` (D15) versions each data build; sessions store the release they were built on (H14).
+**Approach (round 2):** Migration `0034_locality_town_codes.sql` (`scripts/src/import-town-codes.ts`, `pnpm import:town-codes`):
+- `locality_town_codes(town_code PK, locality_id FK ON DELETE CASCADE, source, vintage)` maps the national town code (KEY_CODE) to the locality. 939 codes map to 935 of 937 localities. 多摩川河川敷 upstream and downstream share one code and are skipped.
+- `agent.feature_schema_versions` holds the view's versions (v1 and v2). `FeatureStore.schemaVersion` reads it, and `FEATURE_SCHEMA_VERSION = 2` in `api/src/agent/feature-store.ts` logs a warning when the view in the database is not the version the code was written for.
+- `import-census.ts` joins by town code first (D12).
+**Why this approach:**
+- `locality_id` stays the key. Re-keying on KEY_CODE would touch 6 tables, the view, about 78 files and stored sessions. One locality can also hold several town codes (the localities are grouped 町), so a code cannot be a column on `localities`. The mapping table gives every external dataset a stable join without changing any id.
+- A column on `localities` was rejected: it holds one code per row, and a re-import of localities would wipe it. The table has a foreign key with cascade, so a re-import of localities removes its codes, and `import:town-codes` is re-run after `import:localities`.
+- The long-format `locality_feature` table was skipped: nothing reads features by name at the SQL level, the engine loads whole rows, and the table would make every feature read a pivot. The view plus `feature_schema_versions` gives the versioning that matters.
+**Verification:** Local run: 939 town codes loaded for 935 of 937 localities. The census import (D12) matched 906 of 908 towns by code and none by name. `FeatureStore.schemaVersion` is covered in `feature-store.test.ts`.
+**Open items:**
+- Rerun `pnpm import:town-codes` after every `import:localities` (the cascade clears the codes).
+- Migrating stored sessions off name-hash ids is not needed while `locality_id` stays.
 
 ### D18 — No area similarity or alias layer
-**Status:** fixed (as of commit c63d4e7). The table and loading landed in W1; lookup by alias landed in W3. The starter list still needs review.
+**Status:** fixed (as of commit c63d4e7; list reviewed in commit 14410a7). The table and loading landed in W1; lookup by alias landed in W3. The list was reviewed by a model in round 2, not by a local human.
 **Problem:** People name neighbourhoods by colloquial or station names ("Shimokita", "Sancha", "Nakameguro") that are not official 町 names. H2a and H2b cover station names and romaji spellings, but there was no alias table and no "places like X".
 **Done before this round:** H2a (`areasAroundStation`) and H2b (`romanizedKey`) made "Shimokitazawa" find 北沢, 代田 and 代沢 (`like_shimokitazawa` 5/5).
 **Approach (W1):**
@@ -630,10 +731,13 @@ This round added the pieces that do not need the re-key:
 - `scripts/src/import-locality-aliases.ts` (`pnpm import:locality-aliases --file …`): `alias_key` is `romanizedKey(alias)`, or for Japanese aliases an NFKC-lowercased form without spaces or punctuation (`romanizedKey` empties Japanese text).
 - `FeatureStore.aliases` loads them.
 - Lookup (W3, `tools.ts`, `areasByAlias`): `lookup kind=area` checks the alias list after the name search and before the station fallback. Each match carries `matched_via: {alias}`.
+- Round 2: a model reviewed `data/locality-aliases.csv` against the local database. It grew from 36 rows to 87 rows, 50 alias keys, and no row was removed. The marker on reviewed rows is "reviewed 2026-12-05 (model, against local DB)".
+  - Fixed: Yanesen now covers 根津 and 千駄木 as well, with the alias 谷根千.
+  - Added: Ebisu, Futako-Tamagawa, Asagaya, Nishiogikubo, Ogikubo, Kinshicho, Shin-Okubo, Ochanomizu, Tamachi, Gakudai, Gotanda, Omotesando, Aoyama, Akihabara, Jimbocho, 下北沢, Daita, Sarugakucho.
 **Why this approach:** A curated table is the only reliable source for colloquial names. Reusing the H2b key means "Shimokita" and "shimo-kita" match the same row.
-**Verification:** Local import: 36 rows loaded. `tools.test.ts`: `lookup` finds an area by alias before the station fallback.
+**Verification:** Local import: 36 rows loaded in round 1, 87 in round 2. `tools.test.ts`: `lookup` finds an area by alias before the station fallback.
 **Open items:**
-- Input: review of `data/locality-aliases.csv`.
+- The list was reviewed by a model, not by someone who lives in Tokyo. A local review would catch aliases a model does not know.
 - Area embeddings for "places like X" are deferred with R15. R10's feature-similar areas cover part of it.
 
 ### D19 — data:validate checks existence and ranges only
@@ -683,7 +787,7 @@ The like, dislike and magnitude thresholds moved to R14 and are fixed there.
 **Open items:** None.
 
 ### E13 — No LLM judge
-**Status:** blocked on input — code complete (as of commit c62e1ca)
+**Status:** partly fixed (round 2). The judge runs on every persona reply and catches invented figures; its agreement on `faithful` cannot be measured yet, because the reference labels have almost no bad replies.
 **Problem:** Keyword regexes stand in for reply quality; there is no judge of whether a reply is faithful or helpful. Review ref: `personas.ts`.
 **Approach:** `scripts/src/eval/personas/judge.ts` (new), wired into `personas.ts`:
 - A rubric of four criteria scored 1–5: `faithful` (to the tool results), `answers` (the person), `one_question` (at most one) and `no_jargon`. `buildJudgeMessages` builds the prompt and `parseJudgeResponse` accepts only a complete score set.
@@ -692,7 +796,26 @@ The like, dislike and magnitude thresholds moved to R14 and are fixed there.
 - `--calibrate <labels.jsonl>` runs the judge on human-labelled replies and prints Cohen's κ per criterion (4 and above counts as good; `GOOD_SCORE`). It runs no personas. `personas/judge-labels.example.jsonl` shows the label format.
 **Why this approach:** A judge answering 1–5 per criterion tells which part of a reply slipped, and is reported next to the persona checks instead of replacing them: a judge that gates the run would make a flaky model call decide a release. κ against human labels is the only way to know the judge can be trusted, so it ships with the judge. The review's other idea, a judge inside the product's grounding step, is rejected: it adds a model call to every turn (see H3).
 **Verification:** `judge.test.ts` checks that scores are read from plain, fenced and prefaced answers and that missing or off-scale ones are rejected. The judge and `--calibrate` have not been run against a live model: neither persona run used `--judge`, so no judge score exists.
-**Open items:** Needs `JUDGE_*` or `AGENT_MODEL*` keys. Collect 30–50 human labels in the example format and run `--calibrate` before trusting any `--judge` score.
+**Round 2:**
+- Runs: two persona runs with `--judge` (15 personas × 3), using the app's own model (`AGENT_MODEL*`).
+- Reference labels: `scripts/src/eval/personas/judge-labels.reference.jsonl`, 45 replies picked across personas and judge scores, labelled by Claude Sonnet against the rubric with the judge's scores hidden. They are model labels, not human labels. `judge-labels.reference-perturbed.jsonl` holds 10 of them with one invented figure each (faithful = 1).
+- Two judge faults found and fixed in `judge.ts`:
+  - tool results were cut at 6,000 characters, so 59 of 114 judged replies were missing the figures they quoted. `compactToolResults` drops fields the rubric does not need (breakdowns, ids, points, labels) and `MAX_TOOL_CHARS` is 10,000: 4 cut, then 0.
+  - 19 judge calls in the second run failed as "cut off at the token limit": the client's 1,500-token cap was spent on reasoning. The judge now asks for 8,000 tokens at temperature 0: 58 of 58 replayed replies scored.
+  - The rubric now accepts figures the person gave (万円 included), earlier-turn limits and "23 wards". `--calibrate` skips a failed call instead of stopping.
+- κ against the reference labels (good = 4 or more): `no_jargon` 1.00; `faithful` −0.03 and `answers` −0.04, but only 2 of 45 reference labels are bad on `faithful`, so κ swings with one item (another run gave 0.48). Raw agreement on `faithful` rose from 45% to 89–93% with the fixes. `one_question` is undefined (both sides all 5). On the perturbed set, 10 of 10 invented figures scored 1–2.
+- Of 21 low `faithful` scores, 8 were the truncation, 10 the rubric gaps, 2 noise and 1 real.
+- Real reply problems the review found:
+  - a `two_commutes` reply said a soft cap of 75 min adds 5 areas, when only the firm 40-to-75 change does;
+  - "five areas fit your hard limit" when 151 were feasible;
+  - "closest-in" for an area with no figures that turn;
+  - "the tool says" in 3 replies;
+  - one raw `residential_calm`.
+
+**Open items:**
+- A human-labelled set with 15 or more bad replies, to measure κ properly.
+- The judge sees only this turn's tool results. `judgeRun` should also pass earlier turns' results.
+- The reply problems above: tool talk and a raw field name, which the prompt should forbid, and the count wording.
 
 ### E14 — No latency, token or cost record
 **Status:** fixed (as of commit c62e1ca). Run against the live model in persona run 2 (commit b5b5e31); the token gate was re-set from the measurements.
@@ -772,7 +895,7 @@ The worst p95 is 7.3 s against the 30 s gate. There are no before numbers: turn 
 **Open items:** Add the three `redteam_*` personas to the nightly job. A paraphrased leak (same content, new words) is not caught by the 40-character check.
 
 ### E17 — Test gaps
-**Status:** partly fixed (as of commit c62e1ca). The browser smoke test is deferred.
+**Status:** fixed (as of commit 39d71a9). The golden and two-anchor tests landed in round 1 (commit c62e1ca); the browser smoke test is built in round 2.
 **Problem:** There is no golden shortlist on frozen real data, no two-anchor test, no concurrent-turn test, and no render or e2e tests for the page. The sim loads engine source by path instead of the package export. Review refs: `vitest.config.ts:5-8`, `engine-loader.ts:3-9`.
 **Done before this round:** A concurrent-turn test exists (`api/src/routes/agent.test.ts`, 409 SESSION_BUSY), and `engine-loader.ts` imports the engine from `@tokyo/shared`.
 **Approach:**
@@ -781,10 +904,15 @@ The worst p95 is 7.3 s against the 30 s gate. There are no before numbers: turn 
   - an area at 1.5 × the cap or more is infeasible, one at 0.6 × or less is feasible, and the first anchor stays uncapped;
   - the shortlist stays under the cap and `commuteMinutesByAnchor` reports both anchors.
 - Fixtures: `shared/src/index.ts` exports `SYNTHETIC_PARAMS`, `syntheticAreas`, `syntheticProfile` and `syntheticTimes`, and `engine-loader.ts` imports them from `@tokyo/shared`. Only `api/src/domain/scoring.ts` (the form scorer) is still loaded by path, because it is api code outside the scripts package's `rootDir`.
-**Why this approach:** Expectations are inline `toEqual` values, not snapshot files, so a change to a ranking shows in the diff of the test and is reviewed on purpose. A frozen extract keeps the test independent of the database. The browser smoke test (a Playwright test on `/agent` against a stubbed API) was part of the plan, but the new dev dependency was not approved, so it is dropped for this round.
+- Round 2, browser smoke test: `web/playwright.config.ts`, `web/e2e/agent.spec.ts` and `@playwright/test` ^1.65.2 as a dev dependency, run with `pnpm --filter web test:e2e` (script `test:e2e`).
+  - The config builds the app (`next build`) and serves it with `next start` on port 3199, with the API origin set to the unreachable `api.e2e.invalid`. Every request goes through `page.route` stubs: the session, an SSE turn, data status, events, the CORS preflight, and a 404 for the rest. No network and no API are needed.
+  - Two projects (`chromium` and `chromium-reduced-motion`) run the same tests, so the page is also tested with `prefers-reduced-motion`.
+  - Test 1: the page loads with the starter chips and no console errors. Test 2: sending a message shows the stubbed reply and the shortlist cards, and a card opens and closes its sheet. The profile route is left unstubbed (404), and the error watcher ignores that one request.
+**Why this approach:** Expectations are inline `toEqual` values, not snapshot files, so a change to a ranking shows in the diff of the test and is reviewed on purpose. A frozen extract keeps the test independent of the database. The browser smoke test (a Playwright test on `/agent` against a stubbed API) was left out of round 1 because the new dev dependency was not approved; round 2 had the approval and built it.
 **Verification:** `golden.test.ts` and the two new `recommend.test.ts` cases pass; the golden values were recorded from the engine at this commit, so they guard against change, not against being wrong. `engine-loader.ts` loads the synthetic fixtures from the package export.
+**Round 2 verification:** The Playwright suite has 2 tests and passed on two runs in a row, about 9–10 s each. It found a real bug: under reduced motion the page failed to hydrate (React error #418) in `web/app/components/ExperienceFrame.tsx`. `useReducedMotion` is null on the server, so dropping the scroll progress bar on the client when motion was reduced did not match the server's HTML. Fixed in the same commit: the bar is always rendered, and under reduced motion it follows the scroll without the spring. The golden values were refrozen in round 2 after the rent calibration (R19): the 1LDK profile's budget moved from ¥150k to ¥200k, an input change, and the top-5 ids and rents were re-recorded (`real-80.json` and `golden.test.ts`).
 **Open items:**
-- Deferred: a render or e2e smoke test of `/agent` (Playwright or similar). The plan's version loaded `/agent` against a stub API and asserted that a card renders; it needs the dependency approved.
+- The smoke test covers the page shell and one stubbed turn with a card sheet. It does not exercise the compare view, the feedback buttons, the daily-life block or a 410 session fork.
 - When the engine changes on purpose, rerun `freeze-fixture.ts` only if the data shape changes; otherwise update the expected ids in `golden.test.ts` and review the diff.
 
 ## UX (`web/app/agent/`)
@@ -876,14 +1004,12 @@ The worst p95 is 7.3 s against the 30 s gate. There are no before numbers: turn 
 **Open items:** The vocabulary rule relies on the model; nothing filters a banned word out of a reply.
 
 ### UX16 — English-only UI
-**Status:** partly fixed (as of commit f0fc67b). The reply language and the Japanese markup are done; the UI text is still English only.
+**Status:** fixed — closed by decision (as of commit 39d71a9). The product owner decided that the UI stays English. Japanese replies and `lang` markup remain; map labels are now marked `lang="ja"`.
 **Problem:** The UI is English-only while Japanese input is accepted, and the prompt set no rule for reply language.
 **Approach:**
 - Prompt (W3): "Reply in the language of the person's last message. Keep place names in Japanese with the English name in brackets."
 - `splitJapanese` (`derive.ts`) and `JaText.tsx` (new) wrap runs of Japanese in `lang="ja"` in `GuideReply.tsx` and `ProfileForm.tsx`; `AreaCard.tsx` marks `nameJa`; `Sheet.tsx` takes a `titleLang`, which `AreaSheet.tsx` sets when the title is the Japanese name, and the sheet also shows the Japanese name under the header with `lang="ja"`.
-**Why this approach:** The first two pieces fix the cases that matter now: a Japanese speaker gets a Japanese reply, and screen readers and fonts treat Japanese text as Japanese. Full i18n is a larger job.
-**Verification:** Read against the code only; no test covers `splitJapanese` or the markup.
-**Open items:**
-- `ShortlistMap` labels have no `lang`: they are drawn by the shared `ResultsMap`, which does not set it.
-- The UI chrome (buttons, headings) is still English only; real i18n is deferred.
-
+- Round 2: `ResultsMap.tsx` draws its labels through `JaText`, so Japanese place names on the map carry `lang="ja"` (this closes the `ShortlistMap` item that was open).
+**Why this approach:** The first two pieces fix the cases that matter now: a Japanese speaker gets a Japanese reply, and screen readers and fonts treat Japanese text as Japanese. Full i18n is a larger job, and the product owner decided in round 2 not to do it: the UI chrome stays English.
+**Verification:** Read against the code only; no test covers `splitJapanese` or the markup. The map labels change was not checked in a browser.
+**Open items:** None. The English UI is a decision, not a gap. Reopen if the product owner decides to translate the chrome.
