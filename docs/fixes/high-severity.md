@@ -110,6 +110,7 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 **Why this approach:** One table serves observability and feedback (see E12), so there is one schema to query and no new service. Writing in `finally` means failed and aborted turns are recorded too.
 **Verification:** Browser run: a `turn` row appears per turn with tokens, timings and grounding.
 
+**Later change (low round):** the turn record's `outcome` carries the typed error codes (H18), and it has `costYen` when prices are configured (H19).
 ### E12 — Feedback events and "I'd live here"
 **Status:** fixed (as of commit 54006d7; built in d32b24a and 25e585e)
 **Problem:** There was no ground-truth signal for whether a recommendation was any good. Without a chosen-area label, offline evaluation could only use the engine's own opinion.
@@ -329,6 +330,7 @@ Per step: when the best EVOI is near 0 the realised regret drop is also near 0 (
 **Verification:** Config and usage code built; no route test for `DAILY_LIMIT` or `BUDGET_EXHAUSTED` yet.
 **Open items:** Deploy step: set `TRUST_PROXY=true` on Vercel. It defaults to false, and then `request.ip` is the proxy, so every user shares one daily bucket (200 turns, 30 sessions) and one busy day locks everyone out.
 
+**Later change (low round, H19):** per-turn (80k) and per-session (1.2M, `agent_sessions.tokens_used`) token caps now sit beside the daily budget.
 ### H6 — Read-only database role for query_areas
 **Status:** fixed — needs deploy step (as of commit 54006d7; built in e884fd0, guard fixed in 54006d7)
 **Problem:** `query_areas` ran model-written SQL behind a regex guard on the main connection. One guard bug would expose private tables.
@@ -362,6 +364,7 @@ Per step: when the best EVOI is near 0 the realised regret drop is also near 0 (
 **Why this approach:** The fork endpoint serves both "continue in a new chat" and share links (UX4). Hiding raw messages also removes a small information leak.
 **Verification:** Tests for `loop.ts` error output; browser-checked.
 
+**Later change (low round, H18):** a turn failure is now `MODEL_TIMEOUT`, `MODEL_UNAVAILABLE`, `DATABASE_UNAVAILABLE` or `TURN_FAILED`, plus `SESSION_TOKEN_LIMIT` (H19); `errors.ts` has copy for each.
 ### UX3 — Progress, Stop, cards first
 **Status:** fixed (as of commit 54006d7; built in 25e585e)
 **Problem:** A turn took many seconds with only a spinner, could not be cancelled, and the cards updated after the prose.
