@@ -12,9 +12,31 @@ Entry template (same as in `README.md`):
 **Open items:** only if any.
 ```
 
-The architecture review ('Matchi agent: architecture and harness review', https://claude.ai/artifact/U1NFK7oKQat38eLbQvbgiR, dated 2026-11-26) lists 9 low-severity findings: 4 harness (H17–H20), 1 data (D20) and 4 UX (UX17–UX20). They are recorded below as written in the review, with **Status: open**. Code references are the review's and predate the high and medium rounds; treat them as hints.
+The architecture review ('Matchi agent: architecture and harness review', https://claude.ai/artifact/U1NFK7oKQat38eLbQvbgiR, dated 2026-11-26) lists 9 low-severity findings: 4 harness (H17–H20), 1 data (D20) and 4 UX (UX17–UX20). They were first recorded as written in the review, with **Status: open**, and each entry was updated in the commit that changed it. Code references are the review's and predate the high and medium rounds; treat them as hints.
 
 Work happens on branch `feat/low-severity-fixes` (worktree `/Users/yato_sar/projects/matchi-low`). The plan is at `~/.claude/plans/low-severity-fixes.md`. Each entry is updated in the commit that changes it.
+
+## Round summary
+
+Status of all 9 findings after this round (2026-12-06). The word is read from each entry's Status line. Five were open and four were partly fixed by the earlier rounds (H18, H19, H20, UX19, and D20, most of whose metrics the medium round had built). All nine were built in this round; none needed an input from the owner. Three need a deploy step.
+
+Counts: 9 fixed (H17, H19 and D20 need a deploy step), 0 partly fixed, 0 blocked on input, 0 deferred.
+
+| ID | Finding | Status |
+| --- | --- | --- |
+| H17 | Retention and privacy | fixed (deploy step: `CRON_SECRET`) |
+| H18 | Raw error text and one error code | fixed |
+| H19 | Budget in model calls, no token cap | fixed (deploy step: migration 0051) |
+| H20 | Two-connection pool | fixed |
+| D20 | Planned metrics still missing | fixed (deploy step: migration 0050 and `import:land-trend`) |
+| UX17 | Mobile shortlist behind a pill | fixed |
+| UX18 | Accessibility: one live region, small labels | fixed |
+| UX19 | Two confidence vocabularies, no "what changed" | fixed |
+| UX20 | Two empty states, bare anchor refusal | fixed |
+
+Commits: b14bb9f (findings recorded), dcdffcd (api), 1abfc68 (data), 62cf351 (web), 982e3f9 (log, wave 1), 8559891 (land trend served, delete conversation, 12 px), 7297524 and 072ae07 (log, wave 2), f2cb99b (notes on earlier entries), 8ebbde3 (smoke test wording), 66b8926 (fixes from the branch review).
+
+Checks at the end of the round: full suite with `DATABASE_URL` unset 933 passed, 78 skipped (baseline 909 / 76; the extra skips are the new database tests); the touched integration tests on `tokyo_low` pass; `pnpm typecheck` and `pnpm lint` pass; `data:validate` on `tokyo_low` passes; the Playwright smoke test passes 4 of 4 on port 4101. The engine (`shared/src/engine`) is unchanged, so the sim baseline was not rerun.
 
 While a finding is open, **Approach** holds the review's suggested direction, marked as such.
 
