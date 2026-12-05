@@ -17,6 +17,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     TRUST_PROXY: false,
     AGENT_DAILY_TURNS_PER_IP: 200,
     AGENT_DAILY_SESSIONS_PER_IP: 30,
+    AGENT_QUERY_AREAS: false,
     ...overrides,
   };
 }

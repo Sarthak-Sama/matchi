@@ -1,0 +1,16 @@
+name: Set up the workspace
+description: pnpm, Node 22, installed dependencies and the built shared package.
+
+runs:
+  using: composite
+  steps:
+    # Takes the pnpm version from the packageManager field in package.json.
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - run: pnpm --filter @tokyo/shared build
+      shell: bash

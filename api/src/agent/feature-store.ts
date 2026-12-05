@@ -1,7 +1,8 @@
-import { LAYOUTS } from "@tokyo/shared";
-import type { AreaFeatures, CommuteErrorBand, ModelParams } from "@tokyo/shared";
+import type { AreaFeatures, ModelParams } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
+import { commuteErrorByConfidence, rentSpreadByWard, toModelParams } from "./model-params.js";
+import type { CommuteErrorRow, WardRentBand } from "./model-params.js";
 
 export interface FeatureStore {
   /** One row per locality, ordered by locality_id. Anchor-time vectors align to this order. */
@@ -9,20 +10,23 @@ export interface FeatureStore {
   params: ModelParams;
   /** Column name -> COMMENT from agent.area_features (pg col_description). */
   columnComments: Record<string, string>;
-  /** locality_id -> index into `areas`. */
   areaIndex: Map<string, number>;
   /** feature (engine key, rent, commute, census) -> where it comes from and how far to trust it. Empty before migration 0029. */
   sources: Record<string, FeatureSource>;
   /** Colloquial names for localities (public.locality_aliases). Empty before migration 0031. */
   aliases: LocalityAlias[];
-  /** Id of the latest data release (public.data_releases); null before migration 0032 or when none is recorded. */
   release: string | null;
   /** Highest row of agent.feature_schema_versions (migration 0034): the version of the area_features column set. Null before 0034. */
-  schemaVersion?: number | null;
+  schemaVersion: number | null;
 }
 
 /** The area_features column set this code reads (AREA_FEATURES_SQL). A database on another version is logged, not refused. */
-export const FEATURE_SCHEMA_VERSION = 2;
+const FEATURE_SCHEMA_VERSION = 2;
+
+export function areaById(features: Pick<FeatureStore, "areas" | "areaIndex">, id: string): AreaFeatures | undefined {
+  const index = features.areaIndex.get(id);
+  return index === undefined ? undefined : features.areas[index];
+}
 
 export interface FeatureSource {
   source: string;
@@ -36,7 +40,6 @@ export interface LocalityAlias {
   localityId: string;
 }
 
-// The columns the engine reads (AreaFeatures), nothing else.
 const AREA_FEATURES_SQL = `
   SELECT
     locality_id, name_en, name_ja, ward_code, ward_name_en, ward_name_ja, lat, lon,
@@ -92,128 +95,6 @@ const COLUMN_COMMENTS_SQL = `
     AND a.attnum > 0 AND NOT a.attisdropped
   ORDER BY a.attnum
 `;
-
-interface RentBand {
-  band_low_yen: number | null;
-  band_high_yen: number | null;
-  dwellings: number;
-}
-
-interface WardRentBand extends RentBand {
-  ward_code: string;
-}
-
-interface CommuteErrorRow {
-  confidence: string;
-  n: number;
-  mean_error_minutes: number;
-  mae_minutes: number;
-  p90_abs_error_minutes: number;
-}
-
-/** Tables the engine reads beyond model_params. All may be empty, and the engine then falls back to its constants. */
-export type CalibrationTables = Pick<
-  ModelParams,
-  "commuteError" | "rentSpreadByWard"
->;
-
-/**
- * Quantile of the rent distribution held in survey bands, interpolating inside
- * the band that holds it. The 0-yen and not-stated bands are skipped, and a
- * quantile in the open top band returns that band's lower bound.
- */
-export function bandQuantile(bands: readonly RentBand[], q: number): number | null {
-  const priced = bands
-    .filter((b) => b.band_low_yen !== null && b.band_low_yen > 0)
-    .sort((a, b) => a.band_low_yen! - b.band_low_yen!);
-  const total = priced.reduce((sum, b) => sum + b.dwellings, 0);
-  if (total <= 0) return null;
-  let below = 0;
-  for (const band of priced) {
-    if (band.dwellings > 0 && below + band.dwellings >= q * total) {
-      const low = band.band_low_yen!;
-      if (band.band_high_yen === null) return low;
-      return low + ((q * total - below) / band.dwellings) * (band.band_high_yen - low);
-    }
-    below += band.dwellings;
-  }
-  return null;
-}
-
-/** Per ward: 75th / 25th percentile rent. Wards whose bands give no usable ratio are left out. */
-export function rentSpreadByWard(rows: readonly WardRentBand[]): Record<string, number> {
-  const byWard = new Map<string, RentBand[]>();
-  for (const row of rows) byWard.set(row.ward_code, [...(byWard.get(row.ward_code) ?? []), row]);
-  const spread: Record<string, number> = {};
-  for (const [ward, bands] of byWard) {
-    const q25 = bandQuantile(bands, 0.25);
-    const q75 = bandQuantile(bands, 0.75);
-    if (q25 !== null && q75 !== null && q25 > 0) spread[ward] = q75 / q25;
-  }
-  return spread;
-}
-
-const CONFIDENCES = ["high", "medium", "low"] as const;
-
-function commuteErrorByConfidence(
-  rows: readonly CommuteErrorRow[],
-): NonNullable<ModelParams["commuteError"]> {
-  const byConfidence: Partial<Record<(typeof CONFIDENCES)[number], CommuteErrorBand>> = {};
-  for (const row of rows) {
-    const confidence = CONFIDENCES.find((c) => c === row.confidence);
-    if (confidence === undefined) continue;
-    byConfidence[confidence] = {
-      n: Number(row.n),
-      meanErrorMinutes: Number(row.mean_error_minutes),
-      maeMinutes: Number(row.mae_minutes),
-      p90AbsErrorMinutes: Number(row.p90_abs_error_minutes),
-    };
-  }
-  return byConfidence;
-}
-
-/**
- * ModelParams mapping:
- *  - rentElasticity <- model_params row `rent_land_elasticity` (0.3555 locally).
- *    types.ts quotes 0.356, which is that value rounded.
- *  - layoutAreaSqm  <- LAYOUTS[id].midSqm for every layout id in shared/config/scoring.
- *  - rentClamp      <- model_params rows `rent_local_multiplier_min/max`, when both exist.
- *  - betaShare, tauShare <- model_params rows `evidence_beta_share`, `evidence_tau_share` (migration 0025), when present.
- * The other model_params rows (reach_decay_minutes, CI and R2 rows) are not read by the engine.
- */
-export function toModelParams(
-  rows: readonly { key: string; value: number }[],
-  tables: CalibrationTables = {},
-): ModelParams {
-  const byKey = new Map(rows.map((row) => [row.key, Number(row.value)]));
-  const elasticity = byKey.get("rent_land_elasticity");
-  if (elasticity === undefined || !Number.isFinite(elasticity)) {
-    throw new Error("loadFeatureStore: agent.model_params has no usable rent_land_elasticity row");
-  }
-  const layoutAreaSqm: Record<string, number> = {};
-  for (const [id, layout] of Object.entries(LAYOUTS)) layoutAreaSqm[id] = layout.midSqm;
-  const clampMin = byKey.get("rent_local_multiplier_min");
-  const clampMax = byKey.get("rent_local_multiplier_max");
-  const rentClamp =
-    clampMin !== undefined &&
-    clampMax !== undefined &&
-    Number.isFinite(clampMin) &&
-    Number.isFinite(clampMax)
-      ? { rentClamp: [clampMin, clampMax] as const }
-      : {};
-  return {
-    rentElasticity: elasticity,
-    layoutAreaSqm,
-    ...rentClamp,
-    ...optionalParam("betaShare", byKey.get("evidence_beta_share")),
-    ...optionalParam("tauShare", byKey.get("evidence_tau_share")),
-    ...tables,
-  };
-}
-
-function optionalParam<K extends keyof ModelParams>(key: K, value: number | undefined): Partial<Pick<ModelParams, K>> {
-  return value !== undefined && Number.isFinite(value) ? ({ [key]: value } as Partial<Pick<ModelParams, K>>) : {};
-}
 
 /** Rows of a query on a table a later migration adds; empty when the table does not exist yet. */
 async function rowsOrEmpty<Row>(pool: DbPool, sql: string): Promise<Row[]> {

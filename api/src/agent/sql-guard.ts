@@ -1,6 +1,6 @@
 // Guard for the query_areas tool. Pure validation: never touches a database.
 // The caller must still run the returned SQL in a read-only transaction with a
-// statement timeout (plan step 5); this guard is the first line, not the only one.
+// statement timeout; this guard is the first line, not the only one.
 
 export const AGENT_SQL_ROW_LIMIT = 50;
 const MAX_SQL_LENGTH = 4000;
@@ -46,13 +46,13 @@ const SAFE_FUNCTIONS = new Set([
   "replace", "sign", "mod",
 ]);
 
-const fail = (code: SqlGuardCode, reason: string): SqlGuardResult => ({ ok: false, code, reason });
+type SqlGuardFailure = Extract<SqlGuardResult, { ok: false }>;
 
-export function guardAgentSql(input: unknown): SqlGuardResult {
-  if (typeof input !== "string" || input.trim() === "") return fail("empty", "query must be a non-empty string");
-  const query = input.trim();
-  if (query.length > MAX_SQL_LENGTH) return fail("too_long", `query exceeds ${MAX_SQL_LENGTH} characters`);
+const fail = (code: SqlGuardCode, reason: string): SqlGuardFailure => ({ ok: false, code, reason });
 
+const FORBIDDEN_WORD_PATTERNS = FORBIDDEN_WORDS.map((word) => ({ word, pattern: new RegExp(`\\b${word}\\b`) }));
+
+function checkSyntax(query: string): SqlGuardFailure | null {
   if (query.includes(";")) return fail("multiple_statements", "semicolons are not allowed; send exactly one statement");
   if (query.includes("--") || query.includes("/*") || query.includes("*/")) {
     return fail("comment", "SQL comments are not allowed");
@@ -63,18 +63,29 @@ export function guardAgentSql(input: unknown): SqlGuardResult {
   if (/["$\\`\u0000-\u0008\u000b-\u001f\u007f]/.test(query)) {
     return fail("forbidden_syntax", "double quotes, dollar signs, backslashes and control characters are not allowed");
   }
+  return null;
+}
 
-  // String literals are data: blank them so their contents cannot trip or dodge a check.
-  const bare = query.replace(/'(?:[^']|'')*'/g, "''").toLowerCase();
+/** `bare` is the query with string literals blanked, so their contents cannot trip or dodge a check. */
+function checkStatement(bare: string): SqlGuardFailure | null {
   if (bare.replace(/''/g, "").includes("'")) return fail("forbidden_syntax", "unbalanced string literal");
   if (/[^\x20-\x7e\s]/.test(bare)) return fail("forbidden_syntax", "non-ASCII characters are allowed only inside string literals");
-
   if (!/^(select|with)\b/.test(bare)) return fail("not_select", "query must start with SELECT or WITH");
-
-  for (const word of FORBIDDEN_WORDS) {
-    if (new RegExp(`\\b${word}\\b`).test(bare)) return fail("forbidden_word", `the word "${word}" is not allowed`);
+  for (const { word, pattern } of FORBIDDEN_WORD_PATTERNS) {
+    if (pattern.test(bare)) return fail("forbidden_word", `the word "${word}" is not allowed`);
   }
+  return null;
+}
 
+function cteNamesIn(bare: string): Set<string> {
+  const names = new Set<string>();
+  for (const match of bare.matchAll(/\b([a-z_]\w*)\s*(?:\([^()]*\)\s*)?as\s+(?:(?:not\s+)?materialized\s+)?\(/g)) {
+    if (match[1]) names.add(match[1]);
+  }
+  return names;
+}
+
+function checkReferences(bare: string, cteNames: ReadonlySet<string>): SqlGuardFailure | null {
   // agent_sessions holds user chat text: named here too, in case a reference slips past the FROM scan.
   if (/\b(pg_\w*|information_schema|public|agent_sessions|current_setting|current_user|session_user|version)\b/.test(bare)) {
     return fail("forbidden_reference", "only the agent schema may be referenced");
@@ -82,12 +93,6 @@ export function guardAgentSql(input: unknown): SqlGuardResult {
   if (/\b[a-z_]\w*\s*\.\s*[a-z_]\w*\s*\.\s*[a-z_*]/.test(bare)) {
     return fail("forbidden_reference", "three-part names are not allowed; use agent.<table>");
   }
-
-  const cteNames = new Set<string>();
-  for (const match of bare.matchAll(/\b([a-z_]\w*)\s*(?:\([^()]*\)\s*)?as\s+(?:(?:not\s+)?materialized\s+)?\(/g)) {
-    if (match[1]) cteNames.add(match[1]);
-  }
-
   for (const match of bare.matchAll(/\b(?:from|join)\s+(?:only\s+|lateral\s+)*(\(|[a-z_][\w]*(?:\s*\.\s*[a-z_]\w*)?)/g)) {
     const target = (match[1] ?? "").replace(/\s+/g, "");
     if (target === "(") continue;
@@ -97,7 +102,10 @@ export function guardAgentSql(input: unknown): SqlGuardResult {
   }
   // A comma join could bring in a table the FROM/JOIN scan never sees.
   if (hasCommaJoin(bare)) return fail("forbidden_reference", "comma joins are not allowed; use JOIN");
+  return null;
+}
 
+function checkFunctions(bare: string, cteNames: ReadonlySet<string>): SqlGuardFailure | null {
   for (const match of bare.matchAll(/([a-z_][\w]*(?:\s*\.\s*[a-z_]\w*)?)\s*\(/g)) {
     const name = (match[1] ?? "").replace(/\s+/g, "");
     if (name.startsWith("agent.")) continue;
@@ -105,8 +113,22 @@ export function guardAgentSql(input: unknown): SqlGuardResult {
     if (KEYWORDS_BEFORE_PAREN.has(name) || SAFE_FUNCTIONS.has(name) || cteNames.has(name)) continue;
     return fail("forbidden_function", `function "${name}" is not allowed`);
   }
+  return null;
+}
 
-  return { ok: true, sql: `SELECT * FROM (${query}) q LIMIT ${AGENT_SQL_ROW_LIMIT}` };
+export function guardAgentSql(input: unknown): SqlGuardResult {
+  if (typeof input !== "string" || input.trim() === "") return fail("empty", "query must be a non-empty string");
+  const query = input.trim();
+  if (query.length > MAX_SQL_LENGTH) return fail("too_long", `query exceeds ${MAX_SQL_LENGTH} characters`);
+
+  const bare = query.replace(/'(?:[^']|'')*'/g, "''").toLowerCase();
+  const cteNames = cteNamesIn(bare);
+  const failure =
+    checkSyntax(query) ??
+    checkStatement(bare) ??
+    checkReferences(bare, cteNames) ??
+    checkFunctions(bare, cteNames);
+  return failure ?? { ok: true, sql: `SELECT * FROM (${query}) q LIMIT ${AGENT_SQL_ROW_LIMIT}` };
 }
 
 const FROM_CLAUSE_END = /^(?:where|group|order|limit|having|union|except|intersect|window|offset|fetch|for)\b/;

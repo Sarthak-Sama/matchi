@@ -3,8 +3,9 @@ import type { AreaFeatures, ModelParams } from "@tokyo/shared";
 import { Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { buildView } from "../routes/agent-direct.js";
-import { PgSessionStore, SessionConflictError } from "./session.js";
+import { buildView } from "./state-view.js";
+import { SessionConflictError } from "./session.js";
+import { PgSessionStore } from "./session-store-pg.js";
 
 // Writes and deletes its own rows in public.agent_sessions (migration 0019).
 // Runs only when DATABASE_URL points at a local database; the repo-wide vitest

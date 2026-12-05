@@ -4,8 +4,8 @@ import { areaProfileOf } from "@tokyo/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { ApiError } from "../application.js";
-import type { AgentRuntime } from "../agent/session.js";
+import { ApiError } from "../errors.js";
+import type { AgentRuntime } from "../agent/agent-runtime.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentAreaProfileDeps {

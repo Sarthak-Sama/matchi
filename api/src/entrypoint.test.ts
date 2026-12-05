@@ -15,8 +15,8 @@ vi.mock("./config.js", async () => {
   const { testConfig } = await import("./test-support/fixtures.js");
   return { loadConfig: testConfig };
 });
-vi.mock("./db.js", () => ({ createPool }));
-vi.mock("./server.js", () => ({ reloadGraph }));
+vi.mock("./db.js", () => ({ createPool, createAgentReadPool: () => undefined }));
+vi.mock("./domain/transit/loader.js", () => ({ reloadGraph }));
 
 it("shares startup across requests and retries after a database connection timeout", async () => {
   const timeout = new Error("Connection terminated due to connection timeout");

@@ -3,7 +3,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { ApiError } from "../application.js";
+import { ApiError } from "../errors.js";
 import type { DbPool } from "../db.js";
 import { parseOrThrow } from "./lib/validation.js";
 
@@ -52,7 +52,7 @@ export function registerAgentEventsRoute(app: FastifyInstance, deps: AgentEvents
       [
         items.map((i) => i.sessionId),
         items.map((i) => i.kind),
-        items.map((i) => JSON.stringify({ ...(i.areaId === undefined ? {} : { areaId: i.areaId }), ...i.payload })),
+        items.map((i) => JSON.stringify({ areaId: i.areaId, ...i.payload })),
       ],
     );
     reply.status(202).send({ accepted: items.length });

@@ -13,7 +13,7 @@ import {
   wardMedianLandValues,
 } from "@tokyo/shared";
 
-import { toModelParams } from "../../agent/feature-store.js";
+import { toModelParams } from "../../agent/model-params.js";
 import type { DbPool } from "../../db.js";
 
 export interface StoredRentInputs {
@@ -83,7 +83,7 @@ export function recomputeRentForLayout(
 /**
  * The rent inputs of a locality, as the agent engine reads them: the IDW land
  * value, its distance to the nearest price point and the fallback flag, in
- * place of a stored multiplier (R18). Same columns as agent.area_features.
+ * place of a stored multiplier. Same columns as agent.area_features.
  */
 export interface LocalityRentInputs {
   readonly rentPerSqmYen: number;

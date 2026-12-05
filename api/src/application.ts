@@ -4,16 +4,17 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
-import { ZodError } from "zod";
 
 import { createEngine } from "@tokyo/shared";
 
-import { SessionOutdatedError, createAgentRuntimeGetter } from "./agent/session.js";
+import { createModelClientFromEnv } from "./agent/model-client.js";
+import { createAgentRuntimeGetter } from "./agent/agent-runtime.js";
+import { RATE_LIMIT_WINDOW } from "./config.js";
 import type { Config } from "./config.js";
-import { createPool } from "./db.js";
-import type { DbPool } from "./db.js";
+import type { DbPool, ReadPool } from "./db.js";
 import type { TransitGraphs } from "./domain/transit/graph.js";
+import { registerErrorHandler } from "./error-handler.js";
+import { ApiError } from "./errors.js";
 import { registerAgentRoute } from "./routes/agent.js";
 import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
 import { registerAgentDirectRoute } from "./routes/agent-direct.js";
@@ -29,38 +30,13 @@ import { registerStationsRoute } from "./routes/stations.js";
 export interface AppDeps {
   config: Config;
   pool: DbPool;
+  agentReadPool?: ReadPool;
   graphs: TransitGraphs;
   /** How long the entrypoint spent loading `graphs`, for the cold-start report. */
   graphMs?: number;
 }
 
-export class ApiError extends Error {
-  readonly statusCode: number;
-  readonly code: string;
-  readonly details?: unknown;
-
-  constructor(statusCode: number, code: string, message: string, details?: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.statusCode = statusCode;
-    this.code = code;
-    this.details = details;
-  }
-}
-
 const REQUEST_ID_HEADER = "x-request-id";
-
-export const RATE_LIMIT_WINDOW = "1 minute";
-
-// query_areas gets its own single-connection pool on the read-only role, so the
-// database, not the SQL guard, is what keeps the model out of private tables.
-function createAgentReadPool(config: Config): Pool | undefined {
-  if (!config.AGENT_DATABASE_URL) return undefined;
-  return createPool(config.AGENT_DATABASE_URL, {
-    maxConnections: 1,
-    idleTimeoutMs: config.DATABASE_POOL_IDLE_TIMEOUT_MS,
-  });
-}
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
@@ -70,13 +46,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     genReqId: () => randomUUID(),
     trustProxy: deps.config.TRUST_PROXY,
   });
-
-  const agentReadPool = createAgentReadPool(deps.config);
-  if (agentReadPool) {
-    app.addHook("onClose", async () => {
-      await agentReadPool.end();
-    });
-  }
 
   void app.register(helmet, {
     crossOriginResourcePolicy: { policy: "cross-origin" },
@@ -102,39 +71,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return payload;
   });
 
-  app.setErrorHandler((err: Error, request, reply) => {
-    if (err instanceof ZodError) {
-      reply.status(400).send({
-        error: {
-          code: "VALIDATION_ERROR",
-          message: "Request validation failed",
-          details: err.flatten(),
-        },
-      });
-      return;
-    }
-
-    if (err instanceof ApiError) {
-      const body: { error: { code: string; message: string; details?: unknown } } = {
-        error: { code: err.code, message: err.message },
-      };
-      if (err.details !== undefined) {
-        body.error.details = err.details;
-      }
-      reply.status(err.statusCode).send(body);
-      return;
-    }
-
-    if (err instanceof SessionOutdatedError) {
-      reply.status(410).send({ error: { code: "SESSION_OUTDATED", message: err.message, details: { reset: err.reset } } });
-      return;
-    }
-
-    request.log.error({ err }, "unhandled error");
-    reply.status(500).send({
-      error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" },
-    });
-  });
+  registerErrorHandler(app);
 
   void app.register((instance, _opts, done) => {
     registerHealthRoute(instance, { pool: deps.pool });
@@ -146,10 +83,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerDataStatusRoute(instance, deps);
     const getAgentRuntime = createAgentRuntimeGetter(deps, createEngine, {
       log: app.log,
-      ...(deps.graphMs !== undefined && { graphMs: deps.graphMs }),
+      graphMs: deps.graphMs,
     });
-    registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
-    registerAgentRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool, agentReadPool });
+    registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool, limits: deps.config });
+    registerAgentRoute(instance, {
+      getRuntime: getAgentRuntime,
+      pool: deps.pool,
+      limits: deps.config,
+      model: createModelClientFromEnv(),
+      queryAreasEnabled: deps.config.AGENT_QUERY_AREAS && deps.agentReadPool !== undefined,
+      agentReadPool: deps.agentReadPool,
+    });
     registerAgentEventsRoute(instance, { pool: deps.pool });
     registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime });
     done();

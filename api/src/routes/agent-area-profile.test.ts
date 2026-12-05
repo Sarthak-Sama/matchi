@@ -2,8 +2,8 @@ import type { AreaFeatures } from "@tokyo/shared";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 
-import { ApiError } from "../application.js";
-import type { AgentRuntime } from "../agent/session.js";
+import { ApiError } from "../errors.js";
+import type { AgentRuntime } from "../agent/agent-runtime.js";
 import { registerAgentAreaProfileRoute } from "./agent-area-profile.js";
 
 const areas = [

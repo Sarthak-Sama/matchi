@@ -4,12 +4,18 @@ import type { QueryResult, QueryResultRow } from "pg";
 
 import { databaseSslFor } from "@tokyo/shared/server";
 
+import type { Config } from "./config.js";
+
 const SLOW_QUERY_THRESHOLD_MS = 500;
 const CONNECTION_TIMEOUT_MS = 5_000;
 const STATEMENT_TIMEOUT_MS = 10_000;
 
 export interface DbPool {
   query(text: string, params?: unknown[]): Promise<unknown>;
+}
+
+export interface ReadPool extends DbPool {
+  connect(): Promise<{ query(text: string, params?: unknown[]): Promise<unknown>; release(): void }>;
 }
 
 export interface QueryLogger {
@@ -35,6 +41,16 @@ export function createPool(
   // suspended. Outside Vercel this only installs a harmless pool listener.
   attachDatabasePool(pool);
   return pool;
+}
+
+// query_areas gets its own single-connection pool on the read-only role, so the
+// database, not the SQL guard, is what keeps the model out of private tables.
+export function createAgentReadPool(config: Config): Pool | undefined {
+  if (!config.AGENT_DATABASE_URL) return undefined;
+  return createPool(config.AGENT_DATABASE_URL, {
+    maxConnections: 1,
+    idleTimeoutMs: config.DATABASE_POOL_IDLE_TIMEOUT_MS,
+  });
 }
 
 export async function query<T extends QueryResultRow = QueryResultRow>(

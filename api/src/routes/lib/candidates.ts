@@ -3,9 +3,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Candidate, LifestyleMetricsInput } from "../../domain/scoring.js";
 import { percentile } from "../../domain/percentile.js";
 import { estimateCommute } from "../../domain/transit/commute.js";
-import type { DijkstraSeed } from "../../domain/transit/dijkstra.js";
-import type { reverseDijkstra } from "../../domain/transit/dijkstra.js";
-import type { Confidence, LayoutId } from "@tokyo/shared";
+import type { Confidence, DijkstraSeed, LayoutId, reverseDijkstra } from "@tokyo/shared";
 import { haversineMeters } from "@tokyo/shared";
 import { walkMinutesForMetres } from "./access-stations.js";
 import type { LifestyleMetricColumns } from "./lifestyle-columns.js";
@@ -196,7 +194,7 @@ export interface BuildCandidateContext {
   readonly dijkstraResult: ReturnType<typeof reverseDijkstra>;
   readonly destination: Destination;
   readonly layout: LayoutId;
-  /** The engine's elasticity, clamp, size curve and ward land medians (R18). */
+  /** The engine's elasticity, clamp, size curve and ward land medians. */
   readonly rentModel: RentModel;
   readonly currentYear: number;
   readonly nameLookups: NameLookups;
