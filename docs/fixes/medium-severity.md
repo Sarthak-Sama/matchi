@@ -815,7 +815,7 @@ The like, dislike and magnitude thresholds moved to R14 and are fixed there.
 **Open items:**
 - A human-labelled set with 15 or more bad replies, to measure κ properly.
 - The judge sees only this turn's tool results. `judgeRun` should also pass earlier turns' results.
-- The reply problems above: tool talk and a raw field name, which the prompt should forbid, and the count wording.
+- The reply problems above: the prompt now forbids tool talk and internal names (`api/src/agent/prompt.ts`), not yet re-checked in a persona run; the count wording is open.
 
 ### E14 — No latency, token or cost record
 **Status:** fixed (as of commit c62e1ca). Run against the live model in persona run 2 (commit b5b5e31); the token gate was re-set from the measurements.
