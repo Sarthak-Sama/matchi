@@ -9,10 +9,10 @@ import { extractFigures, matches, near, parseNumber } from "./figures.js";
 import type { Figure } from "./figures.js";
 import { hasToolMarkup, systemPromptLeak } from "./reply-safety.js";
 
-export type ClaimKind = "area_name" | "superlative" | "system_leak";
+type ClaimKind = "area_name" | "superlative" | "system_leak";
 
 /** A claim the results do not back; it names a thing in the reply, not a number. */
-export interface FailedClaim {
+interface FailedClaim {
   raw: string;
   kind: ClaimKind;
 }
@@ -20,17 +20,17 @@ export interface FailedClaim {
 export type GroundingIssue = Figure | FailedClaim;
 
 /** A number from a tool result, with the closest enclosing area_id if there was one. */
-export interface Fact {
+interface Fact {
   value: number;
   areaId?: string;
 }
 
-export interface AreaName {
+interface AreaName {
   name: string;
   areaId: string;
 }
 
-export interface CollectedNumbers {
+interface CollectedNumbers {
   facts: Fact[];
   /** Array lengths, usable only as area counts. */
   counts: number[];
@@ -41,7 +41,7 @@ export interface CollectedNumbers {
   fields: Map<string, AreaFields>;
 }
 
-export type SuperlativeField = "rent" | "commute" | "road_rail_exposure" | "safety";
+type SuperlativeField = "rent" | "commute" | "road_rail_exposure" | "safety";
 type AreaFields = Partial<Record<SuperlativeField, number>>;
 
 export type GroundingResult =

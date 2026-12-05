@@ -1,4 +1,4 @@
-export type FigureUnit = "yen" | "minutes" | "hours" | "percent" | "count";
+type FigureUnit = "yen" | "minutes" | "hours" | "percent" | "count";
 
 export interface Figure {
   raw: string;

@@ -4,12 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 import { RECOMMENDATION, stubToolContext } from "../test-support/engine-stub.js";
 import { createScriptedModel } from "../test-support/scripted-model.js";
 import type { ScriptedStep } from "../test-support/scripted-model.js";
-import { MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN, runTurn, sanitizeReply } from "./loop.js";
+import { runTurn } from "./loop.js";
 import { readChatStream } from "./model-client.js";
+import { sanitizeReply } from "./reply-repair.js";
 import type { AgentSession } from "./session.js";
 import { createAgentTools } from "./tools.js";
 import type { AgentTools } from "./tools.js";
-import type { RunTurnInput } from "./loop.js";
+import { MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN } from "./turn.js";
+import type { RunTurnInput } from "./turn.js";
 
 const AREAS = [{ locality_id: "L1" }, { locality_id: "L2" }] as AreaFeatures[];
 
