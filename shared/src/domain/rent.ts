@@ -54,7 +54,7 @@ export function computeLandPriceMultiplier(
 
 /** Within this distance of the nearest land price point the land multiplier is kept whole. */
 export const NEAR_PRICE_POINT_M = 300;
-/** D9: the land multiplier shrinks linearly to 1 between NEAR_PRICE_POINT_M and this distance to the nearest price point. */
+/** The land multiplier shrinks linearly to 1 between NEAR_PRICE_POINT_M and this distance to the nearest price point. */
 export const LAND_SHRINK_FAR_M = 1500;
 
 function isFiniteNumber(v: number | null | undefined): v is number {
@@ -62,7 +62,7 @@ function isFiniteNumber(v: number | null | undefined): v is number {
 }
 
 /**
- * D9: how much of the land multiplier to keep. 1 within NEAR_PRICE_POINT_M,
+ * How much of the land multiplier to keep. 1 within NEAR_PRICE_POINT_M,
  * linear to 0 at LAND_SHRINK_FAR_M: a point that far away says little about
  * this locality's land. Unknown distance keeps nothing.
  */
@@ -83,7 +83,7 @@ export interface LocalLandMultiplierInput {
 
 /**
  * m = clip((L / wardMedian)^eps, clamp), shrunk toward 1 by the distance to the
- * nearest price point (D9) and 1 when the land value is a fallback. Null land
+ * nearest price point and 1 when the land value is a fallback. Null land
  * value or ward median: m = 1. The one multiplier for /find and the engine.
  */
 export function localLandMultiplier(
@@ -140,7 +140,7 @@ export function rentSizeFactor(layoutAreaSqm: number): number {
   return LAYOUT_RENT_FACTOR[best];
 }
 
-/** Median land value per ward over non-null localities (E18: not a column). */
+/** Median land value per ward over non-null localities; it is computed, not stored. */
 export function wardMedianLandValues(
   areas: readonly {
     readonly ward_code: string;
