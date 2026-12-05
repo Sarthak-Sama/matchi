@@ -1,5 +1,5 @@
 import { LAYOUTS } from "@tokyo/shared";
-import type { AreaFeatures, CommuteErrorBand, ModelParams } from "@tokyo/shared";
+import type { AreaFeatures, CommuteErrorBand, LandTrendFields, ModelParams } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
 import { fittedPriorsParam } from "./fitted-priors.js";
@@ -119,6 +119,36 @@ export function mergeTerrain(areas: AreaFeatures[], rows: readonly TerrainRow[])
     area.building_median_year = r.building_median_year;
     area.building_share_before_1981 = r.building_share_before_1981;
     area.building_share_since_2001 = r.building_share_since_2001;
+  }
+}
+
+// Land-price trend per locality, migration 0050. Also its own query, so a missing table or
+// an unloaded import only leaves the field out.
+const LAND_TREND_SQL = `
+  SELECT locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, nearest_point_m
+  FROM public.locality_land_trend
+`;
+
+interface LandTrendRow {
+  locality_id: string;
+  change_1y_pct: number | null;
+  change_5y_pct: number | null;
+  change_10y_pct: number | null;
+  point_count: number;
+  nearest_point_m: number;
+}
+
+/** Adds the land-price trend to the feature rows, in place. A locality without a row keeps the fields undefined. */
+export function mergeLandTrend(areas: (AreaFeatures & LandTrendFields)[], rows: readonly LandTrendRow[]): void {
+  const byId = new Map(rows.map((r) => [r.locality_id, r]));
+  for (const area of areas) {
+    const r = byId.get(area.locality_id);
+    if (r === undefined) continue;
+    area.land_change_1y_pct = r.change_1y_pct;
+    area.land_change_5y_pct = r.change_5y_pct;
+    area.land_change_10y_pct = r.change_10y_pct;
+    area.land_trend_points = r.point_count;
+    area.land_trend_nearest_m = r.nearest_point_m;
   }
 }
 
@@ -283,7 +313,7 @@ export async function loadLatestRelease(pool: DbPool): Promise<string | null> {
 }
 
 export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
-  const [areaResult, paramResult, commentResult, commuteResult, bandResult, sourceRows, aliasRows, release, versionRows, terrainRows] =
+  const [areaResult, paramResult, commentResult, commuteResult, bandResult, sourceRows, aliasRows, release, versionRows, terrainRows, landTrendRows] =
     await Promise.all([
       pool.query(AREA_FEATURES_SQL) as Promise<{ rows: AreaFeatures[] }>,
       pool.query(MODEL_PARAMS_SQL) as Promise<{ rows: { key: string; value: number }[] }>,
@@ -297,6 +327,7 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
       loadLatestRelease(pool),
       rowsOrEmpty<{ version: number | null }>(pool, SCHEMA_VERSION_SQL),
       rowsOrEmpty<TerrainRow>(pool, TERRAIN_SQL),
+      rowsOrEmpty<LandTrendRow>(pool, LAND_TREND_SQL),
     ]);
   const schemaVersion = versionRows[0]?.version ?? null;
   if (schemaVersion !== null && schemaVersion !== FEATURE_SCHEMA_VERSION) {
@@ -311,6 +342,7 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
   }
   const areaIndex = new Map<string, number>();
   mergeTerrain(areas, terrainRows);
+  mergeLandTrend(areas, landTrendRows);
   areas.forEach((area, i) => areaIndex.set(area.locality_id, i));
   if (areaIndex.size !== areas.length) {
     throw new Error("loadFeatureStore: agent.area_features has duplicate locality_id values");

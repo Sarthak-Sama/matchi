@@ -111,6 +111,9 @@ export default function AgentPage() {
     setLocal([]);
     void agent.startSession();
   }
+  async function deleteChat() {
+    if (await agent.deleteConversation()) restart();
+  }
   const shortlist = (
     <ShortlistPane
       agent={agent}
@@ -153,6 +156,7 @@ export default function AgentPage() {
         workingOpen={workingOpen}
         onWorking={() => working(!workingOpen)}
         onRestart={restart}
+        onDelete={() => void deleteChat()}
         onShare={() => void share()}
         onCopyShortlist={copyShortlist}
       />

@@ -219,7 +219,7 @@ export function QuestionTurn({
                           {pending?.label === receipt ? "Got it…" : a.label}
                         </span>
                         {item && (
-                          <span className="text-[11px] font-normal text-ink-muted">
+                          <span className="text-xs font-normal text-ink-muted">
                             {aboutYen(item.rentYen)} /mo
                             {item.commuteMinutes !== null
                               ? ` · ${Math.round(item.commuteMinutes)} min`

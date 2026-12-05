@@ -51,6 +51,21 @@ export const areaProfileSchema = z.object({
     shareSince2001: z.number().min(0).max(1).optional(),
   }),
   /**
+   * Change of the official residential land price (地価公示 survey points) over 1, 5 and 10 years: the median
+   * over the points in the area, or over the nearest few when the area has fewer than two. Land price, not rent.
+   * Absent when no survey point is close enough.
+   */
+  landTrend: z
+    .object({
+      change1yPct: z.number().optional(),
+      change5yPct: z.number().optional(),
+      change10yPct: z.number().optional(),
+      pointCount: z.number().int().min(1),
+      /** True when no point lies inside the area and the figure comes from the nearest ones. */
+      fromNearbyPoints: z.boolean(),
+    })
+    .optional(),
+  /**
    * Added by the API from the line_crowding and station_last_train tables (R9); absent when neither is known.
    * Names are Japanese as published.
    */
@@ -94,8 +109,31 @@ export function hillinessOf(medianSlopePct: number): Hilliness {
   return "steep";
 }
 
+/**
+ * Land-price trend columns merged into the feature rows by the API (migration 0050). Kept here rather than in
+ * AreaFeatures: it is a fact for the user, not an input of the engine.
+ */
+export interface LandTrendFields {
+  land_change_1y_pct?: number | null;
+  land_change_5y_pct?: number | null;
+  land_change_10y_pct?: number | null;
+  /** Survey points the changes are medians over, and metres from the locality to the nearest used (0 = inside). */
+  land_trend_points?: number | null;
+  land_trend_nearest_m?: number | null;
+}
+
+function landTrendOf(a: LandTrendFields): Pick<AreaProfile, "landTrend"> {
+  const changes = defined({
+    change1yPct: rounded(a.land_change_1y_pct, 1),
+    change5yPct: rounded(a.land_change_5y_pct, 1),
+    change10yPct: rounded(a.land_change_10y_pct, 1),
+  });
+  if (Object.keys(changes).length === 0 || !present(a.land_trend_points)) return {};
+  return { landTrend: { ...changes, pointCount: a.land_trend_points, fromNearbyPoints: (a.land_trend_nearest_m ?? 0) > 0 } };
+}
+
 /** Built from the in-memory feature row; no query. */
-export function areaProfileOf(a: AreaFeatures): AreaProfile {
+export function areaProfileOf(a: AreaFeatures & LandTrendFields): AreaProfile {
   return {
     localityId: a.locality_id,
     dailyLife: defined({
@@ -130,6 +168,7 @@ export function areaProfileOf(a: AreaFeatures): AreaProfile {
       }),
       ...(present(a.building_median_year) ? { level: "ward" as const } : {}),
     },
+    ...landTrendOf(a),
     catchment: { radiusM: WALK_CATCHMENT_M, walkMinutes: Math.round(WALK_CATCHMENT_M / WALK_SPEED_M_PER_MIN) },
   };
 }

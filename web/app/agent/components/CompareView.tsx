@@ -107,7 +107,7 @@ export function CompareView({
           </div>
         ))}
       </div>
-      <p className="mt-3 text-[11px] text-ink-muted">
+      <p className="mt-3 text-xs text-ink-muted">
         Rent is modelled, with the usual range in brackets.
       </p>
     </section>

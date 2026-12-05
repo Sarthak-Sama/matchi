@@ -69,7 +69,7 @@ export function EngineControls({ agent }: { agent: AgentController }) {
           </select>
         </label>
       </div>
-      <p className="mt-1 text-[11px] text-ink-muted">
+      <p className="mt-1 text-xs text-ink-muted">
         Cheaper and closer answer one question: would you pay ¥10,000 a month to save 10 minutes
         each way?
       </p>
@@ -190,7 +190,7 @@ export function EngineControls({ agent }: { agent: AgentController }) {
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-[11px] text-ink-muted">
+              <p className="mt-1 text-xs text-ink-muted">
                 Yen per month, {names(ex.result.a)} minus {names(ex.result.b)}.
               </p>
             </div>

@@ -58,6 +58,23 @@ export function buildingSentence(p: AreaProfile): string | null {
   return `A typical home in this ward was built around ${String(b.medianYearBuilt)}${old}.`;
 }
 
+/** Land-price change over the longest span known, in plain words; empty when no survey point is close enough. */
+export function landTrendSentence(p: AreaProfile): string | null {
+  const t = p.landTrend;
+  if (t === undefined) return null;
+  const spans = [
+    { years: 5, change: t.change5yPct },
+    { years: 10, change: t.change10yPct },
+    { years: 1, change: t.change1yPct },
+  ];
+  const span = spans.find((s) => s.change !== undefined);
+  if (span?.change === undefined) return null;
+  const size = Math.round(Math.abs(span.change));
+  const move = size === 0 ? "about flat" : `${span.change > 0 ? "up" : "down"} ${String(size)}%`;
+  const points = `${String(t.pointCount)} survey ${t.pointCount === 1 ? "point" : "points"}`;
+  return `Land prices: ${move} over ${String(span.years)} ${span.years === 1 ? "year" : "years"} (median of ${points} ${t.fromNearbyPoints ? "nearby" : "in this area"}).`;
+}
+
 /** "Daily life nearby" and "Residents" for the area sheet. Loading and failure show a quiet line, never an error. */
 export function AreaLife({ state }: { state: AreaProfileState }) {
   if (state.status === "idle") return null;
@@ -71,10 +88,11 @@ export function AreaLife({ state }: { state: AreaProfileState }) {
   const residents = residentParts(state.profile);
   const terrain = terrainSentence(state.profile);
   const buildings = buildingSentence(state.profile);
+  const land = landTrendSentence(state.profile);
   const transit = transitSentences(state.profile);
   const t = state.profile.transit;
   const getting = transit.crowding !== null || transit.lastTrain !== null;
-  if (life.length === 0 && residents.length === 0 && !getting && terrain === null && buildings === null) return null;
+  if (life.length === 0 && residents.length === 0 && !getting && terrain === null && buildings === null && land === null) return null;
   const { walkMinutes } = state.profile.catchment;
   return (
     <section className="border-t border-line pt-4">
@@ -114,14 +132,16 @@ export function AreaLife({ state }: { state: AreaProfileState }) {
           </p>
         </>
       )}
-      {(terrain !== null || buildings !== null) && (
+      {(terrain !== null || buildings !== null || land !== null) && (
         <>
           <h3 className={`font-serif text-xl ${life.length > 0 || residents.length > 0 || getting ? "mt-4" : ""}`}>Hills and buildings</h3>
           {terrain !== null && <p className="mt-2 text-sm leading-relaxed">{terrain}</p>}
           {buildings !== null && <p className="mt-2 text-sm leading-relaxed">{buildings}</p>}
+          {land !== null && <p className="mt-2 text-sm leading-relaxed">{land}</p>}
           <p className="mt-1 text-xs leading-relaxed text-ink-muted">
             {terrain !== null && "Slope of the land from the GSI 5 m elevation model, not of one street. "}
-            {buildings !== null && "Home age is for the whole ward (2023 housing survey); it is not known for single areas."}
+            {buildings !== null && "Home age is for the whole ward (2023 housing survey); it is not known for single areas. "}
+            {land !== null && "Land prices are the official survey (地価公示) for residential land, not rents; they say where prices are heading, not what you would pay."}
           </p>
         </>
       )}

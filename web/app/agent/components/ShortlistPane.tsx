@@ -117,7 +117,7 @@ export function ShortlistPane({
         {summary}
       </p>
       {ready && meter && (
-        <div className="mt-3 text-[11px] text-ink-muted">
+        <div className="mt-3 text-xs text-ink-muted">
           <p>How well I know you</p>
           <div className="mt-1.5 flex items-center gap-2">
             <span role="img" aria-label={`${meter.steps} of 5`} className="flex gap-1">

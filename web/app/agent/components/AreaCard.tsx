@@ -22,7 +22,7 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
         <dt className="sr-only">Estimated monthly rent</dt>
         <dd className="text-lg font-medium">
           {rentRangeLabel(item.rentRange)} <span className="text-xs font-normal text-ink-muted">/mo</span>
-          <span className="block text-[11px] font-normal text-ink-muted">
+          <span className="block text-xs font-normal text-ink-muted">
             Modelled, not a listing
           </span>
         </dd>
@@ -71,7 +71,7 @@ export function SafetyChips({ safety }: { safety: AreaSafety | null }) {
         <li
           key={chip.label}
           title={chip.hint}
-          className="border border-line px-1.5 py-0.5 text-[11px] text-ink-muted"
+          className="border border-line px-1.5 py-0.5 text-xs text-ink-muted"
         >
           {chip.label}
         </li>
@@ -137,7 +137,7 @@ export function AreaCard({
     <>
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="label-utility mb-2 text-[10px] text-ink-muted">
+          <p className="label-utility mb-2 text-xs text-ink-muted">
             <span className="font-mono">{index < 0 ? "Pinned" : index + 1}</span>
             {index === 0 ? " · Top pick" : ""}
           </p>
@@ -163,7 +163,7 @@ export function AreaCard({
       {tags.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Other ways to read the answer">
           {tags.map((tag) => (
-            <li key={tag} className="border border-moss px-1.5 py-0.5 text-[11px] text-moss">
+            <li key={tag} className="border border-moss px-1.5 py-0.5 text-xs text-moss">
               {tag}
             </li>
           ))}

@@ -20,7 +20,7 @@ export function AreaMapLink({
       rel="noopener noreferrer"
       aria-label={`View ${areaName(item)} on Google Maps (opens in a new tab)`}
       onClick={() => trackArea("map_click", sessionId, item.localityId)}
-      className="group/maps inline-flex min-h-11 shrink-0 items-center gap-1.5 px-0.5 text-[11px] font-semibold tracking-[0.1em] text-ink-muted uppercase underline decoration-line-strong underline-offset-4 transition-colors hover:text-vermilion-deep hover:decoration-vermilion-deep motion-reduce:transition-none"
+      className="group/maps inline-flex min-h-11 shrink-0 items-center gap-1.5 px-0.5 text-xs font-semibold tracking-[0.1em] text-ink-muted uppercase underline decoration-line-strong underline-offset-4 transition-colors hover:text-vermilion-deep hover:decoration-vermilion-deep motion-reduce:transition-none"
     >
       <MapPinIcon className="size-3.5" />
       <span>Google Maps</span>

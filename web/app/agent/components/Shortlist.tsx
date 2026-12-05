@@ -73,7 +73,7 @@ export function Excluded({ excluded }: { excluded: ExcludedSummary }) {
   const total = keys.reduce((n, k) => n + excluded[k], 0);
   return (
     <div data-testid="excluded" className="mt-2">
-      <p className="label-utility text-[10px] text-ink-muted">
+      <p className="label-utility text-xs text-ink-muted">
         Left out of the search <span className="tnum">({total} areas)</span>
       </p>
       <ul className="tnum mt-1 grid grid-cols-1 gap-x-4 text-[12px] sm:grid-cols-2">
@@ -114,7 +114,7 @@ export function DataSources() {
   }, []);
   if (sources.length === 0 && features.length === 0) return null;
   return (
-    <details className="mt-6 border-t border-line pt-3 text-[11px] text-ink-muted">
+    <details className="mt-6 border-t border-line pt-3 text-xs text-ink-muted">
       <summary className="min-h-11 cursor-pointer leading-[2.75rem]">Sources and data dates</summary>
       {stale && <p className="pb-2">This data may be out of date.</p>}
       {features.length > 0 && (

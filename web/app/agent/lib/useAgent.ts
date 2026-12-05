@@ -140,6 +140,16 @@ function forgetBrief(sessionId: string): void {
   }
 }
 
+/** H17: nothing this browser kept about a deleted session should outlive it. */
+function forgetSession(sessionId: string): void {
+  try {
+    for (const key of [BRIEF_KEY, HIDDEN_KEY, PINNED_KEY]) localStorage.removeItem(`${key}.${sessionId}`);
+    if (localStorage.getItem(SESSION_STORAGE_KEY) === sessionId) localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    /* Storage may be disabled in private browsing. */
+  }
+}
+
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function messageOf(err: unknown): string {
@@ -678,6 +688,20 @@ export function useAgent() {
     if (res) adopt(res.sessionId, res.view, []);
   }, [run, adopt]);
 
+  /**
+   * H17: deletes this chat on the server and forgets it in this browser. The caller then
+   * starts over (the same path as "Start over"). A failed delete keeps the session and says why.
+   */
+  const deleteConversation = useCallback(async (): Promise<boolean> => {
+    const deleted = await run("Delete conversation", async (id) => {
+      await agentApi.deleteSession(id);
+      return id;
+    });
+    if (!deleted) return false;
+    forgetSession(deleted);
+    return true;
+  }, [run]);
+
   /** A copy of this session for someone else; their edits never touch this one. */
   const shareLink = useCallback(async (): Promise<string | null> => {
     const res = await run("Share", (id) => agentApi.forkSession(id));
@@ -723,6 +747,7 @@ export function useAgent() {
     stop,
     retryChat,
     continueInNewChat,
+    deleteConversation,
     shareLink,
     addReceipt,
   };

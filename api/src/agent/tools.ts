@@ -502,6 +502,7 @@ function dailyLifeOf(a: AreaFeatures): {
   residents?: Record<string, number>;
   terrain?: Record<string, unknown>;
   building_age?: Record<string, unknown>;
+  land_trend?: Record<string, unknown>;
 } {
   const p = areaProfileOf(a);
   const count = (key: keyof typeof p.dailyLife) => p.dailyLife[key];
@@ -548,6 +549,18 @@ function dailyLifeOf(a: AreaFeatures): {
             share_built_before_1981: p.buildings.shareBefore1981,
             share_built_since_2001: p.buildings.shareSince2001,
             note: "figure for the whole ward (2023 housing survey), the same for every area in it; not known per area",
+          },
+        }
+      : {}),
+    ...(p.landTrend !== undefined
+      ? {
+          land_trend: {
+            change_1y_pct: p.landTrend.change1yPct,
+            change_5y_pct: p.landTrend.change5yPct,
+            change_10y_pct: p.landTrend.change10yPct,
+            survey_points: p.landTrend.pointCount,
+            from: p.landTrend.fromNearbyPoints ? "nearest survey points outside the area" : "survey points inside the area",
+            note: "median change of the official residential land price (MLIT 地価公示), not of rents or sale prices",
           },
         }
       : {}),
