@@ -5,6 +5,7 @@ import type { PoolClient } from "pg";
 
 import { CATCHMENT_RADIUS_M, WALK_DETOUR_FACTOR } from "@tokyo/shared";
 
+import { inChunks } from "../lib/chunks.js";
 import {
   addOverpassElements,
   BoundedDijkstra,
@@ -56,14 +57,8 @@ export async function loadWalkGraph(dir: string = WALK_DIR): Promise<WalkGraph |
   return builder.build();
 }
 
-/**
- * Walking-network catchments (D13). For every locality sample point, finds the
- * POIs reachable within the catchment radius along pedestrian streets and stores
- * their ids. The amenity query in derive/localities reads them instead of a
- * straight circle. Samples the network cannot serve (no street within 100 m, or
- * no downloaded network) have no rows, and the query falls back to the circle
- * for exactly those.
- */
+// Samples the network cannot serve (no street within 100 m, or no downloaded network) get no rows,
+// and the locality metrics query falls back to the circle for exactly those.
 export async function runWalkCatchments(client: PoolClient): Promise<WalkCatchmentResult> {
   await client.query("DELETE FROM locality_sample_walk");
   const graph = await loadWalkGraph();
@@ -105,44 +100,29 @@ export async function runWalkCatchments(client: PoolClient): Promise<WalkCatchme
     const ids = walkCatchment(graph, dijkstra, snapped, s.lon, s.lat, WALK_CATCHMENT_M, MAX_SNAP_M);
     if (ids) served.push({ locality: s.locality_id, sample: s.sample_number, ids });
   }
-  // Marks first: the link rows reference them.
+  // The link rows reference these marks, so they go in first.
   await client.query(
     `INSERT INTO locality_sample_walk (locality_id, sample_number)
      SELECT * FROM unnest($1::text[], $2::smallint[])`,
     [served.map((r) => r.locality), served.map((r) => r.sample)],
   );
 
-  let poiLinks = 0;
-  let linkLocality: string[] = [];
-  let linkSample: number[] = [];
-  let linkPoi: number[] = [];
-  const flushLinks = async (): Promise<void> => {
-    if (linkPoi.length === 0) return;
+  const links = served.flatMap((r) =>
+    r.ids.map((poi) => ({ locality: r.locality, sample: r.sample, poi })),
+  );
+  await inChunks(links, INSERT_CHUNK, async (chunk) => {
     await client.query(
       `INSERT INTO locality_sample_walk_pois (locality_id, sample_number, poi_id)
        SELECT * FROM unnest($1::text[], $2::smallint[], $3::bigint[])`,
-      [linkLocality, linkSample, linkPoi],
+      [chunk.map((l) => l.locality), chunk.map((l) => l.sample), chunk.map((l) => l.poi)],
     );
-    linkLocality = [];
-    linkSample = [];
-    linkPoi = [];
-  };
-  for (const r of served) {
-    for (const id of r.ids) {
-      linkLocality.push(r.locality);
-      linkSample.push(r.sample);
-      linkPoi.push(id);
-      poiLinks++;
-      if (linkPoi.length >= INSERT_CHUNK) await flushLinks();
-    }
-  }
-  await flushLinks();
+  });
 
   return {
     method: served.length > 0 ? "network" : "circle",
     samples: samples.length,
     networkSamples: served.length,
-    poiLinks,
+    poiLinks: links.length,
     skippedPois: snapped.skipped,
     graphNodes: graph.nodeCount,
     graphEdges: graph.edgeCount,
