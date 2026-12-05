@@ -10,7 +10,6 @@ export interface ReplyState {
   hasInlineQuestion: boolean;
 }
 
-/** How each assistant message should render, worked out in one pass over the conversation. */
 export function replyStatesFor(
   messages: readonly ChatMessage[],
   view: AgentStateView | null,

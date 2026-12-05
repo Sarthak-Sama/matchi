@@ -74,11 +74,11 @@ export function ResultRow({
                 {displayName}
               </button>
               <GoogleMapsLink
- lat={result.centroid.lat}
- lon={result.centroid.lon}
- name={localityDisplayName(result.nameEn, result.nameJa)}
- compact
- />
+                lat={result.centroid.lat}
+                lon={result.centroid.lon}
+                name={localityDisplayName(result.nameEn, result.nameJa)}
+                compact
+              />
             </span>
             <span className="mt-0.5 block text-[12px] text-ink-muted">{secondaryLabel}</span>
 

@@ -28,8 +28,8 @@ export function NothingFitsNotice({
       />
       {rec.shortlist.length === 0 && (
         <p className="mt-3 text-xs text-ink-muted">
-          {rec.excluded.nullRent + rec.excluded.nullLifestyle + rec.excluded.missingAccess} areas have
-          missing data.
+          {rec.excluded.nullRent + rec.excluded.nullLifestyle + rec.excluded.missingAccess} areas
+          have missing data.
         </p>
       )}
       <button className={`${btn} mt-3`} onClick={onDetails}>

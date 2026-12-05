@@ -1,10 +1,6 @@
 import type { NeighborhoodResult } from "@tokyo/shared";
 
-import {
-  formatYenCompact,
-  localityDisplayName,
-  localitySecondaryLabel,
-} from "../../lib/format";
+import { formatYenCompact, localityDisplayName, localitySecondaryLabel } from "../../lib/format";
 
 export interface MapPin {
   readonly id: string;

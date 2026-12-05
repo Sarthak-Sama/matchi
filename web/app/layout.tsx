@@ -45,7 +45,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" className={`${newsreader.variable} ${archivo.variable} ${plexMono.variable}`}>
       <body>
         <ExperienceFrame>{children}</ExperienceFrame>
-        <Script src={COMPANION_SCRIPT_URL} data-voice={COMPANION_VOICE_ID} strategy="afterInteractive" />
+        <Script
+          src={COMPANION_SCRIPT_URL}
+          data-voice={COMPANION_VOICE_ID}
+          strategy="afterInteractive"
+        />
         <Analytics />
       </body>
     </html>

@@ -50,7 +50,9 @@ describe("agent state reducer", () => {
       streamingMessageId: null,
     });
     expect(fresh.trace).toHaveLength(1);
-    expect(fresh.timeline.map((item) => item.kind === "message" && item.message.text)).toEqual(["Welcome back"]);
+    expect(fresh.timeline.map((item) => item.kind === "message" && item.message.text)).toEqual([
+      "Welcome back",
+    ]);
   });
 
   it("creates the assistant message on the first delta and extends it afterwards", () => {
@@ -60,7 +62,9 @@ describe("agent state reducer", () => {
       { type: "assistantDelta", delta: "Hel" },
       { type: "assistantDelta", delta: "lo" },
     ]);
-    const texts = state.timeline.map((item) => item.kind === "message" && [item.message.role, item.message.text]);
+    const texts = state.timeline.map(
+      (item) => item.kind === "message" && [item.message.role, item.message.text],
+    );
     expect(texts).toEqual([
       ["user", "hello"],
       ["assistant", "Hello"],

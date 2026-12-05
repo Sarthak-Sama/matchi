@@ -78,10 +78,10 @@ export function FeaturedResult({
                 {localityDisplayName(result.nameEn, result.nameJa)}
               </h3>
               <GoogleMapsLink
- lat={result.centroid.lat}
- lon={result.centroid.lon}
- name={localityDisplayName(result.nameEn, result.nameJa)}
- />
+                lat={result.centroid.lat}
+                lon={result.centroid.lon}
+                name={localityDisplayName(result.nameEn, result.nameJa)}
+              />
             </div>
             <p className="mt-1.5 text-[13px] text-ink-muted">{localitySecondaryLabel(result)}</p>
           </div>

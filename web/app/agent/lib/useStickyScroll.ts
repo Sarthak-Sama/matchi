@@ -4,7 +4,6 @@ import { useReducedMotion } from "motion/react";
 
 const NEAR_BOTTOM_PX = 120;
 
-/** Keeps a log scrolled to the end while the reader is there; otherwise offers a "new reply" jump. */
 export function useStickyScroll(timeline: unknown, recommendation: unknown, chatError: unknown) {
   const logRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);

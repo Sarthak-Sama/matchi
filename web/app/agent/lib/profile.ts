@@ -27,7 +27,6 @@ function positive(text: string): number | null {
   return text.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Builds the Profile body for PUT /profile. Returns an error string for input that cannot be sent. */
 export function buildProfile(
   form: ProfileForm,
   base?: Pick<Profile, "enoughMultipliers">,
@@ -64,7 +63,6 @@ export function buildProfile(
   return { ok: true, profile };
 }
 
-/** Fills the form from a profile the server holds (e.g. after the chat set it). */
 export function formFromProfile(profile: Profile): ProfileForm {
   const a = profile.anchors[0];
   return {
@@ -81,7 +79,6 @@ export function formFromProfile(profile: Profile): ProfileForm {
   };
 }
 
-/** The profile with one limit raised to what a relax option proposes; the limit keeps its firmness. */
 export function applyRelax(profile: Profile, option: RelaxOption): Profile {
   const limit = option.limit === "budget" ? "budget" : "commuteCap";
   return { ...profile, [limit]: { value: option.newValue, firm: profile[limit]?.firm ?? true } };

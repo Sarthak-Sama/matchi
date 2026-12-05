@@ -53,7 +53,13 @@ export interface AgentState {
 }
 
 export type AgentAction =
-  | { type: "adopted"; sessionId: string; view: AgentStateView; turns: StoredTurn[]; trace: TraceEntry }
+  | {
+      type: "adopted";
+      sessionId: string;
+      view: AgentStateView;
+      turns: StoredTurn[];
+      trace: TraceEntry;
+    }
   | { type: "viewChanged"; view: AgentStateView }
   | { type: "turnStarted"; echo?: string }
   | { type: "assistantDelta"; delta: string }
@@ -107,7 +113,9 @@ function patchMessage(
 ): AgentState {
   if (id === null) return state;
   const timeline = state.timeline.map((item) =>
-    item.kind === "message" && item.message.id === id ? { ...item, message: change(item.message) } : item,
+    item.kind === "message" && item.message.id === id
+      ? { ...item, message: change(item.message) }
+      : item,
   );
   return { ...state, timeline };
 }
@@ -138,11 +146,16 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
     case "turnStarted": {
       const started = { ...state, streamingMessageId: null, chatError: null };
       const echo = action.echo;
-      return echo === undefined ? started : appendItem(started, (seq) => messageItem(seq, "user", echo));
+      return echo === undefined
+        ? started
+        : appendItem(started, (seq) => messageItem(seq, "user", echo));
     }
     case "assistantDelta": {
       if (state.streamingMessageId !== null) {
-        return patchMessage(state, state.streamingMessageId, (m) => ({ ...m, text: m.text + action.delta }));
+        return patchMessage(state, state.streamingMessageId, (m) => ({
+          ...m,
+          text: m.text + action.delta,
+        }));
       }
       const id = state.nextSeq;
       return {
@@ -151,7 +164,10 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       };
     }
     case "groundingChecked":
-      return patchMessage(state, state.streamingMessageId, (m) => ({ ...m, grounding: action.grounding }));
+      return patchMessage(state, state.streamingMessageId, (m) => ({
+        ...m,
+        grounding: action.grounding,
+      }));
     case "turnDone": {
       const choices = choicesFor(state.view);
       const done = patchMessage(state, state.streamingMessageId, (m) => ({ ...m, choices }));
@@ -176,7 +192,10 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       return { ...shown, explanation: action.explanation };
     }
     case "evidenceRemoved":
-      return { ...state, removed: [...state.removed.filter((x) => x.id !== action.item.id), action.item] };
+      return {
+        ...state,
+        removed: [...state.removed.filter((x) => x.id !== action.item.id), action.item],
+      };
     case "evidenceRestored":
       return { ...state, removed: state.removed.filter((x) => x.id !== action.id) };
     case "profileSaved":

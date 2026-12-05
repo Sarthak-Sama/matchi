@@ -14,7 +14,9 @@ export function makeShareActions(
       await navigator.clipboard.writeText(text);
       notify(done);
     } catch {
-      notify(`Copying failed. ${text.startsWith("http") ? text : "Your browser blocked the clipboard."}`);
+      notify(
+        `Copying failed. ${text.startsWith("http") ? text : "Your browser blocked the clipboard."}`,
+      );
     }
   }
 

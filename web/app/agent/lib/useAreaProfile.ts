@@ -12,7 +12,6 @@ export type AreaProfileState =
 /** The profile never changes within a data release, so an opened area is fetched once per page load. */
 const cache = new Map<string, AreaProfile>();
 
-/** Fetches an area's daily-life and resident figures when it is opened. A failure never throws into the sheet. */
 export function useAreaProfile(localityId: string | undefined): AreaProfileState {
   const [fetched, setFetched] = useState<{ id: string; state: AreaProfileState } | null>(null);
   useEffect(() => {

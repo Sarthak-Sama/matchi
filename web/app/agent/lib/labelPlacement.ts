@@ -50,7 +50,8 @@ export function placeLabels(
       const y = p.cy + dy;
       const x0 = anchor === "start" ? x : x - w;
       const box = { x0: x0 - 1, y0: y - labelSize + 1, x1: x0 + w + 1, y1: y + 3 };
-      if (box.x0 < bounds.x0 || box.x1 > bounds.x1 || box.y0 < bounds.y0 || box.y1 > bounds.y1) continue;
+      if (box.x0 < bounds.x0 || box.x1 > bounds.x1 || box.y0 < bounds.y0 || box.y1 > bounds.y1)
+        continue;
       if (taken.some((t) => overlaps(t, box))) continue;
       taken.push(box);
       return { x, y, anchor };

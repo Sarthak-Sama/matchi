@@ -63,7 +63,9 @@ export function useChatTurn({ store, notify, forkFromBrief }: ChatTurnDeps) {
           case "error":
             if (event.code === "SESSION_SAVE_FAILED") {
               // The reply is fine; only its saving failed, so chat stays on.
-              notify("Saving that turn failed; the next message may not see it.", { tone: "error" });
+              notify("Saving that turn failed; the next message may not see it.", {
+                tone: "error",
+              });
             } else {
               dispatch({ type: "chatFailed", code: event.code, message: event.message });
             }
@@ -74,10 +76,14 @@ export function useChatTurn({ store, notify, forkFromBrief }: ChatTurnDeps) {
         if (entry) dispatch({ type: "traceLogged", entry });
         if (event.type === "done") {
           dispatch({ type: "turnDone" });
-          dispatch({ type: "traceLogged", entry: engineEntry(`assistant reply: ${replyChars} characters`) });
+          dispatch({
+            type: "traceLogged",
+            entry: engineEntry(`assistant reply: ${replyChars} characters`),
+          });
         }
       }
-      if (!sawEvent && !signal.aborted) dispatch({ type: "chatFailed", code: "STREAM_INTERRUPTED" });
+      if (!sawEvent && !signal.aborted)
+        dispatch({ type: "chatFailed", code: "STREAM_INTERRUPTED" });
       return "done";
     },
     [dispatch, notify],

@@ -27,7 +27,10 @@ function RiskLine({ rec }: { rec: Recommendation | null | undefined }) {
       </p>
     );
   }
-  const caption = rec.shouldStop || rec.priorDriven ? confidenceMeter(rec).caption : "More answers would sharpen it.";
+  const caption =
+    rec.shouldStop || rec.priorDriven
+      ? confidenceMeter(rec).caption
+      : "More answers would sharpen it.";
   return (
     <p className="my-4 text-sm" data-testid="risk-line">
       What I still don’t know about you is worth about {yen(rec.riskYen)} a month. {caption}

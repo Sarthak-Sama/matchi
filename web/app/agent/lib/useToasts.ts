@@ -20,7 +20,12 @@ export function useToasts() {
   const nextId = useRef(1);
 
   const show = useCallback((text: string, options: ToastOptions = {}) => {
-    const toast: Toast = { id: nextId.current++, text, tone: options.tone ?? "info", undo: options.undo };
+    const toast: Toast = {
+      id: nextId.current++,
+      text,
+      tone: options.tone ?? "info",
+      undo: options.undo,
+    };
     setToasts((current) => [...current.slice(-(MAX_TOASTS - 1)), toast]);
   }, []);
 

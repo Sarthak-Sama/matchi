@@ -51,10 +51,7 @@ function asMultiPolygon(value: unknown): MultiPolygon | null {
   return null;
 }
 
-function buildProjection(
-  pins: readonly MapPin[],
-  destination: Point | null,
-): Projection {
+function buildProjection(pins: readonly MapPin[], destination: Point | null): Projection {
   let minLon = Infinity;
   let maxLon = -Infinity;
   let minLat = Infinity;
@@ -252,7 +249,9 @@ function MapPinButton({
         <span className="block font-serif text-[15px] leading-tight tracking-editorial">
           <JaText text={pin.name} />
         </span>
-        <span className="mt-1 block text-[10px] leading-relaxed text-sage">{pin.tooltipDetail}</span>
+        <span className="mt-1 block text-[10px] leading-relaxed text-sage">
+          {pin.tooltipDetail}
+        </span>
         <span className="mt-1.5 block text-[9px] font-semibold tracking-[0.12em] text-paper uppercase">
           Open neighborhood →
         </span>

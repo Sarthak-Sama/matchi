@@ -6,12 +6,13 @@ function OneWayCommute({ item }: { item: ShortlistItem }) {
   if (item.commuteMinutes === null) {
     return (
       <>
-        —{" "}
-        <span className="text-xs font-normal text-ink-muted">Ranked without a commute yet</span>
+        — <span className="text-xs font-normal text-ink-muted">Ranked without a commute yet</span>
       </>
     );
   }
-  return item.commuteRange ? minutesRangeLabel(item.commuteRange) : `${Math.round(item.commuteMinutes)} min`;
+  return item.commuteRange
+    ? minutesRangeLabel(item.commuteRange)
+    : `${Math.round(item.commuteMinutes)} min`;
 }
 
 export function AreaFacts({ item }: { item: ShortlistItem }) {
@@ -20,7 +21,8 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
       <div>
         <dt className="sr-only">Estimated monthly rent</dt>
         <dd className="text-lg font-medium">
-          {rentRangeLabel(item.rentRange)} <span className="text-xs font-normal text-ink-muted">/mo</span>
+          {rentRangeLabel(item.rentRange)}{" "}
+          <span className="text-xs font-normal text-ink-muted">/mo</span>
           <span className="block text-[11px] font-normal text-ink-muted">
             Modelled, not a listing
           </span>

@@ -120,7 +120,6 @@ export function useAgent(notify: Notify) {
     [dispatch],
   );
 
-  /** The server can no longer read this session, so start a new one seeded from the brief the page last showed. */
   const forkFromBrief = useCallback(async () => {
     const { sessionId, view } = getState();
     const oldId = sessionId ?? savedSessionId();
@@ -159,7 +158,6 @@ export function useAgent(notify: Notify) {
     }
   }, [adopt]);
 
-  /** Opens the remembered session (or a shared one); a new one is created only when it is gone. */
   const resumeSession = useCallback(async () => {
     const saved = savedSessionId();
     if (!saved) return startSession();
@@ -188,7 +186,6 @@ export function useAgent(notify: Notify) {
     void resumeSession();
   }, [resumeSession]);
 
-  /** Runs one engine call; errors become a toast and a red trace line. */
   const run = useCallback(
     async <T>(label: string, fn: (sessionId: string) => Promise<T>): Promise<T | null> => {
       const sessionId = getState().sessionId;
@@ -227,7 +224,6 @@ export function useAgent(notify: Notify) {
     [run, applyView, dispatch, log],
   );
 
-  /** True when the engine accepted every item. */
   const addEvidence = useCallback(
     async (items: Evidence[]): Promise<boolean> => {
       const res = await run("Add evidence", (id) => agentApi.addEvidence(id, items));
@@ -379,13 +375,11 @@ export function useAgent(notify: Notify) {
 
   const retryChat = useCallback(() => dispatch({ type: "chatReset" }), [dispatch]);
 
-  /** "Continue in a new chat": the brief carries over, the conversation does not. */
   const continueInNewChat = useCallback(async () => {
     const res = await run("Continue in a new chat", (id) => agentApi.forkSession(id));
     if (res) adopt(res.sessionId, res.view, []);
   }, [run, adopt]);
 
-  /** A copy of this session for someone else; their edits never touch this one. */
   const shareLink = useCallback(async (): Promise<string | null> => {
     const res = await run("Share", (id) => agentApi.forkSession(id));
     if (!res) return null;

@@ -1,6 +1,13 @@
 import { useMemo } from "react";
 
-import { isLeadRow, numericColumns, parseInline, splitName, type Block, type NumericColumn } from "../lib/markdown";
+import {
+  isLeadRow,
+  numericColumns,
+  parseInline,
+  splitName,
+  type Block,
+  type NumericColumn,
+} from "../lib/markdown";
 import { aboutFigures } from "../lib/reply";
 import { InlineNodes } from "./InlineNodes";
 import { JaText } from "./JaText";

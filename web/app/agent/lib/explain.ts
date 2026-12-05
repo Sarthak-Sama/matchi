@@ -60,7 +60,6 @@ export function compareVerdict(a: string, b: string, pABeatsB: number): string {
 
 type BreakdownRow = { term: BreakdownTerm; value: number };
 
-/** The terms of a breakdown that round to a non-zero monthly yen, largest first. */
 export function breakdownRows(b: Omit<Breakdown, "total">): BreakdownRow[] {
   const rows: BreakdownRow[] = [
     { term: "rent", value: b.rent },

@@ -87,7 +87,6 @@ function BlockView({ block, index, headline }: { block: Block; index: number; he
   }
 }
 
-/** A headline is a leading heading, or a leading paragraph that is entirely bold. */
 function isHeadline(block: Block | undefined): boolean {
   if (!block) return false;
   if (block.kind === "heading") return true;

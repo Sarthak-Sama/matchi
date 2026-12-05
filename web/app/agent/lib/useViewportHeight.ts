@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 
-/** The visible height, which shrinks when a phone keyboard opens; undefined until measured. */
 export function useViewportHeight(): number | undefined {
   const [height, setHeight] = useState<number>();
   useEffect(() => {

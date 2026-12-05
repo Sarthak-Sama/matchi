@@ -28,7 +28,9 @@ export function DataSources() {
   if (sources.length === 0 && features.length === 0) return null;
   return (
     <details className="mt-6 border-t border-line pt-3 text-[11px] text-ink-muted">
-      <summary className="min-h-11 cursor-pointer leading-[2.75rem]">Sources and data dates</summary>
+      <summary className="min-h-11 cursor-pointer leading-[2.75rem]">
+        Sources and data dates
+      </summary>
       {stale && <p className="pb-2">This data may be out of date.</p>}
       {features.length > 0 && (
         <ul className="space-y-1 pb-2" aria-label="Where each figure comes from">
