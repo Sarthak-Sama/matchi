@@ -38,13 +38,11 @@ export function ResultsSection({
   const [comparedIds, setComparedIds] = useState<readonly string[]>([]);
 
   const toggleCompared = useCallback((result: NeighborhoodResult, compared: boolean) => {
-    setComparedIds((current) =>
-      compared
-        ? current.includes(result.localityId) || current.length >= MAX_COMPARED
-          ? current
-          : [...current, result.localityId]
-        : current.filter((id) => id !== result.localityId),
-    );
+    setComparedIds((current) => {
+      if (!compared) return current.filter((id) => id !== result.localityId);
+      if (current.includes(result.localityId) || current.length >= MAX_COMPARED) return current;
+      return [...current, result.localityId];
+    });
   }, []);
 
   const { results } = response;

@@ -19,6 +19,12 @@ const UNIT_LABEL: Record<NumericColumn["unit"], string> = {
   percent: "highest",
 };
 
+function headerClass(index: number, numericIndexes: ReadonlyMap<number, NumericColumn>): string {
+  if (index === 0) return "pr-3 text-left";
+  if (numericIndexes.has(index)) return "px-2 text-right";
+  return "px-2 text-left";
+}
+
 export function ReplyTable({ table }: { table: Extract<Block, { kind: "table" }> }) {
   const numeric = useMemo(() => numericColumns(table), [table]);
   const byIndex = new Map(numeric.map((c) => [c.index, c]));
@@ -32,9 +38,7 @@ export function ReplyTable({ table }: { table: Extract<Block, { kind: "table" }>
               <th
                 key={c}
                 scope="col"
-                className={`label-utility pb-1.5 text-[10px] font-semibold text-ink-muted ${
-                  c === 0 ? "pr-3 text-left" : byIndex.has(c) ? "px-2 text-right" : "px-2 text-left"
-                }`}
+                className={`label-utility pb-1.5 text-[10px] font-semibold text-ink-muted ${headerClass(c, byIndex)}`}
               >
                 {h}
               </th>

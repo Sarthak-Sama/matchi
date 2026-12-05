@@ -63,8 +63,14 @@ export default function AgentPage() {
       pinned={agent.pinned}
       hiddenIds={agent.hiddenIds}
       engineBusy={agent.busy}
-      streaming={agent.streaming}
-      actions={agent}
+      streaming={agent.chat.streaming}
+      actions={{
+        onFeedback: agent.giveFeedback,
+        onUnhide: agent.unhide,
+        onSaveProfile: agent.saveProfile,
+        onRemoveEvidence: agent.removeEvidence,
+        onSetStrength: agent.setEvidenceStrength,
+      }}
       deltas={ranks.deltas}
       summary={ranks.summary}
       onDetails={() => setDetailsOpen(true)}
@@ -85,7 +91,7 @@ export default function AgentPage() {
       style={{ height: viewportHeight }}
     >
       <AgentHeader
-        busy={agent.busy || agent.streaming}
+        busy={agent.busy || agent.chat.streaming}
         workingOpen={workingOpen}
         onWorking={() => setWorkingOpen(!workingOpen)}
         onRestart={restart}
@@ -106,12 +112,29 @@ export default function AgentPage() {
           ) : (
             <Chat
               key={agent.sessionId}
-              agent={agent}
+              sessionId={agent.sessionId}
+              view={agent.view}
+              timeline={agent.timeline}
+              messages={agent.messages}
+              chatStatus={agent.chatStatus}
+              chatError={agent.chatError}
+              busy={agent.busy}
+              turn={agent.chat}
+              onAddEvidence={agent.addEvidence}
+              onRetryChat={agent.retryChat}
+              onContinueInNewChat={agent.continueInNewChat}
               onDetails={() => setDetailsOpen(true)}
               mobileShortlist={pill}
             >
               <QuestionTurn
-                agent={agent}
+                view={agent.view}
+                busy={agent.busy}
+                streaming={agent.chat.streaming}
+                chatStatus={agent.chatStatus}
+                onSaveProfile={agent.saveProfile}
+                onAddEvidence={agent.addEvidence}
+                onResolveConflict={agent.resolveConflict}
+                onReceipt={agent.addReceipt}
                 onDetails={() => setDetailsOpen(true)}
                 hideAreaChoices={replyHasChoices}
               />
@@ -139,7 +162,7 @@ export default function AgentPage() {
         onClose={() => setDetailsOpen(false)}
         profile={agent.view?.profile}
         profileResult={agent.profileResult}
-        disabled={agent.busy || agent.streaming || !agent.sessionId}
+        disabled={agent.busy || agent.chat.streaming || !agent.sessionId}
         onSave={agent.saveProfile}
         onSaved={(result) => {
           setDetailsOpen(false);
@@ -148,11 +171,33 @@ export default function AgentPage() {
       />
       <AreaSheet
         key={`${agent.sessionId}-${area?.localityId}`}
-        agent={agent}
+        sessionId={agent.sessionId}
+        view={agent.view}
+        disabled={agent.busy || agent.chat.streaming}
+        explanation={agent.explanation}
         item={area}
+        onAddEvidence={agent.addEvidence}
+        onWhyNot={agent.whyNot}
         onClose={() => setArea(null)}
       />
-      <WorkingDrawer agent={agent} open={workingOpen} onClose={() => setWorkingOpen(false)} />
+      <WorkingDrawer
+        view={agent.view}
+        sessionId={agent.sessionId}
+        busy={agent.busy}
+        explanation={agent.explanation}
+        removed={agent.removed}
+        trace={agent.trace}
+        actions={{
+          onAddEvidence: agent.addEvidence,
+          onWhyNot: agent.whyNot,
+          onCompare: agent.compare,
+          onRecommend: agent.recommend,
+          onRelax: agent.relax,
+          onPutBack: agent.putBack,
+        }}
+        open={workingOpen}
+        onClose={() => setWorkingOpen(false)}
+      />
       <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
     </div>
   );

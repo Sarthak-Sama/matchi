@@ -2,8 +2,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { ChatErrorInfo } from "../lib/errors";
-import type { AgentController, ChatMessage, TimelineItem } from "../lib/useAgent";
+import type { ChatMessage, ChatStatus, TimelineItem } from "../lib/agentState";
 import { hasBrief } from "../lib/derive";
+import type { AgentStateView, Evidence } from "../lib/types";
+import type { ChatTurn } from "../lib/useChatTurn";
 import { replyStatesFor, type ReplyState } from "../lib/replyState";
 import { useStickyScroll } from "../lib/useStickyScroll";
 import { Composer } from "./Composer";
@@ -13,25 +15,6 @@ import { GuideReply } from "./GuideReply";
 import { StreamingIndicator } from "./StreamingIndicator";
 import { Welcome } from "./Welcome";
 import { btn } from "./ui";
-
-export type ChatAgent = Pick<
-  AgentController,
-  | "sessionId"
-  | "view"
-  | "messages"
-  | "timeline"
-  | "chatStatus"
-  | "chatError"
-  | "streaming"
-  | "busy"
-  | "step"
-  | "sendMessage"
-  | "resend"
-  | "stop"
-  | "retryChat"
-  | "continueInNewChat"
-  | "addEvidence"
->;
 
 function TimelineEntry({
   item,
@@ -125,12 +108,32 @@ function ChatErrorNotice({
 }
 
 export function Chat({
-  agent,
+  sessionId,
+  view,
+  timeline,
+  messages,
+  chatStatus,
+  chatError,
+  busy,
+  turn,
+  onAddEvidence,
+  onRetryChat,
+  onContinueInNewChat,
   onDetails,
   children,
   mobileShortlist,
 }: {
-  agent: ChatAgent;
+  sessionId: string | null;
+  view: AgentStateView | null;
+  timeline: TimelineItem[];
+  messages: ChatMessage[];
+  chatStatus: ChatStatus;
+  chatError: ChatErrorInfo | null;
+  busy: boolean;
+  turn: ChatTurn;
+  onAddEvidence: (items: Evidence[]) => Promise<boolean>;
+  onRetryChat: () => void;
+  onContinueInNewChat: () => Promise<void>;
   onDetails: () => void;
   /** The active question, pinned after the timeline. */
   children?: ReactNode;
@@ -138,21 +141,21 @@ export function Chat({
 }) {
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const recommendation = agent.view?.recommendation;
-  const scroll = useStickyScroll(agent.timeline, recommendation, agent.chatError);
+  const recommendation = view?.recommendation;
+  const scroll = useStickyScroll(timeline, recommendation, chatError);
   // Only errors that make chat unusable (no model, daily limit) turn it off.
-  const chatOff = agent.chatStatus === "off";
-  const disabled = !agent.sessionId || agent.streaming || agent.busy || chatOff;
-  const fresh = agent.messages.length === 0 && !hasBrief(agent.view?.profile);
+  const chatOff = chatStatus === "off";
+  const disabled = !sessionId || turn.streaming || busy || chatOff;
+  const fresh = messages.length === 0 && !hasBrief(view?.profile);
   const replyStates = useMemo(
-    () => replyStatesFor(agent.messages, agent.view),
-    [agent.messages, agent.view],
+    () => replyStatesFor(messages, view),
+    [messages, view],
   );
 
   function send(text: string) {
     if (disabled || !text.trim()) return;
     scroll.pinToBottom();
-    void agent.sendMessage(text);
+    void turn.sendMessage(text);
   }
 
   function submitDraft() {
@@ -183,14 +186,14 @@ export function Chat({
         <div
           className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-7 py-7 sm:py-10 ${fresh ? "justify-center" : ""}`}
         >
-          {!agent.sessionId && (
+          {!sessionId && (
             <div role="status" aria-label="Connecting to the guide" className="space-y-5">
               <div className="skeleton h-9 w-3/4" />
               <div className="skeleton h-16 w-full" />
               <div className="skeleton h-20 w-full" />
             </div>
           )}
-          {agent.sessionId && fresh && (
+          {sessionId && fresh && (
             <Welcome
               disabled={disabled}
               chatOff={chatOff}
@@ -198,7 +201,7 @@ export function Chat({
               onDetails={onDetails}
             />
           )}
-          {agent.timeline.map((item) => (
+          {timeline.map((item) => (
             <TimelineEntry
               key={item.seq}
               item={item}
@@ -208,16 +211,16 @@ export function Chat({
             />
           ))}
           {children}
-          {agent.streaming && <StreamingIndicator step={agent.step} onStop={agent.stop} />}
-          {agent.chatError && !chatOff && (
+          {turn.streaming && <StreamingIndicator step={turn.step} onStop={turn.stop} />}
+          {chatError && !chatOff && (
             <ChatErrorNotice
-              error={agent.chatError}
+              error={chatError}
               disabled={disabled}
               onResend={() => {
                 scroll.pinToBottom();
-                void agent.resend();
+                void turn.resend();
               }}
-              onNewChat={() => void agent.continueInNewChat()}
+              onNewChat={() => void onContinueInNewChat()}
             />
           )}
         </div>
@@ -236,14 +239,14 @@ export function Chat({
             inputRef={inputRef}
             onSubmit={submitDraft}
             disabled={disabled}
-            connecting={!agent.sessionId}
-            streaming={agent.streaming}
-            showAdjustments={hasBrief(agent.view?.profile) && !!recommendation?.shortlist.length}
-            onAdjust={(evidence) => void agent.addEvidence([evidence])}
+            connecting={!sessionId}
+            streaming={turn.streaming}
+            showAdjustments={hasBrief(view?.profile) && !!recommendation?.shortlist.length}
+            onAdjust={(evidence) => void onAddEvidence([evidence])}
             chatOff={chatOff}
-            chatOffMessage={agent.chatError?.message}
+            chatOffMessage={chatError?.message}
             onDetails={onDetails}
-            onRetryChat={agent.retryChat}
+            onRetryChat={onRetryChat}
           />
         </div>
       </div>

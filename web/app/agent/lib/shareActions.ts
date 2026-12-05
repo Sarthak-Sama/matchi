@@ -1,8 +1,6 @@
 import { shortlistText } from "./share";
 import type { ShortlistItem } from "./types";
-import type { ToastOptions } from "./useToasts";
-
-type Notify = (text: string, options?: ToastOptions) => void;
+import type { Notify } from "./useToasts";
 
 export function makeShareActions(
   shareLink: () => Promise<string | null>,

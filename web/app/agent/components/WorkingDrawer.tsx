@@ -1,23 +1,27 @@
 "use client";
 import { useId, useState, type KeyboardEvent } from "react";
-import type { AgentController } from "../lib/useAgent";
+import type { Explanation } from "../lib/agentState";
 import { confidenceMeter } from "../lib/derive";
 import { makeNameOf } from "../lib/evidence";
 import { yen } from "../lib/format";
-import type { Recommendation } from "../lib/types";
+import type { TraceEntry } from "../lib/trace";
+import type { AgentStateView, Evidence, LoggedEvidence, Recommendation } from "../lib/types";
 import { BeliefPanel } from "./BeliefPanel";
-import { EngineControls, type EngineAgent } from "./EngineControls";
+import { EngineControls } from "./EngineControls";
 import { Excluded } from "./Excluded";
 import { RemovedChips } from "./RemovedChips";
 import { Sheet } from "./Sheet";
 import { Trace } from "./Trace";
 import { btn } from "./ui";
 
-export type WorkingAgent = EngineAgent &
-  Pick<
-    AgentController,
-    "removed" | "putBack" | "recommend" | "relax" | "trace" | "sessionId" | "view"
-  >;
+export interface FineTuneActions {
+  onAddEvidence: (items: Evidence[]) => Promise<boolean>;
+  onWhyNot: (localityId: string) => Promise<void>;
+  onCompare: (a: string, b: string) => Promise<void>;
+  onRecommend: () => Promise<void>;
+  onRelax: () => Promise<void>;
+  onPutBack: (item: LoggedEvidence) => Promise<void>;
+}
 
 function RiskLine({ rec }: { rec: Recommendation | null | undefined }) {
   if (!rec) {
@@ -38,43 +42,55 @@ function RiskLine({ rec }: { rec: Recommendation | null | undefined }) {
   );
 }
 
-function FineTunePanel({ agent }: { agent: WorkingAgent }) {
-  const names = makeNameOf(agent.view?.recommendation?.shortlist ?? []);
+function FineTunePanel({
+  view,
+  disabled,
+  busy,
+  explanation,
+  removed,
+  actions,
+}: {
+  view: AgentStateView | null;
+  disabled: boolean;
+  busy: boolean;
+  explanation: Explanation | null;
+  removed: LoggedEvidence[];
+  actions: FineTuneActions;
+}) {
+  const shortlist = view?.recommendation?.shortlist ?? [];
   return (
     <>
-      <EngineControls agent={agent} />
-      <RiskLine rec={agent.view?.recommendation} />
+      <EngineControls
+        shortlist={shortlist}
+        disabled={disabled}
+        explanation={explanation}
+        onAddEvidence={actions.onAddEvidence}
+        onWhyNot={actions.onWhyNot}
+        onCompare={actions.onCompare}
+      />
+      <RiskLine rec={view?.recommendation} />
       <div className="flex flex-wrap gap-2">
-        <button className={btn} disabled={agent.busy} onClick={() => void agent.recommend()}>
+        <button className={btn} disabled={busy} onClick={() => void actions.onRecommend()}>
           Recompute shortlist
         </button>
-        <button className={btn} disabled={agent.busy} onClick={() => void agent.relax()}>
+        <button className={btn} disabled={busy} onClick={() => void actions.onRelax()}>
           Relax limits
         </button>
       </div>
       <RemovedChips
-        removed={agent.removed}
-        names={names}
-        busy={agent.busy}
-        onPutBack={(item) => void agent.putBack(item)}
+        removed={removed}
+        names={makeNameOf(shortlist)}
+        busy={busy}
+        onPutBack={(item) => void actions.onPutBack(item)}
       />
     </>
   );
 }
 
-function BeliefTab({ agent }: { agent: WorkingAgent }) {
-  return <BeliefPanel belief={agent.view?.belief ?? null} />;
-}
-
-function LeftOutPanel({ agent }: { agent: WorkingAgent }) {
-  return agent.view?.excluded ? <Excluded excluded={agent.view.excluded} /> : null;
-}
-
-function TracePanel({ agent }: { agent: WorkingAgent }) {
-  const { sessionId } = agent;
+function TracePanel({ sessionId, entries }: { sessionId: string | null; entries: TraceEntry[] }) {
   return (
     <>
-      <Trace entries={agent.trace} />
+      <Trace entries={entries} />
       <p className="mt-4 break-all font-mono text-xs">Session {sessionId ?? "not started"}</p>
       <button
         className={`${btn} mt-2`}
@@ -89,13 +105,6 @@ function TracePanel({ agent }: { agent: WorkingAgent }) {
   );
 }
 
-const TABS = [
-  { label: "Fine-tune", Panel: FineTunePanel },
-  { label: "What I think matters", Panel: BeliefTab },
-  { label: "Left out", Panel: LeftOutPanel },
-  { label: "Trace", Panel: TracePanel },
-];
-
 function nextTabIndex(key: string, current: number, count: number): number | null {
   if (key === "ArrowRight") return (current + 1) % count;
   if (key === "ArrowLeft") return (current + count - 1) % count;
@@ -105,19 +114,49 @@ function nextTabIndex(key: string, current: number, count: number): number | nul
 }
 
 export function WorkingDrawer({
-  agent,
+  view,
+  sessionId,
+  busy,
+  explanation,
+  removed,
+  trace,
+  actions,
   open,
   onClose,
 }: {
-  agent: WorkingAgent;
+  view: AgentStateView | null;
+  sessionId: string | null;
+  busy: boolean;
+  explanation: Explanation | null;
+  removed: LoggedEvidence[];
+  trace: TraceEntry[];
+  actions: FineTuneActions;
   open: boolean;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState(0);
   const id = useId();
+  const tabs = [
+    {
+      label: "Fine-tune",
+      panel: (
+        <FineTunePanel
+          view={view}
+          disabled={busy || !sessionId}
+          busy={busy}
+          explanation={explanation}
+          removed={removed}
+          actions={actions}
+        />
+      ),
+    },
+    { label: "What I think matters", panel: <BeliefPanel belief={view?.belief ?? null} /> },
+    { label: "Left out", panel: view?.excluded ? <Excluded excluded={view.excluded} /> : null },
+    { label: "Trace", panel: <TracePanel sessionId={sessionId} entries={trace} /> },
+  ];
 
   function onTabKeyDown(e: KeyboardEvent, current: number) {
-    const next = nextTabIndex(e.key, current, TABS.length);
+    const next = nextTabIndex(e.key, current, tabs.length);
     if (next === null) return;
     e.preventDefault();
     setTab(next);
@@ -131,7 +170,7 @@ export function WorkingDrawer({
         aria-label="Working sections"
         className="mb-5 flex flex-wrap border-b border-line"
       >
-        {TABS.map(({ label }, i) => (
+        {tabs.map(({ label }, i) => (
           <button
             key={label}
             role="tab"
@@ -147,7 +186,7 @@ export function WorkingDrawer({
           </button>
         ))}
       </div>
-      {TABS.map(({ label, Panel }, i) => (
+      {tabs.map(({ label, panel }, i) => (
         <div
           key={label}
           role="tabpanel"
@@ -156,7 +195,7 @@ export function WorkingDrawer({
           hidden={tab !== i}
           tabIndex={0}
         >
-          <Panel agent={agent} />
+          {panel}
         </div>
       ))}
     </Sheet>

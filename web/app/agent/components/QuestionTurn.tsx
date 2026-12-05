@@ -6,21 +6,10 @@ import { buildProfile, formFromProfile, type ProfileForm } from "../lib/profile"
 import { confidenceMeter, hasBrief } from "../lib/derive";
 import { aboutYen, yen } from "../lib/format";
 import type { AgentStateView, Evidence, NextQuestion, Recommendation } from "../lib/types";
-import type { AgentController } from "../lib/useAgent";
+import type { ChatStatus } from "../lib/agentState";
+import type { SaveProfile } from "../lib/useEvidenceActions";
 import { GuideTurn } from "./GuideTurn";
 import { btn, btnPrimary } from "./ui";
-
-export type QuestionAgent = Pick<
-  AgentController,
-  | "view"
-  | "busy"
-  | "streaming"
-  | "chatStatus"
-  | "saveProfile"
-  | "addEvidence"
-  | "resolveConflict"
-  | "addReceipt"
->;
 
 type ProfileFact = Extract<NextQuestion, { kind: "profile_fact" }>;
 type ConflictQuestion = Extract<NextQuestion, { kind: "clarify_conflict" }>;
@@ -242,45 +231,56 @@ function ChoiceQuestionView({
 }
 
 export function QuestionTurn({
-  agent,
+  view,
+  busy,
+  streaming,
+  chatStatus,
+  onSaveProfile,
+  onAddEvidence,
+  onResolveConflict,
+  onReceipt,
   onDetails,
   hideAreaChoices = false,
 }: {
-  agent: QuestionAgent;
+  view: AgentStateView | null;
+  busy: boolean;
+  streaming: boolean;
+  chatStatus: ChatStatus;
+  onSaveProfile: SaveProfile;
+  onAddEvidence: (items: Evidence[]) => Promise<boolean>;
+  onResolveConflict: (keepId: string, dropId: string) => Promise<void>;
+  onReceipt: (label: string) => void;
   onDetails: () => void;
   hideAreaChoices?: boolean;
 }) {
-  const rec = agent.view?.recommendation;
+  const rec = view?.recommendation;
   const q = rec?.nextQuestion;
   const names = makeNameOf(rec?.shortlist ?? []);
   const [pendingLabel, setPendingLabel] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const disabled = agent.busy || agent.streaming || pendingLabel !== null;
+  const disabled = busy || streaming || pendingLabel !== null;
 
   async function answer(label: string, command: () => Promise<boolean>) {
     setPendingLabel(label);
-    if (await command()) agent.addReceipt(label);
+    if (await command()) onReceipt(label);
     setPendingLabel(null);
   }
 
   function saveProfilePatch(patch: Partial<ProfileForm>, label: string) {
-    if (!agent.view) return;
-    const built = buildProfile(
-      { ...formFromProfile(agent.view.profile), ...patch },
-      agent.view.profile,
-    );
+    if (!view) return;
+    const built = buildProfile({ ...formFromProfile(view.profile), ...patch }, view.profile);
     if (!built.ok) {
       setError(built.error);
       return;
     }
     setError("");
     void answer(label, async () => {
-      const saved = await agent.saveProfile(built.profile);
+      const saved = await onSaveProfile(built.profile);
       return saved !== null && patchApplied(saved.view, patch);
     });
   }
 
-  if (!hasBrief(agent.view?.profile) && agent.chatStatus !== "off") return null;
+  if (!hasBrief(view?.profile) && chatStatus !== "off") return null;
 
   if (rec?.shortlist.length === 0) {
     return (
@@ -323,10 +323,10 @@ export function QuestionTurn({
       <GuideTurn>
         <ConflictQuestionView
           q={q}
-          view={agent.view}
+          view={view}
           names={names}
           disabled={disabled}
-          onResolve={(keepId, dropId) => void agent.resolveConflict(keepId, dropId)}
+          onResolve={(keepId, dropId) => void onResolveConflict(keepId, dropId)}
         />
       </GuideTurn>
     );
@@ -340,7 +340,7 @@ export function QuestionTurn({
         names={names}
         disabled={disabled}
         pendingLabel={pendingLabel}
-        onAnswer={(evidence, receipt) => void answer(receipt, () => agent.addEvidence([evidence]))}
+        onAnswer={(evidence, receipt) => void answer(receipt, () => onAddEvidence([evidence]))}
       />
     </GuideTurn>
   );

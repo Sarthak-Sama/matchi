@@ -215,9 +215,10 @@ function featureValues(areas: readonly AreaFeatures[]): { x: Float64Array; imput
   featureTable.forEach((def, j) => {
     const raw = areas.map((area) => featureValue(area, def.columns));
     const fill = ACCESS_FEATURES.has(def.key) ? null : imputationFill(areas, raw);
+    const imputedValue = (a: number) => (fill ? fill(a) : NaN);
     for (let a = 0; a < n; a++) {
       const v = raw[a];
-      const filled = isNum(v) ? v : fill ? fill(a) : NaN;
+      const filled = isNum(v) ? v : imputedValue(a);
       x[a * nF + j] = filled;
       // No known value anywhere leaves NaN (s = 0 for every area): nothing was imputed.
       if (!isNum(v) && isNum(filled)) imputed[a * nF + j] = 1;

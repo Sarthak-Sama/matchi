@@ -10,6 +10,12 @@ import {
   type WhyNot,
 } from "./types";
 
+function overshoot(w: Extract<WhyNot, { kind: "fails_firm_limit" }>): string {
+  if (w.unit === "yen") return ` by ${yen(w.by)} a month`;
+  if (w.unit === "minutes") return ` by ${Math.round(w.by)} min`;
+  return "";
+}
+
 export function describeWhyNot(w: WhyNot, names: NameOf): string {
   const name = names(w.localityId);
   switch (w.kind) {
@@ -18,7 +24,7 @@ export function describeWhyNot(w: WhyNot, names: NameOf): string {
     case "is_top_pick":
       return `${name} is already the top pick.`;
     case "fails_firm_limit": {
-      const by = w.unit === "yen" ? ` by ${yen(w.by)} a month` : w.unit === "minutes" ? ` by ${Math.round(w.by)} min` : "";
+      const by = overshoot(w);
       const reason: Record<typeof w.limit, string> = {
         budget: `it is over your firm budget${by}`,
         commute_cap: `it is over your firm commute cap${by}`,

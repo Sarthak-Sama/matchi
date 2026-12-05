@@ -137,3 +137,5 @@ export function useChatTurn({ store, notify, forkFromBrief }: ChatTurnDeps) {
 
   return { streaming, step, sendMessage, resend, stop };
 }
+
+export type ChatTurn = ReturnType<typeof useChatTurn>;

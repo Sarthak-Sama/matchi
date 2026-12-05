@@ -15,6 +15,8 @@ export interface ToastOptions {
   notice?: boolean;
 }
 
+export type Notify = (text: string, options?: ToastOptions) => void;
+
 const MAX_NOTICES = 4;
 
 export function useToasts() {

@@ -6,8 +6,8 @@ import { areaName, makeNameOf, preferOverNeighbour } from "../lib/evidence";
 import { chanceLabel, whyLine } from "../lib/derive";
 import { breakdownRows } from "../lib/explain";
 import { yen } from "../lib/format";
-import type { ShortlistItem } from "../lib/types";
-import type { AgentController } from "../lib/useAgent";
+import type { Explanation } from "../lib/agentState";
+import type { AgentStateView, Evidence, ShortlistItem } from "../lib/types";
 import { useAreaProfile } from "../lib/useAreaProfile";
 import { useCompare } from "../lib/useCompare";
 import { AreaActions } from "./AreaActions";
@@ -18,28 +18,33 @@ import { ConfidenceNotes } from "./ConfidenceNotes";
 import { ExplanationBody } from "./ExplanationTurn";
 import { Sheet } from "./Sheet";
 
-export type AreaSheetAgent = Pick<
-  AgentController,
-  "sessionId" | "view" | "busy" | "streaming" | "explanation" | "addEvidence" | "whyNot"
->;
-
 export function AreaSheet({
-  agent,
+  sessionId,
+  view,
+  disabled,
+  explanation,
   item,
+  onAddEvidence,
+  onWhyNot,
   onClose,
 }: {
-  agent: AreaSheetAgent;
+  sessionId: string | null;
+  view: AgentStateView | null;
+  disabled: boolean;
+  explanation: Explanation | null;
   item: ShortlistItem | null;
+  onAddEvidence: (items: Evidence[]) => Promise<boolean>;
+  onWhyNot: (localityId: string) => Promise<void>;
   onClose: () => void;
 }) {
   const compare = useCompare();
   const openedId = item?.localityId;
   const profile = useAreaProfile(openedId);
   useEffect(() => {
-    if (openedId) trackAreaOnce("open", agent.sessionId, openedId);
-  }, [openedId, agent.sessionId]);
+    if (openedId) trackAreaOnce("open", sessionId, openedId);
+  }, [openedId, sessionId]);
 
-  const list = agent.view?.recommendation?.shortlist ?? [];
+  const list = view?.recommendation?.shortlist ?? [];
   const current = list.find((s) => s.localityId === openedId) ?? item;
   const index = list.findIndex((s) => s.localityId === current?.localityId);
   const neighbour = list[index + 1] ?? list[index - 1];
@@ -63,7 +68,7 @@ export function AreaSheet({
                 lat={current.lat}
                 lon={current.lon}
                 name={areaName(current)}
-                onClick={() => trackArea("map_click", agent.sessionId, current.localityId)}
+                onClick={() => trackArea("map_click", sessionId, current.localityId)}
               />
             </div>
             {current.nameJa !== areaName(current) && (
@@ -96,19 +101,19 @@ export function AreaSheet({
           <AreaActions
             item={current}
             index={index}
-            sessionId={agent.sessionId}
-            layout={agent.view?.profile?.layout}
-            disabled={agent.busy || agent.streaming}
+            sessionId={sessionId}
+            layout={view?.profile?.layout}
+            disabled={disabled}
             prefer={preferOverNeighbour(list, index)}
             neighbour={neighbour}
             comparedIds={compare.selected}
-            onPrefer={(evidence) => void agent.addEvidence([evidence])}
-            onWhyNot={() => void agent.whyNot(current.localityId)}
+            onPrefer={(evidence) => void onAddEvidence([evidence])}
+            onWhyNot={() => void onWhyNot(current.localityId)}
             onToggleCompare={() => compare.toggle(current.localityId)}
           />
-          {agent.explanation && (
+          {explanation && (
             <div className="border-t border-line pt-4 text-sm leading-relaxed" aria-live="polite">
-              <ExplanationBody ex={agent.explanation} names={makeNameOf([...list, current])} />
+              <ExplanationBody ex={explanation} names={makeNameOf([...list, current])} />
             </div>
           )}
         </div>
