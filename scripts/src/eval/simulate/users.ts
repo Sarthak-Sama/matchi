@@ -7,7 +7,7 @@
 import { FEATURE_KEYS, PARAM_COUNT, createRng } from '@tokyo/shared';
 import type { Belief, FeatureKey, Rng } from '@tokyo/shared';
 
-export const HIDDEN_ARCHETYPES = ['student', 'family', 'remote_worker', 'other'] as const;
+const HIDDEN_ARCHETYPES = ['student', 'family', 'remote_worker', 'other'] as const;
 export type HiddenArchetype = (typeof HIDDEN_ARCHETYPES)[number];
 
 const MEDIAN_INCOME_YEN = 280_000;
@@ -20,14 +20,12 @@ const TIME_VALUE_SHARE = 0.4;
 const TIME_VALUE_SIGMA = 0.3;
 const BASE_CONCENTRATION = 1.5;
 /** Probit noise sd on the value of an option, as a share of the scale (the budget). */
-export const PROBIT_SD_SHARE = 0.05;
-export const LAPSE_RATE = 0.1;
+const PROBIT_SD_SHARE = 0.05;
+const LAPSE_RATE = 0.1;
 
 interface Bundle {
-  /** Share of the population. */
   share: number;
   incomeMultiplier: number;
-  /** Multiplier on the value of travel time. */
   timeMultiplier: number;
   /** Multipliers on the Dirichlet concentration of a feature (1 when absent). */
   emphasis: Partial<Record<FeatureKey, number>>;
@@ -99,6 +97,17 @@ function drawArchetype(rng: Rng): HiddenArchetype {
   return 'other';
 }
 
+function weightSign(key: FeatureKey, barsSign: -1 | 1): -1 | 1 {
+  if (NEGATIVE_FEATURES.has(key)) return -1;
+  if (key === 'bars') return barsSign;
+  return 1;
+}
+
+function drawBarsSign(bundle: Bundle, rng: Rng): -1 | 1 {
+  if (bundle.barsSign !== 0) return bundle.barsSign;
+  return rng.next() < 0.5 ? -1 : 1;
+}
+
 function drawUser(rng: Rng): HiddenUser {
   const archetype = drawArchetype(rng);
   const bundle = BUNDLES[archetype];
@@ -108,12 +117,11 @@ function drawUser(rng: Rng): HiddenUser {
     rng,
   );
   const pool = FEATURE_POOL_SHARE * incomeYen;
-  const barsSign = bundle.barsSign !== 0 ? bundle.barsSign : rng.next() < 0.5 ? -1 : 1;
+  const barsSign = drawBarsSign(bundle, rng);
   const theta = new Array<number>(PARAM_COUNT).fill(0);
   theta[0] = (incomeYen / PAID_HOURS_PER_MONTH) * TIME_VALUE_SHARE * bundle.timeMultiplier * rng.lognormal(0, TIME_VALUE_SIGMA);
   FEATURE_KEYS.forEach((key, j) => {
-    const sign = NEGATIVE_FEATURES.has(key) ? -1 : key === 'bars' ? barsSign : 1;
-    theta[1 + j] = sign * pool * shares[j]!;
+    theta[1 + j] = weightSign(key, barsSign) * pool * shares[j]!;
   });
   theta[1 + FEATURE_KEYS.length] = rng.lognormal(Math.log(1.2), 0.5); // lambda_b
   theta[2 + FEATURE_KEYS.length] = rng.lognormal(Math.log(4), 0.5); // gamma

@@ -1,18 +1,17 @@
-// Tests for the simulation harness. All data here is SYNTHETIC (engine synthetic fixtures
-// with the imposed urban/quiet trade-off); no database, no network.
+// Synthetic data only (the engine's fixtures with the imposed urban/quiet trade-off): no database, no network.
 import { describe, expect, it } from 'vitest';
+import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from '@tokyo/shared';
 
-import { loadEngine, loadSynthetic } from './engine-loader.js';
+import { loadEngine } from './engine-loader.js';
 import { assertLocalDatabaseUrl, formatTable, quantile, runSimulation, summarise, withUrbanTradeoff } from './simulate.js';
 
-async function syntheticInput(people: number, questions: number) {
-  const syn = await loadSynthetic();
-  const areas = withUrbanTradeoff(syn.syntheticAreas(60));
+function syntheticInput(people: number, questions: number) {
+  const areas = withUrbanTradeoff(syntheticAreas(60));
   return {
     areas,
-    params: syn.SYNTHETIC_PARAMS,
-    anchorTimes: syn.syntheticTimes(areas, 'work'),
-    profile: syn.syntheticProfile({ commuteCap: { value: 60, firm: true } }),
+    params: SYNTHETIC_PARAMS,
+    anchorTimes: syntheticTimes(areas, 'work'),
+    profile: syntheticProfile({ commuteCap: { value: 60, firm: true } }),
     people,
     questions,
     seed: 123,
@@ -52,7 +51,7 @@ describe('assertLocalDatabaseUrl', () => {
 describe('runSimulation (synthetic data)', () => {
   it('is deterministic for a seed and produces a well-formed table', async () => {
     const eng = await loadEngine();
-    const input = await syntheticInput(15, 3);
+    const input = syntheticInput(15, 3);
     const a = runSimulation(eng, input);
     const b = runSimulation(eng, input);
     expect(a).toEqual(b);
@@ -69,7 +68,7 @@ describe('runSimulation (synthetic data)', () => {
 
   it('changes with the seed', async () => {
     const eng = await loadEngine();
-    const input = await syntheticInput(15, 2);
+    const input = syntheticInput(15, 2);
     const a = runSimulation(eng, input);
     const b = runSimulation(eng, { ...input, seed: 124 });
     expect(a.rows.map((r) => r.meanYen)).not.toEqual(b.rows.map((r) => r.meanYen));
@@ -77,7 +76,7 @@ describe('runSimulation (synthetic data)', () => {
 
   it('answers reduce mean regret on the synthetic trade-off data', async () => {
     const eng = await loadEngine();
-    const result = runSimulation(eng, await syntheticInput(30, 4));
+    const result = runSimulation(eng, syntheticInput(30, 4));
     const first = result.rows[0]!.meanYen;
     const last = result.rows[4]!.meanYen;
     expect(last).toBeLessThanOrEqual(first);

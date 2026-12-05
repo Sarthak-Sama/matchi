@@ -8,14 +8,15 @@
 //   DATABASE_URL=<local tokyo db> npx tsx scripts/src/eval/freeze-fixture.ts
 // Re-freezing changes the golden expectations: review them before committing.
 import { writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import { createRng } from '@tokyo/shared';
 import type { AreaFeatures, ModelParams } from '@tokyo/shared';
 
+import { runMain } from './cli.js';
+import { repoPath } from './repo.js';
 import { DEFAULT_ANCHOR_STATIONS, realDataset } from './simulate.js';
 
-const OUT = fileURLToPath(new URL('../../../shared/src/engine/fixtures/real-80.json', import.meta.url));
+const OUT = repoPath('shared/src/engine/fixtures/real-80.json');
 const SAMPLE = 80;
 const SEED = 20260117;
 /** Ids of the two anchors in the fixture's `times`. */
@@ -83,9 +84,4 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main().catch((err: unknown) => {
-    console.error(err instanceof Error ? err.message : String(err));
-    process.exit(1);
-  });
-}
+runMain(import.meta.url, main);

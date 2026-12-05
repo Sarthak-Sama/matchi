@@ -1,15 +1,8 @@
-// The engine and the synthetic fixtures come from @tokyo/shared, the entry
-// point the API uses, so the simulation tests the code that ships. The one
-// thing @tokyo/shared does not carry is the API's form scoring
-// (api/src/domain/scoring.ts): it is API code (not engine code, and shared must
-// not depend on the API), so it is loaded by file path at run time. A static
-// relative import would put it outside this package's tsconfig rootDir.
-import { fileURLToPath } from 'node:url';
-
-import { buildAreaContext, createEngine, DEFAULTS, noisyUtilities, SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from '@tokyo/shared';
+import { buildAreaContext, createEngine, noisyUtilities, SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from '@tokyo/shared';
 import type { AnchorTimes, AreaFeatures, Confidence, ModelParams, OptimizationRequest, Profile } from '@tokyo/shared';
 
-/** The part of the API's scoring Candidate that the form scoring reads. */
+import { repoPath } from './repo.js';
+
 export interface FormCandidate {
   localityId: string;
   nameEn: string;
@@ -25,7 +18,6 @@ export interface FormCandidate {
 
 type FormRequest = Pick<OptimizationRequest, 'monthlyBudgetYen' | 'maxCommuteMinutes' | 'preferences'>;
 
-/** api/src/domain/scoring.ts, typed for what the simulation calls. */
 export interface ScoringModules {
   applyHardFilters(candidates: readonly FormCandidate[], request: FormRequest): { feasible: readonly FormCandidate[] };
   scoreCandidate(candidate: FormCandidate, request: FormRequest): { localityId: string };
@@ -36,7 +28,6 @@ export interface EngineModules {
   createEngine: typeof createEngine;
   buildAreaContext: typeof buildAreaContext;
   noisyUtilities: typeof noisyUtilities;
-  DEFAULTS: typeof DEFAULTS;
   scoring: ScoringModules;
 }
 
@@ -47,11 +38,10 @@ export interface SyntheticModules {
   syntheticProfile: (overrides?: Partial<Profile>) => Profile;
 }
 
-const sourcePath = (file: string): string => fileURLToPath(new URL(`../../../${file}`, import.meta.url));
-
 export async function loadEngine(): Promise<EngineModules> {
-  const scoring = (await import(/* @vite-ignore */ sourcePath('api/src/domain/scoring.ts'))) as ScoringModules;
-  return { createEngine, buildAreaContext, noisyUtilities, DEFAULTS, scoring };
+  // The API's form scoring is loaded by path: a static relative import would sit outside this package's rootDir.
+  const scoring = (await import(/* @vite-ignore */ repoPath('api/src/domain/scoring.ts'))) as ScoringModules;
+  return { createEngine, buildAreaContext, noisyUtilities, scoring };
 }
 
 export function loadSynthetic(): Promise<SyntheticModules> {

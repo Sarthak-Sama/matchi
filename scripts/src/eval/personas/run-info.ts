@@ -1,8 +1,4 @@
-// What a persona run needs to be comparable with another one: the target it ran against and the build behind it.
-import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { catalogHash, gitSha, repoPath, sha1 } from '../repo.js';
 
 export type Target = 'local' | 'remote' | 'prod';
 
@@ -52,24 +48,12 @@ export interface RunInfo {
   dataRelease: string;
 }
 
-const sha1 = (text: string | Buffer): string => createHash('sha1').update(text).digest('hex');
-
-const repoPath = (relative: string): string => fileURLToPath(new URL(`../../../../${relative}`, import.meta.url));
-
 async function promptHash(): Promise<string> {
   const { buildSystemPrompt } = (await import(/* @vite-ignore */ repoPath('api/src/agent/prompt.ts'))) as {
     buildSystemPrompt: (input: { view: unknown; questionsAsked: number; columnComments: Record<string, string> }) => string;
   };
   const emptyView = { profile: { anchors: [], enoughMultipliers: {} }, evidence: [], belief: { params: [] }, recommendation: null, riskYen: null };
   return sha1(buildSystemPrompt({ view: emptyView, questionsAsked: 0, columnComments: {} }));
-}
-
-function gitSha(): string {
-  try {
-    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoPath('.'), encoding: 'utf8' }).trim();
-  } catch {
-    return 'unknown';
-  }
 }
 
 export async function collectRunInfo(baseUrl: string): Promise<RunInfo> {
@@ -79,6 +63,6 @@ export async function collectRunInfo(baseUrl: string): Promise<RunInfo> {
     temperature: null,
     promptHash: await promptHash(),
     gitSha: gitSha(),
-    dataRelease: sha1(readFileSync(repoPath('data/catalog.json'))),
+    dataRelease: catalogHash(),
   };
 }

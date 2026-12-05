@@ -1,6 +1,6 @@
 // Times the engine on the LOCAL real data: setProfile, observe like_area as the
-// log grows to 8 items, recommend, relax and whyNot. Used to measure per-turn
-// cost (R11) before and after engine changes.
+// log grows to 8 items, recommend, relax and whyNot. Run it before and after
+// engine changes to compare per-turn cost.
 //   DATABASE_URL=postgresql://tokyo:tokyo@localhost:5432/tokyo pnpm tsx scripts/src/eval/bench-engine.ts
 import { createEngine, DEFAULTS } from '@tokyo/shared';
 

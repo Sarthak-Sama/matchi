@@ -1,5 +1,4 @@
-// Unit tests for the persona check functions. Every transcript below is HAND-BUILT and SYNTHETIC:
-// none of it came from a live model or a live API.
+// Unit tests for the persona checks, on hand-built synthetic transcripts.
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentStateView, AgentStreamEvent, ShortlistItem } from '@tokyo/shared';
 

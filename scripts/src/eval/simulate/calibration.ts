@@ -14,7 +14,7 @@ export interface CalibrationSample {
   realisedRegretYen: number;
 }
 
-export const CALIBRATION_BINS = 10;
+const CALIBRATION_BINS = 10;
 
 export interface PBestBin {
   from: number;

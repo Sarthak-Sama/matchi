@@ -1,4 +1,3 @@
-// Small statistics for the simulation report: quantiles, bootstrap intervals, summaries.
 import { createRng } from '@tokyo/shared';
 
 /** Linear-interpolated quantile of a list (copy is sorted). NaN for an empty list. */
@@ -20,7 +19,7 @@ export interface Interval {
   high: number;
 }
 
-export const BOOTSTRAP_RESAMPLES = 1000;
+const BOOTSTRAP_RESAMPLES = 1000;
 
 /**
  * Bootstrap over people: each resample draws people with replacement and
