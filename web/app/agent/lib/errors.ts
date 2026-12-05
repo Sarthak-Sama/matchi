@@ -63,6 +63,19 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
         action: "new_chat",
         disablesChat: false,
       };
+    case "SESSION_TOKEN_LIMIT":
+      return {
+        code,
+        message: "This chat has used all its allowance. Start a new chat to keep going.",
+        action: "new_chat",
+        disablesChat: false,
+      };
+    case "MODEL_TIMEOUT":
+      return { code, message: "The guide is slow to answer right now. Your message wasn’t lost.", action: "resend", disablesChat: false };
+    case "MODEL_UNAVAILABLE":
+      return { code, message: "The guide is unavailable right now. Your message wasn’t lost.", action: "resend", disablesChat: false };
+    case "DATABASE_UNAVAILABLE":
+      return { code, message: "The area data is unavailable right now. Your message wasn’t lost.", action: "resend", disablesChat: false };
     case "SESSION_BUSY":
       return {
         code,

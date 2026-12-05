@@ -77,6 +77,14 @@ export class ModelTruncatedError extends Error {
   }
 }
 
+/** The provider answered with an error status (or no body). The status only: error bodies can echo request content. */
+export class ModelHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`model request failed with HTTP ${String(status)}`);
+    this.name = "ModelHttpError";
+  }
+}
+
 export interface OpenAiCompatibleOptions {
   baseUrl: string;
   apiKey: string;
@@ -278,8 +286,7 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
         }
       }
       if (response === undefined || !response.ok || response.body === null) {
-        // The status only: provider error bodies can echo request content.
-        throw new Error(`model request failed with HTTP ${String(response?.status ?? 0)}`);
+        throw new ModelHttpError(response?.status ?? 0);
       }
       const streamed = await readChatStream(response.body, request.onText);
       const result = streamed.finishReason === "length" ? dropTruncatedCalls(streamed) : streamed;

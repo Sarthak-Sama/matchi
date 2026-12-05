@@ -18,6 +18,7 @@ import { registerAgentRoute } from "./routes/agent.js";
 import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
 import { registerAgentDirectRoute } from "./routes/agent-direct.js";
 import { registerAgentOutcomeRoute } from "./routes/agent-outcome.js";
+import { registerAgentRetentionRoute } from "./routes/agent-retention.js";
 import { registerAgentEventsRoute } from "./routes/agent-events.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
@@ -151,6 +152,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentOutcomeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+    registerAgentRetentionRoute(instance, { pool: deps.pool, cronSecret: deps.config.CRON_SECRET });
     registerAgentRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool, agentReadPool });
     registerAgentEventsRoute(instance, { pool: deps.pool });
     registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });

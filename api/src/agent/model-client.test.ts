@@ -34,4 +34,9 @@ describe("model client", () => {
     const model = clientFor(async () => ({ ok: true, status: 200, body: reply("cut off mid", "length") }));
     await expect(model.complete(request)).rejects.toBeInstanceOf(ModelTruncatedError);
   });
+
+  it("throws ModelHttpError carrying the status when the retry also fails", async () => {
+    const model = clientFor(async () => ({ ok: false, status: 502, body: null, headers: { get: () => "0.01" } }));
+    await expect(model.complete(request)).rejects.toMatchObject({ name: "ModelHttpError", status: 502 });
+  });
 });

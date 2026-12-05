@@ -1,5 +1,6 @@
 {
   "functions": {
     "src/app.ts": { "maxDuration": 90 }
-  }
+  },
+  "crons": [{ "path": "/v1/agent/cleanup", "schedule": "0 3 * * *" }]
 }

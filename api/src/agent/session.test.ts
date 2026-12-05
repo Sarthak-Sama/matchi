@@ -16,7 +16,7 @@ const areas = [{ locality_id: "a" }] as AreaFeatures[];
 const params: ModelParams = { rentElasticity: 0.36, layoutAreaSqm: {} };
 const STATE: SessionState = { profile: ProfileSchema.parse({}), evidence: [], seed: 42, questionsAsked: 0 };
 const ID = "6f1c2a4e-1b2c-4d3e-8f90-123456789abc";
-const ROW = { state: STATE, anchor_times: {}, turns: [], version: 0, schema_version: SESSION_SCHEMA_VERSION, data_release: null };
+const ROW = { state: STATE, anchor_times: {}, turns: [], version: 0, schema_version: SESSION_SCHEMA_VERSION, data_release: null, tokens_used: "0" };
 
 function fakeEngine(state: SessionState = STATE): Engine {
   return { snapshot: vi.fn(() => state), restore: vi.fn() } as unknown as Engine;
@@ -199,6 +199,18 @@ describe("PgSessionStore", () => {
     const saved = JSON.parse(values[3]!) as { content: string }[];
     expect(saved).toHaveLength(MAX_STORED_TURNS);
     expect(saved[0]!.content).toBe("4");
+  });
+
+  it("reads tokens_used into the session and writes it back on save", async () => {
+    const query = vi.fn(async (text: string) => (text.includes("UPDATE") ? { rows: [], rowCount: 1 } : { rows: [{ ...ROW, tokens_used: "12345" }] }));
+    const store = new PgSessionStore({ query }, () => fakeEngine(), { areas, params });
+    const session = await store.get(ID);
+    expect(session!.tokensUsed).toBe(12_345);
+    session!.tokensUsed = 20_000;
+    await store.save(session!);
+    const [sql, values] = query.mock.calls.at(-1) as unknown as [string, unknown[]];
+    expect(sql).toContain("tokens_used");
+    expect(values.at(-1)).toBe(20_000);
   });
 
   it("save throws a conflict when the stored version has moved on", async () => {

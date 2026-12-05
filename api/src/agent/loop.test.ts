@@ -1,9 +1,10 @@
 import type { AgentStreamEvent, AreaFeatures, Engine, Evidence, LoggedEvidence, Profile, Recommendation } from "@tokyo/shared";
 import { describe, expect, it, vi } from "vitest";
 
+import { TOOL_FAILED_MESSAGE, TURN_ERROR_MESSAGES } from "./errors.js";
 import { MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN, runTurn, sanitizeReply } from "./loop.js";
-import { createScriptedModel, readChatStream } from "./model-client.js";
-import type { ScriptedStep } from "./model-client.js";
+import { ModelHttpError, createScriptedModel, readChatStream } from "./model-client.js";
+import type { ModelClient, ScriptedStep } from "./model-client.js";
 import type { AgentSession } from "./session.js";
 import { createAgentTools } from "./tools.js";
 import type { AgentTools, ToolContext } from "./tools.js";
@@ -92,7 +93,7 @@ const OBSERVE_CALL = {
   name: "observe",
   input: { items: [{ type: "direction", feature: "green_space", sign: 1, quote: "I like parks" }] },
 };
-const FALLBACK = "Ebisu is the strongest match so far, with a 46% chance of being best. The cards show the details.";
+const FALLBACK = "Ebisu is the strongest match so far, with a 46% chance it's your best fit. The cards show the details.";
 const GROUNDED = "Ebisu leads: modelled rent ¥82,000, about 23 minutes to the office, a 46% chance of being best.";
 
 describe("runTurn", () => {
@@ -297,7 +298,7 @@ describe("runTurn", () => {
     await t.run("hi");
     expect(t.events.find((e) => e.type === "text")).toEqual({
       type: "text",
-      delta: "Ebisu is the strongest match so far, with a 46% chance of being best. What is your monthly budget?",
+      delta: "Ebisu is the strongest match so far, with a 46% chance it's your best fit. What is your monthly budget?",
     });
   });
 
@@ -353,6 +354,75 @@ describe("runTurn", () => {
     const sent = t.model.requests[0]!.messages;
     expect(sent.some((m) => typeof m.content === "string" && /DSML/.test(m.content))).toBe(false);
     expect(sent.filter((m) => m.role === "assistant")).toEqual([{ role: "assistant", content: "Fine." }]);
+  });
+});
+
+describe("failed turns", () => {
+  const pgError = Object.assign(new Error("connect ECONNREFUSED 10.0.0.5:5432: password authentication failed"), {
+    code: "ECONNREFUSED",
+  });
+  it.each([
+    ["a database error", pgError, "DATABASE_UNAVAILABLE"],
+    ["a provider HTTP error", new ModelHttpError(503), "MODEL_UNAVAILABLE"],
+    ["a timeout", new DOMException("The operation timed out", "TimeoutError"), "MODEL_TIMEOUT"],
+    ["anything else", new Error("boom"), "TURN_FAILED"],
+  ] as const)("%s ends in a typed code with a fixed message and no detail", async (_, err, code) => {
+    const t = setup([]);
+    const onError = vi.fn();
+    const failing: ModelClient = { complete: () => Promise.reject(err) };
+    await t.run("hi", { model: failing, onError });
+    const error = t.events.find((e) => e.type === "error");
+    expect(error).toEqual({ type: "error", code, message: TURN_ERROR_MESSAGES[code] });
+    expect(JSON.stringify(t.events)).not.toContain(err.message);
+    expect(onError).toHaveBeenCalledWith(err);
+  });
+
+  it("sends the page a failed tool's code only, and the model its full error", async () => {
+    const raw = 'relation "agent.secret_table" does not exist';
+    const tools: AgentTools = {
+      specs: createAgentTools(() => ["1LDK"]).specs,
+      run: async () => ({ ok: false, error: { code: "query_failed", message: raw } }),
+    };
+    const t = setup([{ toolCalls: [{ name: "query_areas", input: { sql: "select 1" } }] }, { text: "I could not run that." }], [], tools);
+    await t.run("how many areas?");
+    expect(t.events.find((e) => e.type === "tool_result")).toMatchObject({
+      result: { code: "query_failed", message: TOOL_FAILED_MESSAGE },
+    });
+    expect(JSON.stringify(t.events)).not.toContain(raw);
+    expect(JSON.stringify(t.model.requests[1]!.messages)).toContain("secret_table");
+  });
+});
+
+describe("token limits", () => {
+  const withUsage = (inner: ModelClient): ModelClient => ({
+    complete: async (request) => ({ ...(await inner.complete(request)), usage: { promptTokens: 50, completionTokens: 10 } }),
+  });
+  const limits = { maxTokensPerTurn: 100, maxTokensPerSession: 1000, yenPerMtokInput: 10_000, yenPerMtokOutput: 30_000 };
+
+  it("stops calling the model once the turn's tokens reach the cap, and prices the turn", async () => {
+    const t = setup(Array.from({ length: 10 }, () => ({ toolCalls: [{ name: "relax", input: {} }] })));
+    const record = await t.run("go", { model: withUsage(t.model), limits });
+    // 60 tokens after the first call, 120 after the second: the second call's tools are not run.
+    expect(t.model.requests).toHaveLength(2);
+    expect(t.events.find((e) => e.type === "text")).toEqual({ type: "text", delta: FALLBACK });
+    expect(t.events.some((e) => e.type === "error")).toBe(false);
+    expect(t.session.tokensUsed).toBe(120);
+    expect(record.costYen).toBe(1.6);
+  });
+
+  it("leaves the cost null without prices", async () => {
+    const t = setup([{ text: GROUNDED }]);
+    const record = await t.run("hi", { model: withUsage(t.model), limits: { maxTokensPerTurn: 100, maxTokensPerSession: 1000 } });
+    expect(record.costYen).toBeNull();
+  });
+
+  it("refuses a turn on a session at its token cap without calling the model", async () => {
+    const t = setup([{ text: GROUNDED }]);
+    t.session.tokensUsed = 1000;
+    const record = await t.run("hi", { limits });
+    expect(record.outcome).toBe("SESSION_TOKEN_LIMIT");
+    expect(t.events.find((e) => e.type === "error")).toMatchObject({ code: "SESSION_TOKEN_LIMIT" });
+    expect(t.model.requests).toHaveLength(0);
   });
 });
 

@@ -18,6 +18,8 @@ export interface AgentSession {
   anchorTimes: AnchorTimes;
   /** `turnId` is on a user turn the client tagged, so a repeat of it can replay the reply. */
   turns: { role: "user" | "assistant"; content: string; turnId?: string }[];
+  /** Prompt and completion tokens all its turns have used; the loop ends a session that reaches its cap. */
+  tokensUsed?: number;
   /** The stored version this session was read at; `save` only succeeds if it is still current. */
   version?: number;
 }
@@ -130,6 +132,7 @@ export class MemorySessionStore implements SessionStore {
       engine: this.createEngine(this.features.areas, this.features.params, seed),
       anchorTimes: {},
       turns: [],
+      tokensUsed: 0,
       version: 0,
     };
     this.sessions.set(session.id, session);
@@ -195,6 +198,8 @@ interface SessionRow {
   version: number;
   schema_version: number;
   data_release: string | null;
+  /** bigint: node-postgres returns it as a string. */
+  tokens_used: string;
 }
 
 interface CacheEntry {
@@ -272,6 +277,7 @@ export class PgSessionStore implements SessionStore {
       engine: this.createEngine(this.features.areas, this.features.params, seed),
       anchorTimes: {},
       turns: [],
+      tokensUsed: 0,
       version: 0,
     };
     await this.pool.query(
@@ -294,7 +300,7 @@ export class PgSessionStore implements SessionStore {
   async get(id: string): Promise<AgentSession | undefined> {
     if (!UUID.test(id)) return undefined;
     const result = (await this.pool.query(
-      `SELECT state, anchor_times, turns, version, schema_version, data_release
+      `SELECT state, anchor_times, turns, version, schema_version, data_release, tokens_used
        FROM public.agent_sessions WHERE id = $1::uuid`,
       [id],
     )) as { rows: SessionRow[] };
@@ -325,6 +331,7 @@ export class PgSessionStore implements SessionStore {
       engine,
       anchorTimes,
       turns: decodeTurns(row.turns),
+      tokensUsed: Number(row.tokens_used),
       version: row.version,
     };
     this.cache.set(session);
@@ -374,7 +381,7 @@ export class PgSessionStore implements SessionStore {
       result = (await this.pool.query(
         `UPDATE public.agent_sessions
          SET state = $2::jsonb, anchor_times = $3::jsonb, turns = $4::jsonb, version = version + 1, updated_at = now(),
-             schema_version = $6::int, data_release = $7
+             schema_version = $6::int, data_release = $7, tokens_used = $8::bigint
          WHERE id = $1::uuid AND version = $5::int`,
         [
           session.id,
@@ -384,6 +391,7 @@ export class PgSessionStore implements SessionStore {
           version,
           SESSION_SCHEMA_VERSION,
           this.features.release ?? null,
+          session.tokensUsed ?? 0,
         ],
       )) as { rowCount: number | null };
     } catch (err) {

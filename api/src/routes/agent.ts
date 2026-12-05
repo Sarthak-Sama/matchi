@@ -5,8 +5,9 @@ import { PassThrough } from "node:stream";
 import { z } from "zod";
 
 import { ApiError } from "../application.js";
+import { loadAgentLimits } from "../config.js";
 import type { TurnRecord } from "../agent/loop.js";
-import { findReplay, runTurn } from "../agent/loop.js";
+import { findReplay, runTurn, turnLimitsFrom, turnTokens } from "../agent/loop.js";
 import type { ModelClient } from "../agent/model-client.js";
 import { createModelClientFromEnv } from "../agent/model-client.js";
 import type { AgentRuntime, AgentSession } from "../agent/session.js";
@@ -58,14 +59,10 @@ async function recordTurn(request: FastifyRequest, pool: AgentPool, sessionId: s
   }
 }
 
-function totalTokens(record: TurnRecord): number {
-  return record.modelCalls.reduce((sum, call) => sum + (call.promptTokens ?? 0) + (call.completionTokens ?? 0), 0);
-}
-
 /** Adds the turn's tokens to the day's budget. Best effort: the turn already answered. */
 async function recordTokens(request: FastifyRequest, pool: DbPool, record: TurnRecord): Promise<void> {
   try {
-    await addTokens(pool, request.ip, totalTokens(record));
+    await addTokens(pool, request.ip, turnTokens(record));
   } catch (err) {
     request.log.warn({ err }, "agent token usage write failed");
   }
@@ -77,6 +74,7 @@ export function formatSse(event: AgentStreamEvent): string {
 
 export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): void {
   const model = deps.model === undefined ? createModelClientFromEnv() : deps.model;
+  const limits = turnLimitsFrom(loadAgentLimits());
   const queryAreasEnabled =
     (deps.queryAreasEnabled ?? process.env["AGENT_QUERY_AREAS"] === "1") && deps.agentReadPool !== undefined;
 
@@ -177,6 +175,7 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
           emit: turnEmit,
           signal,
           onMutated: save,
+          limits,
           onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
         });
       } catch (err) {
