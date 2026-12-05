@@ -1,4 +1,5 @@
-export type RailMode = "subway" | "local_rail" | "commuter_rail" | "monorail";
+export const RAIL_MODES = ["subway", "local_rail", "commuter_rail", "monorail"] as const;
+export type RailMode = (typeof RAIL_MODES)[number];
 
 const CLASS_JR_ORDINARY = "11";
 const CLASS_ORDINARY = "12";
