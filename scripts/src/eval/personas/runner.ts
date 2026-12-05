@@ -12,7 +12,7 @@ import { fetchTurnRecords } from './turn-records.js';
 /** A turn request (headers and the whole stream) that outlasts this is abandoned; the API's own turn deadline is 60 s. */
 const TURN_TIMEOUT_MS = 90_000;
 
-/** Matches the API's per-minute limiter window (api/src/application.ts RATE_LIMIT_WINDOW). */
+/** Matches the API's per-minute limiter window (RATE_LIMIT_WINDOW in api/src/config.ts). */
 const RATE_LIMIT_BACKOFF_MS = 15_000;
 export const MAX_RATE_LIMIT_WAIT_MS = 60_000;
 export const MAX_RATE_LIMIT_RETRIES = 3;

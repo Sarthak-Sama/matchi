@@ -17,7 +17,7 @@ const RELEASE_CHECK_MS = 60_000;
 
 export interface RuntimeOptions {
   log?: { info(obj: object, msg: string): void };
-  /** Time `app.ts` spent loading the rail graph, reported with the cold start. */
+  /** Time spent loading the rail graph before the app was built, reported with the cold start. */
   graphMs?: number;
   now?: () => number;
 }

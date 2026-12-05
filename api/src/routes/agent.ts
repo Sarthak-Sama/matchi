@@ -90,6 +90,67 @@ async function acquireTurnSession(
   }
 }
 
+interface TurnRun {
+  request: FastifyRequest;
+  deps: AgentRouteDeps;
+  runtime: AgentRuntime;
+  tools: ReturnType<typeof createAgentTools>;
+  model: ModelClient;
+  session: AgentSession;
+  lease: Lease;
+  sessionId: string;
+  message: string;
+  turnId: string | undefined;
+  signal: AbortSignal;
+  sse: ReturnType<typeof openSse>;
+  save: () => Promise<void>;
+}
+
+/** Runs the turn, streaming its events, then saves, releases the lease and ends the stream. */
+async function runAndFinish(run: TurnRun): Promise<void> {
+  const { request, deps, runtime, session, sessionId, sse } = run;
+  let record: TurnRecord | undefined;
+  try {
+    record = await runTurn({
+      traceId: request.id,
+      message: run.message,
+      turnId: run.turnId,
+      model: run.model,
+      tools: run.tools,
+      toolContext: {
+        session,
+        features: runtime.features,
+        computeAnchorTimes: runtime.computeAnchorTimes,
+        pool: deps.pool,
+        queryAreasEnabled: deps.queryAreasEnabled,
+        agentReadPool: deps.agentReadPool,
+      },
+      columnComments: runtime.features.columnComments,
+      emit: (event: AgentStreamEvent) => {
+        if (event.type !== "done") sse.emit(event);
+      },
+      signal: run.signal,
+      onMutated: run.save,
+      onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
+    });
+  } catch (err) {
+    // runTurn reports its own failures as events; this is a last resort.
+    request.log.error({ err, sessionId }, "agent turn threw");
+  } finally {
+    // `done` waits for the save, so a client that sends its next message on `done` reads the saved
+    // state, and the save finishes before the response ends (a serverless instance may be frozen
+    // once it has). A replayed turn changed nothing; a failed mid-turn save already reported itself.
+    if (record?.replayed !== true) await run.save();
+    await releaseLease(runtime.sessions, sessionId, run.lease, request.log);
+    sse.emit({ type: "done" });
+    if (record !== undefined) {
+      await recordTurn(request, deps.pool, session.id, record);
+      await recordTokens(request, deps.pool, record);
+    }
+    sse.end();
+  }
+}
+
 export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): void {
   const tools = createAgentTools({ queryAreasEnabled: deps.queryAreasEnabled });
 
@@ -136,49 +197,21 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
         saveFailed.abort();
       }
     };
-    const turnEmit = (event: AgentStreamEvent): void => {
-      if (event.type !== "done") sse.emit(event);
-    };
-    void (async () => {
-      let record: TurnRecord | undefined;
-      try {
-        record = await runTurn({
-          traceId: request.id,
-          message,
-          turnId,
-          model,
-          tools,
-          toolContext: {
-            session,
-            features: runtime.features,
-            computeAnchorTimes: runtime.computeAnchorTimes,
-            pool: deps.pool,
-            queryAreasEnabled: deps.queryAreasEnabled,
-            agentReadPool: deps.agentReadPool,
-          },
-          columnComments: runtime.features.columnComments,
-          emit: turnEmit,
-          signal,
-          onMutated: save,
-          onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
-        });
-      } catch (err) {
-        // runTurn reports its own failures as events; this is a last resort.
-        request.log.error({ err, sessionId }, "agent turn threw");
-      } finally {
-        // `done` waits for the save, so a client that sends its next message on `done` reads the saved
-        // state, and the save finishes before the response ends (a serverless instance may be frozen
-        // once it has). A replayed turn changed nothing; a failed mid-turn save already reported itself.
-        if (record?.replayed !== true) await save();
-        await releaseLease(runtime.sessions, sessionId, lease, request.log);
-        sse.emit({ type: "done" });
-        if (record !== undefined) {
-          await recordTurn(request, deps.pool, session.id, record);
-          await recordTokens(request, deps.pool, record);
-        }
-        sse.end();
-      }
-    })();
+    void runAndFinish({
+      request,
+      deps,
+      runtime,
+      tools,
+      model,
+      session,
+      lease,
+      sessionId,
+      message,
+      turnId,
+      signal,
+      sse,
+      save,
+    });
     return reply;
   });
 }
