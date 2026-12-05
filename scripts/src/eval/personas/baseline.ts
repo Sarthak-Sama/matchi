@@ -1,13 +1,13 @@
 // The tracked persona baseline (scripts/src/eval/personas-baseline.json) and the diff against it.
 import type { RunInfo } from './run-info.js';
-import { wilsonInterval } from './stats.js';
+import { wilsonInterval } from '../stats.js';
 
 /** Null counts: the persona is listed but no real run has been recorded for it yet. */
 export interface BaselineEntry {
   passes: number | null;
   runs: number | null;
 }
-export interface Baseline {
+export interface PersonaBaseline {
   version: 1;
   recordedAt: string | null;
   gitSha: string | null;
@@ -20,7 +20,7 @@ interface Counted {
   runs: number;
 }
 
-export const emptyBaseline = (ids: readonly string[]): Baseline => ({
+export const emptyBaseline = (ids: readonly string[]): PersonaBaseline => ({
   version: 1,
   recordedAt: null,
   gitSha: null,
@@ -29,7 +29,7 @@ export const emptyBaseline = (ids: readonly string[]): Baseline => ({
 });
 
 /** The run's counts replace those of the personas it ran; the rest keep theirs. */
-export function updateBaseline(previous: Baseline, info: RunInfo, startedAt: Date, summaries: readonly Counted[]): Baseline {
+export function updateBaseline(previous: PersonaBaseline, info: RunInfo, startedAt: Date, summaries: readonly Counted[]): PersonaBaseline {
   const personas = { ...previous.personas };
   for (const s of summaries) personas[s.persona] = { passes: s.passes, runs: s.runs };
   return { version: 1, recordedAt: startedAt.toISOString(), gitSha: info.gitSha, model: info.model, personas };
@@ -51,7 +51,7 @@ function classify(passes: number, runs: number, was: number): Change {
   return passes / runs > was ? 'better' : 'same';
 }
 
-export function diffBaseline(baseline: Baseline, summaries: readonly Counted[]): DiffLine[] {
+export function diffBaseline(baseline: PersonaBaseline, summaries: readonly Counted[]): DiffLine[] {
   return summaries.map((s) => {
     const before = baseline.personas[s.persona];
     const after = `${s.passes}/${s.runs}`;

@@ -1,14 +1,12 @@
 // Calibration of what the engine claims: is the top pick best as often as its
 // pBest says, and does the risk it reports match the regret people really bear?
-import { mean } from './stats.js';
+import { mean } from '../stats.js';
 
 /** One recommendation, judged against the hidden person's truth. */
 export interface CalibrationSample {
-  /** pBest of the top pick. */
   pBest: number;
   /** Whether the top pick really is the person's best feasible area. */
   topIsBest: boolean;
-  /** riskYen of the shortlist. */
   riskYen: number;
   /** Their value of the best feasible area minus their value of the best area on the shortlist, yen per month. */
   realisedRegretYen: number;

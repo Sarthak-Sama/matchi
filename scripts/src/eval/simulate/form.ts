@@ -1,13 +1,38 @@
-// The fixed form (/v1/optimize) filled in by a hidden person, and scored by the
-// API's own scoring code. The form asks for importance levels on up to five of
-// eight lifestyle axes; a person's level for an axis comes from where the
-// weight they put on it sits among everyone's weights.
+// The fixed form (/v1/optimize) filled in by a hidden person, and scored by the API's own scoring code.
+// The form asks for importance levels on up to five of eight lifestyle axes; a person's level for an axis
+// comes from where the weight they put on it sits among everyone's weights.
 import { FEATURE_KEYS, LIFESTYLE_AXIS_IDS, LIFESTYLE_SUFFICIENCY_TARGETS, MAX_SELECTED_LIFESTYLE_AXES, QUIETNESS_WEIGHTS } from '@tokyo/shared';
-import type { AreaContext, AreaFeatures, FeatureKey, LifestyleAxisId, OptimizationRequest } from '@tokyo/shared';
+import type { AreaContext, AreaFeatures, Confidence, FeatureKey, LifestyleAxisId, OptimizationRequest } from '@tokyo/shared';
 
-import type { FormCandidate, ScoringModules } from '../engine-loader.js';
-import { quantile } from './stats.js';
+import { repoPath } from '../repo.js';
+import { quantile } from '../stats.js';
 import type { HiddenUser } from './users.js';
+
+export interface FormCandidate {
+  localityId: string;
+  nameEn: string;
+  nameJa: string;
+  wardCode: string;
+  wardNameEn: string;
+  wardNameJa: string;
+  centroid: { lat: number; lon: number };
+  rent: { medianYen: number; layout: string; confidence: Confidence; sourcePeriod: string };
+  commute: { totalMinutes: number; confidence: Confidence; path: [] };
+  lifestyle: Record<string, number | string | null>;
+}
+
+type FormRequest = Pick<OptimizationRequest, 'monthlyBudgetYen' | 'maxCommuteMinutes' | 'preferences'>;
+
+export interface FormScoring {
+  applyHardFilters(candidates: readonly FormCandidate[], request: FormRequest): { feasible: readonly FormCandidate[] };
+  scoreCandidate(candidate: FormCandidate, request: FormRequest): { localityId: string };
+  rankCandidates<T extends { localityId: string }>(scored: readonly T[]): T[];
+}
+
+export async function loadFormScoring(): Promise<FormScoring> {
+  // Loaded by path: a static relative import would sit outside this package's rootDir.
+  return (await import(/* @vite-ignore */ repoPath('api/src/domain/scoring.ts'))) as FormScoring;
+}
 
 type Importance = OptimizationRequest['preferences'][LifestyleAxisId];
 
@@ -23,7 +48,7 @@ const AXIS_FEATURES: Record<LifestyleAxisId, readonly FeatureKey[]> = {
   health: ['health'],
 };
 
-/** Importance level by the weight's quantile among all people's axis weights: below the median low, then medium, high, and the top 10% essential. */
+/** Importance by quantile of the weight among everyone's: below the median low, then medium, high, and the top 10% essential. */
 const LEVEL_QUANTILES: readonly [number, Exclude<Importance, undefined>][] = [
   [0.5, 'low'],
   [0.75, 'medium'],
@@ -41,23 +66,18 @@ function axisShares(user: HiddenUser): AxisShares {
   return shares;
 }
 
-export interface FormFiller {
-  preferences(user: HiddenUser): OptimizationRequest['preferences'];
-}
-
-export function createFormFiller(users: readonly HiddenUser[]): FormFiller {
+/** The preferences each person would fill in, with importance levels cut at quantiles of everyone's axis weights. */
+export function createFormPreferences(users: readonly HiddenUser[]): (user: HiddenUser) => OptimizationRequest['preferences'] {
   const pooled = users.flatMap((user) => Object.values(axisShares(user)));
   const cuts = LEVEL_QUANTILES.map(([q]) => quantile(pooled, q));
   const level = (share: number): Exclude<Importance, undefined> => {
     const i = cuts.findIndex((cut) => share < cut);
     return i >= 0 ? LEVEL_QUANTILES[i]![1] : 'essential';
   };
-  return {
-    preferences(user) {
-      const shares = axisShares(user);
-      const top = [...LIFESTYLE_AXIS_IDS].sort((a, b) => shares[b] - shares[a]).slice(0, MAX_SELECTED_LIFESTYLE_AXES);
-      return Object.fromEntries(top.map((axis) => [axis, level(shares[axis])]));
-    },
+  return (user) => {
+    const shares = axisShares(user);
+    const top = [...LIFESTYLE_AXIS_IDS].sort((a, b) => shares[b] - shares[a]).slice(0, MAX_SELECTED_LIFESTYLE_AXES);
+    return Object.fromEntries(top.map((axis) => [axis, level(shares[axis])]));
   };
 }
 
@@ -116,7 +136,7 @@ export function formCandidates(ctx: AreaContext, layout: string): FormCandidate[
 
 /** The form's top pick among the candidates that pass its hard filters; null when none do. */
 export function formTopPick(
-  scoring: ScoringModules,
+  scoring: FormScoring,
   candidates: readonly FormCandidate[],
   request: Pick<OptimizationRequest, 'monthlyBudgetYen' | 'maxCommuteMinutes' | 'preferences'>,
 ): string | null {
