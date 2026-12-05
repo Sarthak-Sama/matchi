@@ -184,14 +184,12 @@ export function AreaCard({
         <p className="mt-1 text-xs text-ink-muted">Against the top pick: {tradeoff}</p>
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <p
-          className="text-[11px] text-moss"
-          title={`Chance this is your best fit: ${chanceLabel(item.pBest)}`}
-        >
-          {matchLabel(item, list)}
+        <p className="text-xs text-moss">
+          {item.localityId !== list[0]?.localityId && `${matchLabel(item, list)} · `}
+          {chanceLabel(item.pBest)} chance it’s your best fit
         </p>
         {(item.confidence.rent !== "near_price_point" || item.confidence.access === "low") && (
-          <span className="text-[11px] text-ink-muted">Rough estimate</span>
+          <span className="text-xs text-ink-muted">Rough estimate</span>
         )}
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

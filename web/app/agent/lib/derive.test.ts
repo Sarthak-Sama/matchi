@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   chanceLabel,
   confidenceMeter,
+  describeShortlistChange,
   groupEvidence,
   matchLabel,
   rankDeltas,
@@ -11,7 +12,36 @@ import {
 import type { LoggedEvidence, ShortlistItem } from "./types";
 describe("plain recommendation summaries", () => {
   it("preserves tiny chances", () => {
-    expect(chanceLabel(0.000001)).toBe("less than 0.01%");
+    expect(chanceLabel(0.000001)).toBe("less than 1%");
+  });
+  it("rounds a chance to a whole percent like the chat", () => {
+    expect(chanceLabel(0.424)).toBe("42%");
+    expect(chanceLabel(0.005)).toBe("1%");
+    expect(chanceLabel(0)).toBe("0%");
+  });
+  describe("describeShortlistChange", () => {
+    const list = (...ids: string[]) =>
+      ids.map((id) => ({ localityId: id, nameEn: id.toUpperCase(), nameJa: id }) as ShortlistItem);
+    it("names the new #1", () => {
+      expect(describeShortlistChange(list("a", "b", "c"), list("b", "a", "c"))).toBe("New #1: B.");
+    });
+    it("names areas that entered and left, at most two each", () => {
+      expect(describeShortlistChange(list("a", "b", "c"), list("a", "b", "d"))).toBe(
+        "Added: D. Dropped: C.",
+      );
+      expect(describeShortlistChange(list("a", "b", "c", "d"), list("a", "e", "f", "g"))).toBe(
+        "Added: E, F and 1 more. Dropped: B, C and 1 more.",
+      );
+    });
+    it("says the places are the same when only the order below #1 moved", () => {
+      expect(describeShortlistChange(list("a", "b", "c"), list("a", "c", "b"))).toBe(
+        "Same places, new order.",
+      );
+    });
+    it("says nothing when nothing changed or there was no earlier list", () => {
+      expect(describeShortlistChange(list("a", "b"), list("a", "b"))).toBe("");
+      expect(describeShortlistChange([], list("a"))).toBe("");
+    });
   });
   it("never gives the top pick a weak label and reads the rest relative to it", () => {
     const at = (id: string, pBest: number) => ({ localityId: id, pBest }) as ShortlistItem;

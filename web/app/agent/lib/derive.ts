@@ -1,3 +1,4 @@
+import { areaName } from "./evidence";
 import {
   FEATURE_LABELS,
   PARAM_LABELS,
@@ -32,9 +33,9 @@ export function matchLabel(item: ShortlistItem, list: readonly ShortlistItem[]):
   if (item.pBest < top.pBest - CLOSE_PBEST_GAP) return "Worth a look";
   return close <= 2 ? "Close second" : `One of ${close} close options`;
 }
-/** Keep a tiny positive probability honest instead of rounding it down to zero. */
+/** Whole percent, the same rounding the chat uses; a tiny positive chance is not shown as zero. */
 export function chanceLabel(value: number): string {
-  return value > 0 && value < 0.0001 ? "less than 0.01%" : `${Number((value * 100).toFixed(2))}%`;
+  return value > 0 && value < 0.005 ? "less than 1%" : `${Math.round(value * 100)}%`;
 }
 export function whyLine(item: ShortlistItem, list: readonly ShortlistItem[]): string {
   let line = "";
@@ -145,6 +146,32 @@ export function rankDeltas(
       return [id, old < 0 ? "New" : old - i];
     }),
   );
+}
+const MAX_NAMED_IN_CHANGE = 2;
+/** "A and B", or "A, B and 3 more" past two names. */
+function nameList(names: readonly string[]): string {
+  const shown = names.slice(0, MAX_NAMED_IN_CHANGE);
+  const more = names.length - shown.length;
+  if (more > 0) return `${shown.join(", ")} and ${more} more`;
+  return shown.join(" and ");
+}
+/** What a new shortlist changed: the new #1, areas that came in or dropped out, else a reorder. Empty when nothing changed. */
+export function describeShortlistChange(
+  previous: readonly ShortlistItem[],
+  next: readonly ShortlistItem[],
+): string {
+  if (!previous.length || !next.length) return "";
+  const before = new Set(previous.map((s) => s.localityId));
+  const after = new Set(next.map((s) => s.localityId));
+  const entered = next.filter((s) => !before.has(s.localityId)).map(areaName);
+  const left = previous.filter((s) => !after.has(s.localityId)).map(areaName);
+  const parts: string[] = [];
+  if (previous[0]!.localityId !== next[0]!.localityId) parts.push(`New #1: ${areaName(next[0]!)}.`);
+  if (entered.length) parts.push(`Added: ${nameList(entered)}.`);
+  if (left.length) parts.push(`Dropped: ${nameList(left)}.`);
+  if (parts.length) return parts.join(" ");
+  const sameOrder = previous.every((s, i) => s.localityId === next[i]?.localityId);
+  return sameOrder ? "" : "Same places, new order.";
 }
 /** The API can return default recommendations before the user gives any details. */
 export function hasBrief(

@@ -61,11 +61,9 @@ export function QuestionTurn({
   return (
     <>
       {rec?.shortlist.length === 0 ? (
+        // The shortlist owns the empty state and its fixes; this only points to it (on a phone it sits behind the pill).
         <GuideTurn>
-          <p>Nothing fits every limit yet. Let’s revisit your limits.</p>
-          <button className={`${btn} mt-3 font-sans`} onClick={onDetails}>
-            Edit details
-          </button>
+          <p>Your shortlist shows which limit to loosen.</p>
         </GuideTurn>
       ) : rec?.shouldStop ? (
         <GuideTurn>
