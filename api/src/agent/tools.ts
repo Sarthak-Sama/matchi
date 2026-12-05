@@ -8,10 +8,6 @@ import { queryAreas } from "./tool-query-areas.js";
 import { ToolFailure, fail } from "./tool-types.js";
 import type { ToolContext, ToolDef, ToolResult } from "./tool-types.js";
 
-// loop.ts takes these from here.
-export type { ToolContext, ToolResult } from "./tool-types.js";
-export { toPercent } from "./tool-format.js";
-
 const TOOLS: ToolDef<z.ZodType>[] = [lookup, setProfile, observe, removeEvidence, recommend, whyNot, relax, compare, queryAreas];
 
 /** Tools after which the harness makes sure a fresh recommend is in the turn. */

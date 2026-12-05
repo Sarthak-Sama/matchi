@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { checkGrounding, collectNumbers, extractFigures, knownAreaNames, systemPromptLeak } from "./grounding.js";
+import { extractFigures } from "./figures.js";
+import { checkGrounding, collectNumbers, knownAreaNames } from "./grounding.js";
+import { systemPromptLeak } from "./reply-safety.js";
 
 const results = [
   {
