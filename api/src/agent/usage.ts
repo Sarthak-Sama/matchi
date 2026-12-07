@@ -1,12 +1,11 @@
-import { loadAgentLimits } from "../config.js";
 import type { AgentLimits } from "../config.js";
 import type { DbPool } from "../db.js";
+import { ApiError } from "../errors.js";
 
 export type UsageKind = "turn" | "session";
 
 export type UsageDecision =
-  | { ok: true }
-  | { ok: false; status: 429 | 503; code: "DAILY_LIMIT" | "BUDGET_EXHAUSTED" };
+  { ok: true } | { ok: false; status: 429 | 503; code: "DAILY_LIMIT" | "BUDGET_EXHAUSTED" };
 
 interface UsageRow {
   key: string;
@@ -52,12 +51,11 @@ async function upsertUsage(
  * Counts one turn or session creation against the caller's IP and the global
  * total in a single atomic upsert, then reports whether a limit is exceeded.
  * Refused requests still count, so retrying cannot get around a limit.
- * Limits default to the AGENT_DAILY_* environment variables.
  */
-export async function checkAndCount(
+async function checkAndCount(
   pool: DbPool,
   request: { ip: string; kind: UsageKind },
-  limits: AgentLimits = loadAgentLimits(),
+  limits: AgentLimits,
 ): Promise<UsageDecision> {
   const isTurn = request.kind === "turn";
   const rows = await upsertUsage(pool, request.ip, {
@@ -79,7 +77,22 @@ export async function checkAndCount(
   return overLimit ? { ok: false, status: 429, code: "DAILY_LIMIT" } : { ok: true };
 }
 
-/** Adds the tokens a turn used to the caller's IP and the global total. */
+/** Counts the request against the caller's daily limits and throws the API error when one is hit. */
+export async function enforceDailyLimit(
+  pool: DbPool,
+  limits: AgentLimits,
+  ip: string,
+  kind: UsageKind,
+): Promise<void> {
+  const decision = await checkAndCount(pool, { ip, kind }, limits);
+  if (decision.ok) return;
+  const message =
+    decision.code === "DAILY_LIMIT"
+      ? "Daily limit reached; try again tomorrow."
+      : "The agent has used its budget for today; try again tomorrow.";
+  throw new ApiError(decision.status, decision.code, message);
+}
+
 export async function addTokens(pool: DbPool, ip: string, tokens: number): Promise<void> {
   const used = Math.round(tokens);
   if (!(used > 0)) return;

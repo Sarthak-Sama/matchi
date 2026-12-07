@@ -3,8 +3,8 @@ import { compareVerdict, comparisonRows, describeWhyNot } from "../lib/explain";
 import type { NameOf } from "../lib/evidence";
 import { yenSigned } from "../lib/format";
 import { termLabel } from "../lib/types";
-import type { Explanation } from "../lib/useAgent";
-import { RelaxList } from "./Shortlist";
+import type { Explanation } from "../lib/agentState";
+import { RelaxList } from "./RelaxList";
 export function ExplanationBody({ ex, names }: { ex: Explanation; names: NameOf }) {
   return (
     <div data-testid="explanation">

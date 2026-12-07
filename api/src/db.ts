@@ -14,6 +14,13 @@ export interface DbPool {
   query(text: string, params?: unknown[]): Promise<unknown>;
 }
 
+export interface ReadPool extends DbPool {
+  connect(): Promise<{
+    query(text: string, params?: unknown[]): Promise<unknown>;
+    release(): void;
+  }>;
+}
+
 export interface QueryLogger {
   warn(obj: Record<string, unknown>, msg?: string): void;
 }
@@ -46,6 +53,16 @@ export function warnIfPoolTooLarge(config: Config): void {
   console.warn(
     `DATABASE_POOL_MAX is ${String(config.DATABASE_POOL_MAX)} but the database host is not a "-pooler" host; use the pooler URL or set DATABASE_POOL_MAX=2`,
   );
+}
+
+// query_areas gets its own single-connection pool on the read-only role, so the
+// database, not the SQL guard, is what keeps the model out of private tables.
+export function createAgentReadPool(config: Config): Pool | undefined {
+  if (!config.AGENT_DATABASE_URL) return undefined;
+  return createPool(config.AGENT_DATABASE_URL, {
+    maxConnections: 1,
+    idleTimeoutMs: config.DATABASE_POOL_IDLE_TIMEOUT_MS,
+  });
 }
 
 export async function query<T extends QueryResultRow = QueryResultRow>(

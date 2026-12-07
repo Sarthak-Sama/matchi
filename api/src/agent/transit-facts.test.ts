@@ -1,9 +1,8 @@
-import type { Anchor } from "@tokyo/shared";
+import { buildGraphs } from "@tokyo/shared";
+import type { Anchor, RailEdgeRow } from "@tokyo/shared";
 import { describe, expect, it } from "vitest";
 
 import type { DbPool } from "../db.js";
-import { buildGraphs } from "../domain/transit/graph.js";
-import type { RailEdgeRow } from "../domain/transit/graph.js";
 import {
   areaTransitFacts,
   createComputeRouteFacts,

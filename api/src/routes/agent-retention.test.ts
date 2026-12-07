@@ -4,8 +4,8 @@ import Fastify from "fastify";
 import { Pool } from "pg";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "../application.js";
 import type { DbPool } from "../db.js";
+import { ApiError } from "../errors.js";
 import { registerAgentRetentionRoute } from "./agent-retention.js";
 
 function build(pool: DbPool, cronSecret: string | undefined) {

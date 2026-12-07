@@ -4,10 +4,9 @@ import { QUIETNESS_WEIGHTS } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
 import { assertColumnsPopulated } from "./prerequisites.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
-export async function runQuietnessStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runQuietnessStep(pool: Pool): Promise<StepOutput> {
   await assertColumnsPopulated(
     pool,
     ["nightlife_count", "residential_zoning_share", "road_rail_exposure_share"],
@@ -55,5 +54,5 @@ export async function runQuietnessStep(pool: Pool): Promise<StepResult> {
     return rowCount ?? 0;
   });
 
-  return { name: "quietness", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

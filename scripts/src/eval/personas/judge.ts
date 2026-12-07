@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 
 import { inChunks } from "../../lib/chunks.js";
+import { cohensKappa } from "../../lib/stats.js";
 import { importApiModule } from "../api-modules.js";
-import { cohensKappa } from "../stats.js";
 
 export const CRITERIA = ["faithful", "answers", "one_question", "no_jargon"] as const;
 export type Criterion = (typeof CRITERIA)[number];
@@ -229,7 +229,7 @@ export function detectionByDefect(
   return { kinds, falseAlarms };
 }
 
-export async function calibrate(file: string, model: JudgeModel): Promise<string> {
+export async function calibrateJudge(file: string, model: JudgeModel): Promise<string> {
   const labelled = parseLabels(readFileSync(file, "utf8"));
   const scored: (JudgeScores | null)[] = [];
   await inChunks(labelled, CALIBRATION_CONCURRENCY, async (chunk) => {

@@ -119,6 +119,7 @@ export function paretoTags(pareto: Recommendation["pareto"], localityId: string)
     .map((k) => PARETO_LABELS[k]);
 }
 
+/** Monthly yen of uncertainty: below each limit the meter shows that many steps. These describe learning, not data quality. */
 const RISK_BANDS = [
   [300, 5],
   [1000, 4],
@@ -137,6 +138,7 @@ export function confidenceMeter(
   rec: Pick<Recommendation, "riskYen" | "shouldStop" | "stopReason" | "priorDriven">,
 ) {
   const bandSteps = RISK_BANDS.find(([max]) => rec.riskYen < max)?.[1] ?? 1;
+  // A belief that has barely moved off the prior is not "known", whatever the risk says.
   if (rec.priorDriven) {
     return {
       steps: Math.min(bandSteps, 2),

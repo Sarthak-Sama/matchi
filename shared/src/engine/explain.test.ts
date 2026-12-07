@@ -1,22 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { createEngine } from "./index.js";
-import {
-  SYNTHETIC_PARAMS,
-  syntheticAreas,
-  syntheticProfile,
-  syntheticTimes,
-} from "./synthetic-fixtures.js";
+import { createSyntheticEngine, syntheticAreas, syntheticProfile } from "./synthetic-fixtures.js";
 import { FEATURE_KEYS } from "./types.js";
 
 const areas = syntheticAreas(60);
-const times = syntheticTimes(areas);
 
-function engine(profile = syntheticProfile()) {
-  const e = createEngine(areas, SYNTHETIC_PARAMS, 2);
-  e.setProfile(profile, times);
-  return e;
-}
+const engine = (profile = syntheticProfile()) => createSyntheticEngine(profile, 2);
 
 describe("whyNot", () => {
   it("handles unknown, firm-limit and ordinary areas", () => {
@@ -34,6 +23,7 @@ describe("whyNot", () => {
         expect(w.limit).toBe("budget");
         expect(w.by).toBeGreaterThan(0);
       }
+      // A weight must grow (factor > 1); a rent must fall to that share of itself (factor < 1).
       if (w.kind === "needs_weight_change")
         expect(w.term === "rent" ? w.factor < 1 : w.factor > 1).toBe(true);
     }

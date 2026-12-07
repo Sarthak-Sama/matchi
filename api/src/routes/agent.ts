@@ -1,30 +1,31 @@
 import type { AgentStreamEvent } from "@tokyo/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { PassThrough } from "node:stream";
 import { z } from "zod";
 
-import { ApiError } from "../application.js";
-import { loadAgentLimits } from "../config.js";
-import type { TurnRecord } from "../agent/loop.js";
-import { findReplay, runTurn, turnLimitsFrom, turnTokens } from "../agent/loop.js";
+import type { AgentRuntime } from "../agent/agent-runtime.js";
+import { findReplay, runTurn } from "../agent/loop.js";
 import type { ModelClient } from "../agent/model-client.js";
-import { createModelClientFromEnv } from "../agent/model-client.js";
-import type { AgentRuntime } from "../agent/runtime.js";
-import type { AgentSession } from "../agent/session.js";
+import type { AgentSession, Lease } from "../agent/session.js";
 import { SessionConflictError } from "../agent/session.js";
-import type { AgentPool } from "../agent/tools.js";
+import { acquireLease, releaseLease, requireSession } from "../agent/session-guard.js";
 import { createAgentTools } from "../agent/tools.js";
-import { addTokens } from "../agent/usage.js";
-import type { DbPool } from "../db.js";
-import { acquireLease, enforceDailyLimit, releaseLease } from "./agent-direct.js";
+import { turnLimitsFrom, turnTokens } from "../agent/turn.js";
+import type { TurnRecord } from "../agent/turn.js";
+import { addTokens, enforceDailyLimit } from "../agent/usage.js";
+import type { AgentLimits } from "../config.js";
+import type { DbPool, ReadPool } from "../db.js";
+import { openSse } from "./agent-stream.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentRouteDeps {
   getRuntime: () => Promise<AgentRuntime>;
-  pool: AgentPool;
-  model?: ModelClient | null;
-  queryAreasEnabled?: boolean;
-  agentReadPool?: AgentPool;
+  pool: DbPool;
+  limits: AgentLimits;
+  /** Null: no model configured. */
+  model: ModelClient | null;
+  queryAreasEnabled: boolean;
+  /** Single-connection pool on the read-only agent role, for query_areas. */
+  agentReadPool: ReadPool | undefined;
 }
 
 const TurnBodySchema = z.object({
@@ -33,15 +34,17 @@ const TurnBodySchema = z.object({
   turnId: z.uuid().optional(),
 });
 
-export const TURN_DEADLINE_MS = 60_000;
+/** No turn runs longer than this; the abort reaches the model calls. */
+const TURN_DEADLINE_MS = 60_000;
 /** Slack on top of the deadline, so the lease outlasts the turn's final save. */
 const LEASE_MARGIN_MS = 15_000;
 
 const TURN_RATE_LIMIT = { max: 20, timeWindow: "1 minute" };
 
+/** Logged, then stored as one agent_events row. A failed write only logs: the turn already answered. */
 async function recordTurn(
   request: FastifyRequest,
-  pool: AgentPool,
+  pool: DbPool,
   sessionId: string,
   record: TurnRecord,
 ): Promise<void> {
@@ -68,40 +71,105 @@ async function recordTokens(
   }
 }
 
-export function formatSse(event: AgentStreamEvent): string {
-  return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+/** Leases and loads the session; a failure answers as an ordinary JSON error, like the direct routes. */
+async function acquireTurnSession(
+  deps: AgentRouteDeps,
+  runtime: AgentRuntime,
+  request: FastifyRequest,
+  sessionId: string,
+  turnId: string | undefined,
+): Promise<{ session: AgentSession; lease: Lease }> {
+  const lease = await acquireLease(runtime.sessions, sessionId, TURN_DEADLINE_MS + LEASE_MARGIN_MS);
+  try {
+    const session = await requireSession(runtime.sessions, sessionId);
+    // A replay costs no model call, so it does not count against the day's limit.
+    if (findReplay(session.turns, turnId) === undefined) {
+      await enforceDailyLimit(deps.pool, deps.limits, request.ip, "turn");
+    }
+    return { session, lease };
+  } catch (err) {
+    await releaseLease(runtime.sessions, sessionId, lease, request.log);
+    throw err;
+  }
+}
+
+interface TurnRun {
+  request: FastifyRequest;
+  deps: AgentRouteDeps;
+  runtime: AgentRuntime;
+  tools: ReturnType<typeof createAgentTools>;
+  model: ModelClient;
+  session: AgentSession;
+  lease: Lease;
+  sessionId: string;
+  message: string;
+  turnId: string | undefined;
+  signal: AbortSignal;
+  sse: ReturnType<typeof openSse>;
+  save: () => Promise<void>;
+}
+
+/** Runs the turn, streaming its events, then saves, releases the lease and ends the stream. */
+async function runAndFinish(run: TurnRun): Promise<void> {
+  const { request, deps, runtime, session, sessionId, sse } = run;
+  let record: TurnRecord | undefined;
+  try {
+    record = await runTurn({
+      traceId: request.id,
+      message: run.message,
+      turnId: run.turnId,
+      model: run.model,
+      tools: run.tools,
+      toolContext: {
+        session,
+        features: runtime.features,
+        computeAnchorTimes: runtime.computeAnchorTimes,
+        computeRouteFacts: runtime.computeRouteFacts,
+        pool: deps.pool,
+        queryAreasEnabled: deps.queryAreasEnabled,
+        agentReadPool: deps.agentReadPool,
+      },
+      columnComments: runtime.features.columnComments,
+      emit: (event: AgentStreamEvent) => {
+        if (event.type !== "done") sse.emit(event);
+      },
+      signal: run.signal,
+      onMutated: run.save,
+      limits: turnLimitsFrom(deps.limits),
+      onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
+    });
+  } catch (err) {
+    // runTurn reports its own failures as events; this is a last resort.
+    request.log.error({ err, sessionId }, "agent turn threw");
+  } finally {
+    // `done` waits for the save, so a client that sends its next message on `done` reads the saved
+    // state, and the save finishes before the response ends (a serverless instance may be frozen
+    // once it has). A replayed turn changed nothing; a failed mid-turn save already reported itself.
+    if (record?.replayed !== true) await run.save();
+    await releaseLease(runtime.sessions, sessionId, run.lease, request.log);
+    sse.emit({ type: "done" });
+    if (record !== undefined) {
+      await recordTurn(request, deps.pool, session.id, record);
+      await recordTokens(request, deps.pool, record);
+    }
+    sse.end();
+  }
 }
 
 export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): void {
-  const model = deps.model === undefined ? createModelClientFromEnv() : deps.model;
-  const limits = turnLimitsFrom(loadAgentLimits());
-  const queryAreasEnabled =
-    (deps.queryAreasEnabled ?? process.env["AGENT_QUERY_AREAS"] === "1") &&
-    deps.agentReadPool !== undefined;
+  const tools = createAgentTools({ queryAreasEnabled: deps.queryAreasEnabled });
 
   app.post("/v1/agent/turn", { config: { rateLimit: TURN_RATE_LIMIT } }, async (request, reply) => {
     const { sessionId, message, turnId } = parseOrThrow(TurnBodySchema, request.body);
 
-    const stream = new PassThrough();
-    const emit = (event: AgentStreamEvent): void => {
-      if (!stream.writableEnded) stream.write(formatSse(event));
-    };
-    const sendStream = (): void => {
-      reply
-        .status(200)
-        .header("content-type", "text/event-stream; charset=utf-8")
-        .header("cache-control", "no-cache, no-transform")
-        .header("x-accel-buffering", "no")
-        .send(stream);
-    };
-
-    if (model === null) {
-      sendStream();
-      emit({ type: "error", code: "MODEL_NOT_CONFIGURED", message: "no model configured" });
-      emit({ type: "done" });
-      stream.end();
+    if (deps.model === null) {
+      const sse = openSse(reply);
+      sse.emit({ type: "error", code: "MODEL_NOT_CONFIGURED", message: "no model configured" });
+      sse.emit({ type: "done" });
+      sse.end();
       return reply;
     }
+    const model = deps.model;
 
     const abort = new AbortController();
     reply.raw.on("close", () => {
@@ -109,28 +177,9 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
     });
 
     const runtime = await deps.getRuntime();
-    const lease = await acquireLease(
-      runtime.sessions,
-      sessionId,
-      TURN_DEADLINE_MS + LEASE_MARGIN_MS,
-    );
-    let session: AgentSession;
-    try {
-      const found = await runtime.sessions.get(sessionId);
-      if (found === undefined)
-        throw new ApiError(404, "SESSION_NOT_FOUND", `Unknown session "${sessionId}"`);
-      session = found;
-      // A replay costs no model call, so it does not count against the day's limit.
-      if (findReplay(session.turns, turnId) === undefined)
-        await enforceDailyLimit(deps.pool, request.ip, "turn");
-    } catch (err) {
-      await releaseLease(runtime.sessions, sessionId, lease, request.log);
-      throw err;
-    }
+    const { session, lease } = await acquireTurnSession(deps, runtime, request, sessionId, turnId);
 
-    const tools = createAgentTools(() => Object.keys(runtime.features.params.layoutAreaSqm), {
-      queryAreasEnabled,
-    });
+    // Stops the turn when a save fails mid-way: more model calls would only add to what cannot be saved.
     const saveFailed = new AbortController();
     const signal = AbortSignal.any([
       abort.signal,
@@ -138,8 +187,10 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
       AbortSignal.timeout(TURN_DEADLINE_MS),
     ]);
 
-    sendStream();
-    // `done` waits for the session save: a client that sends its next message on `done` must read the saved state, and a serverless instance may freeze once the response ends.
+    const sse = openSse(reply);
+    // The save runs on every path (success, error, abort, fallback), since tools may have changed the
+    // engine on any of them, and after each round that changed it, so a killed function loses at most
+    // the round in flight.
     const save = async (): Promise<void> => {
       if (saveFailed.signal.aborted) return;
       try {
@@ -149,7 +200,7 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
           { err, sessionId, conflict: err instanceof SessionConflictError },
           "agent session save failed",
         );
-        emit({
+        sse.emit({
           type: "error",
           code: "SESSION_SAVE_FAILED",
           message: "This turn could not be saved; the next message may not see it.",
@@ -157,47 +208,21 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
         saveFailed.abort();
       }
     };
-    const turnEmit = (event: AgentStreamEvent): void => {
-      if (event.type !== "done") emit(event);
-    };
-    void (async () => {
-      let record: TurnRecord | undefined;
-      try {
-        record = await runTurn({
-          traceId: request.id,
-          message,
-          ...(turnId !== undefined ? { turnId } : {}),
-          model,
-          tools,
-          toolContext: {
-            session,
-            features: runtime.features,
-            computeAnchorTimes: runtime.computeAnchorTimes,
-            computeRouteFacts: runtime.computeRouteFacts,
-            pool: deps.pool,
-            queryAreasEnabled,
-            ...(deps.agentReadPool ? { agentReadPool: deps.agentReadPool } : {}),
-          },
-          columnComments: runtime.features.columnComments,
-          emit: turnEmit,
-          signal,
-          onMutated: save,
-          limits,
-          onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
-        });
-      } catch (err) {
-        request.log.error({ err, sessionId }, "agent turn threw");
-      } finally {
-        if (record?.replayed !== true) await save();
-        await releaseLease(runtime.sessions, sessionId, lease, request.log);
-        emit({ type: "done" });
-        if (record !== undefined) {
-          await recordTurn(request, deps.pool, session.id, record);
-          await recordTokens(request, deps.pool, record);
-        }
-        stream.end();
-      }
-    })();
+    void runAndFinish({
+      request,
+      deps,
+      runtime,
+      tools,
+      model,
+      session,
+      lease,
+      sessionId,
+      message,
+      turnId,
+      signal,
+      sse,
+      save,
+    });
     return reply;
   });
 }

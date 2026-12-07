@@ -2,7 +2,8 @@ import { LAYOUTS } from "@tokyo/shared";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DbPool } from "../db.js";
-import { loadFeatureStore, toModelParams } from "./feature-store.js";
+import { loadFeatureStore } from "./feature-store.js";
+import { toModelParams } from "./model-params.js";
 
 function area(id: string): Record<string, unknown> {
   return { locality_id: id, name_en: null, name_ja: id, ward_code: "13101", lat: 35.6, lon: 139.7 };

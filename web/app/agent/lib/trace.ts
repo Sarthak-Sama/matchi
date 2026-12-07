@@ -14,7 +14,11 @@ export interface TraceEntry {
 
 let nextId = 1;
 
-export function engineEntry(summary: string, detail?: unknown, tone: TraceTone = "neutral"): TraceEntry {
+export function engineEntry(
+  summary: string,
+  detail?: unknown,
+  tone: TraceTone = "neutral",
+): TraceEntry {
   return { id: nextId++, at: Date.now(), source: "engine", kind: "engine", summary, detail, tone };
 }
 
@@ -25,7 +29,13 @@ export function entryFromEvent(event: AgentStreamEvent): TraceEntry | null {
     case "text":
       return null;
     case "tool_call":
-      return { ...base, kind: "tool_call", summary: `call ${event.name}`, detail: event.input, tone: "neutral" };
+      return {
+        ...base,
+        kind: "tool_call",
+        summary: `call ${event.name}`,
+        detail: event.input,
+        tone: "neutral",
+      };
     case "tool_result":
       return {
         ...base,
@@ -65,7 +75,6 @@ export function entryFromEvent(event: AgentStreamEvent): TraceEntry | null {
 
 const MAX_QUERY_LABEL = 40;
 
-/** One plain line for what the guide is doing now, shown under the typing indicator. */
 export function stepLabel(name: string, input?: unknown): string {
   switch (name) {
     case "lookup": {

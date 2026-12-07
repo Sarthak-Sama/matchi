@@ -2,16 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import type { NeighborhoodResult, StationsResponse } from "@tokyo/shared";
+import type { StationsResponse } from "@tokyo/shared";
 
 import { getJson } from "../../../lib/api";
+import { localityDisplayName } from "../../../lib/format";
+import type { MapPin } from "../../components/mapPins";
 import { ResultsMap } from "../../components/ResultsMap";
 import { aboutYen } from "../lib/format";
-import { areaName } from "../lib/evidence";
 import type { Anchor, ShortlistItem } from "../lib/types";
 
-/** The batch endpoint's limit. */
-const MAX_AREAS = 10;
+const MAX_AREAS_PER_BATCH = 10;
 
 interface Destination {
   lat: number;
@@ -19,7 +19,6 @@ interface Destination {
   label: string;
 }
 
-/** An anchor is either a point or a station id; a station's coordinates come from the stations search. */
 function useAnchorDestination(anchor: Anchor | undefined): Destination | null {
   const [destination, setDestination] = useState<Destination | null>(null);
   const point = anchor?.point;
@@ -68,19 +67,20 @@ function useAreaPolygons(ids: readonly string[]): Map<string, unknown> {
   return polygons;
 }
 
-/** ResultsMap reads only these fields; the rest of NeighborhoodResult belongs to the /find page. */
-function toMapResult(item: ShortlistItem, rank: number, polygon: unknown): NeighborhoodResult {
+function toMapPin(item: ShortlistItem, rank: number, polygon: unknown): MapPin {
+  const commute =
+    item.commuteMinutes === null ? "no commute set" : `${Math.round(item.commuteMinutes)} min`;
+  const detail = `${commute} · ${aboutYen(item.rentYen)}/mo`;
   return {
+    id: item.localityId,
     rank,
-    localityId: item.localityId,
-    nameEn: item.nameEn ?? item.nameJa,
-    nameJa: item.nameJa,
-    wardNameEn: item.wardNameEn ?? "",
+    name: localityDisplayName(item.nameEn ?? item.nameJa, item.nameJa),
     centroid: { lat: item.lat, lon: item.lon },
     polygon: polygon ?? null,
-    nearbyStations: [],
-    overallScore: 0,
-  } as unknown as NeighborhoodResult;
+    ariaDetail: detail,
+    tooltipDetail: detail,
+    topCaption: detail,
+  };
 }
 
 export function ShortlistMap({
@@ -93,30 +93,22 @@ export function ShortlistMap({
   onSelect: (localityId: string) => void;
 }) {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const items = useMemo(() => shortlist.slice(0, MAX_AREAS), [shortlist]);
+  const items = useMemo(() => shortlist.slice(0, MAX_AREAS_PER_BATCH), [shortlist]);
   const polygons = useAreaPolygons(useMemo(() => items.map((i) => i.localityId), [items]));
   const destination = useAnchorDestination(anchor);
-  const results = useMemo(
-    () => items.map((item, i) => toMapResult(item, i + 1, polygons.get(item.localityId))),
+  const pins = useMemo(
+    () => items.map((item, i) => toMapPin(item, i + 1, polygons.get(item.localityId))),
     [items, polygons],
   );
-  const describe = (result: NeighborhoodResult) => {
-    const item = items.find((i) => i.localityId === result.localityId);
-    if (!item) return areaName(result);
-    const commute =
-      item.commuteMinutes === null ? "no commute set" : `${Math.round(item.commuteMinutes)} min`;
-    return `${commute} · ${aboutYen(item.rentYen)}/mo`;
-  };
   return (
     <div className="mt-4 h-72 border border-line">
       <ResultsMap
-        results={results}
+        pins={pins}
         destination={destination}
         highlightedId={highlightedId}
         onHighlight={setHighlightedId}
-        onSelect={(result) => onSelect(result.localityId)}
+        onSelect={onSelect}
         expanded
-        detail={describe}
       />
     </div>
   );

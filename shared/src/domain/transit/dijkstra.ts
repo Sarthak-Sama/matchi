@@ -5,9 +5,7 @@ import type { EdgeType, GraphEdge, GraphNode, TransitGraph } from "./graph.js";
 
 export interface DijkstraPrevious {
   readonly node: GraphNode;
-
   readonly railLineId: string | null;
-
   readonly previousLineId: string | null;
   readonly edgeType: EdgeType;
 }
@@ -18,12 +16,14 @@ export interface DijkstraState {
   readonly waitMinutes: number;
   readonly transferCount: number;
   readonly transferPenaltyMinutes: number;
-
   readonly destinationWalkMinutes: number;
-
   readonly confidence: Confidence;
-
   readonly previous: DijkstraPrevious | null;
+}
+
+interface SearchState extends DijkstraState {
+  readonly node: GraphNode;
+  readonly currentLineId: string | null;
 }
 
 export class DijkstraResult {
@@ -68,56 +68,43 @@ class MinHeap<T> {
     let i = this.items.length - 1;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      const parentItem = this.items[parent];
-      const item = this.items[i];
-      if (!parentItem || !item || parentItem.priority <= item.priority) break;
-      this.items[parent] = item;
-      this.items[i] = parentItem;
+      if (this.items[parent]!.priority <= this.items[i]!.priority) break;
+      this.swap(parent, i);
       i = parent;
     }
   }
 
   pop(): T | undefined {
-    const top = this.items[0];
-    if (!top) return undefined;
-    const last = this.items.pop();
-    if (this.items.length > 0 && last) {
+    if (this.items.length === 0) return undefined;
+    const top = this.items[0]!;
+    const last = this.items.pop()!;
+    if (this.items.length > 0) {
       this.items[0] = last;
-      let i = 0;
-      for (;;) {
-        const left = 2 * i + 1;
-        const right = 2 * i + 2;
-        let smallest = i;
-        const smallestItem = this.items[smallest];
-        const leftItem = this.items[left];
-        const rightItem = this.items[right];
-        if (
-          left < this.items.length &&
-          leftItem &&
-          smallestItem &&
-          leftItem.priority < smallestItem.priority
-        ) {
-          smallest = left;
-        }
-        const currentSmallest = this.items[smallest];
-        if (
-          right < this.items.length &&
-          rightItem &&
-          currentSmallest &&
-          rightItem.priority < currentSmallest.priority
-        ) {
-          smallest = right;
-        }
-        if (smallest === i) break;
-        const tmp = this.items[i];
-        const swap = this.items[smallest];
-        if (!tmp || !swap) break;
-        this.items[i] = swap;
-        this.items[smallest] = tmp;
-        i = smallest;
-      }
+      this.siftDown();
     }
     return top.value;
+  }
+
+  private siftDown(): void {
+    let i = 0;
+    for (;;) {
+      const left = 2 * i + 1;
+      const right = 2 * i + 2;
+      let smallest = i;
+      if (left < this.items.length && this.items[left]!.priority < this.items[smallest]!.priority)
+        smallest = left;
+      if (right < this.items.length && this.items[right]!.priority < this.items[smallest]!.priority)
+        smallest = right;
+      if (smallest === i) return;
+      this.swap(i, smallest);
+      i = smallest;
+    }
+  }
+
+  private swap(i: number, j: number): void {
+    const tmp = this.items[i]!;
+    this.items[i] = this.items[j]!;
+    this.items[j] = tmp;
   }
 }
 
@@ -127,22 +114,8 @@ function minConfidence(a: Confidence, b: Confidence): Confidence {
   return CONFIDENCE_RANK[a] <= CONFIDENCE_RANK[b] ? a : b;
 }
 
-interface SearchState {
-  readonly node: GraphNode;
-  readonly currentLineId: string | null;
-  readonly totalMinutes: number;
-  readonly railMinutes: number;
-  readonly waitMinutes: number;
-  readonly transferCount: number;
-  readonly transferPenaltyMinutes: number;
-  readonly destinationWalkMinutes: number;
-  readonly confidence: Confidence;
-  readonly previous: DijkstraPrevious | null;
-}
-
 export interface DijkstraSeed {
   readonly node: GraphNode;
-
   readonly walkMinutes: number;
 }
 
@@ -160,35 +133,30 @@ function relax(current: SearchState, edge: GraphEdge, transferPenaltyMinutes: nu
     previousLineId: current.currentLineId,
     edgeType: edge.edgeType,
   };
+  const confidence = minConfidence(current.confidence, edge.confidence);
 
   if (edge.edgeType === "transfer") {
     return {
+      ...current,
       node: edge.from,
       currentLineId: null,
       totalMinutes: current.totalMinutes + edge.travelMinutes + transferPenaltyMinutes,
       railMinutes: current.railMinutes + edge.travelMinutes,
-      waitMinutes: current.waitMinutes,
       transferCount: current.transferCount + 1,
       transferPenaltyMinutes: current.transferPenaltyMinutes + transferPenaltyMinutes,
-
-      destinationWalkMinutes: current.destinationWalkMinutes,
-      confidence: minConfidence(current.confidence, edge.confidence),
+      confidence,
       previous,
     };
   }
 
-  const sameLine = current.currentLineId === edge.railLineId;
-  if (sameLine) {
+  if (current.currentLineId === edge.railLineId) {
     return {
+      ...current,
       node: edge.from,
       currentLineId: edge.railLineId,
       totalMinutes: current.totalMinutes + edge.travelMinutes,
       railMinutes: current.railMinutes + edge.travelMinutes,
-      waitMinutes: current.waitMinutes,
-      transferCount: current.transferCount,
-      transferPenaltyMinutes: current.transferPenaltyMinutes,
-      destinationWalkMinutes: current.destinationWalkMinutes,
-      confidence: minConfidence(current.confidence, edge.confidence),
+      confidence,
       previous,
     };
   }
@@ -196,6 +164,7 @@ function relax(current: SearchState, edge: GraphEdge, transferPenaltyMinutes: nu
   const isImplicitTransfer = current.currentLineId !== null;
   const penalty = isImplicitTransfer ? transferPenaltyMinutes : 0;
   return {
+    ...current,
     node: edge.from,
     currentLineId: edge.railLineId,
     totalMinutes: current.totalMinutes + edge.travelMinutes + edge.waitMinutes + penalty,
@@ -203,9 +172,21 @@ function relax(current: SearchState, edge: GraphEdge, transferPenaltyMinutes: nu
     waitMinutes: current.waitMinutes + edge.waitMinutes,
     transferCount: current.transferCount + (isImplicitTransfer ? 1 : 0),
     transferPenaltyMinutes: current.transferPenaltyMinutes + penalty,
-    destinationWalkMinutes: current.destinationWalkMinutes,
-    confidence: minConfidence(current.confidence, edge.confidence),
+    confidence,
     previous,
+  };
+}
+
+function nodeState(s: SearchState): DijkstraState {
+  return {
+    totalMinutes: s.totalMinutes,
+    railMinutes: s.railMinutes,
+    waitMinutes: s.waitMinutes,
+    transferCount: s.transferCount,
+    transferPenaltyMinutes: s.transferPenaltyMinutes,
+    destinationWalkMinutes: s.destinationWalkMinutes,
+    confidence: s.confidence,
+    previous: s.previous,
   };
 }
 
@@ -246,10 +227,8 @@ export function reverseDijkstra(
   }
 
   const byNode = new Map<GraphNode, DijkstraState>();
-
   const byState = new Map<string, SearchState>();
   const settled = new Set<string>();
-
   const bestSeen = new Map<string, number>();
   const heap = new MinHeap<SearchState>();
 
@@ -278,8 +257,7 @@ export function reverseDijkstra(
   }
 
   while (heap.size() > 0) {
-    const current = heap.pop();
-    if (!current) break;
+    const current = heap.pop()!;
 
     const key = stateKey(current.node, current.currentLineId);
     if (settled.has(key)) continue;
@@ -288,16 +266,7 @@ export function reverseDijkstra(
 
     const existing = byNode.get(current.node);
     if (!existing || current.totalMinutes < existing.totalMinutes) {
-      byNode.set(current.node, {
-        totalMinutes: current.totalMinutes,
-        railMinutes: current.railMinutes,
-        waitMinutes: current.waitMinutes,
-        transferCount: current.transferCount,
-        transferPenaltyMinutes: current.transferPenaltyMinutes,
-        destinationWalkMinutes: current.destinationWalkMinutes,
-        confidence: current.confidence,
-        previous: current.previous,
-      });
+      byNode.set(current.node, nodeState(current));
     }
 
     const incoming = graph.reverse.get(current.node) ?? [];
@@ -311,9 +280,7 @@ export function reverseDijkstra(
 
 export interface PathHop {
   readonly stationGroupId: GraphNode;
-
   readonly railLineId: string | null;
-
   readonly edgeType: EdgeType | null;
 }
 

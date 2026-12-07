@@ -1,24 +1,25 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { PoolClient } from "pg";
 
-import { LAYOUTS, median, pickRentStat, rentSizeFactor } from "@tokyo/shared";
-import type { LayoutId, RentStatRow } from "@tokyo/shared";
+import { LAYOUTS, modelledRentYen, pickRentStat, rentSizeFactor } from "@tokyo/shared";
+import type { LayoutId } from "@tokyo/shared";
 
 import { DATA_DIR } from "./data-catalog.js";
+import { loadRentStatsByWard } from "./derive/rent-inputs.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import { parseCsvRecords, parseNumericCell } from "./lib/csv.js";
+import { readUserFile } from "./lib/files.js";
 import type { ImportResult } from "./lib/import-run.js";
+import { median } from "./lib/stats.js";
 import { expectColumns } from "./lib/validate.js";
 
 const RUN_SOURCE = "rent-reference";
 const DEFAULT_CSV_PATH = path.join(DATA_DIR, "rent-reference.csv");
 
-// Survey rent is a sitting-tenant rent; asking rents sit about 1.6 to 1.8 times it (fitted ward
-// factors 1.57 to 1.81). The clamp only guards a bad reference row, so it is wide.
-const MARKET_FACTOR_MIN = 0.8;
-const MARKET_FACTOR_MAX = 2.5;
+// Asking rents sit about 1.6 to 1.8 times the survey rent; the clamp only guards a bad reference row.
+export const MARKET_FACTOR_MIN = 0.8;
+export const MARKET_FACTOR_MAX = 2.5;
 
 const REQUIRED_COLUMNS = [
   "ward_code",
@@ -27,6 +28,11 @@ const REQUIRED_COLUMNS = [
   "source_note",
   "collected_on",
 ] as const;
+
+const HOW_TO_CREATE_CSV =
+  "Collect median asking rents per ward and layout by hand from listing sites into a CSV with " +
+  "the header ward_code,layout,median_rent_yen,source_note,collected_on (or pass --file <path>). " +
+  `Layouts: ${Object.keys(LAYOUTS).join(", ")}.`;
 
 export interface ImportRentReferenceArgs {
   readonly csvPath: string;
@@ -43,23 +49,6 @@ export interface RentReference {
 export interface MarketFactor {
   readonly factor: number;
   readonly refs: number;
-}
-
-async function readCsv(csvPath: string): Promise<string> {
-  try {
-    return await readFile(csvPath, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(
-        `import:rent-reference — ${csvPath} does not exist. Collect median asking rents per ward ` +
-          `and layout by hand from listing sites into a CSV with the header ` +
-          `ward_code,layout,median_rent_yen,source_note,collected_on (or pass --file <path>). ` +
-          `Layouts: ${Object.keys(LAYOUTS).join(", ")}.`,
-        { cause: err },
-      );
-    }
-    throw err;
-  }
 }
 
 function isLayoutId(value: string): value is LayoutId {
@@ -92,15 +81,22 @@ function clampFactor(factor: number): number {
   return Math.min(MARKET_FACTOR_MAX, Math.max(MARKET_FACTOR_MIN, factor));
 }
 
+// The market factor scales perSqmPart only, never the fee.
 export interface ModelledRent {
   readonly perSqmPart: number;
   readonly feeYen: number;
 }
 
-/** The reference excludes the management fee (as listing portals show it) and the engine adds it on top, so the fee is not part of the ratio. */
+type ModelledRentLookup = (wardCode: string, layout: LayoutId) => ModelledRent;
+
+/**
+ * Per ward: median(reference / perSqmPart) over its references, clamped. The reference is an asking
+ * rent without the management fee, the same basis as the survey rent per m2, so the fee is not part
+ * of the ratio. Wards without references get the median of the fitted wards' factors.
+ */
 export function fitMarketFactors(
   references: readonly RentReference[],
-  modelledRent: (wardCode: string, layout: LayoutId) => ModelledRent,
+  modelledRent: ModelledRentLookup,
   wardCodes: readonly string[],
 ): Map<string, MarketFactor> {
   const ratios = new Map<string, number[]>();
@@ -122,19 +118,10 @@ export function fitMarketFactors(
   );
 }
 
-interface WardRentStat extends RentStatRow {
-  readonly ward_code: string;
-}
-
-/** The layout size factor is part of it: leaving it out would make the fitted market factor absorb the layout premium the engine adds again. */
-async function loadModelledRent(
-  client: PoolClient,
-): Promise<(wardCode: string, layout: LayoutId) => ModelledRent> {
-  const { rows } = await client.query<WardRentStat>(
-    "SELECT ward_code, period, source, rent_per_sqm_yen, management_fee_yen FROM rent_stats",
-  );
-  const byWard = new Map<string, WardRentStat[]>();
-  for (const row of rows) byWard.set(row.ward_code, [...(byWard.get(row.ward_code) ?? []), row]);
+// The per-sqm rent includes the layout factor, as the engine does; leaving it out would make the
+// fitted market factor absorb the layout premium the engine adds again.
+async function loadModelledRent(client: PoolClient): Promise<ModelledRentLookup> {
+  const byWard = await loadRentStatsByWard(client);
   const currentYear = new Date().getFullYear();
   return (wardCode, layout) => {
     const stats = byWard.get(wardCode);
@@ -146,16 +133,26 @@ async function loadModelledRent(
     const { stat } = pickRentStat(stats, { currentYear });
     const sqm = LAYOUTS[layout].midSqm;
     return {
-      perSqmPart: stat.rent_per_sqm_yen * rentSizeFactor(sqm) * sqm,
+      perSqmPart: modelledRentYen({
+        rentPerSqmYen: stat.rent_per_sqm_yen,
+        managementFeeYen: 0,
+        landMultiplier: 1,
+        layoutSqm: sqm,
+        sizeFactor: rentSizeFactor(sqm),
+      }),
       feeYen: stat.management_fee_yen,
     };
   };
 }
 
+function modelledRentTotal(rent: ModelledRent): number {
+  return rent.perSqmPart + rent.feeYen;
+}
+
 async function writeReferences(
   client: PoolClient,
   references: readonly RentReference[],
-  modelledRent: (wardCode: string, layout: LayoutId) => ModelledRent,
+  modelledRent: ModelledRentLookup,
 ): Promise<void> {
   await client.query("DELETE FROM rent_reference");
   for (const ref of references) {
@@ -175,8 +172,6 @@ async function writeReferences(
   }
 }
 
-const modelledRentTotal = (m: ModelledRent) => m.perSqmPart + m.feeYen;
-
 async function writeFactors(
   client: PoolClient,
   factors: ReadonlyMap<string, MarketFactor>,
@@ -193,20 +188,21 @@ export async function runRentReferenceImport(
   client: PoolClient,
   args: ImportRentReferenceArgs,
 ): Promise<ImportResult> {
-  const references = parseRentReferenceCsv(await readCsv(args.csvPath));
+  const text = await readUserFile(args.csvPath, "import:rent-reference", HOW_TO_CREATE_CSV);
+  const references = parseRentReferenceCsv(text);
   if (references.length === 0) {
     throw new Error(`import:rent-reference — ${args.csvPath} has a header but no rows.`);
   }
-  const modelledRentYen = await loadModelledRent(client);
+  const modelledRent = await loadModelledRent(client);
   const { rows: wards } = await client.query<{ ward_code: string }>(
     "SELECT DISTINCT ward_code FROM rent_stats ORDER BY ward_code",
   );
   const factors = fitMarketFactors(
     references,
-    modelledRentYen,
+    modelledRent,
     wards.map((w) => w.ward_code),
   );
-  await writeReferences(client, references, modelledRentYen);
+  await writeReferences(client, references, modelledRent);
   await writeFactors(client, factors);
 
   const withRefs = [...factors.values()].filter((f) => f.refs > 0).length;

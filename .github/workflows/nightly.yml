@@ -14,13 +14,7 @@ jobs:
       AGENT_BASE_URL: ${{ secrets.STAGING_API_URL }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @tokyo/shared build
+      - uses: ./.github/actions/setup
       # The personas script only talks to the staging API over HTTP; the model key lives there.
       - run: pnpm eval:personas --repeat 5
       - uses: actions/upload-artifact@v4

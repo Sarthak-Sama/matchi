@@ -2,15 +2,14 @@ import type { Pool, PoolClient } from "pg";
 
 import { withTransaction } from "../lib/db.js";
 import { fitElasticity } from "./fit.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
 export const LAND_VALUE_NEAREST_POINTS = 5;
 // Floor on the inverse-distance weight so a point at the centroid does not
 // take all the weight.
 export const LAND_VALUE_MIN_DISTANCE_M = 50;
 
-export async function runLandValueStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runLandValueStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     const { rowCount } = await client.query(
       `UPDATE locality_metrics lm
@@ -36,7 +35,7 @@ export async function runLandValueStep(pool: Pool): Promise<StepResult> {
     );
     return rowCount ?? 0;
   });
-  return { name: "land-value", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }
 
 interface WardPoint {
@@ -76,8 +75,7 @@ async function readParam(client: PoolClient, key: string): Promise<number> {
 // wards, stores the elasticity and its 95% interval in model_params, and
 // applies it within each ward. The clamp stays in model_params because how
 // far rent may vary inside a ward is a product decision.
-export async function runRentLocalStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runRentLocalStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     const { rows: missing } = await client.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM locality_metrics WHERE land_value_yen_per_sqm IS NULL",
@@ -166,5 +164,5 @@ export async function runRentLocalStep(pool: Pool): Promise<StepResult> {
     );
     return rowCount ?? 0;
   });
-  return { name: "rent-local", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

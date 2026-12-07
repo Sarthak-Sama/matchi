@@ -3,20 +3,7 @@ import { z } from "zod";
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
 const NODE_ENVS = ["development", "production", "test"] as const;
 
-// Daily agent limits live in their own schema so usage.ts can read them from the
-// environment without needing the rest of the API configuration.
-const agentLimitsShape = {
-  AGENT_DAILY_TURNS_PER_IP: z.coerce.number().int().positive().default(200),
-  AGENT_DAILY_SESSIONS_PER_IP: z.coerce.number().int().positive().default(30),
-  // Global across all IPs; unset means unlimited.
-  AGENT_DAILY_TOKEN_BUDGET: z.coerce.number().int().positive().optional(),
-  // Per turn and per session; unset uses the defaults in loop.ts.
-  AGENT_MAX_TOKENS_PER_TURN: z.coerce.number().int().positive().optional(),
-  AGENT_MAX_TOKENS_PER_SESSION: z.coerce.number().int().positive().optional(),
-  // Yen per million tokens; a turn's cost is recorded only when both are set.
-  AGENT_YEN_PER_MTOK_INPUT: z.coerce.number().nonnegative().optional(),
-  AGENT_YEN_PER_MTOK_OUTPUT: z.coerce.number().nonnegative().optional(),
-};
+export const RATE_LIMIT_WINDOW = "1 minute";
 
 const envSchema = z
   .object({
@@ -43,12 +30,25 @@ const envSchema = z
       .default("false")
       .transform((value) => value === "true"),
 
-    ...agentLimitsShape,
+    AGENT_DAILY_TURNS_PER_IP: z.coerce.number().int().positive().default(200),
+    AGENT_DAILY_SESSIONS_PER_IP: z.coerce.number().int().positive().default(30),
+    // Global across all IPs; unset means unlimited.
+    AGENT_DAILY_TOKEN_BUDGET: z.coerce.number().int().positive().optional(),
+    // Per turn and per session; unset uses the defaults in loop.ts.
+    AGENT_MAX_TOKENS_PER_TURN: z.coerce.number().int().positive().optional(),
+    AGENT_MAX_TOKENS_PER_SESSION: z.coerce.number().int().positive().optional(),
+    // Yen per million tokens; a turn's cost is recorded only when both are set.
+    AGENT_YEN_PER_MTOK_INPUT: z.coerce.number().nonnegative().optional(),
+    AGENT_YEN_PER_MTOK_OUTPUT: z.coerce.number().nonnegative().optional(),
     // Read-only role for query_areas (see `pnpm db:agent-role`). Unset keeps
     // the tool disabled.
     AGENT_DATABASE_URL: z.string().min(1).optional(),
     // Bearer secret for the scheduled session cleanup; unset keeps that route off.
     CRON_SECRET: z.string().min(1).optional(),
+    AGENT_QUERY_AREAS: z
+      .string()
+      .optional()
+      .transform((value) => value === "1"),
   })
   .refine((env) => !(env.NODE_ENV === "production" && env.CORS_ORIGIN === "*"), {
     path: ["CORS_ORIGIN"],
@@ -56,15 +56,18 @@ const envSchema = z
       'must name explicit origins in production (e.g. "https://matchi.app") — "*" is development-only',
   });
 
-const agentLimitsSchema = z.object(agentLimitsShape);
-
-export type AgentLimits = z.infer<typeof agentLimitsSchema>;
-
-export function loadAgentLimits(env: NodeJS.ProcessEnv = process.env): AgentLimits {
-  return agentLimitsSchema.parse(env);
-}
-
 export type Config = z.infer<typeof envSchema>;
+
+export type AgentLimits = Pick<
+  Config,
+  | "AGENT_DAILY_TURNS_PER_IP"
+  | "AGENT_DAILY_SESSIONS_PER_IP"
+  | "AGENT_DAILY_TOKEN_BUDGET"
+  | "AGENT_MAX_TOKENS_PER_TURN"
+  | "AGENT_MAX_TOKENS_PER_SESSION"
+  | "AGENT_YEN_PER_MTOK_INPUT"
+  | "AGENT_YEN_PER_MTOK_OUTPUT"
+>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = envSchema.safeParse(env);

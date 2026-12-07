@@ -1,14 +1,13 @@
 import type { Pool } from "pg";
 
 import { withTransaction } from "../lib/db.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
 // Stations further than this many decay constants away contribute under
 // exp(-6) = 0.25% of a nearby station's weight, so they are skipped.
 const CUTOFF_DECAYS = 6;
 
-export async function runReachStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runReachStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     const { rows } = await client.query<{ value: number }>(
       "SELECT value FROM model_params WHERE key = 'reach_decay_minutes'",
@@ -21,7 +20,9 @@ export async function runReachStep(pool: Pool): Promise<StepResult> {
       "SELECT count(*)::int AS n FROM station_travel_times WHERE period = 'offpeak'",
     );
     if ((matrix[0]?.n ?? 0) === 0) {
-      throw new Error("derive/reach: station_travel_times is empty. Run `pnpm derive --only=access` first.");
+      throw new Error(
+        "derive/reach: station_travel_times is empty. Run `pnpm derive --only=access` first.",
+      );
     }
 
     const { rowCount } = await client.query(
@@ -58,5 +59,5 @@ export async function runReachStep(pool: Pool): Promise<StepResult> {
     );
     return rowCount ?? 0;
   });
-  return { name: "reach", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

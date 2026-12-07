@@ -5,7 +5,7 @@ import type { PoolClient } from "pg";
 import { parseFeatureCollection, pointGeometryToLonLat, pointWKT } from "./import-mlit/geojson.js";
 import type { GeoJSONFeature } from "./import-mlit/geojson.js";
 import { DEFAULT_WRITE_CHUNK, inChunks } from "./lib/chunks.js";
-import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
+import { parseDateFlag, parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import type { ImportResult } from "./lib/import-run.js";
 import { expectColumns } from "./lib/validate.js";
 
@@ -89,7 +89,7 @@ async function replaceSurveyPoints(
 
 export interface ImportLandSurveyArgs {
   readonly file: string;
-  readonly sourceDate: Date | null;
+  readonly sourceDate?: Date;
 }
 
 export async function runLandSurveyImport(
@@ -110,26 +110,18 @@ export async function runLandSurveyImport(
       `import:land-survey — no residential points in ${args.file}; check the L02_001 use code in the file header`,
     );
   }
-  await replaceSurveyPoints(client, residential, args.sourceDate);
+  await replaceSurveyPoints(client, residential, args.sourceDate ?? null);
   console.log(
     `import:land-survey — ${String(residential.length)} residential point(s) loaded, ` +
       `${String(skippedOtherUse)} non-residential skipped`,
   );
-  return { rowsImported: residential.length, sourceUpdatedAt: args.sourceDate ?? undefined };
+  return { rowsImported: residential.length, sourceUpdatedAt: args.sourceDate };
 }
 
 export function parseArgs(argv: readonly string[]): ImportLandSurveyArgs {
   const file = parseFlagValue(argv, "--file");
   if (!file) throw new Error("import:land-survey requires --file <L02 geojson>");
   return { file, sourceDate: parseDateFlag(argv, "--source-date") };
-}
-
-function parseDateFlag(argv: readonly string[], flag: string): Date | null {
-  const raw = parseFlagValue(argv, flag);
-  if (raw === undefined) return null;
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) throw new Error(`${flag} "${raw}" is not a valid date`);
-  return date;
 }
 
 runImportCliIfMain(import.meta.url, {

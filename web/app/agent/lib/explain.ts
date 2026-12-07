@@ -62,8 +62,10 @@ export function compareVerdict(a: string, b: string, pABeatsB: number): string {
   return `${winner} comes out ahead for you more often than ${loser} (${inTen(share)}).`;
 }
 
-export function breakdownRows(b: Breakdown): { term: BreakdownTerm; value: number }[] {
-  const rows: { term: BreakdownTerm; value: number }[] = [
+type BreakdownRow = { term: BreakdownTerm; value: number };
+
+export function breakdownRows(b: Omit<Breakdown, "total">): BreakdownRow[] {
+  const rows: BreakdownRow[] = [
     { term: "rent", value: b.rent },
     { term: "timeCost", value: b.timeCost },
     { term: "budgetPenalty", value: b.budgetPenalty },
@@ -75,6 +77,6 @@ export function breakdownRows(b: Breakdown): { term: BreakdownTerm; value: numbe
     .sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
 }
 
-export function comparisonRows(c: Comparison): { term: BreakdownTerm; value: number }[] {
+export function comparisonRows(c: Comparison): BreakdownRow[] {
   return breakdownRows(c.diff);
 }

@@ -1,111 +1,23 @@
 "use client";
 import type { ComponentProps } from "react";
-import { areaName, type FeedbackKind, type Reason } from "../lib/evidence";
-import {
-  chanceLabel,
-  commuteLabel,
-  highlightLine,
-  matchLabel,
-  rentRangeLabel,
-  tradeoffLine,
-} from "../lib/derive";
-import { percent } from "../lib/format";
-import type { AreaSafety, ShortlistItem } from "../lib/types";
-import { AreaMapLink } from "./AreaMapLink";
+import { areaName } from "../lib/evidence";
+import { chanceLabel, highlightLine, matchLabel, tradeoffLine } from "../lib/derive";
+import type { ShortlistItem } from "../lib/types";
+import { AreaFacts, CompareToggle, SafetyChips } from "./AreaParts";
 import { FeedbackBar } from "./FeedbackBar";
+import { GoogleMapsLink } from "../../components/GoogleMapsLink";
+import { trackArea } from "../lib/areaEvents";
 import { linkBtn } from "./ui";
-export function AreaFacts({ item }: { item: ShortlistItem }) {
-  const commute = commuteLabel(item);
-  return (
-    <dl className="tnum mt-3 flex flex-wrap gap-x-6 gap-y-2">
-      <div>
-        <dt className="sr-only">Estimated monthly rent</dt>
-        <dd className="text-lg font-medium">
-          {rentRangeLabel(item.rentRange)}{" "}
-          <span className="text-xs font-normal text-ink-muted">/mo</span>
-          <span className="block text-xs font-normal text-ink-muted">Modelled, not a listing</span>
-        </dd>
-      </div>
-      <div>
-        <dt className="sr-only">One-way commute</dt>
-        <dd className="text-lg font-medium">
-          {commute === null ? (
-            <>
-              —{" "}
-              <span className="text-xs font-normal text-ink-muted">
-                Ranked without a commute yet
-              </span>
-            </>
-          ) : (
-            commute
-          )}
-        </dd>
-      </div>
-    </dl>
-  );
-}
-export function SafetyChips({ safety }: { safety: AreaSafety | null }) {
-  if (!safety) return null;
-  const chips = [
-    safety.quakeRank !== null && {
-      label: `Quake ${safety.quakeRank}/5`,
-      hint: "Earthquake risk rank, 1 (safest) to 5",
-    },
-    safety.floodShare !== null && {
-      label: `Flood ${percent(safety.floodShare)}`,
-      hint: "Share of the area in deep flood zones",
-    },
-    safety.crimeBand !== null && {
-      label: `Crime ${safety.crimeBand}`,
-      hint: "Reported crime compared with other areas",
-    },
-  ].filter((chip) => chip !== false);
-  return (
-    <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Safety">
-      {chips.map((chip) => (
-        <li
-          key={chip.label}
-          title={chip.hint}
-          className="border border-line px-1.5 py-0.5 text-xs text-ink-muted"
-        >
-          {chip.label}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-export function CompareToggle({
-  selected,
-  disabled,
-  onToggle,
-}: {
-  selected: boolean;
-  disabled: boolean;
-  onToggle(): void;
-}) {
-  return (
-    <label
-      className={`flex min-h-11 items-center gap-2 text-xs ${disabled && !selected ? "text-ink-muted" : ""}`}
-    >
-      <input
-        type="checkbox"
-        checked={selected}
-        disabled={disabled && !selected}
-        onChange={onToggle}
-        className="size-4 accent-moss"
-      />
-      Compare
-    </label>
-  );
-}
 
 function RankDelta({ delta }: { delta: number | "New" }) {
-  if (delta === 0) return null;
   if (delta === "New") return <span className="font-mono text-xs text-vermilion-deep">New</span>;
-  const moved = delta > 0 ? "▲" : "▼";
-  const tone = delta > 0 ? "text-moss" : "text-brick";
-  return <span className={`font-mono text-xs ${tone}`}>{`${moved}${Math.abs(delta)}`}</span>;
+  const colour = delta > 0 ? "text-moss" : "text-brick";
+  return (
+    <span className={`font-mono text-xs ${colour}`}>
+      {delta > 0 ? "▲" : "▼"}
+      {Math.abs(delta)}
+    </span>
+  );
 }
 
 export function AreaCard({
@@ -113,7 +25,7 @@ export function AreaCard({
   index,
   list,
   sessionId,
-  locked,
+  disabled,
   onDetails,
   delta,
   tags = [],
@@ -126,12 +38,13 @@ export function AreaCard({
   index: number;
   list: readonly ShortlistItem[];
   sessionId: string | null;
-  locked: boolean;
+  disabled: boolean;
   onDetails: () => void;
   delta?: number | "New";
+  /** Pareto readings this area stands for ("Cheapest", "Closest", "Balanced alternative"). */
   tags?: string[];
   pinned: boolean;
-  onFeedback: (kind: FeedbackKind, reason?: Reason) => void;
+  onFeedback: ComponentProps<typeof FeedbackBar>["onFeedback"];
   compare: ComponentProps<typeof CompareToggle>;
 }) {
   const highlight = highlightLine(item, list);
@@ -155,7 +68,7 @@ export function AreaCard({
             {item.wardNameEn}
           </p>
         </div>
-        {delta !== undefined && <RankDelta delta={delta} />}
+        {delta !== undefined && delta !== 0 && <RankDelta delta={delta} />}
       </div>
       {tags.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Other ways to read the answer">
@@ -173,7 +86,12 @@ export function AreaCard({
             Near {item.nearestStation.nameEn ?? item.nearestStation.nameJa}
           </p>
         )}
-        <AreaMapLink item={item} sessionId={sessionId} />
+        <GoogleMapsLink
+          lat={item.lat}
+          lon={item.lon}
+          name={areaName(item)}
+          onClick={() => trackArea("map_click", sessionId, item.localityId)}
+        />
       </div>
       <SafetyChips safety={item.safety} />
       <p className="mt-3 text-[13px] leading-relaxed">{highlight || tradeoff}</p>
@@ -190,7 +108,7 @@ export function AreaCard({
         )}
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <FeedbackBar item={item} onFeedback={onFeedback} pinned={pinned} disabled={locked} />
+        <FeedbackBar item={item} onFeedback={onFeedback} pinned={pinned} disabled={disabled} />
         <CompareToggle {...compare} />
         <button
           className={`${linkBtn} min-h-11 px-1 text-right`}

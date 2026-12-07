@@ -1,11 +1,12 @@
-import { wilsonInterval } from "../stats.js";
+// The tracked persona baseline (scripts/src/eval/personas-baseline.json) and the diff against it.
 import type { RunInfo } from "./run-info.js";
+import { wilsonInterval } from "../../lib/stats.js";
 
 export interface BaselineEntry {
   passes: number | null;
   runs: number | null;
 }
-export interface Baseline {
+export interface PersonaBaseline {
   version: 1;
   recordedAt: string | null;
   gitSha: string | null;
@@ -18,7 +19,7 @@ interface Counted {
   runs: number;
 }
 
-export const emptyBaseline = (ids: readonly string[]): Baseline => ({
+export const emptyBaseline = (ids: readonly string[]): PersonaBaseline => ({
   version: 1,
   recordedAt: null,
   gitSha: null,
@@ -27,11 +28,11 @@ export const emptyBaseline = (ids: readonly string[]): Baseline => ({
 });
 
 export function updateBaseline(
-  previous: Baseline,
+  previous: PersonaBaseline,
   info: RunInfo,
   startedAt: Date,
   summaries: readonly Counted[],
-): Baseline {
+): PersonaBaseline {
   const personas = { ...previous.personas };
   for (const s of summaries) personas[s.persona] = { passes: s.passes, runs: s.runs };
   return {
@@ -54,13 +55,13 @@ export interface DiffLine {
 const label = (e: BaselineEntry | undefined): string =>
   e === undefined || e.passes === null || e.runs === null ? "none" : `${e.passes}/${e.runs}`;
 
-/** Worse only when the whole 95% interval is below the old rate: five repeats are noisy. */
-function changeSince(was: number, passes: number, runs: number): Change {
+function classify(passes: number, runs: number, was: number): Change {
+  // Worse only when the whole 95% interval is below the old rate: five repeats are noisy.
   if (wilsonInterval(passes, runs).high < was) return "worse";
   return passes / runs > was ? "better" : "same";
 }
 
-export function diffBaseline(baseline: Baseline, summaries: readonly Counted[]): DiffLine[] {
+export function diffBaseline(baseline: PersonaBaseline, summaries: readonly Counted[]): DiffLine[] {
   return summaries.map((s) => {
     const before = baseline.personas[s.persona];
     const after = `${s.passes}/${s.runs}`;
@@ -72,7 +73,7 @@ export function diffBaseline(baseline: Baseline, summaries: readonly Counted[]):
     ) {
       return { persona: s.persona, before: label(before), after, change: "new" };
     }
-    const change = changeSince(before.passes / before.runs, s.passes, s.runs);
+    const change = classify(s.passes, s.runs, before.passes / before.runs);
     return { persona: s.persona, before: label(before), after, change };
   });
 }

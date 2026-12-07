@@ -2,7 +2,6 @@ import type { PoolClient } from "pg";
 
 import {
   buildGraph,
-  DWELL_SECONDS_PER_INTERMEDIATE_STATION,
   FALLBACK_SPEEDS_KMH,
   haversineMeters,
   PEAK_WINDOW,
@@ -11,18 +10,13 @@ import {
 } from "@tokyo/shared";
 import type { RailEdgeRow, TransitPeriod } from "@tokyo/shared";
 
+import { fallbackRideMinutes, SPEED_PARAM_PREFIX } from "./import-transit/fallback-topology.js";
+import { FALLBACK_SOURCE } from "./import-transit/ride-edges.js";
 import { runImportCliIfMain } from "./lib/cli.js";
 import type { ImportResult } from "./lib/import-run.js";
+import { median } from "./lib/stats.js";
 
 type Mode = keyof typeof FALLBACK_SPEEDS_KMH;
-
-// Edges written by `import:transit --from-topology`; only these have a speed to
-// fit. GTFS edges carry real timetable minutes and stay fixed.
-const FALLBACK_SOURCE = "mlit-topology";
-
-// Must match the detour factor fallback-topology.ts applies to straight-line
-// distance, or the refitted minutes will not reproduce what the import writes.
-const DETOUR_FACTOR = 1.15;
 
 const MIN_REFERENCES = 10;
 const SPEED_SCALES = Array.from({ length: 21 }, (_, i) => 0.6 + i * 0.05);
@@ -31,7 +25,7 @@ const MAX_ROUNDS = 5;
 
 interface RideEdge {
   readonly row: RailEdgeRow;
-  // Present only for fallback edges, whose minutes are rebuilt per candidate.
+  // Only fallback edges have a speed to fit; GTFS edges carry timetable minutes and stay fixed.
   readonly fallback?: { readonly mode: Mode; readonly distanceM: number };
 }
 
@@ -60,13 +54,6 @@ function periodOf(arrivalTime: string): TransitPeriod {
   return minuteOfDay >= PEAK_WINDOW.startMinutes && minuteOfDay < PEAK_WINDOW.endMinutes
     ? "peak"
     : "offpeak";
-}
-
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const upper = sorted[middle] ?? 0;
-  return sorted.length % 2 === 1 ? upper : ((sorted[middle - 1] ?? 0) + upper) / 2;
 }
 
 async function loadEdges(client: PoolClient): Promise<RideEdge[]> {
@@ -116,7 +103,7 @@ async function loadEdges(client: PoolClient): Promise<RideEdge[]> {
       r.edge_type === "ride" && r.source === FALLBACK_SOURCE && r.mode !== null
         ? {
             mode: r.mode,
-            distanceM: haversineMeters(r.from_lat, r.from_lon, r.to_lat, r.to_lon) * DETOUR_FACTOR,
+            distanceM: haversineMeters(r.from_lat, r.from_lon, r.to_lat, r.to_lon),
           }
         : undefined,
   }));
@@ -168,23 +155,16 @@ async function loadReferences(client: PoolClient): Promise<Reference[]> {
   return references;
 }
 
-function fallbackMinutes(distanceM: number, speedKmh: number): number {
-  const dwellMinutes = DWELL_SECONDS_PER_INTERMEDIATE_STATION / 60;
-  return (distanceM / 1000 / speedKmh) * 60 + dwellMinutes;
-}
-
 function candidateRows(edges: readonly RideEdge[], speeds: Params["speeds"]): RailEdgeRow[] {
   return edges.map(({ row, fallback }) => {
     const speed = fallback ? speeds[fallback.mode] : undefined;
     if (!fallback || speed === undefined) return row;
-    const minutes = fallbackMinutes(fallback.distanceM, speed);
+    const minutes = fallbackRideMinutes(fallback.distanceM, speed);
     return { ...row, peakTravelMinutes: minutes, offpeakTravelMinutes: minutes };
   });
 }
 
-// Modelled minutes per reference (undefined when no path exists), taking the
-// fastest origin/destination pair among stations that share a name, exactly as
-// derive/commute-error does against station_travel_times.
+// Fastest origin/destination pair among stations that share a name, as derive/commute-error does.
 function predict(
   edges: readonly RideEdge[],
   references: readonly Reference[],
@@ -290,7 +270,7 @@ function describe(label: string, s: Score): string {
 async function writeParams(client: PoolClient, params: Params): Promise<number> {
   const entries: [string, number][] = [
     ...Object.entries(params.speeds).map(([mode, speed]): [string, number] => [
-      `speed_kmh.${mode}`,
+      `${SPEED_PARAM_PREFIX}${mode}`,
       speed,
     ]),
     ["transfer_penalty_minutes", params.transferPenaltyMinutes],

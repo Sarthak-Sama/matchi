@@ -12,15 +12,17 @@ export * from "./config/access.js";
 export * from "./engine/types.js";
 export * from "./engine/priors.js";
 export { createRng } from "./engine/rng.js";
-export { createEngine, DEFAULTS } from "./engine/index.js";
-export { buildAreaContext, withAnchors } from "./engine/features.js";
-export { noisyUtilities } from "./engine/recommend.js";
+export { createEngine } from "./engine/index.js";
+export { DEFAULTS } from "./engine/defaults.js";
+export { buildAreaContext } from "./engine/features.js";
+export { withAnchors } from "./engine/firm-limits.js";
+export { noisyUtilities } from "./engine/utility.js";
 export {
   SYNTHETIC_PARAMS,
   syntheticAreas,
   syntheticProfile,
   syntheticTimes,
 } from "./engine/synthetic-fixtures.js";
-export { AFFLUENCE_SIGMA, APPETITE_SIGMA, C_T_SIGMA, samplePrior } from "./engine/belief.js";
+export { AFFLUENCE_SIGMA, APPETITE_SIGMA, C_T_SIGMA, samplePrior } from "./engine/prior.js";
 export { proposalStats, sessionPosterior, simulateExactSession } from "./engine/fit.js";
 export type { FitSession, ProposalStats, SessionPosterior } from "./engine/fit.js";

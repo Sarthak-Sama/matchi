@@ -1,6 +1,6 @@
-import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 
 const CJK = "[\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff]";
@@ -70,8 +70,14 @@ export async function runAudit(pool: Pool): Promise<void> {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+async function main(): Promise<void> {
   if (!process.env["DATABASE_URL"]) throw new Error("DATABASE_URL is required for audit");
   const pool = createPool();
-  runAudit(pool).finally(() => pool.end());
+  try {
+    await runAudit(pool);
+  } finally {
+    await pool.end();
+  }
 }
+
+runIfMain(import.meta.url, main);

@@ -1,3 +1,5 @@
+// One model interface and one OpenAI-compatible implementation (fetch, streaming chat completions with tool calls).
+
 export interface ToolSpec {
   name: string;
   description: string;
@@ -18,6 +20,7 @@ export type ChatMessage =
 
 export interface ModelRequest {
   messages: readonly ChatMessage[];
+  /** Omitted or empty: the model must answer in text. */
   tools?: readonly ToolSpec[];
   onText?: (delta: string) => void;
   signal?: AbortSignal;
@@ -28,14 +31,18 @@ export interface TokenUsage {
   completionTokens: number;
 }
 
+/** What the stream carries; `ms` is added by the client that timed the call. */
 export interface StreamResult {
   text: string;
   toolCalls: ModelToolCall[];
+  /** Null when the provider sent no usage chunk. */
   usage: TokenUsage | null;
+  /** The provider's finish_reason (stop, tool_calls, length, ...), null if absent. */
   finishReason: string | null;
 }
 
 export interface ModelResponse extends StreamResult {
+  /** Wall time of the call, until the stream was fully read. */
   ms: number;
 }
 
@@ -43,7 +50,11 @@ export interface ModelClient {
   complete(request: ModelRequest): Promise<ModelResponse>;
 }
 
-/** Not `typeof fetch`: Vercel's build resolves the global Response to an empty interface (no ok/status/body). */
+/**
+ * The part of fetch this client uses. Declared here rather than taken from
+ * `typeof fetch`: Vercel's build type-checks with a setup where the global
+ * Response type resolves to an empty interface (no ok/status/body).
+ */
 export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal },
@@ -54,6 +65,7 @@ export type FetchLike = (
   headers: { get(name: string): string | null };
 }>;
 
+/** The reply hit max_tokens before it was complete; the loop treats the call as failed. */
 export class ModelTruncatedError extends Error {
   constructor() {
     super("model reply was cut off at the token limit");
@@ -81,6 +93,7 @@ export interface OpenAiCompatibleOptions {
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_TIMEOUT_MS = 25_000;
+/** Bounds a runaway reply; a grounded turn answer is far shorter. */
 const MAX_COMPLETION_TOKENS = 1_500;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
 
@@ -92,6 +105,7 @@ function retryDelayMs(headers: { get(name: string): string | null }): number {
   return Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 : DEFAULT_RETRY_DELAY_MS;
 }
 
+/** Resolves after `ms`, or early (rejecting) when the signal aborts. */
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
@@ -107,44 +121,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function toWireMessage(message: ChatMessage): ChatMessage | Record<string, unknown> {
-  if (message.role !== "assistant") return message;
-  const wire: Record<string, unknown> = { role: "assistant", content: message.content };
-  if (message.tool_calls && message.tool_calls.length > 0) {
-    wire["tool_calls"] = message.tool_calls.map((call) => ({
-      id: call.id,
-      type: "function",
-      function: { name: call.name, arguments: call.arguments },
-    }));
-  }
-  return wire;
-}
-
-type ModelHttpResponse = Awaited<ReturnType<FetchLike>>;
-
-async function sendWithOneRetry(
-  send: () => ReturnType<FetchLike>,
-  signal: AbortSignal,
-  remainingMs: () => number,
-): Promise<ModelHttpResponse> {
-  let first: ModelHttpResponse | undefined;
-  let delayMs = DEFAULT_RETRY_DELAY_MS;
-  try {
-    first = await send();
-    if (!isRetryableStatus(first.status)) return first;
-    delayMs = retryDelayMs(first.headers);
-  } catch (error) {
-    if (signal.aborted) throw error;
-  }
-  const wait = Math.min(delayMs, remainingMs());
-  if (wait <= 0) {
-    if (first === undefined) throw new ModelHttpError(0);
-    return first;
-  }
-  await sleep(wait, signal);
-  return send();
-}
-
+/** A length finish: calls whose arguments were cut off are dropped; with nothing usable left the call failed. */
 function dropTruncatedCalls(result: StreamResult): StreamResult {
   const parses = (call: ModelToolCall): boolean => {
     try {
@@ -196,6 +173,7 @@ export async function readChatStream(
     } catch {
       return;
     }
+    // The usage chunk comes last, with an empty choices list.
     if (chunk.usage) {
       usage = {
         promptTokens: chunk.usage.prompt_tokens ?? 0,
@@ -240,6 +218,49 @@ export async function readChatStream(
   return { text, toolCalls, usage, finishReason };
 }
 
+function toWireMessage(message: ChatMessage) {
+  if (message.role !== "assistant") return message;
+  const toolCalls = message.tool_calls?.map((c) => ({
+    id: c.id,
+    type: "function",
+    function: { name: c.name, arguments: c.arguments },
+  }));
+  return {
+    role: "assistant",
+    content: message.content,
+    tool_calls: toolCalls !== undefined && toolCalls.length > 0 ? toolCalls : undefined,
+  };
+}
+
+function toWireTools(tools: readonly ToolSpec[]) {
+  return tools.map((t) => ({
+    type: "function",
+    function: { name: t.name, description: t.description, parameters: t.parameters },
+  }));
+}
+
+type FetchResponse = Awaited<ReturnType<FetchLike>>;
+
+/** One retry on 429, 5xx or a network error, only before any byte of the stream was read. */
+async function sendWithOneRetry(
+  send: () => ReturnType<FetchLike>,
+  signal: AbortSignal,
+  remainingMs: () => number,
+): Promise<FetchResponse | undefined> {
+  let first: FetchResponse | undefined;
+  try {
+    first = await send();
+  } catch (error) {
+    if (signal.aborted) throw error;
+  }
+  if (first !== undefined && !isRetryableStatus(first.status)) return first;
+  const delayMs = first === undefined ? DEFAULT_RETRY_DELAY_MS : retryDelayMs(first.headers);
+  const wait = Math.min(delayMs, remainingMs());
+  if (wait <= 0) return first;
+  await sleep(wait, signal);
+  return send();
+}
+
 export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): ModelClient {
   const fetchImpl = options.fetchImpl ?? (fetch as unknown as FetchLike);
   const url = `${options.baseUrl.replace(/\/+$/, "")}/chat/completions`;
@@ -248,38 +269,35 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
     async complete(request) {
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
-      const body: Record<string, unknown> = {
+      const hasTools = request.tools !== undefined && request.tools.length > 0;
+      const body = JSON.stringify({
         model: options.model,
         stream: true,
         stream_options: { include_usage: true },
         max_tokens: options.maxTokens ?? MAX_COMPLETION_TOKENS,
+        temperature: options.temperature,
         messages: request.messages.map(toWireMessage),
-      };
-      if (options.temperature !== undefined) body["temperature"] = options.temperature;
-      if (request.tools && request.tools.length > 0) {
-        body["tools"] = request.tools.map((t) => ({
-          type: "function",
-          function: { name: t.name, description: t.description, parameters: t.parameters },
-        }));
-      }
+        tools: hasTools ? toWireTools(request.tools ?? []) : undefined,
+      });
       const startedAt = Date.now();
-      const send = () =>
-        fetchImpl(url, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            accept: "text/event-stream",
-            authorization: `Bearer ${options.apiKey}`,
-          },
-          body: JSON.stringify(body),
-          signal,
-        });
       const response = await sendWithOneRetry(
-        send,
+        () =>
+          fetchImpl(url, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              accept: "text/event-stream",
+              authorization: `Bearer ${options.apiKey}`,
+            },
+            body,
+            signal,
+          }),
         signal,
         () => timeoutMs - (Date.now() - startedAt),
       );
-      if (!response.ok || response.body === null) throw new ModelHttpError(response.status);
+      if (response === undefined || !response.ok || response.body === null) {
+        throw new ModelHttpError(response?.status ?? 0);
+      }
       const streamed = await readChatStream(response.body, request.onText);
       const result = streamed.finishReason === "length" ? dropTruncatedCalls(streamed) : streamed;
       return { ...result, ms: Date.now() - startedAt };
@@ -287,6 +305,7 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
   };
 }
 
+/** Null when AGENT_MODEL_API_KEY is unset: the API still starts, the turn route reports "no model configured". */
 export function createModelClientFromEnv(env: NodeJS.ProcessEnv = process.env): ModelClient | null {
   const apiKey = env["AGENT_MODEL_API_KEY"];
   if (apiKey === undefined || apiKey === "") return null;
@@ -297,48 +316,6 @@ export function createModelClientFromEnv(env: NodeJS.ProcessEnv = process.env): 
     baseUrl: env["AGENT_MODEL_BASE_URL"] || DEFAULT_BASE_URL,
     apiKey,
     model,
-    ...(Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}),
+    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : undefined,
   });
-}
-
-export type ScriptedStep =
-  | { text: string; toolCalls?: undefined }
-  | { text?: string; toolCalls: { id?: string; name: string; input: unknown }[] }
-  | ((request: ModelRequest) => Pick<ModelResponse, "text" | "toolCalls">);
-
-export interface ScriptedModel extends ModelClient {
-  requests: ModelRequest[];
-}
-
-export function createScriptedModel(steps: readonly ScriptedStep[]): ScriptedModel {
-  let next = 0;
-  let callCounter = 0;
-  const requests: ModelRequest[] = [];
-  return {
-    requests,
-    async complete(request) {
-      requests.push({ ...request, messages: [...request.messages] });
-      const step = steps[next++];
-      let response: Pick<ModelResponse, "text" | "toolCalls">;
-      if (step === undefined) response = { text: "", toolCalls: [] };
-      else if (typeof step === "function") response = step(request);
-      else {
-        response = {
-          text: step.text ?? "",
-          toolCalls: (step.toolCalls ?? []).map((c) => ({
-            id: c.id ?? `scripted_${String(++callCounter)}`,
-            name: c.name,
-            arguments: JSON.stringify(c.input),
-          })),
-        };
-      }
-      if (response.text !== "") request.onText?.(response.text);
-      return {
-        ...response,
-        usage: null,
-        finishReason: response.toolCalls.length > 0 ? "tool_calls" : "stop",
-        ms: 0,
-      };
-    },
-  };
 }

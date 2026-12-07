@@ -1,15 +1,13 @@
 import { writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { createRng } from "@tokyo/shared";
 import type { AreaFeatures, ModelParams } from "@tokyo/shared";
 
 import { runIfMain } from "../lib/cli.js";
-import { DEFAULT_ANCHOR_STATIONS, realDataset } from "./simulate/dataset.js";
+import { repoPath } from "./repo.js";
+import { DEFAULT_ANCHOR_STATIONS, realDataset } from "./simulate/datasets.js";
 
-const OUT = fileURLToPath(
-  new URL("../../../shared/src/engine/fixtures/real-80.json", import.meta.url),
-);
+const OUT = repoPath("shared/src/engine/fixtures/real-80.json");
 const SAMPLE = 80;
 const SEED = 20260117;
 const ANCHOR_IDS = ["shinjuku", "tokyo"] as const;
@@ -26,7 +24,7 @@ function round(value: unknown, key = ""): unknown {
   return value;
 }
 
-function sampleAcrossWards(
+export function sampleAcrossWards(
   candidates: readonly number[],
   areas: readonly AreaFeatures[],
   n: number,
@@ -95,4 +93,4 @@ async function main(): Promise<void> {
   }
 }
 
-runIfMain(import.meta.url, main);
+runIfMain(import.meta.url, main, "message-only");

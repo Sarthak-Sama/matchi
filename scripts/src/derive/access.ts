@@ -9,8 +9,10 @@ import {
 } from "@tokyo/shared";
 import type { Confidence, RailEdgeRow, TransitGraph, TransitPeriod } from "@tokyo/shared";
 
+import { inChunks } from "../lib/chunks.js";
 import { withTransaction } from "../lib/db.js";
-import type { StepResult } from "./types.js";
+import { STATION_WALK_LIMIT_MINUTES } from "./locality-samples.js";
+import type { StepOutput } from "./types.js";
 
 const PERIODS: readonly TransitPeriod[] = ["peak", "offpeak"];
 const INSERT_CHUNK = 20_000;
@@ -160,8 +162,7 @@ async function insertTravelTimes(
   client: PoolClient,
   rows: readonly TravelTimeRow[],
 ): Promise<void> {
-  for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
-    const chunk = rows.slice(i, i + INSERT_CHUNK);
+  await inChunks(rows, INSERT_CHUNK, async (chunk) => {
     await client.query(
       `INSERT INTO station_travel_times
          (from_station_group_id, to_station_group_id, period, minutes, transfers, confidence)
@@ -175,7 +176,7 @@ async function insertTravelTimes(
         chunk.map((r) => r.confidence),
       ],
     );
-  }
+  });
 }
 
 const LOCALITY_ACCESS_SQL = `
@@ -232,16 +233,15 @@ const LOCALITY_ACCESS_SQL = `
     direct_reach_stations, stations_within_30_min, nearest_station_walk_min, confidence)
   SELECT l.locality_id, COALESCE(h.hub_minutes, '{}'::jsonb), h.centrality_minutes, s.line_count,
     s.direct_reach_stations, s.stations_within_30_min, s.nearest_walk,
-    -- Walks beyond the normal station radius come from the 2,500 m fallback pass.
-    CASE WHEN s.nearest_walk > 25 THEN 'low'
+    -- Walks beyond the normal station radius come from the fallback pass.
+    CASE WHEN s.nearest_walk > $3::double precision THEN 'low'
       ELSE CASE h.confidence_rank WHEN 0 THEN 'low' WHEN 1 THEN 'medium' WHEN 2 THEN 'high' END
     END
   FROM localities l
   LEFT JOIN hub_summary h ON h.locality_id = l.locality_id
   LEFT JOIN sample_summary s ON s.locality_id = l.locality_id`;
 
-export async function runAccessStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runAccessStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     const edges = await loadEdges(client);
     if (edges.length === 0) {
@@ -271,8 +271,9 @@ export async function runAccessStep(pool: Pool): Promise<StepResult> {
     const { rowCount } = await client.query(LOCALITY_ACCESS_SQL, [
       ACCESS_HUBS.map((h) => h.key),
       ACCESS_HUBS.map((h) => h.nameJa),
+      STATION_WALK_LIMIT_MINUTES,
     ]);
     return times.length + access.length + (rowCount ?? 0);
   });
-  return { name: "access", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

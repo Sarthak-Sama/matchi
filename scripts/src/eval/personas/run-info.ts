@@ -1,5 +1,6 @@
+import { sha1 } from "../../lib/hash.js";
 import { importApiModule } from "../api-modules.js";
-import { dataRelease, gitSha, sha1 } from "../run-stamp.js";
+import { catalogHash, gitSha } from "../repo.js";
 
 export type Target = "local" | "remote" | "prod";
 
@@ -25,7 +26,6 @@ export function targetOf(baseUrl: string, env: NodeJS.ProcessEnv = process.env):
   return LOCAL_HOSTS.includes(url.hostname) ? "local" : "remote";
 }
 
-/** Only production needs --allow-prod: the nightly job runs against staging without it, and local runs are free. */
 export function assertMayTarget(
   baseUrl: string,
   allowProd: boolean,
@@ -49,7 +49,7 @@ export interface RunInfo {
   dataRelease: string;
 }
 
-async function promptHash(): Promise<string> {
+export async function promptHash(): Promise<string> {
   const { buildSystemPrompt } = await importApiModule<{
     buildSystemPrompt: (input: {
       view: unknown;
@@ -74,6 +74,6 @@ export async function collectRunInfo(baseUrl: string): Promise<RunInfo> {
     temperature: null,
     promptHash: await promptHash(),
     gitSha: gitSha(),
-    dataRelease: dataRelease(),
+    dataRelease: catalogHash(),
   };
 }

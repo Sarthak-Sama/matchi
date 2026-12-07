@@ -10,15 +10,17 @@ import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, buildApp } from "../application.js";
+import { buildApp } from "../application.js";
+import { ApiError } from "../errors.js";
 import type { FeatureStore } from "../agent/feature-store.js";
-import { MemorySessionStore } from "../agent/session.js";
+import { MemorySessionStore } from "../test-support/memory-session-store.js";
 import type { DbPool } from "../db.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
 import { registerAgentDirectRoute } from "./agent-direct.js";
 
+// The usage counters need a real database.
 vi.mock("../agent/usage.js", () => ({
-  checkAndCount: vi.fn(async () => ({ ok: true })),
+  enforceDailyLimit: vi.fn(async () => undefined),
   addTokens: vi.fn(async () => undefined),
 }));
 
@@ -123,6 +125,7 @@ function build() {
       computeRouteFacts: vi.fn(async () => new Map()),
     }),
     pool: { query: vi.fn() },
+    limits: testConfig(),
   });
   return { app, engines, computeAnchorTimes, sessions };
 }
@@ -202,12 +205,14 @@ describe("agent direct routes", () => {
       result: { refusedAnchors: { anchorId: string; reason: string }[] };
       view: { profile: { anchors: { period: string }[] } };
     };
+    // the engine's own "no_times" for "bad" is replaced by the real reason, not duplicated
     expect(body.result.refusedAnchors).toEqual([
       { anchorId: "bad", reason: "unknown_station", message: "nope" },
     ]);
     expect(body.view.profile.anchors[0]!.period).toBe("peak");
     expect(computeAnchorTimes).toHaveBeenCalledWith(expect.any(Array), features.areas);
     expect(engines[0]!.setProfile).toHaveBeenCalledWith(expect.anything(), { work: [10, 20] });
+    // the refused anchor never reaches the engine, so the stored profile holds only the good one
     expect(engines[0]!.snapshot().profile.anchors.map((a) => a.id)).toEqual(["work"]);
     expect(sessions.saves).toBe(1);
   });
@@ -392,6 +397,7 @@ describe("agent direct routes", () => {
     expect(relax.json()).toEqual({ result: [] });
     const badWhy = await app.inject({ method: "POST", url: `${base}/why-not`, payload: {} });
     expect(badWhy.statusCode).toBe(400);
+    // read-only routes do not write the session
     expect(sessions.saves).toBe(0);
   });
 });
@@ -412,6 +418,7 @@ describe("buildApp wiring", () => {
     await app.close();
     expect(res.statusCode).toBe(200);
     expect(typeof (res.json() as { sessionId: unknown }).sessionId).toBe("string");
+    // buildApp persists sessions in the database
     expect(pool.query).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO public.agent_sessions"),
       expect.any(Array),

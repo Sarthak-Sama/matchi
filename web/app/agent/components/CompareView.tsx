@@ -4,7 +4,7 @@ import { compareVerdict } from "../lib/explain";
 import { aboutYen, yenSigned } from "../lib/format";
 import { FEATURE_KEY_LIST, FEATURE_LABELS, type Anchor, type ShortlistItem } from "../lib/types";
 import { useVerdicts, type VerdictsState } from "../lib/useVerdicts";
-import { SafetyChips } from "./AreaCard";
+import { SafetyChips } from "./AreaParts";
 import { linkBtn } from "./ui";
 
 const FEATURE_ROWS = 4;

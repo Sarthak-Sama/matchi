@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TopologyStation } from "./fallback-topology.js";
-import { planLineLinks } from "./fallback-topology.js";
+import { fallbackRideMinutes, planLineLinks } from "./fallback-topology.js";
 
 const YAMANOTE = "mlit-東日本旅客鉄道-山手線";
 const RING_STATIONS = 29;
@@ -41,5 +41,12 @@ describe("planLineLinks", () => {
     const links = planLineLinks(YAMANOTE, stations, stations, { loops: [], ordered: {} });
 
     expect(links).toHaveLength(RING_STATIONS - 1);
+  });
+});
+
+describe("fallbackRideMinutes", () => {
+  it("adds the track detour and one station dwell to the straight-line ride time", () => {
+    // 1 km straight line x 1.15 detour at 30 km/h = 2.3 min, plus 45 s dwell.
+    expect(fallbackRideMinutes(1000, 30)).toBeCloseTo(3.05, 10);
   });
 });

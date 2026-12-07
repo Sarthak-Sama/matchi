@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { GroundingInput } from "./grounding.js";
-import {
-  checkGrounding,
-  collectNumbers,
-  extractFigures,
-  knownAreaNames,
-  systemPromptLeak,
-} from "./grounding.js";
+import { extractFigures } from "./figures.js";
+import { checkGrounding, collectNumbers, knownAreaNames } from "./grounding.js";
+import { systemPromptLeak } from "./reply-safety.js";
 
 const results = [
   {
@@ -17,17 +12,8 @@ const results = [
     ],
   },
 ];
-const grounded = (input: Pick<GroundingInput, "reply" | "toolResults"> & Partial<GroundingInput>) =>
-  checkGrounding({
-    profile: undefined,
-    knownAreas: [],
-    shortlist: [],
-    userMessage: "",
-    systemPrompt: "",
-    ...input,
-  });
 const profile = { budget_yen: 150000, commute_cap_min: 45 };
-const check = (reply: string) => grounded({ reply, toolResults: results, profile });
+const check = (reply: string) => checkGrounding({ reply, toolResults: results, profile });
 
 describe("collectNumbers", () => {
   it("walks nested values, strings and array lengths", () => {
@@ -106,7 +92,7 @@ describe("checkGrounding", () => {
 
   it("passes a reply with no figures and fails any figure with no results", () => {
     expect(check("Tell me where you work.")).toEqual({ pass: true, markup: false });
-    expect(grounded({ reply: "About 20 minutes.", toolResults: [] }).pass).toBe(false);
+    expect(checkGrounding({ reply: "About 20 minutes.", toolResults: [] }).pass).toBe(false);
   });
 
   it("rejects a right number quoted for the wrong area", () => {
@@ -126,7 +112,7 @@ describe("checkGrounding", () => {
         ],
       },
     ];
-    const run = (reply: string) => grounded({ reply, toolResults: named });
+    const run = (reply: string) => checkGrounding({ reply, toolResults: named });
     expect(run("Nakano is ¥82,000. Koenji is ¥95,000.").pass).toBe(true);
     expect(run("| Nakano | ¥82,000 |\n| Koenji | ¥95,000 |").pass).toBe(true);
     expect(run("Koenji is ¥82,000 a month.")).toMatchObject({
@@ -162,7 +148,7 @@ describe("claims", () => {
     { name: "Koenji", areaId: "b" },
     { name: "Ogikubo", areaId: "c" },
   ];
-  const run = (reply: string) => grounded({ reply, toolResults: areaResults, knownAreas });
+  const run = (reply: string) => checkGrounding({ reply, toolResults: areaResults, knownAreas });
 
   it("fails a superlative that does not hold for the area named", () => {
     expect(run("Nakano is the cheapest.").pass).toBe(true);
@@ -173,6 +159,7 @@ describe("claims", () => {
   });
 
   it("does not flag claims seen as false positives in the persona runs", () => {
+    // "Cheapest of these" ranks among the areas the reply names; a rent after a line naming the area refers back.
     const three = [
       {
         shortlist: [
@@ -182,19 +169,20 @@ describe("claims", () => {
       },
     ];
     expect(
-      grounded({
+      checkGrounding({
         reply: "Koenji and Nakano: Nakano is the cheapest of these.",
         toolResults: three,
         knownAreas,
       }).pass,
     ).toBe(true);
     expect(
-      grounded({
+      checkGrounding({
         reply: "**Nakano** fits.\nRent is ¥82,000.",
         toolResults: areaResults,
         knownAreas,
       }).pass,
     ).toBe(true);
+    // A ward that shares a locality's name is not an unknown area.
     const wardNamed = knownAreaNames([
       {
         locality_id: "s",
@@ -205,9 +193,13 @@ describe("claims", () => {
       },
     ]);
     expect(
-      grounded({ reply: "Both sit in Setagaya.", toolResults: areaResults, knownAreas: wardNamed })
-        .pass,
+      checkGrounding({
+        reply: "Both sit in Setagaya.",
+        toolResults: areaResults,
+        knownAreas: wardNamed,
+      }).pass,
     ).toBe(true);
+    // The sentence the prompt asks for is not a leak.
     const prompt =
       "- Say what is estimated. Rent is modelled from the housing survey and adjusted to listings; travel times are estimates.";
     expect(
@@ -231,7 +223,7 @@ describe("claims", () => {
       unmatched: [{ raw: "Ogikubo", kind: "area_name" }],
     });
     expect(
-      grounded({
+      checkGrounding({
         reply: "Ogikubo is also nice.",
         toolResults: areaResults,
         knownAreas,
@@ -239,7 +231,7 @@ describe("claims", () => {
       }).pass,
     ).toBe(true);
     expect(
-      grounded({
+      checkGrounding({
         reply: "Ogikubo is also nice.",
         toolResults: areaResults,
         knownAreas,

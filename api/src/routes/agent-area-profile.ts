@@ -2,10 +2,10 @@ import { areaProfileOf } from "@tokyo/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { ApiError } from "../application.js";
-import type { AgentRuntime } from "../agent/runtime.js";
+import type { AgentRuntime } from "../agent/agent-runtime.js";
 import { areaTransitFacts, profileTransitOf } from "../agent/transit-facts.js";
 import type { DbPool } from "../db.js";
+import { ApiError } from "../errors.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentAreaProfileDeps {

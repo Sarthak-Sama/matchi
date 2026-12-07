@@ -1,21 +1,55 @@
+// The fixed form (/v1/optimize) filled in by a hidden person, and scored by the API's own scoring code.
+// The form asks for importance levels on up to five of eight lifestyle axes; a person's level for an axis
+// comes from where the weight they put on it sits among everyone's weights.
 import {
   FEATURE_KEYS,
   LIFESTYLE_AXIS_IDS,
   LIFESTYLE_SUFFICIENCY_TARGETS,
   MAX_SELECTED_LIFESTYLE_AXES,
   QUIETNESS_WEIGHTS,
-  quantile,
 } from "@tokyo/shared";
 import type {
   AreaContext,
   AreaFeatures,
+  Confidence,
   FeatureKey,
   LifestyleAxisId,
   OptimizationRequest,
 } from "@tokyo/shared";
 
-import type { FormCandidate, FormScoring } from "../form-scoring.js";
+import { quantile } from "../../lib/stats.js";
+import { importApiModule } from "../api-modules.js";
 import type { HiddenUser } from "./users.js";
+
+export interface FormCandidate {
+  localityId: string;
+  nameEn: string;
+  nameJa: string;
+  wardCode: string;
+  wardNameEn: string;
+  wardNameJa: string;
+  centroid: { lat: number; lon: number };
+  rent: { medianYen: number; layout: string; confidence: Confidence; sourcePeriod: string };
+  commute: { totalMinutes: number; confidence: Confidence; path: [] };
+  lifestyle: Record<string, number | string | null>;
+}
+
+type FormRequest = Pick<
+  OptimizationRequest,
+  "monthlyBudgetYen" | "maxCommuteMinutes" | "preferences"
+>;
+
+export interface FormScoring {
+  applyHardFilters(
+    candidates: readonly FormCandidate[],
+    request: FormRequest,
+  ): { feasible: readonly FormCandidate[] };
+  scoreCandidate(candidate: FormCandidate, request: FormRequest): { localityId: string };
+  rankCandidates<T extends { localityId: string }>(scored: readonly T[]): T[];
+}
+
+export const loadFormScoring = (): Promise<FormScoring> =>
+  importApiModule<FormScoring>("domain/scoring.ts");
 
 type Importance = OptimizationRequest["preferences"][LifestyleAxisId];
 
@@ -30,6 +64,7 @@ const AXIS_FEATURES: Record<LifestyleAxisId, readonly FeatureKey[]> = {
   health: ["health"],
 };
 
+/** Importance by quantile of the weight among everyone's: below the median low, then medium, high, and the top 10% essential. */
 const LEVEL_QUANTILES: readonly [number, Exclude<Importance, undefined>][] = [
   [0.5, "low"],
   [0.75, "medium"],
@@ -48,25 +83,22 @@ function axisShares(user: HiddenUser): AxisShares {
   return shares;
 }
 
-export interface FormFiller {
-  preferences(user: HiddenUser): OptimizationRequest["preferences"];
-}
-
-export function createFormFiller(users: readonly HiddenUser[]): FormFiller {
+/** The preferences each person would fill in, with importance levels cut at quantiles of everyone's axis weights. */
+export function createFormPreferences(
+  users: readonly HiddenUser[],
+): (user: HiddenUser) => OptimizationRequest["preferences"] {
   const pooled = users.flatMap((user) => Object.values(axisShares(user)));
   const cuts = LEVEL_QUANTILES.map(([q]) => quantile(pooled, q));
   const level = (share: number): Exclude<Importance, undefined> => {
     const i = cuts.findIndex((cut) => share < cut);
     return i >= 0 ? LEVEL_QUANTILES[i]![1] : "essential";
   };
-  return {
-    preferences(user) {
-      const shares = axisShares(user);
-      const top = [...LIFESTYLE_AXIS_IDS]
-        .sort((a, b) => shares[b] - shares[a])
-        .slice(0, MAX_SELECTED_LIFESTYLE_AXES);
-      return Object.fromEntries(top.map((axis) => [axis, level(shares[axis])]));
-    },
+  return (user) => {
+    const shares = axisShares(user);
+    const top = [...LIFESTYLE_AXIS_IDS]
+      .sort((a, b) => shares[b] - shares[a])
+      .slice(0, MAX_SELECTED_LIFESTYLE_AXES);
+    return Object.fromEntries(top.map((axis) => [axis, level(shares[axis])]));
   };
 }
 
@@ -102,24 +134,25 @@ function lifestyleOf(area: AreaFeatures): FormCandidate["lifestyle"] {
   };
 }
 
+/** One form candidate per feasible area, with the engine's modelled rent and the main anchor's minutes. confidence and sourcePeriod are placeholders: the ranking does not read them. */
 export function formCandidates(ctx: AreaContext, layout: string): FormCandidate[] {
-  const candidates: FormCandidate[] = [];
-  ctx.areas.forEach((area, a) => {
-    if (!ctx.feasible[a]) return;
-    candidates.push({
-      localityId: area.locality_id,
-      nameEn: area.name_en ?? area.name_ja,
-      nameJa: area.name_ja,
-      wardCode: area.ward_code,
-      wardNameEn: area.ward_name_en ?? "",
-      wardNameJa: area.ward_name_ja ?? "",
-      centroid: { lat: area.lat, lon: area.lon },
-      rent: { medianYen: ctx.rent[a]!, layout, confidence: "medium", sourcePeriod: "" },
-      commute: { totalMinutes: ctx.minutes[0]![a]!, confidence: "medium", path: [] },
-      lifestyle: lifestyleOf(area),
-    });
+  return ctx.areas.flatMap((area, a) => {
+    if (!ctx.feasible[a]) return [];
+    return [
+      {
+        localityId: area.locality_id,
+        nameEn: area.name_en ?? area.name_ja,
+        nameJa: area.name_ja,
+        wardCode: area.ward_code,
+        wardNameEn: area.ward_name_en ?? "",
+        wardNameJa: area.ward_name_ja ?? "",
+        centroid: { lat: area.lat, lon: area.lon },
+        rent: { medianYen: ctx.rent[a]!, layout, confidence: "medium", sourcePeriod: "" },
+        commute: { totalMinutes: ctx.minutes[0]![a]!, confidence: "medium", path: [] },
+        lifestyle: lifestyleOf(area),
+      },
+    ];
   });
-  return candidates;
 }
 
 export function formTopPick(

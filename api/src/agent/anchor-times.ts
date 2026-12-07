@@ -3,16 +3,15 @@ import type {
   AnchorTimes,
   AreaFeatures,
   ComputeAnchorTimes,
+  DijkstraSeed,
   RefusedAnchor,
+  TransitGraphs,
 } from "@tokyo/shared";
-import { MAX_DESTINATION_WALK_M } from "@tokyo/shared";
+import { MAX_DESTINATION_WALK_M, reverseDijkstra } from "@tokyo/shared";
 
-import { ApiError } from "../application.js";
+import { ApiError } from "../errors.js";
 import type { DbPool } from "../db.js";
 import { rowsOf } from "../db.js";
-import type { DijkstraSeed } from "../domain/transit/dijkstra.js";
-import { reverseDijkstra } from "../domain/transit/dijkstra.js";
-import type { TransitGraphs } from "../domain/transit/graph.js";
 import type { Destination, LocalitySample } from "../routes/lib/candidates.js";
 import { localityCommute } from "../routes/lib/candidates.js";
 import { findAccessStations } from "../routes/lib/access-stations.js";
@@ -23,7 +22,7 @@ export interface AnchorTimesDeps {
   graphs: TransitGraphs;
 }
 
-// localityCommute only uses the lookups to label path hops, which these callers discard.
+// localityCommute only uses the lookups to label path hops, which are discarded here.
 const NO_LOOKUPS: NameLookups = { stationNames: new Map(), lineNames: new Map() };
 
 const SAMPLES_SELECT = `
@@ -163,6 +162,19 @@ export async function resolveAnchorTarget(
   return resolved.ok ? { key: resolved.key, destination: resolved.destination } : null;
 }
 
+function outsideCoverage(anchor: Anchor, message: string): RefusedAnchor {
+  return { anchorId: anchor.id, reason: "outside_coverage", message };
+}
+
+/**
+ * Per anchor, one-way door-to-door minutes to every area, in `areas` order: the localityCommute
+ * (/v1/optimize) median over the locality's sample points, on the peak or offpeak graph according
+ * to anchor.period. NaN = no route from any sample point. Cached per (areas array, anchor target, period).
+ *
+ * Refusals: no stationId/point or unknown stationId -> unknown_station; a point with no station
+ * within 1500 m -> no_station_within_1500m; an anchor more than 3 km outside the ward union, or one
+ * that reaches no area at all -> outside_coverage.
+ */
 export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTimes {
   let samplesPromise: Promise<Map<string, LocalitySample[]>> | null = null;
   const getSamples = (): Promise<Map<string, LocalitySample[]>> => {
@@ -184,11 +196,8 @@ export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTi
       throw new ApiError(503, "GRAPH_UNAVAILABLE", "The transit graph has not been loaded yet.");
     }
 
-    let areaCache = cache.get(areas);
-    if (areaCache === undefined) {
-      areaCache = new Map();
-      cache.set(areas, areaCache);
-    }
+    const areaCache = cache.get(areas) ?? new Map<string, Float64Array>();
+    cache.set(areas, areaCache);
 
     for (const anchor of anchors) {
       const resolved = await resolveAnchor(deps.pool, anchor);
@@ -199,11 +208,12 @@ export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTi
 
       const point = resolved.destination.point;
       if (point !== null && (await isOutsideWards(deps.pool, point))) {
-        refused.push({
-          anchorId: anchor.id,
-          reason: "outside_coverage",
-          message: `This anchor is more than ${String(MAX_DISTANCE_OUTSIDE_WARDS_M / 1000)} km outside the 23 wards, which is all the data covers.`,
-        });
+        refused.push(
+          outsideCoverage(
+            anchor,
+            `This anchor is more than ${String(MAX_DISTANCE_OUTSIDE_WARDS_M / 1000)} km outside the 23 wards, which is all the data covers.`,
+          ),
+        );
         continue;
       }
 
@@ -228,11 +238,9 @@ export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTi
       }
 
       if (!minutes.some((m) => Number.isFinite(m))) {
-        refused.push({
-          anchorId: anchor.id,
-          reason: "outside_coverage",
-          message: "No area in the data can reach this anchor by rail or on foot.",
-        });
+        refused.push(
+          outsideCoverage(anchor, "No area in the data can reach this anchor by rail or on foot."),
+        );
         continue;
       }
       times[anchor.id] = minutes;

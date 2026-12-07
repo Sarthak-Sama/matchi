@@ -15,9 +15,9 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 import {
   buildRomanizationIndex,
@@ -94,18 +94,21 @@ export async function backfillLocalityNames(
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+async function main(): Promise<void> {
   if (!process.env["DATABASE_URL"]) {
     throw new Error("DATABASE_URL is required for backfill:locality-names");
   }
   const source = process.argv[2] ?? "data/locality-romanization.csv";
   const pool = createPool();
-  backfillLocalityNames(pool, source)
-    .then((result) =>
-      console.log(
-        `backfill:locality-names — ${result.updated} updated, ` +
-          `${result.alreadyCorrect} already correct, ${result.considered} considered`,
-      ),
-    )
-    .finally(() => pool.end());
+  try {
+    const result = await backfillLocalityNames(pool, source);
+    console.log(
+      `backfill:locality-names — ${result.updated} updated, ` +
+        `${result.alreadyCorrect} already correct, ${result.considered} considered`,
+    );
+  } finally {
+    await pool.end();
+  }
 }
+
+runIfMain(import.meta.url, main);

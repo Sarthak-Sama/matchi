@@ -1,10 +1,7 @@
-import { fileURLToPath } from "node:url";
-
 import type { AreaFeatures, ModelParams } from "@tokyo/shared";
 import type { Pool } from "pg";
 
-export const repoPath = (relative: string): string =>
-  fileURLToPath(new URL(`../../../${relative}`, import.meta.url));
+import { repoPath } from "./repo.js";
 
 /** Scripts must not depend on api; a static import would leave this package's rootDir. */
 export function importApiModule<Module>(file: string): Promise<Module> {

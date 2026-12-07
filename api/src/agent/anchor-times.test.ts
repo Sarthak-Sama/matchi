@@ -1,8 +1,7 @@
-import type { Anchor, AreaFeatures } from "@tokyo/shared";
+import type { Anchor, AreaFeatures, RailEdgeRow } from "@tokyo/shared";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DbPool } from "../db.js";
-import type { RailEdgeRow } from "../domain/transit/graph.js";
 import { emptyGraphs, graphsFromEdges } from "../test-support/fixtures.js";
 import { createComputeAnchorTimes } from "./anchor-times.js";
 
@@ -24,9 +23,14 @@ const areas = [{ locality_id: "x" }, { locality_id: "y" }] as AreaFeatures[];
 
 // Locality x has one sample at station A (5 min walk); y has no samples.
 function stubPool(
-  opts: { stationPoint?: { lat: number | null; lon: number | null } | null; accessRows?: unknown[]; outsideWards?: boolean } = {},
+  opts: {
+    stationPoint?: { lat: number | null; lon: number | null } | null;
+    accessRows?: unknown[];
+    outsideWards?: boolean;
+  } = {},
 ) {
-  const stationPoint = opts.stationPoint === undefined ? { lat: 35.0, lon: 139.0 } : opts.stationPoint;
+  const stationPoint =
+    opts.stationPoint === undefined ? { lat: 35.0, lon: 139.0 } : opts.stationPoint;
   const query = vi.fn(async (text: string) => {
     if (text.includes("locality_samples")) {
       return {
@@ -41,7 +45,8 @@ function stubPool(
         ],
       };
     }
-    if (text.includes("station_group_id = $1")) return { rows: stationPoint === null ? [] : [stationPoint] };
+    if (text.includes("station_group_id = $1"))
+      return { rows: stationPoint === null ? [] : [stationPoint] };
     if (text.includes("public.wards")) return { rows: [{ outside: opts.outsideWards ?? false }] };
     if (text.includes("ST_DWithin")) return { rows: opts.accessRows ?? [] };
     throw new Error(`unexpected query: ${text}`);
@@ -82,16 +87,24 @@ describe("createComputeAnchorTimes", () => {
     const first = await compute([anchor()], areas);
     const second = await compute([anchor({ id: "other" })], areas);
     expect(second.times["other"]).toBe(first.times["work"]);
-    const sampleCalls = pool.query.mock.calls.filter(([text]) => text.includes("FROM public.locality_samples"));
+    const sampleCalls = pool.query.mock.calls.filter(([text]) =>
+      text.includes("FROM public.locality_samples"),
+    );
     expect(sampleCalls).toHaveLength(1);
   });
 
   it("refuses unknown stations, points far from any station, and anchors with no target", async () => {
     const unknown = createComputeAnchorTimes({ pool: stubPool({ stationPoint: null }), graphs });
-    expect((await unknown([anchor()], areas)).refused[0]).toMatchObject({ anchorId: "work", reason: "unknown_station" });
+    expect((await unknown([anchor()], areas)).refused[0]).toMatchObject({
+      anchorId: "work",
+      reason: "unknown_station",
+    });
 
     const farPoint = createComputeAnchorTimes({ pool: stubPool(), graphs });
-    const r1 = await farPoint([anchor({ stationId: undefined, point: { lat: 35, lon: 139 } })], areas);
+    const r1 = await farPoint(
+      [anchor({ stationId: undefined, point: { lat: 35, lon: 139 } })],
+      areas,
+    );
     expect(r1.refused[0]).toMatchObject({ reason: "no_station_within_1500m" });
     expect(r1.times).toEqual({});
 

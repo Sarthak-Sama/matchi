@@ -2,10 +2,9 @@ import type { Pool } from "pg";
 
 import { withTransaction } from "../lib/db.js";
 import { assertCatchmentsDerived } from "./prerequisites.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
-export async function runGreenSpaceStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runGreenSpaceStep(pool: Pool): Promise<StepOutput> {
   await assertCatchmentsDerived(pool);
 
   const rowsWritten = await withTransaction(pool, async (client) => {
@@ -43,5 +42,5 @@ export async function runGreenSpaceStep(pool: Pool): Promise<StepResult> {
     return rowCount ?? 0;
   });
 
-  return { name: "green-space", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

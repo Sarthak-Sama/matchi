@@ -1,9 +1,10 @@
-import { LAYOUTS } from "@tokyo/shared";
-import type { AreaFeatures, CommuteErrorBand, LandTrendFields, ModelParams } from "@tokyo/shared";
+import type { AreaFeatures, LandTrendFields, ModelParams } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
 import { rowsOf, rowsOrEmptyIfMissing } from "../db.js";
 import { fittedPriorsParam } from "./fitted-priors.js";
+import { commuteErrorByConfidence, rentSpreadByWard, toModelParams } from "./model-params.js";
+import type { CalibrationTables, CommuteErrorRow, WardRentBand } from "./model-params.js";
 
 export interface FeatureStore {
   areas: AreaFeatures[];
@@ -13,10 +14,20 @@ export interface FeatureStore {
   sources: Record<string, FeatureSource>;
   aliases: LocalityAlias[];
   release: string | null;
+  /** Highest row of agent.feature_schema_versions (migration 0034): the version of the area_features column set. Null before 0034. */
   schemaVersion: number | null;
 }
 
-export const FEATURE_SCHEMA_VERSION = 2;
+/** The area_features column set this code reads (AREA_FEATURES_SQL). A database on another version is logged, not refused. */
+const FEATURE_SCHEMA_VERSION = 2;
+
+export function areaById(
+  features: Pick<FeatureStore, "areas" | "areaIndex">,
+  id: string,
+): AreaFeatures | undefined {
+  const index = features.areaIndex.get(id);
+  return index === undefined ? undefined : features.areas[index];
+}
 
 export interface FeatureSource {
   source: string;
@@ -96,7 +107,7 @@ type TerrainRow = Pick<
   | "building_share_since_2001"
 > & { locality_id: string };
 
-export function mergeTerrain(areas: AreaFeatures[], rows: readonly TerrainRow[]): void {
+function mergeTerrain(areas: AreaFeatures[], rows: readonly TerrainRow[]): void {
   const byId = new Map(rows.map((r) => [r.locality_id, r]));
   for (const area of areas) {
     const row = byId.get(area.locality_id);
@@ -121,7 +132,7 @@ interface LandTrendRow {
 }
 
 /** Adds the land-price trend to the feature rows, in place. A locality without a row keeps the fields undefined. */
-export function mergeLandTrend(
+function mergeLandTrend(
   areas: (AreaFeatures & LandTrendFields)[],
   rows: readonly LandTrendRow[],
 ): void {
@@ -146,114 +157,6 @@ const COLUMN_COMMENTS_SQL = `
     AND a.attnum > 0 AND NOT a.attisdropped
   ORDER BY a.attnum
 `;
-
-interface RentBand {
-  band_low_yen: number | null;
-  band_high_yen: number | null;
-  dwellings: number;
-}
-
-interface WardRentBand extends RentBand {
-  ward_code: string;
-}
-
-interface CommuteErrorRow {
-  confidence: string;
-  n: number;
-  mean_error_minutes: number;
-  mae_minutes: number;
-  p90_abs_error_minutes: number;
-}
-
-export type CalibrationTables = Pick<ModelParams, "commuteError" | "rentSpreadByWard">;
-
-export function bandQuantile(bands: readonly RentBand[], q: number): number | null {
-  const priced = bands
-    .filter((b) => b.band_low_yen !== null && b.band_low_yen > 0)
-    .sort((a, b) => a.band_low_yen! - b.band_low_yen!);
-  const total = priced.reduce((sum, b) => sum + b.dwellings, 0);
-  if (total <= 0) return null;
-  let below = 0;
-  for (const band of priced) {
-    if (band.dwellings > 0 && below + band.dwellings >= q * total) {
-      const low = band.band_low_yen!;
-      if (band.band_high_yen === null) return low;
-      return low + ((q * total - below) / band.dwellings) * (band.band_high_yen - low);
-    }
-    below += band.dwellings;
-  }
-  return null;
-}
-
-export function rentSpreadByWard(rows: readonly WardRentBand[]): Record<string, number> {
-  const byWard = new Map<string, RentBand[]>();
-  for (const row of rows) byWard.set(row.ward_code, [...(byWard.get(row.ward_code) ?? []), row]);
-  const spread: Record<string, number> = {};
-  for (const [ward, bands] of byWard) {
-    const q25 = bandQuantile(bands, 0.25);
-    const q75 = bandQuantile(bands, 0.75);
-    if (q25 !== null && q75 !== null && q25 > 0) spread[ward] = q75 / q25;
-  }
-  return spread;
-}
-
-const CONFIDENCES = ["high", "medium", "low"] as const;
-
-function commuteErrorByConfidence(
-  rows: readonly CommuteErrorRow[],
-): NonNullable<ModelParams["commuteError"]> {
-  const byConfidence: Partial<Record<(typeof CONFIDENCES)[number], CommuteErrorBand>> = {};
-  for (const row of rows) {
-    const confidence = CONFIDENCES.find((c) => c === row.confidence);
-    if (confidence === undefined) continue;
-    byConfidence[confidence] = {
-      n: Number(row.n),
-      meanErrorMinutes: Number(row.mean_error_minutes),
-      maeMinutes: Number(row.mae_minutes),
-      p90AbsErrorMinutes: Number(row.p90_abs_error_minutes),
-    };
-  }
-  return byConfidence;
-}
-
-export function toModelParams(
-  rows: readonly { key: string; value: number }[],
-  tables: CalibrationTables = {},
-): ModelParams {
-  const byKey = new Map(rows.map((row) => [row.key, Number(row.value)]));
-  const elasticity = byKey.get("rent_land_elasticity");
-  if (elasticity === undefined || !Number.isFinite(elasticity)) {
-    throw new Error("loadFeatureStore: agent.model_params has no usable rent_land_elasticity row");
-  }
-  const layoutAreaSqm: Record<string, number> = {};
-  for (const [id, layout] of Object.entries(LAYOUTS)) layoutAreaSqm[id] = layout.midSqm;
-  const clampMin = byKey.get("rent_local_multiplier_min");
-  const clampMax = byKey.get("rent_local_multiplier_max");
-  const rentClamp =
-    clampMin !== undefined &&
-    clampMax !== undefined &&
-    Number.isFinite(clampMin) &&
-    Number.isFinite(clampMax)
-      ? { rentClamp: [clampMin, clampMax] as const }
-      : {};
-  return {
-    rentElasticity: elasticity,
-    layoutAreaSqm,
-    ...rentClamp,
-    ...optionalParam("betaShare", byKey.get("evidence_beta_share")),
-    ...optionalParam("tauShare", byKey.get("evidence_tau_share")),
-    ...tables,
-  };
-}
-
-function optionalParam<K extends keyof ModelParams>(
-  key: K,
-  value: number | undefined,
-): Partial<Pick<ModelParams, K>> {
-  return value !== undefined && Number.isFinite(value)
-    ? ({ [key]: value } as Partial<Pick<ModelParams, K>>)
-    : {};
-}
 
 interface FeatureSourceRow extends FeatureSource {
   feature: string;

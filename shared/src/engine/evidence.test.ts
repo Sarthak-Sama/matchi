@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { C_T_INDEX, FEATURE_OFFSET, samplePrior } from "./belief.js";
 import { likelihood, predictive, surpriseThreshold, validateEvidence } from "./evidence.js";
 import { buildAreaContext } from "./features.js";
+import { samplePrior } from "./prior.js";
 import { buildUtilities } from "./recommend.js";
 import {
   SYNTHETIC_PARAMS,
@@ -10,7 +10,7 @@ import {
   syntheticProfile,
   syntheticTimes,
 } from "./synthetic-fixtures.js";
-import { FEATURE_KEYS, PARAM_COUNT, type Evidence } from "./types.js";
+import { C_T_INDEX, FEATURE_KEYS, FEATURE_OFFSET, PARAM_COUNT, type Evidence } from "./types.js";
 
 const areas = syntheticAreas(40);
 const times = syntheticTimes(areas);
@@ -138,7 +138,7 @@ describe("predictive and surprise", () => {
     expect(predictive(belief.weights, new Float64Array(belief.n).fill(1))).toBeCloseTo(1, 12);
     expect(predictive(belief.weights, new Float64Array(belief.n), 0.05)).toBeCloseTo(0.05, 12);
   });
-  it("thresholds by evidence kind, including magnitude and area reactions", () => {
+  it("thresholds are half of chance for picks, with their own scales for magnitude and area reactions", () => {
     expect(surpriseThreshold({ type: "prefer_area", a: "x", b: "y", strength: "normal" })).toBe(
       0.15,
     );

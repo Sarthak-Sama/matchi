@@ -54,19 +54,18 @@ Reply format (Markdown; the page renders it):
 Evidence types for observe: ${EVIDENCE_TYPES_FOR_PROMPT}.
 Features: ${FEATURES_FOR_PROMPT}. station_walk is the walk to the station for everyday trips; lower is better.`;
 
-export interface PromptInput {
+export interface ContextInput {
   view: AgentStateView;
   questionsAsked: number;
   columnComments: Readonly<Record<string, string>>;
-}
-
-export interface ContextInput extends PromptInput {
+  /** Stored turns, oldest first, without the current message. */
   turns: readonly { role: "user" | "assistant"; content: string }[];
   message: string;
   queryAreasEnabled: boolean;
 }
 
-export const CONTEXT_TURNS = 8;
+/** Turns of history sent verbatim; older user messages become a digest. */
+const CONTEXT_TURNS = 8;
 const EVIDENCE_QUOTE_CHARS = 120;
 const MAX_EVIDENCE_ITEMS = 20;
 const DIGEST_CHARS = 160;
@@ -96,20 +95,24 @@ function summariseEvidence(evidence: readonly LoggedEvidence[]) {
 
 export function buildStateSummary(view: AgentStateView, questionsAsked: number): string {
   const p = view.profile;
-  const ranged = view.belief.params
-    .filter((x) => x.shareOfBudget !== null)
-    .map((x) => ({
-      param: x.param,
-      p10_percent: Math.round(x.shareOfBudget!.p10 * 100),
-      p90_percent: Math.round(x.shareOfBudget!.p90 * 100),
-      width: x.shareOfBudget!.p90 - x.shareOfBudget!.p10,
-    }))
-    .sort((a, b) => b.width - a.width);
-  const strip = (item: (typeof ranged)[number]) => ({
-    param: item.param,
-    p10_percent: item.p10_percent,
-    p90_percent: item.p90_percent,
-  });
+  const byWidth = view.belief.params
+    .flatMap((x) =>
+      x.shareOfBudget === null
+        ? []
+        : [
+            {
+              param: x.param,
+              share: x.shareOfBudget,
+              width: x.shareOfBudget.p90 - x.shareOfBudget.p10,
+            },
+          ],
+    )
+    .sort((a, b) => b.width - a.width)
+    .map(({ param, share }) => ({
+      param,
+      p10_percent: Math.round(share.p10 * 100),
+      p90_percent: Math.round(share.p90 * 100),
+    }));
   const rec = view.recommendation;
   const summary = {
     profile: {
@@ -131,8 +134,8 @@ export function buildStateSummary(view: AgentStateView, questionsAsked: number):
     },
     evidence: summariseEvidence(view.evidence),
     belief: {
-      widest: ranged.slice(0, 3).map(strip),
-      narrowest: ranged.slice(-3).reverse().map(strip),
+      widest: byWidth.slice(0, 3),
+      narrowest: byWidth.slice(-3).reverse(),
       unit: "percent of budget per month",
     },
     shortlist:
@@ -176,17 +179,19 @@ export function buildContextMessages(input: ContextInput): ChatMessage[] {
   const window = CONTEXT_TURNS * 2;
   const digest = digestMessage(input.turns.slice(0, Math.max(0, input.turns.length - window)));
   const reference = input.queryAreasEnabled ? columnReference(input.columnComments) : "";
-  return [
-    { role: "system", content: SYSTEM_PROMPT },
-    ...(reference === "" ? [] : [{ role: "system", content: reference } as const]),
-    ...(digest ? [digest] : []),
-    ...input.turns.slice(-window).map((t): ChatMessage => ({ role: t.role, content: t.content })),
-    { role: "user", content: stateMessage(input.view, input.questionsAsked) },
-    { role: "user", content: input.message },
-  ];
+  const messages: ChatMessage[] = [{ role: "system", content: SYSTEM_PROMPT }];
+  if (reference !== "") messages.push({ role: "system", content: reference });
+  if (digest !== null) messages.push(digest);
+  for (const turn of input.turns.slice(-window))
+    messages.push({ role: turn.role, content: turn.content });
+  messages.push({ role: "user", content: stateMessage(input.view, input.questionsAsked) });
+  messages.push({ role: "user", content: input.message });
+  return messages;
 }
 
-export function buildSystemPrompt(input: PromptInput): string {
+export function buildSystemPrompt(
+  input: Pick<ContextInput, "view" | "questionsAsked" | "columnComments">,
+): string {
   return [
     SYSTEM_PROMPT,
     columnReference(input.columnComments),

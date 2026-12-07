@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reverseDijkstra } from "../../domain/transit/dijkstra.js";
-import { buildGraphs } from "../../domain/transit/graph.js";
+import { buildGraphs, reverseDijkstra } from "@tokyo/shared";
 import { localityCommute } from "./candidates.js";
 
 const lookups = {

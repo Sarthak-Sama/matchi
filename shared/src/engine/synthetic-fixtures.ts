@@ -1,8 +1,9 @@
 // SYNTHETIC test fixtures for the engine tests. Not real data: every area,
 // rent, count and travel time here is generated from a seed. Real data lives
 // in agent.area_features and is never read by the engine tests.
+import { createEngine } from "./index.js";
 import { createRng } from "./rng.js";
-import type { AnchorTimes, AreaFeatures, ModelParams, Profile } from "./types.js";
+import type { AnchorTimes, AreaFeatures, Engine, ModelParams, Profile } from "./types.js";
 
 export const SYNTHETIC_PARAMS: ModelParams = {
   rentElasticity: 0.356,
@@ -78,4 +79,12 @@ export function syntheticProfile(overrides: Partial<Profile> = {}): Profile {
     enoughMultipliers: {},
     ...overrides,
   };
+}
+
+/** An engine over 60 synthetic areas with one anchor, its profile already set. */
+export function createSyntheticEngine(profile: Profile = syntheticProfile(), seed = 42): Engine {
+  const areas = syntheticAreas(60);
+  const engine = createEngine(areas, SYNTHETIC_PARAMS, seed);
+  engine.setProfile(profile, syntheticTimes(areas));
+  return engine;
 }

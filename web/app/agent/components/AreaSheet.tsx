@@ -1,55 +1,55 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { GoogleMapsLink } from "../../components/GoogleMapsLink";
 import { trackArea, trackAreaOnce } from "../lib/areaEvents";
 import { areaName, makeNameOf, preferOverNeighbour } from "../lib/evidence";
 import { chanceLabel, whyLine } from "../lib/derive";
 import { breakdownRows } from "../lib/explain";
-import { listingsSearchUrl, yen, yenSigned } from "../lib/format";
-import { termLabel, type AreaConfidence, type ShortlistItem } from "../lib/types";
-import { MAX_COMPARE, type AgentController } from "../lib/useAgent";
-import { ExternalLinkIcon } from "../../components/icons";
-import { AreaMapLink } from "./AreaMapLink";
-import { AreaFacts, SafetyChips } from "./AreaCard";
-import { AreaLife } from "./AreaLife";
+import { yen } from "../lib/format";
+import type { Explanation } from "../lib/agentState";
+import type { AgentStateView, Evidence, ShortlistItem } from "../lib/types";
 import { useAreaProfile } from "../lib/useAreaProfile";
+import { useCompare } from "../lib/useCompare";
+import { AreaActions } from "./AreaActions";
+import { AreaFacts, SafetyChips } from "./AreaParts";
+import { AreaLife } from "./AreaLife";
+import { BreakdownBars } from "./BreakdownBars";
+import { ConfidenceNotes } from "./ConfidenceNotes";
 import { ExplanationBody } from "./ExplanationTurn";
 import { Sheet } from "./Sheet";
-import { btn, linkBtn } from "./ui";
-const RENT_COPY: Record<AreaConfidence["rent"], string> = {
-  near_price_point: "Rent estimate: based on nearby listings’ prices",
-  distant_price_point: "Rent estimate: based on prices a little further away",
-  ward_fallback: "Rent estimate: rough, from ward-wide averages",
-};
 
 export function AreaSheet({
-  agent,
+  sessionId,
+  view,
+  disabled,
+  explanation,
   item,
+  onAddEvidence,
+  onWhyNot,
   onClose,
 }: {
-  agent: AgentController;
+  sessionId: string | null;
+  view: AgentStateView | null;
+  disabled: boolean;
+  explanation: Explanation | null;
   item: ShortlistItem | null;
+  onAddEvidence: (items: Evidence[]) => Promise<boolean>;
+  onWhyNot: (localityId: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const [all, setAll] = useState(false);
-  const [chosen, setChosen] = useState(false);
+  const compare = useCompare();
   const openedId = item?.localityId;
   const profile = useAreaProfile(openedId);
   useEffect(() => {
-    if (openedId) trackAreaOnce("open", agent.sessionId, openedId);
-  }, [openedId, agent.sessionId]);
-  const list = agent.view?.recommendation?.shortlist ?? [];
-  const current = list.find((s) => s.localityId === item?.localityId) ?? item;
+    if (openedId) trackAreaOnce("open", sessionId, openedId);
+  }, [openedId, sessionId]);
+
+  const list = view?.recommendation?.shortlist ?? [];
+  const current = list.find((s) => s.localityId === openedId) ?? item;
   const index = list.findIndex((s) => s.localityId === current?.localityId);
-  const prefer = preferOverNeighbour(list, index);
   const neighbour = list[index + 1] ?? list[index - 1];
-  const disabled = agent.busy || agent.streaming;
-  const b = current?.breakdown;
-  const rows = b ? breakdownRows(b) : [];
-  const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
-  const c = current?.confidence;
-  const pickedCount = agent.comparing.length;
-  const picked = agent.comparing.some((s) => s.localityId === current?.localityId);
   const nameIsJapanese = !!current && current.nameJa === areaName(current);
+
   return (
     <Sheet
       open={!!item}
@@ -57,7 +57,7 @@ export function AreaSheet({
       title={current ? areaName(current) : "Area details"}
       titleLang={nameIsJapanese ? "ja" : undefined}
     >
-      {current && c && (
+      {current && (
         <div className="space-y-6">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-x-4">
@@ -65,7 +65,12 @@ export function AreaSheet({
                 {current.wardNameEn}
                 {index >= 0 ? ` · Rank ${index + 1}` : ""}
               </p>
-              <AreaMapLink item={current} sessionId={agent.sessionId} />
+              <GoogleMapsLink
+                lat={current.lat}
+                lon={current.lon}
+                name={areaName(current)}
+                onClick={() => trackArea("map_click", sessionId, current.localityId)}
+              />
             </div>
             {!nameIsJapanese && (
               <p lang="ja" className="mt-1 text-sm text-ink-muted">
@@ -79,37 +84,7 @@ export function AreaSheet({
               Chance this is your best fit: {chanceLabel(current.pBest)}
             </p>
           </div>
-          <section>
-            <h3 className="font-serif text-xl">How this adds up</h3>
-            <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-              Each bar is what this costs (−) or gives back (+) each month, at what I think you
-              value.
-            </p>
-            <ul className="mt-4 space-y-3">
-              {(all ? rows : rows.slice(0, 4)).map((r) => (
-                <li
-                  key={r.term}
-                  className="grid grid-cols-[minmax(0,1fr)_minmax(3rem,1fr)_5rem] items-center gap-2 text-xs"
-                >
-                  <span>{termLabel(r.term)}</span>
-                  <span aria-hidden="true" className="relative h-2 bg-sage">
-                    <span
-                      className={`absolute h-2 ${r.value < 0 ? "right-1/2 bg-brick/70" : "left-1/2 bg-moss"}`}
-                      style={{ width: `${(Math.abs(r.value) / max) * 50}%` }}
-                    />
-                    <span className="absolute left-1/2 h-2 w-px bg-ink/40" />
-                  </span>
-                  <span className="tnum text-right">{yenSigned(r.value)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-2 flex items-center justify-between gap-3">
-              <button className={`${linkBtn} min-h-11`} onClick={() => setAll(!all)}>
-                {all ? "Fewer factors" : `All ${rows.length} factors`}
-              </button>
-              <span className="tnum text-xs">Total {yenSigned(current.breakdown.total)}</span>
-            </div>
-          </section>
+          <BreakdownBars rows={breakdownRows(current.breakdown)} total={current.breakdown.total} />
           <AreaLife state={profile} />
           <section className="border-t border-line pt-4">
             <h3 className="font-serif text-xl">Cost if I’ve misread you</h3>
@@ -121,78 +96,26 @@ export function AreaSheet({
               Travel {current.monthlyTravelHours.toFixed(1)} h a month.
             </p>
           </section>
-          <section>
-            <h3 className="font-serif text-xl">How sure is this?</h3>
-            <ul className="mt-3 space-y-2 text-xs leading-relaxed text-ink-muted">
-              <li>{RENT_COPY[c.rent]}</li>
-              {c.access && <li>Station access data: {c.access}</li>}
-              <li>Commute could be ± {Math.round(c.commuteBandMinutes)} min</li>
-              {c.lateReturnNotCovered && <li>Last-train times not checked</li>}
-              {!!current.similarNearby?.length && (
-                <li>{current.similarNearby.length} similar areas nearby</li>
-              )}
-            </ul>
-          </section>
-          <div className="space-y-3 border-t border-line pt-4">
-            <div className="grid grid-cols-2 gap-2">
-              <a
-                className={btn}
-                href={listingsSearchUrl(current.nameJa, agent.view?.profile?.layout)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => trackArea("listing_click", agent.sessionId, current.localityId)}
-              >
-                Find listings
-                <ExternalLinkIcon className="size-3" />
-                <span className="sr-only">(opens in a new tab)</span>
-              </a>
-              <button
-                className={btn}
-                disabled={chosen}
-                aria-pressed={chosen}
-                onClick={() => {
-                  setChosen(true);
-                  trackArea("chosen", agent.sessionId, current.localityId);
-                }}
-              >
-                {chosen ? "Noted, thanks" : "I’d live here"}
-              </button>
-            </div>
-            {prefer && neighbour && (
-              <button
-                className={`${btn} w-full`}
-                disabled={disabled}
-                onClick={() => void agent.addEvidence([prefer])}
-              >
-                Prefer over {areaName(neighbour)}
-              </button>
-            )}
-            {index !== 0 && (
-              <button
-                className={`${btn} w-full`}
-                disabled={disabled}
-                onClick={() => void agent.whyNot(current.localityId)}
-              >
-                Why isn’t this #1?
-              </button>
-            )}
-            <button
-              className={`${btn} w-full`}
-              aria-pressed={picked}
-              disabled={!picked && pickedCount >= MAX_COMPARE}
-              onClick={() => agent.toggleCompare(current.localityId)}
-            >
-              {picked ? "Remove from comparison" : "Add to comparison"}
-            </button>
-            {pickedCount >= 2 && (
-              <p className="text-xs text-ink-muted">
-                {pickedCount} areas picked. Close this to see them side by side.
-              </p>
-            )}
-          </div>
-          {agent.explanation && (
+          <ConfidenceNotes
+            confidence={current.confidence}
+            similarCount={current.similarNearby?.length ?? 0}
+          />
+          <AreaActions
+            item={current}
+            index={index}
+            sessionId={sessionId}
+            layout={view?.profile?.layout}
+            disabled={disabled}
+            prefer={preferOverNeighbour(list, index)}
+            neighbour={neighbour}
+            comparedIds={compare.selected}
+            onPrefer={(evidence) => void onAddEvidence([evidence])}
+            onWhyNot={() => void onWhyNot(current.localityId)}
+            onToggleCompare={() => compare.toggle(current.localityId)}
+          />
+          {explanation && (
             <div className="border-t border-line pt-4 text-sm leading-relaxed" aria-live="polite">
-              <ExplanationBody ex={agent.explanation} names={makeNameOf([...list, current])} />
+              <ExplanationBody ex={explanation} names={makeNameOf([...list, current])} />
             </div>
           )}
         </div>

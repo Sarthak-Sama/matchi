@@ -1,6 +1,6 @@
 import type { ZodType } from "zod";
 
-import { ApiError } from "../../application.js";
+import { ApiError } from "../../errors.js";
 
 export interface ValidationIssue {
   readonly path: string;

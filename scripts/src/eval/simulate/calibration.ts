@@ -1,4 +1,4 @@
-import { mean } from "../stats.js";
+import { mean } from "../../lib/stats.js";
 
 export interface CalibrationSample {
   pBest: number;

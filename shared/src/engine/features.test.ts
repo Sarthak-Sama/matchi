@@ -1,17 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  buildAreaContext,
-  dataGap,
-  featureTable,
-  modelledRent,
-  monthlyHours,
-  pRentWithin,
-  saturate,
-} from "./features.js";
 import { rentSizeFactor } from "../domain/rent.js";
-import { samplePrior } from "./belief.js";
-import { noiseFreeUtilities } from "./recommend.js";
+import { monthlyHours } from "./area-terms.js";
+import { buildAreaContext, dataGap, featureTable, modelledRent, saturate } from "./features.js";
+import { pRentWithin } from "./firm-limits.js";
+import { samplePrior } from "./prior.js";
+import { noiseFreeUtilities } from "./utility.js";
 import {
   SYNTHETIC_PARAMS,
   syntheticAreas,
@@ -59,6 +53,7 @@ describe("featureTable", () => {
 
 describe("modelledRent", () => {
   const base = syntheticAreas(1)[0]!;
+  // The 24 m2 layout (1K) carries its fitted layout factor.
   const k = rentSizeFactor(24);
   it("is r * m * A + f with m clamped to the fallback [0.85, 1.15]", () => {
     const a: AreaFeatures = {

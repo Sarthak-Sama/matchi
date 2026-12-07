@@ -7,6 +7,7 @@ import {
   assertLabels,
   buildRentBands,
   buildSizeCurve,
+  parseMetaLabels,
   parseStatsData,
   PER_TATAMI_BANDS,
   RENT_BANDS,
@@ -24,8 +25,6 @@ const PERIOD = "2023";
 const SOURCE_UPDATED_AT = new Date("2025-03-27T00:00:00.000Z");
 const PRIVATE_RENTAL = "private_rental";
 
-type JsonRecord = Record<string, unknown>;
-
 async function readJson(file: string): Promise<unknown> {
   return JSON.parse(await readFile(file, "utf8")) as unknown;
 }
@@ -41,21 +40,10 @@ async function readCachedTable(tableId: string): Promise<unknown> {
   return readJson(path.join(ESTAT_DIR, name));
 }
 
-// The cached data files carry no class labels; the sibling meta-<id>.json
-// (getMetaInfo) does. Returns code -> label for one class, e.g. "cat02".
+// The cached data files carry no class labels; the sibling meta-<id>.json (getMetaInfo) does.
 async function metaLabels(tableId: string, classId: string): Promise<Map<string, string>> {
-  const raw = (await readJson(path.join(ESTAT_DIR, `meta-${tableId}.json`))) as JsonRecord;
-  const classInf = (raw["GET_META_INFO"] as JsonRecord)["METADATA_INF"] as JsonRecord;
-  const objects = ((classInf["CLASS_INF"] as JsonRecord)["CLASS_OBJ"] as JsonRecord[]).filter(
-    (o) => o["@id"] === classId,
-  );
-  const classes = objects[0]?.["CLASS"] as JsonRecord[] | JsonRecord | undefined;
-  if (classes === undefined) throw new Error(`meta-${tableId}.json has no class ${classId}`);
-  return new Map(
-    [classes]
-      .flat()
-      .map((c) => [String((c as JsonRecord)["@code"]), String((c as JsonRecord)["@name"])]),
-  );
+  const raw = await readJson(path.join(ESTAT_DIR, `meta-${tableId}.json`));
+  return parseMetaLabels(raw, classId, tableId);
 }
 
 async function loadRentBands(): Promise<RentBandRow[]> {

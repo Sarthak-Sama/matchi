@@ -1,16 +1,16 @@
-import type {
-  AreaFeatures,
-  Engine,
-  Evidence,
-  LoggedEvidence,
-  Profile,
-  Recommendation,
-} from "@tokyo/shared";
+import type { AreaFeatures, Recommendation } from "@tokyo/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AgentSession } from "./session.js";
-import type { AgentPool, ToolContext } from "./tools.js";
+import type { DbPool } from "../db.js";
+import { RECOMMENDATION, stubEngine, stubToolContext } from "../test-support/engine-stub.js";
+import { roundRent } from "./tool-format.js";
+import type { ToolContext } from "./tool-types.js";
 import { createAgentTools } from "./tools.js";
+
+const stationSearches = (pool: DbPool): number =>
+  (pool.query as ReturnType<typeof vi.fn>).mock.calls.filter(([sql]) =>
+    String(sql).includes("ST_DWithin(l.geom"),
+  ).length;
 
 function area(id: string, nameEn: string): AreaFeatures {
   return {
@@ -47,159 +47,27 @@ function area(id: string, nameEn: string): AreaFeatures {
 
 const AREAS = [area("L1", "Ebisu"), area("L2", "Hiroo")];
 
+const SHORTLIST_ITEM = RECOMMENDATION.shortlist[0]!;
 const REC: Recommendation = {
-  pareto: { cheapest: null, closest: null, balanced: null },
+  ...RECOMMENDATION,
   shortlist: [
     {
-      localityId: "L1",
-      nameEn: "Ebisu",
-      nameJa: "恵比寿",
-      wardNameEn: "Shibuya",
-      lat: 35.65,
-      lon: 139.71,
-      nearestStation: null,
-      safety: null,
-      rentYen: 82_340,
-      rentRange: [75_000, 90_000],
-      commuteRange: null,
-      commuteMinutes: 23.4,
+      ...SHORTLIST_ITEM,
       commuteMinutesByAnchor: { a1: 23.4, a2: null },
       monthlyTravelHours: 16.27,
-      pBest: 0.4567,
-      regretYen: 1234,
-      role: null,
-      breakdown: {
-        rent: -82_340,
-        timeCost: -10_000,
-        features: {} as never,
-        budgetPenalty: 0,
-        capPenalty: 0,
-        total: -92_340,
-      },
-      vsMedian: {
-        rent: 0,
-        timeCost: 0,
-        features: {} as never,
-        budgetPenalty: 0,
-        capPenalty: 0,
-        total: 0,
-      },
-      confidence: {
-        rent: "near_price_point",
-        landValueNearestM: 100,
-        access: "high",
-        commuteBandMinutes: 3.6,
-        lateReturnNotCovered: false,
-        imputed: [],
-      },
+      confidence: { ...SHORTLIST_ITEM.confidence, commuteBandMinutes: 3.6 },
     },
   ],
-  feasibleCount: 2,
-  riskYen: 2_345,
-  shouldStop: false,
-  stopReason: null,
   nextQuestion: { kind: "pair", a: "L1", b: "L2", pABeatsB: 0.512 },
-  excluded: {
-    uninhabited: 0,
-    nullRent: 0,
-    nullLifestyle: 0,
-    missingAccess: 0,
-    disconnected: 0,
-    overBudgetFirm: 0,
-    overCommuteCapFirm: 0,
-  },
-  ess: 3000,
-  informationShare: 0.5,
-  priorDriven: false,
 };
 
-function stubEngine() {
-  const state: { profile: Profile; log: LoggedEvidence[] } = {
-    profile: { anchors: [], enoughMultipliers: {} } as Profile,
-    log: [],
-  };
-  const e = {
-    setProfile: vi.fn((p: Profile) => {
-      state.profile = p;
-      return { profile: p, refusedAnchors: [], feasibleCount: 2, missing: [] };
-    }),
-    observe: vi.fn((ev: Evidence) => {
-      const id = `ev${String(state.log.length + 1)}`;
-      state.log.push({ ...ev, id });
-      return { ok: true as const, id, predictive: 0.634, surprising: false };
-    }),
-    removeEvidence: vi.fn((id: string) => {
-      state.log = state.log.filter((x) => x.id !== id);
-    }),
-    recommend: vi.fn(() => REC),
-    whyNot: vi.fn((id: string) => ({
-      kind: "dominated" as const,
-      localityId: id,
-      gapYen: 4_321,
-      pWin: 0.1,
-    })),
-    relax: vi.fn(() => []),
-    compare: vi.fn((a: string, b: string) => ({
-      a,
-      b,
-      diff: REC.shortlist[0]!.vsMedian,
-      pABeatsB: 0.6,
-    })),
-    beliefSummary: vi.fn(() => ({ params: [], ess: 3000, lowConfidence: false, scale: 100_000 })),
-    snapshot: vi.fn(() => ({
-      profile: state.profile,
-      evidence: state.log,
-      seed: 1,
-      questionsAsked: 0,
-    })),
-    restore: vi.fn(),
-  };
-  const engine: Engine = e;
-  void engine;
-  return Object.defineProperty(e, "profile", { get: () => state.profile }) as typeof e & {
-    readonly profile: Profile;
-  };
-}
-
 function ctx(overrides: Partial<ToolContext> = {}) {
-  const engine = stubEngine();
-  const session: AgentSession = {
-    id: "s1",
-    seed: 1,
-    engine,
-    anchorTimes: {},
-    turns: [],
-    tokensUsed: 0,
-  };
-  const computeAnchorTimes = vi.fn(async (anchors: readonly { id: string }[]) => ({
-    times: Object.fromEntries(anchors.map((a) => [a.id, [10, 20]])),
-    refused: [],
-  }));
-  const context: ToolContext = {
-    session,
-    features: {
-      areas: AREAS,
-      areaIndex: new Map(AREAS.map((a, i) => [a.locality_id, i])),
-      sources: {},
-      aliases: [],
-    },
-    computeAnchorTimes,
-    computeRouteFacts: vi.fn(async () => new Map()),
-    pool: { query: vi.fn().mockResolvedValue({ rows: [] }) },
-    queryAreasEnabled: false,
-    ...overrides,
-  };
-  return { context, engine, computeAnchorTimes };
+  return stubToolContext(AREAS, overrides, stubEngine({ recommendation: REC, predictive: 0.634 }));
 }
 
-const tools = createAgentTools(() => ["1K", "1LDK"]);
+const tools = createAgentTools();
 
 afterEach(() => vi.restoreAllMocks());
-
-const stationSearches = (pool: AgentPool): number =>
-  (pool.query as ReturnType<typeof vi.fn>).mock.calls.filter(([sql]) =>
-    String(sql).includes("ST_DWithin(l.geom"),
-  ).length;
 
 describe("agent tools", () => {
   it("exposes nine tools with JSON schemas", () => {
@@ -218,7 +86,7 @@ describe("agent tools", () => {
   });
 
   it("leaves query_areas out of specs when disabled, but a stray call still gets the typed disabled result", async () => {
-    const off = createAgentTools(() => ["1K"], { queryAreasEnabled: false });
+    const off = createAgentTools({ queryAreasEnabled: false });
     expect(off.specs.map((s) => s.name)).not.toContain("query_areas");
     expect(off.specs).toHaveLength(8);
     const { context } = ctx();
@@ -226,7 +94,7 @@ describe("agent tools", () => {
       ok: false,
       error: { code: "disabled" },
     });
-    const on = createAgentTools(() => ["1K"], { queryAreasEnabled: true });
+    const on = createAgentTools({ queryAreasEnabled: true });
     expect(on.specs.map((s) => s.name)).toContain("query_areas");
   });
 
@@ -257,14 +125,7 @@ describe("agent tools", () => {
 
   it("matches area names across hyphen, space and macron romanization variants", async () => {
     const romaji = [area("L3", "Yotsuya-Honshiocho"), area("L4", "Ōimachi")];
-    const { context } = ctx({
-      features: {
-        areas: romaji,
-        areaIndex: new Map(romaji.map((a, i) => [a.locality_id, i])),
-        sources: {},
-        aliases: [],
-      },
-    });
+    const { context } = stubToolContext(romaji);
     for (const [query, id] of [
       ["yotsuyahonshiocho", "L3"],
       ["Yotsuya Honshiocho", "L3"],
@@ -274,12 +135,13 @@ describe("agent tools", () => {
       const r = await tools.run("lookup", { kind: "area", query }, context);
       expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: id }] } });
     }
+    // A punctuation-only query has an empty key and must not match everything.
     const none = await tools.run("lookup", { kind: "area", query: "..." }, context);
     expect(none).toMatchObject({ ok: true, result: { matches: [] } });
   });
 
   it("falls back to localities around the matching station when no locality name matches", async () => {
-    const pool: AgentPool = {
+    const pool: DbPool = {
       query: vi.fn().mockResolvedValue({
         rows: [
           { localityId: "L2", stationNameJa: "下北沢" },
@@ -294,19 +156,20 @@ describe("agent tools", () => {
       result: { matches: [{ area_id: "L2", matched_via: { station: "下北沢" } }] },
     });
     expect((r as { result: { matches: unknown[] } }).result.matches).toHaveLength(1);
+    // A locality-name hit never runs the station search.
     await tools.run("lookup", { kind: "area", query: "ebi" }, context);
     expect(stationSearches(pool)).toBe(1);
   });
 
   it("reports a failed station fallback as lookup_failed, not as no match", async () => {
-    const pool: AgentPool = { query: vi.fn().mockRejectedValue(new Error("connection reset")) };
+    const pool: DbPool = { query: vi.fn().mockRejectedValue(new Error("connection reset")) };
     const { context } = ctx({ pool });
     const r = await tools.run("lookup", { kind: "area", query: "下北沢" }, context);
     expect(r).toMatchObject({ ok: false, error: { code: "lookup_failed" } });
   });
 
   it("looks up stations through the pool and labels station ids", async () => {
-    const pool: AgentPool = {
+    const pool: DbPool = {
       query: vi.fn().mockResolvedValue({
         rows: [{ id: "S1", nameEn: "Shibuya", nameJa: "渋谷", lat: 35.658, lon: 139.7016 }],
       }),
@@ -454,7 +317,7 @@ describe("agent tools", () => {
   });
 
   it("set_profile resolves a place by name and rejects a budget above the cap", async () => {
-    const pool: AgentPool = {
+    const pool: DbPool = {
       query: vi.fn().mockResolvedValue({
         rows: [{ id: "S9", nameEn: "Shinjuku", nameJa: "新宿", lat: 35.69, lon: 139.7 }],
       }),
@@ -515,17 +378,10 @@ describe("agent tools", () => {
   });
 
   it("looks up an area by alias before the station fallback", async () => {
-    const pool: AgentPool = { query: vi.fn() };
+    const pool: DbPool = { query: vi.fn() };
     const aliases = [{ aliasKey: "shimokita", alias: "Shimokita", localityId: "L2" }];
-    const { context } = ctx({
-      pool,
-      features: {
-        areas: AREAS,
-        areaIndex: new Map(AREAS.map((a, i) => [a.locality_id, i])),
-        sources: {},
-        aliases,
-      },
-    });
+    const { context } = ctx({ pool });
+    context.features.aliases = aliases;
     const r = await tools.run("lookup", { kind: "area", query: "Shimo-kita" }, context);
     expect(r).toMatchObject({
       ok: true,
@@ -546,6 +402,7 @@ describe("agent tools", () => {
       regret_yen: 1_200,
     });
     expect(item["rent_label"]).toMatch(/modelled/);
+    expect(roundRent(82_500)).toBe(83_000);
     expect(r).toMatchObject({
       result: { next_question: { kind: "pair", a_beats_b_percent: 51 }, value_at_risk_yen: 2_300 },
     });

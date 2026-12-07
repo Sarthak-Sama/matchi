@@ -236,13 +236,23 @@ export function numericColumns(table: { header: string[]; rows: string[][] }): N
   return out;
 }
 
+/** The model bolds the row it recommends. */
+export function isLeadRow(row: readonly string[]): boolean {
+  return /^\s*\*\*.*\*\*\s*$/.test(row[0] ?? "");
+}
+
 export function splitName(cell: string): [string, string | null] {
   const clean = cell.replace(/\*\*/g, "").trim();
   const m = /^(.+?)\s*[(（]([^()（）]+)[)）]\s*$/.exec(clean);
   return m ? [m[1]!, m[2]!] : [clean, null];
 }
 
-export function splitQuestion(blocks: readonly Block[]): { body: Block[]; question: Block | null } {
+export type Question = Extract<Block, { kind: "paragraph" | "quote" }>;
+
+export function splitQuestion(blocks: readonly Block[]): {
+  body: Block[];
+  question: Question | null;
+} {
   const last = blocks[blocks.length - 1];
   if (!last || (last.kind !== "paragraph" && last.kind !== "quote"))
     return { body: [...blocks], question: null };

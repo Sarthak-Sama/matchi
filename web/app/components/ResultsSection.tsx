@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import type { NeighborhoodResult, OptimizeResponse } from "@tokyo/shared";
 
@@ -12,6 +12,7 @@ import { EmptyResults } from "./EmptyResults";
 import { FeaturedResult } from "./FeaturedResult";
 import { NeighborhoodDetail } from "./NeighborhoodDetail";
 import { ResultRow } from "./ResultRow";
+import { toMapPins } from "./mapPins";
 import { ResultsMap } from "./ResultsMap";
 
 const MAX_COMPARED = 3;
@@ -37,16 +38,17 @@ export function ResultsSection({
   const [comparedIds, setComparedIds] = useState<readonly string[]>([]);
 
   const toggleCompared = useCallback((result: NeighborhoodResult, compared: boolean) => {
-    setComparedIds((current) =>
-      compared
-        ? current.includes(result.localityId) || current.length >= MAX_COMPARED
-          ? current
-          : [...current, result.localityId]
-        : current.filter((id) => id !== result.localityId),
-    );
+    setComparedIds((current) => {
+      if (!compared) return current.filter((id) => id !== result.localityId);
+      if (current.includes(result.localityId) || current.length >= MAX_COMPARED) return current;
+      return [...current, result.localityId];
+    });
   }, []);
 
   const { results } = response;
+  const pins = useMemo(() => toMapPins(results), [results]);
+  const selectById = (localityId: string) =>
+    setSelectedResult(results.find((result) => result.localityId === localityId) ?? null);
   const pattern = deriveResultsSummary(results, destinationLabel);
   const [featured, ...rest] = results;
 
@@ -102,7 +104,7 @@ export function ResultsSection({
         <div className="border border-line-strong">
           <div className={`relative overflow-hidden ${mapExpanded ? "h-[68vh]" : "h-64"}`}>
             <ResultsMap
-              results={results}
+              pins={pins}
               destination={
                 destinationCoords && destinationLabel
                   ? { ...destinationCoords, label: destinationLabel }
@@ -110,7 +112,7 @@ export function ResultsSection({
               }
               highlightedId={highlightedId}
               onHighlight={setHighlightedId}
-              onSelect={setSelectedResult}
+              onSelect={selectById}
               expanded={mapExpanded}
             />
           </div>
@@ -132,7 +134,7 @@ export function ResultsSection({
         <div className="sticky top-20 hidden lg:block">
           <div className="relative aspect-[1000/720] overflow-hidden border border-line-strong">
             <ResultsMap
-              results={results}
+              pins={pins}
               destination={
                 destinationCoords && destinationLabel
                   ? { ...destinationCoords, label: destinationLabel }
@@ -140,7 +142,7 @@ export function ResultsSection({
               }
               highlightedId={highlightedId}
               onHighlight={setHighlightedId}
-              onSelect={setSelectedResult}
+              onSelect={selectById}
               expanded
             />
           </div>

@@ -20,7 +20,7 @@ import {
   pointGeometryToLonLat,
 } from "./import-mlit/geojson.js";
 import type { GeoJSONFeature } from "./import-mlit/geojson.js";
-import { median } from "./import-transit/travel-stats.js";
+import { median } from "./lib/stats.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import type { ImportResult } from "./lib/import-run.js";
 

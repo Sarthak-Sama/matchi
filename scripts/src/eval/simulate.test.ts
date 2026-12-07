@@ -1,10 +1,11 @@
+// Synthetic data only (the engine's fixtures with the imposed urban/quiet trade-off): no database, no network.
 import { describe, expect, it } from "vitest";
-
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from "@tokyo/shared";
 
-import { loadFormScoring } from "./form-scoring.js";
-import { formatTable, runSimulation, summarise } from "./simulate.js";
-import { withUrbanTradeoff } from "./simulate/dataset.js";
+import { withUrbanTradeoff } from "./simulate/datasets.js";
+import { loadFormScoring } from "./simulate/form.js";
+import { regretRows, runSimulation } from "./simulate/simulation.js";
+import { quantile } from "../lib/stats.js";
 
 function syntheticInput(people: number, questions: number) {
   const areas = withUrbanTradeoff(syntheticAreas(60));
@@ -19,9 +20,15 @@ function syntheticInput(people: number, questions: number) {
   };
 }
 
-describe("summarise", () => {
+describe("quantile and regretRows", () => {
+  it("interpolates and handles empty input", () => {
+    expect(quantile([1, 2, 3, 4], 0.5)).toBe(2.5);
+    expect(quantile([5], 0.9)).toBe(5);
+    expect(quantile([], 0.5)).toBeNaN();
+    expect(quantile([0, 10], 0.9)).toBeCloseTo(9);
+  });
   it("gives one row per step", () => {
-    const rows = summarise([[1, 3], [2]]);
+    const rows = regretRows([[1, 3], [2]]);
     expect(rows.map((r) => r.questions)).toEqual([0, 1]);
     expect(rows[0]).toMatchObject({ n: 2, medianYen: 2, meanYen: 2 });
   });
@@ -42,7 +49,6 @@ describe("runSimulation (synthetic data)", () => {
     }
     expect(a.observeErrors).toBe(0);
     expect(a.skippedPeople).toBe(0);
-    expect(formatTable(a).split("\n")).toHaveLength(5);
   }, 60_000);
 
   it("changes with the seed", async () => {
@@ -56,6 +62,8 @@ describe("runSimulation (synthetic data)", () => {
   it("answers reduce mean regret on the synthetic trade-off data", async () => {
     const scoring = await loadFormScoring();
     const result = runSimulation(scoring, syntheticInput(30, 4));
-    expect(result.rows[4]!.meanYen).toBeLessThanOrEqual(result.rows[0]!.meanYen);
+    const first = result.rows[0]!.meanYen;
+    const last = result.rows[4]!.meanYen;
+    expect(last).toBeLessThanOrEqual(first);
   }, 60_000);
 });

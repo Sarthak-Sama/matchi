@@ -1,29 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  AFFLUENCE_INDEX,
-  APPETITE_INDEX,
-  C_T_INDEX,
-  FEATURE_OFFSET,
-  effectiveSampleSize,
-  logPriorDensity,
-  rejuvenate,
-  replay,
-  samplePrior,
-  summarizeBelief,
-} from "./belief.js";
+import { effectiveSampleSize, replay, summarizeBelief } from "./belief.js";
 import { bindLikelihood } from "./evidence.js";
 import { buildAreaContext } from "./features.js";
-import { noiseFreeUtilities } from "./recommend.js";
+import { logPriorDensity, samplePrior } from "./prior.js";
+import { rejuvenate } from "./rejuvenate.js";
 import {
   SYNTHETIC_PARAMS,
   syntheticAreas,
   syntheticProfile,
   syntheticTimes,
 } from "./synthetic-fixtures.js";
+import { noiseFreeUtilities } from "./utility.js";
 import {
+  AFFLUENCE_INDEX,
+  APPETITE_INDEX,
   ARCHETYPES,
+  C_T_INDEX,
   FEATURE_KEYS,
+  FEATURE_OFFSET,
   PARAM_COUNT,
   type BoundLikelihood,
   type LoggedEvidence,

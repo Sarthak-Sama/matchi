@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import type { AppDeps } from "../application.js";
-import { ApiError } from "../application.js";
+import { ApiError } from "../errors.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 const MAX_BATCH_IDS = 10;

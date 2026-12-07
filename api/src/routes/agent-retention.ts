@@ -3,9 +3,9 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { ApiError } from "../application.js";
-import { deleteExpiredSessions, deleteSessionData } from "../agent/session.js";
+import { deleteExpiredSessions, deleteSessionData } from "../agent/session-store-pg.js";
 import type { DbPool } from "../db.js";
+import { ApiError } from "../errors.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentRetentionDeps {

@@ -5,15 +5,16 @@ import path from "node:path";
 import iconv from "iconv-lite";
 import type { PoolClient } from "pg";
 
-import { DATA_DIR, loadDataCatalog, type CatalogEntry } from "./data-catalog.js";
+import { loadDataCatalog, RAW_SAFETY_DIR } from "./data-catalog.js";
+import type { CatalogEntry } from "./data-catalog.js";
 import { normalizeLocalityName } from "./import-localities.js";
 import { inChunks } from "./lib/chunks.js";
 import { runImportCliIfMain } from "./lib/cli.js";
 import { parseCsvRecords } from "./lib/csv.js";
 import type { ImportResult } from "./lib/import-run.js";
 
-const RAW_SAFETY_DIR = path.join(DATA_DIR, "raw", "safety");
 const WRITE_CHUNK = 500;
+const FLOOD_INSERT_CHUNK = 200;
 const UNMATCHED_EXAMPLES = 10;
 // A31a depth rank 1 is under 0.5 m; rank 2 and above is 0.5 m or deeper.
 const MIN_FLOOD_DEPTH_RANK = 2;
@@ -28,7 +29,7 @@ interface LocalityIndex {
 
 interface SafetyRow {
   readonly localityId: string;
-  readonly values: readonly (number | null)[];
+  readonly values: Readonly<Record<string, number | null>>;
   readonly detail: Record<string, unknown>;
 }
 
@@ -38,14 +39,16 @@ interface SafetyPart {
   readonly rows: readonly SafetyRow[];
 }
 
+interface ReadContext {
+  readonly client: PoolClient;
+  readonly index: LocalityIndex;
+  readonly entries: readonly CatalogEntry[];
+}
+
 interface SourceDefinition {
   readonly name: SourceName;
   readonly entryIds: readonly string[];
-  readonly read: (
-    client: PoolClient,
-    index: LocalityIndex,
-    entries: readonly CatalogEntry[],
-  ) => Promise<SafetyPart>;
+  readonly read: (context: ReadContext) => Promise<SafetyPart>;
 }
 
 function rawPath(entry: CatalogEntry): string {
@@ -89,13 +92,7 @@ function roundedMean(values: readonly number[]): number {
   return Math.round(values.reduce((sum, v) => sum + v, 0) / values.length);
 }
 
-// Tokyo Metropolitan Government earthquake risk survey: one row per chome, so
-// a locality (all its chome merged) takes the rounded mean rank.
-async function readQuake(
-  _client: PoolClient,
-  index: LocalityIndex,
-  entries: readonly CatalogEntry[],
-): Promise<SafetyPart> {
+async function readQuake({ index, entries }: ReadContext): Promise<SafetyPart> {
   const [entry] = entries;
   if (!entry) throw new Error("quake catalog entry missing");
   const wardCodeByName = new Map(index.wards.map((w) => [w.nameJa, w.wardCode]));
@@ -124,7 +121,7 @@ async function readQuake(
   reportUnmatched("quake", unmatched);
   const rows = [...ranksById].map(([localityId, ranks]) => ({
     localityId,
-    values: [roundedMean(ranks.combined), roundedMean(ranks.fire)],
+    values: { quake_rank: roundedMean(ranks.combined), fire_rank: roundedMean(ranks.fire) },
     detail: { release: entry.release, collapse_rank: roundedMean(ranks.collapse) },
   }));
   return { source: "quake", columns: ["quake_rank", "fire_rank"], rows };
@@ -146,9 +143,9 @@ function readZipMember(zip: string, member: string): string {
   });
 }
 
-// Maximum-scale scenario (folder 20) of one river class, depth 0.5 m or more.
 function readFloodGeometries(zip: string): string[] {
   const geometries: string[] = [];
+  // Folder 20 holds the maximum-scale scenario.
   for (const member of zipMembers(zip, /A31a-20-\d+_13_[^\\/]*\.geojson$/)) {
     const parsed = JSON.parse(readZipMember(zip, member)) as {
       features?: { properties?: { A31a_205?: unknown }; geometry?: unknown }[];
@@ -166,14 +163,10 @@ function readFloodGeometries(zip: string): string[] {
 // before measuring. Areas are planar degrees: the ratio is what matters and
 // the distortion inside one locality is negligible. The data is JGD2011 and
 // is treated as WGS84, which differs by centimetres.
-async function readFlood(
-  client: PoolClient,
-  _index: LocalityIndex,
-  entries: readonly CatalogEntry[],
-): Promise<SafetyPart> {
+async function readFlood({ client, entries }: ReadContext): Promise<SafetyPart> {
   await client.query("CREATE TEMP TABLE flood_zone (geom geometry(Geometry, 4326)) ON COMMIT DROP");
   for (const entry of entries) {
-    await inChunks(readFloodGeometries(rawPath(entry)), 200, async (chunk) => {
+    await inChunks(readFloodGeometries(rawPath(entry)), FLOOD_INSERT_CHUNK, async (chunk) => {
       await client.query(
         `INSERT INTO flood_zone
          SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(g), 4326)) FROM unnest($1::text[]) AS g`,
@@ -197,19 +190,13 @@ async function readFlood(
     columns: ["flood_share"],
     rows: rows.map((row) => ({
       localityId: row.locality_id,
-      values: [row.share],
+      values: { flood_share: row.share },
       detail: { release: entries[0]?.release },
     })),
   };
 }
 
-// The police file names rows "<ward><town><n>丁目" in one cell, so the ward is
-// split off by its name.
-async function readCrime(
-  _client: PoolClient,
-  index: LocalityIndex,
-  entries: readonly CatalogEntry[],
-): Promise<SafetyPart> {
+async function readCrime({ index, entries }: ReadContext): Promise<SafetyPart> {
   const [entry] = entries;
   if (!entry) throw new Error("crime catalog entry missing");
   const offencesById = new Map<string, number>();
@@ -232,7 +219,7 @@ async function readCrime(
     const population = index.populationById.get(localityId) ?? 0;
     return {
       localityId,
-      values: [population > 0 ? (offences * 1000) / population : null],
+      values: { crime_per_1k: population > 0 ? (offences * 1000) / population : null },
       detail: { release: entry.release, offences, population },
     };
   });
@@ -247,24 +234,25 @@ const SOURCES: readonly SourceDefinition[] = [
 
 // Clears this source's columns first so a locality that dropped out of the
 // source does not keep an old value; other sources' columns are untouched.
-async function storePart(client: PoolClient, part: SafetyPart): Promise<void> {
+export async function storePart(client: PoolClient, part: SafetyPart): Promise<void> {
   const clear = part.columns.map((column) => `${column} = NULL`).join(", ");
   await client.query(`UPDATE locality_safety SET ${clear}, sources = sources - $1`, [part.source]);
 
   const assign = part.columns.map((column) => `${column} = EXCLUDED.${column}`).join(", ");
-  const valueArrays = part.columns.map((_, i) => `$${i + 2}::numeric[]`).join(", ");
-  const sourcesParam = `$${part.columns.length + 2}::jsonb[]`;
+  const valueArrayTypes = part.columns.map((_, i) => `$${String(i + 2)}::numeric[]`).join(", ");
+  const sourcesParam = `$${String(part.columns.length + 2)}::jsonb[]`;
   await inChunks(part.rows, WRITE_CHUNK, async (chunk) => {
+    const localityIds = chunk.map((row) => row.localityId);
+    const valueArrays = part.columns.map((column) =>
+      chunk.map((row) => row.values[column] ?? null),
+    );
+    const sources = chunk.map((row) => JSON.stringify({ [part.source]: row.detail }));
     await client.query(
       `INSERT INTO locality_safety (locality_id, ${part.columns.join(", ")}, sources)
-       SELECT * FROM unnest($1::text[], ${valueArrays}, ${sourcesParam})
+       SELECT * FROM unnest($1::text[], ${valueArrayTypes}, ${sourcesParam})
        ON CONFLICT (locality_id) DO UPDATE
        SET ${assign}, sources = locality_safety.sources || EXCLUDED.sources`,
-      [
-        chunk.map((row) => row.localityId),
-        ...part.columns.map((_, i) => chunk.map((row) => row.values[i] ?? null)),
-        chunk.map((row) => JSON.stringify({ [part.source]: row.detail })),
-      ],
+      [localityIds, ...valueArrays, sources],
     );
   });
 }
@@ -289,7 +277,7 @@ async function runSafetyImport(client: PoolClient): Promise<ImportResult> {
       console.warn(`import:safety — skipping ${source.name}, file not found. Download ${wanted}`);
       continue;
     }
-    const part = await source.read(client, index, entries);
+    const part = await source.read({ client, index, entries });
     await storePart(client, part);
     console.log(
       `import:safety — ${source.name}: ${part.rows.length}/${index.populationById.size} localities`,

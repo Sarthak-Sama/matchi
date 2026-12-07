@@ -1,118 +1,24 @@
-import type {
-  AgentStreamEvent,
-  AreaFeatures,
-  Engine,
-  Evidence,
-  LoggedEvidence,
-  Profile,
-  Recommendation,
-} from "@tokyo/shared";
+import type { AgentStreamEvent, AreaFeatures } from "@tokyo/shared";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, buildApp } from "../application.js";
-import { createScriptedModel } from "../agent/model-client.js";
-import type { ModelClient, ScriptedStep } from "../agent/model-client.js";
-import { MemorySessionStore } from "../agent/session.js";
-import type { AgentRuntime } from "../agent/runtime.js";
+import type { AgentRuntime } from "../agent/agent-runtime.js";
+import type { ModelClient } from "../agent/model-client.js";
 import type { AgentSession } from "../agent/session.js";
+import { buildApp } from "../application.js";
+import { ApiError } from "../errors.js";
+import { fakeComputeAnchorTimes, stubEngine } from "../test-support/engine-stub.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
+import { MemorySessionStore } from "../test-support/memory-session-store.js";
+import { createScriptedModel } from "../test-support/scripted-model.js";
+import type { ScriptedStep } from "../test-support/scripted-model.js";
 import { registerAgentRoute } from "./agent.js";
 
+// The usage counters need a real database.
 vi.mock("../agent/usage.js", () => ({
-  checkAndCount: vi.fn(async () => ({ ok: true })),
+  enforceDailyLimit: vi.fn(async () => undefined),
   addTokens: vi.fn(async () => undefined),
 }));
-
-const REC: Recommendation = {
-  pareto: { cheapest: null, closest: null, balanced: null },
-  shortlist: [
-    {
-      localityId: "L1",
-      nameEn: "Ebisu",
-      nameJa: "恵比寿",
-      wardNameEn: "Shibuya",
-      lat: 35.65,
-      lon: 139.71,
-      nearestStation: null,
-      safety: null,
-      rentYen: 82_340,
-      rentRange: [75_000, 90_000],
-      commuteRange: null,
-      commuteMinutes: 23.4,
-      commuteMinutesByAnchor: {},
-      monthlyTravelHours: 16.3,
-      pBest: 0.4567,
-      regretYen: 1_234,
-      role: null,
-      breakdown: {
-        rent: -82_340,
-        timeCost: -10_000,
-        features: {} as never,
-        budgetPenalty: 0,
-        capPenalty: 0,
-        total: -92_340,
-      },
-      vsMedian: {
-        rent: 0,
-        timeCost: 0,
-        features: {} as never,
-        budgetPenalty: 0,
-        capPenalty: 0,
-        total: 0,
-      },
-      confidence: {
-        rent: "near_price_point",
-        landValueNearestM: 100,
-        access: "high",
-        commuteBandMinutes: 4,
-        lateReturnNotCovered: false,
-        imputed: [],
-      },
-    },
-  ],
-  feasibleCount: 2,
-  riskYen: 2_345,
-  shouldStop: false,
-  stopReason: null,
-  nextQuestion: null,
-  excluded: {
-    nullRent: 0,
-    nullLifestyle: 0,
-    missingAccess: 0,
-    disconnected: 0,
-    overBudgetFirm: 0,
-    overCommuteCapFirm: 0,
-    uninhabited: 0,
-  },
-  ess: 3000,
-  informationShare: 0.5,
-  priorDriven: false,
-};
-
-function stubEngine(): Engine {
-  let profile = { anchors: [], enoughMultipliers: {} } as Profile;
-  const log: LoggedEvidence[] = [];
-  return {
-    setProfile: (p) => {
-      profile = p;
-      return { profile: p, refusedAnchors: [], feasibleCount: 2, missing: [] };
-    },
-    observe: (ev: Evidence) => {
-      const id = `ev${String(log.length + 1)}`;
-      log.push({ ...ev, id });
-      return { ok: true, id, predictive: 0.6, surprising: false };
-    },
-    removeEvidence: () => undefined,
-    recommend: () => REC,
-    whyNot: (id) => ({ kind: "is_top_pick", localityId: id }),
-    relax: () => [],
-    compare: (a, b) => ({ a, b, diff: REC.shortlist[0]!.vsMedian, pABeatsB: 0.5 }),
-    beliefSummary: () => ({ params: [], ess: 3000, lowConfidence: false, scale: 100_000 }),
-    snapshot: () => ({ profile, evidence: log, seed: 1, questionsAsked: 0 }),
-    restore: () => undefined,
-  };
-}
 
 function runtimeWith(session: AgentSession, save: AgentRuntime["sessions"]["save"]): AgentRuntime {
   const areas = [{ locality_id: "L1" }, { locality_id: "L2" }] as AreaFeatures[];
@@ -137,10 +43,7 @@ function runtimeWith(session: AgentSession, save: AgentRuntime["sessions"]["save
       release: async () => undefined,
       save,
     },
-    computeAnchorTimes: vi.fn(async (anchors: readonly { id: string }[]) => ({
-      times: Object.fromEntries(anchors.map((a) => [a.id, [10, 20]])),
-      refused: [],
-    })),
+    computeAnchorTimes: fakeComputeAnchorTimes(),
     computeRouteFacts: vi.fn(async () => new Map()),
   };
 }
@@ -166,14 +69,17 @@ function testApp(
     anchorTimes: {},
     turns: [],
     tokensUsed: 0,
+    version: 0,
   };
   const app = Fastify();
   const model = steps === null ? null : createScriptedModel(steps);
   registerAgentRoute(app, {
     getRuntime: async () => runtimeWith(session, save),
     pool: { query: vi.fn() },
+    limits: testConfig(),
     model,
     queryAreasEnabled: false,
+    agentReadPool: undefined,
   });
   return { app, session, model, save };
 }
@@ -255,6 +161,7 @@ describe("POST /v1/agent/turn", () => {
       payload: { sessionId: "s1", message: "parks" },
     });
     await app.close();
+    // Once after the mutating round, once at the end.
     expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenCalledWith(session);
     expect(turnsAtSave).toBe(2);
@@ -291,6 +198,7 @@ describe("POST /v1/agent/turn", () => {
     await app.close();
     expect(res.statusCode).toBe(200);
     const events = parseSse(res.body);
+    // The mid-turn save failed: one error, and no second save attempt at the end.
     expect(events.filter((e) => e.type === "error")).toEqual([
       expect.objectContaining({ code: "SESSION_SAVE_FAILED" }),
     ]);
@@ -334,10 +242,9 @@ describe("POST /v1/agent/turn", () => {
   });
 
   it("answers 409 SESSION_BUSY to a second turn while the first is running", async () => {
-    const sessions = new MemorySessionStore(stubEngine, {
+    const sessions = new MemorySessionStore(() => stubEngine(), {
       areas: [],
       params: { rentElasticity: 0.356, layoutAreaSqm: {} },
-      release: null,
     });
     const { id } = await sessions.create();
     let modelCalled!: () => void;
@@ -358,6 +265,7 @@ describe("POST /v1/agent/turn", () => {
       anchorTimes: {},
       turns: [],
       tokensUsed: 0,
+      version: 0,
     };
     const app = Fastify();
     app.setErrorHandler((err, _request, reply) => {
@@ -368,8 +276,10 @@ describe("POST /v1/agent/turn", () => {
     registerAgentRoute(app, {
       getRuntime: async () => ({ ...runtimeWith(unused, vi.fn()), sessions }),
       pool: { query: vi.fn() },
+      limits: testConfig(),
       model,
       queryAreasEnabled: false,
+      agentReadPool: undefined,
     });
     const turn = {
       method: "POST",

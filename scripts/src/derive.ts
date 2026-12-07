@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import { runIfMain } from "./lib/cli.js";
+import { requireDatabaseUrl, runIfMain } from "./lib/cli.js";
 import { withPool } from "./lib/db.js";
 import { recordDataRelease } from "./lib/data-release.js";
 import { runAmenitiesStep } from "./derive/amenities.js";
@@ -55,11 +55,11 @@ export async function runDerive(pool: Pool, options: RunDeriveOptions = {}): Pro
 
   const results: StepResult[] = [];
   for (const step of steps) {
-    const result = await step.run(pool);
-    results.push(result);
+    const start = Date.now();
+    const output = await step.run(pool);
+    results.push({ name: step.key, ...output, durationMs: Date.now() - start });
   }
-  const releaseId = await recordDataRelease(pool);
-  console.log(`data release: ${releaseId}`);
+  await recordDataRelease(pool);
   return results;
 }
 
@@ -88,13 +88,7 @@ function parseOnlyFlag(argv: readonly string[]): string | undefined {
 }
 
 async function main(): Promise<void> {
-  if (!process.env["DATABASE_URL"]) {
-    console.error(
-      "DATABASE_URL is not set. Set it to a PostgreSQL connection string, e.g.\n" +
-        "  DATABASE_URL=postgresql://tokyo:tokyo@localhost:5432/tokyo pnpm derive",
-    );
-    process.exit(1);
-  }
+  requireDatabaseUrl("pnpm derive");
 
   const only = parseOnlyFlag(process.argv.slice(2));
   await withPool(async (pool) => {

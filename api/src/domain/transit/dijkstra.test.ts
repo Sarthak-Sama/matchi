@@ -1,9 +1,13 @@
-import { OFFPEAK_WAIT_MINUTES, PEAK_WAIT_MINUTES, TRANSFER_PENALTY_MINUTES } from "@tokyo/shared";
+import {
+  OFFPEAK_WAIT_MINUTES,
+  PEAK_WAIT_MINUTES,
+  TRANSFER_PENALTY_MINUTES,
+  buildGraph,
+  reconstructPath,
+  reverseDijkstra,
+} from "@tokyo/shared";
 import { describe, expect, it } from "vitest";
-
-import { reconstructPath, reverseDijkstra } from "./dijkstra.js";
-import { buildGraph } from "./graph.js";
-import type { RailEdgeRow } from "./graph.js";
+import type { RailEdgeRow } from "@tokyo/shared";
 
 const MAIN_EDGES: RailEdgeRow[] = [
   {

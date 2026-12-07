@@ -2,9 +2,9 @@ import type { AreaFeatures, Engine, Profile } from "@tokyo/shared";
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "../application.js";
 import type { FeatureStore } from "../agent/feature-store.js";
-import { MemorySessionStore } from "../agent/session.js";
+import { ApiError } from "../errors.js";
+import { MemorySessionStore } from "../test-support/memory-session-store.js";
 import { registerAgentOutcomeRoute, scrubEvidence, scrubProfile } from "./agent-outcome.js";
 
 const profile = {

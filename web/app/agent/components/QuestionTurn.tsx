@@ -1,188 +1,75 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { LAYOUT_IDS, LAYOUTS } from "@tokyo/shared";
-import {
-  answersFor,
-  describeEvidence,
-  makeNameOf,
-  type Answer,
-  type NameOf,
-} from "../lib/evidence";
+import { answersFor, describeEvidence, makeNameOf, type NameOf } from "../lib/evidence";
 import { buildProfile, formFromProfile, type ProfileForm } from "../lib/profile";
 import { confidenceMeter, hasBrief } from "../lib/derive";
 import { aboutYen, yen } from "../lib/format";
-import type { LoggedEvidence, NextQuestion, ShortlistItem } from "../lib/types";
-import type { AgentController } from "../lib/useAgent";
-import { GuideTurn } from "./Chat";
+import type { AgentStateView, Evidence, NextQuestion, Recommendation } from "../lib/types";
+import type { ChatStatus } from "../lib/agentState";
+import type { SaveProfile } from "../lib/useEvidenceActions";
+import { GuideTurn } from "./GuideTurn";
 import { btn, btnPrimary } from "./ui";
 
-type FactQuestion = Extract<NextQuestion, { kind: "profile_fact" }>;
+type ProfileFact = Extract<NextQuestion, { kind: "profile_fact" }>;
 type ConflictQuestion = Extract<NextQuestion, { kind: "clarify_conflict" }>;
-type AreaQuestion = Exclude<NextQuestion, FactQuestion | ConflictQuestion>;
+type ChoiceQuestion = Exclude<NextQuestion, ProfileFact | ConflictQuestion>;
 
-interface PendingAnswer {
-  label: string;
-  view: AgentController["view"];
-  patch?: Partial<ProfileForm>;
+const TRIP_DAYS = [1, 2, 3, 4, 5, 6, 7];
+
+function profileFactPrompt(missing: ProfileFact["missing"]): string {
+  if (missing === "layout") return "What layout do you need?";
+  if (missing === "budget") return "What can you spend on rent each month?";
+  if (missing === "trips_per_week") return "How many days a week do you make that trip?";
+  return "Where do you need to be?";
 }
 
-const PROFILE_FACT_PROMPTS: Record<FactQuestion["missing"], string> = {
-  layout: "What layout do you need?",
-  budget: "What can you spend on rent each month?",
-  trips_per_week: "How many days a week do you make that trip?",
-  anchor: "Where do you need to be?",
-};
-
-const TRIPS_PER_WEEK = [1, 2, 3, 4, 5, 6, 7];
-
-export function QuestionTurn({
-  agent,
-  onDetails,
-  hideAreaChoices = false,
-}: {
-  agent: AgentController;
-  onDetails: () => void;
-  hideAreaChoices?: boolean;
-}) {
-  const rec = agent.view?.recommendation;
-  const { addReceipt } = agent;
-  const names = makeNameOf(rec?.shortlist ?? []);
-  const [pending, setPending] = useState<PendingAnswer | null>(null);
-  const [budget, setBudget] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!pending || agent.busy) return;
-    if (agent.view && agent.view !== pending.view) {
-      const form = formFromProfile(agent.view.profile);
-      const accepted = pending.patch
-        ? Object.entries(pending.patch).every(
-            ([key, value]) => form[key as keyof ProfileForm] === value,
-          )
-        : agent.view.evidence.length > (pending.view?.evidence.length ?? 0);
-      if (accepted) addReceipt(pending.label);
-    }
-    setPending(null);
-  }, [agent.busy, agent.view, pending, addReceipt]);
-
-  const disabled = agent.busy || agent.streaming || !!pending;
-
-  function saveFact(patch: Partial<ProfileForm>, label: string) {
-    if (!agent.view) return;
-    const built = buildProfile(
-      { ...formFromProfile(agent.view.profile), ...patch },
-      agent.view.profile,
-    );
-    if (!built.ok) {
-      setError(built.error);
-      return;
-    }
-    setError("");
-    setPending({ label, view: agent.view, patch });
-    void agent.saveProfile(built.profile);
+function choicePrompt(q: ChoiceQuestion): string {
+  if (q.kind === "pair") return "Quick one — which would you rather live in?";
+  if (q.kind === "time_tradeoff") {
+    return `Would you pay ${yen(q.yen)} more a month to save ${q.minutes} minutes each way?`;
   }
-
-  function answerArea(answer: Answer, receipt: string) {
-    setPending({ label: receipt, view: agent.view });
-    void agent.addEvidence([answer.evidence]);
-  }
-
-  if (!hasBrief(agent.view?.profile) && agent.chatStatus !== "off") return null;
-
-  if (rec?.shortlist.length === 0) {
-    return (
-      <GuideTurn>
-        <p>Your shortlist shows which limit to loosen.</p>
-      </GuideTurn>
-    );
-  }
-
-  if (rec?.shouldStop) {
-    return (
-      <GuideTurn>
-        <p>
-          {confidenceMeter(rec).caption} Love or reject a few to fine-tune, or open any area for the
-          details.
-        </p>
-      </GuideTurn>
-    );
-  }
-
-  const q = rec?.nextQuestion;
-  if (!q) return null;
-
-  if (q.kind === "profile_fact") {
-    return (
-      <GuideTurn>
-        <ProfileFactChoice
-          q={q}
-          disabled={disabled}
-          pending={!!pending}
-          pendingLabel={pending?.label}
-          budget={budget}
-          error={error}
-          onBudgetChange={setBudget}
-          onSave={saveFact}
-          onDetails={onDetails}
-        />
-      </GuideTurn>
-    );
-  }
-
-  if (q.kind === "clarify_conflict") {
-    return (
-      <GuideTurn>
-        <ConflictChoice
-          q={q}
-          evidence={agent.view?.evidence ?? []}
-          names={names}
-          disabled={disabled}
-          onResolve={(keepId, dropId) => void agent.resolveConflict(keepId, dropId)}
-        />
-      </GuideTurn>
-    );
-  }
-
-  if (hideAreaChoices) return null;
-
-  return (
-    <GuideTurn>
-      <AreaChoice
-        q={q}
-        names={names}
-        shortlist={rec?.shortlist ?? []}
-        disabled={disabled}
-        pendingLabel={pending?.label}
-        onAnswer={answerArea}
-      />
-    </GuideTurn>
-  );
+  return "Which of these would you pick?";
 }
 
-function ProfileFactChoice({
+function answerIdFor(q: ChoiceQuestion, index: number): string | undefined {
+  if (q.kind === "pair") return index === 0 ? q.a : q.b;
+  if (q.kind === "pick_from_shortlist") return q.set[index];
+  return undefined;
+}
+
+function receiptFor(q: ChoiceQuestion, answerLabel: string): string {
+  if (q.kind === "time_tradeoff") {
+    const not = answerLabel === "No" ? " not" : "";
+    return `You would${not} pay ${yen(q.yen)} more to save ${q.minutes} min`;
+  }
+  return `You picked ${answerLabel}`;
+}
+
+function patchApplied(view: AgentStateView, patch: Partial<ProfileForm>): boolean {
+  const form = formFromProfile(view.profile);
+  return Object.entries(patch).every(([key, value]) => form[key as keyof ProfileForm] === value);
+}
+
+function ProfileFactQuestion({
   q,
   disabled,
-  pending,
   pendingLabel,
-  budget,
   error,
-  onBudgetChange,
   onSave,
   onDetails,
 }: {
-  q: FactQuestion;
+  q: ProfileFact;
   disabled: boolean;
-  pending: boolean;
-  pendingLabel: string | undefined;
-  budget: string;
+  pendingLabel: string | null;
   error: string;
-  onBudgetChange: (budget: string) => void;
   onSave: (patch: Partial<ProfileForm>, label: string) => void;
   onDetails: () => void;
 }) {
+  const [budget, setBudget] = useState("");
   return (
     <>
-      <p>{PROFILE_FACT_PROMPTS[q.missing]}</p>
+      <p>{profileFactPrompt(q.missing)}</p>
       <div className="mt-3 flex flex-wrap gap-2 font-sans">
         {q.missing === "layout" && (
           <>
@@ -221,16 +108,16 @@ function ProfileFactChoice({
               min={1}
               required
               value={budget}
-              onChange={(e) => onBudgetChange(e.target.value)}
+              onChange={(e) => setBudget(e.target.value)}
               className="field-control min-h-11 min-w-0 w-40 px-3 text-base"
             />
             <button className={btnPrimary} disabled={disabled}>
-              {pending ? "Got it…" : "Set"}
+              {pendingLabel ? "Got it…" : "Set"}
             </button>
           </form>
         )}
         {q.missing === "trips_per_week" &&
-          TRIPS_PER_WEEK.map((n) => {
+          TRIP_DAYS.map((n) => {
             const label = `You travel ${n} days a week`;
             return (
               <button
@@ -258,15 +145,15 @@ function ProfileFactChoice({
   );
 }
 
-function ConflictChoice({
+function ConflictQuestionView({
   q,
-  evidence,
+  view,
   names,
   disabled,
   onResolve,
 }: {
   q: ConflictQuestion;
-  evidence: readonly LoggedEvidence[];
+  view: AgentStateView | null;
   names: NameOf;
   disabled: boolean;
   onResolve: (keepId: string, dropId: string) => void;
@@ -280,8 +167,7 @@ function ConflictChoice({
       <p>Those two don’t quite fit together. Which did you mean?</p>
       <div className="mt-3 grid gap-2 font-sans">
         {options.map(({ keepId, dropId }) => {
-          const kept = evidence.find((e) => e.id === keepId);
-          const wording = kept ? (kept.quote ?? describeEvidence(kept, names)) : keepId;
+          const kept = view?.evidence.find((e) => e.id === keepId);
           return (
             <button
               key={keepId}
@@ -289,7 +175,7 @@ function ConflictChoice({
               disabled={disabled}
               onClick={() => onResolve(keepId, dropId)}
             >
-              Keep “{wording}”
+              Keep “{kept ? (kept.quote ?? describeEvidence(kept, names)) : keepId}”
             </button>
           );
         })}
@@ -298,52 +184,36 @@ function ConflictChoice({
   );
 }
 
-function areaPrompt(q: AreaQuestion): string {
-  switch (q.kind) {
-    case "pair":
-      return "Quick one — which would you rather live in?";
-    case "time_tradeoff":
-      return `Would you pay ${yen(q.yen)} more a month to save ${q.minutes} minutes each way?`;
-    case "pick_from_shortlist":
-      return "Which of these would you pick?";
-  }
-}
-
-function receiptFor(q: AreaQuestion, answer: Answer): string {
-  if (q.kind !== "time_tradeoff") return `You picked ${answer.label}`;
-  const not = answer.label === "No" ? " not" : "";
-  return `You would${not} pay ${yen(q.yen)} more to save ${q.minutes} min`;
-}
-
-function AreaChoice({
+function ChoiceQuestionView({
   q,
+  rec,
   names,
-  shortlist,
   disabled,
   pendingLabel,
   onAnswer,
 }: {
-  q: AreaQuestion;
+  q: ChoiceQuestion;
+  rec: Recommendation;
   names: NameOf;
-  shortlist: readonly ShortlistItem[];
   disabled: boolean;
-  pendingLabel: string | undefined;
-  onAnswer: (answer: Answer, receipt: string) => void;
+  pendingLabel: string | null;
+  onAnswer: (evidence: Evidence, receipt: string) => void;
 }) {
-  const twoColumns = q.kind === "pair" || q.kind === "time_tradeoff";
+  const sideBySide = q.kind === "pair" || q.kind === "time_tradeoff";
   return (
     <>
-      <p>{areaPrompt(q)}</p>
-      <div className={`mt-3 grid gap-2 font-sans ${twoColumns ? "grid-cols-2" : ""}`}>
-        {answersFor(q, names).map((answer) => {
-          const item = shortlist.find((s) => s.localityId === answer.localityId);
-          const receipt = receiptFor(q, answer);
+      <p>{choicePrompt(q)}</p>
+      <div className={`mt-3 grid gap-2 font-sans ${sideBySide ? "grid-cols-2" : ""}`}>
+        {answersFor(q, names).map((answer, i) => {
+          const id = answerIdFor(q, i);
+          const item = rec.shortlist.find((s) => s.localityId === id);
+          const receipt = receiptFor(q, answer.label);
           return (
             <button
-              key={answer.localityId ?? answer.label}
+              key={id ?? answer.label}
               className={`${btn} flex-col items-start py-3 text-left`}
               disabled={disabled}
-              onClick={() => onAnswer(answer, receipt)}
+              onClick={() => onAnswer(answer.evidence, receipt)}
             >
               <span>{pendingLabel === receipt ? "Got it…" : answer.label}</span>
               {item && (
@@ -357,5 +227,118 @@ function AreaChoice({
         })}
       </div>
     </>
+  );
+}
+
+export function QuestionTurn({
+  view,
+  busy,
+  streaming,
+  chatStatus,
+  onSaveProfile,
+  onAddEvidence,
+  onResolveConflict,
+  onReceipt,
+  onDetails,
+  hideAreaChoices = false,
+}: {
+  view: AgentStateView | null;
+  busy: boolean;
+  streaming: boolean;
+  chatStatus: ChatStatus;
+  onSaveProfile: SaveProfile;
+  onAddEvidence: (items: Evidence[]) => Promise<boolean>;
+  onResolveConflict: (keepId: string, dropId: string) => Promise<void>;
+  onReceipt: (label: string) => void;
+  onDetails: () => void;
+  hideAreaChoices?: boolean;
+}) {
+  const rec = view?.recommendation;
+  const q = rec?.nextQuestion;
+  const names = makeNameOf(rec?.shortlist ?? []);
+  const [pendingLabel, setPendingLabel] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const disabled = busy || streaming || pendingLabel !== null;
+
+  async function answer(label: string, command: () => Promise<boolean>) {
+    setPendingLabel(label);
+    if (await command()) onReceipt(label);
+    setPendingLabel(null);
+  }
+
+  function saveProfilePatch(patch: Partial<ProfileForm>, label: string) {
+    if (!view) return;
+    const built = buildProfile({ ...formFromProfile(view.profile), ...patch }, view.profile);
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+    setError("");
+    void answer(label, async () => {
+      const saved = await onSaveProfile(built.profile);
+      return saved !== null && patchApplied(saved.view, patch);
+    });
+  }
+
+  if (!hasBrief(view?.profile) && chatStatus !== "off") return null;
+
+  if (rec?.shortlist.length === 0) {
+    return (
+      <GuideTurn>
+        <p>Your shortlist shows which limit to loosen.</p>
+      </GuideTurn>
+    );
+  }
+  if (rec?.shouldStop) {
+    return (
+      <GuideTurn>
+        <p>
+          {confidenceMeter(rec).caption} Love or reject a few to fine-tune, or open any area for the
+          details.
+        </p>
+      </GuideTurn>
+    );
+  }
+  if (!rec || !q) return null;
+
+  if (q.kind === "profile_fact") {
+    return (
+      <GuideTurn>
+        <ProfileFactQuestion
+          q={q}
+          disabled={disabled}
+          pendingLabel={pendingLabel}
+          error={error}
+          onSave={saveProfilePatch}
+          onDetails={onDetails}
+        />
+      </GuideTurn>
+    );
+  }
+  if (q.kind === "clarify_conflict") {
+    return (
+      <GuideTurn>
+        <ConflictQuestionView
+          q={q}
+          view={view}
+          names={names}
+          disabled={disabled}
+          onResolve={(keepId, dropId) => void onResolveConflict(keepId, dropId)}
+        />
+      </GuideTurn>
+    );
+  }
+  if (hideAreaChoices) return null;
+  return (
+    <GuideTurn>
+      <ChoiceQuestionView
+        q={q}
+        rec={rec}
+        names={names}
+        disabled={disabled}
+        pendingLabel={pendingLabel}
+        onAnswer={(evidence, receipt) => void answer(receipt, () => onAddEvidence([evidence]))}
+      />
+    </GuideTurn>
   );
 }

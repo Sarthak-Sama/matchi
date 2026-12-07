@@ -1,15 +1,28 @@
 "use client";
 import { groupEvidence } from "../lib/derive";
-import { describeEvidence, makeNameOf } from "../lib/evidence";
+import { describeEvidence, type NameOf } from "../lib/evidence";
 import { yen } from "../lib/format";
-import type { AgentController } from "../lib/useAgent";
-import type { Strength } from "../lib/types";
+import type { LoggedEvidence, Profile, Strength } from "../lib/types";
 import { linkBtn } from "./ui";
 const STRENGTHS: Strength[] = ["weak", "normal", "strong"];
 
-export function YourBrief({ agent, onDetails }: { agent: AgentController; onDetails: () => void }) {
-  const profile = agent.view?.profile;
-  const names = makeNameOf(agent.view?.recommendation?.shortlist ?? []);
+export function YourBrief({
+  profile,
+  evidence,
+  names,
+  locked,
+  onRemove,
+  onSetStrength,
+  onDetails,
+}: {
+  profile: Profile | undefined;
+  evidence: readonly LoggedEvidence[];
+  names: NameOf;
+  locked: boolean;
+  onRemove: (item: LoggedEvidence) => void;
+  onSetStrength: (evidenceId: string, strength: Strength) => void;
+  onDetails: () => void;
+}) {
   const facts = [
     profile?.anchors[0]?.label,
     profile?.commuteCap ? `≤ ${profile.commuteCap.value} min` : null,
@@ -40,10 +53,9 @@ export function YourBrief({ agent, onDetails }: { agent: AgentController; onDeta
         )}
       </div>
       <ul data-testid="evidence-chips" className="mt-2 flex flex-wrap gap-2">
-        {groupEvidence(agent.view?.evidence ?? []).map(({ item, count }) => {
+        {groupEvidence(evidence).map(({ item, count }) => {
           const reading = describeEvidence(item, names);
           const text = item.quote ?? reading;
-          const locked = agent.busy || agent.streaming;
           return (
             <li key={item.id} className="max-w-full border border-line bg-sage/40 pl-2 text-xs">
               <div className="flex items-center">
@@ -55,7 +67,7 @@ export function YourBrief({ agent, onDetails }: { agent: AgentController; onDeta
                   className="min-h-11 min-w-11 shrink-0 text-ink-muted hover:text-brick"
                   disabled={locked}
                   aria-label={`Remove: ${text}`}
-                  onClick={() => void agent.removeEvidence(item)}
+                  onClick={() => onRemove(item)}
                 >
                   ×
                 </button>
@@ -82,8 +94,7 @@ export function YourBrief({ agent, onDetails }: { agent: AgentController; onDeta
                       aria-pressed={item.strength === strength}
                       disabled={locked}
                       onClick={() => {
-                        if (item.strength !== strength)
-                          void agent.setEvidenceStrength(item.id, strength);
+                        if (item.strength !== strength) onSetStrength(item.id, strength);
                       }}
                     >
                       {strength}

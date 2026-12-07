@@ -1,4 +1,4 @@
-import { ApiClientError } from "../../../lib/api";
+import { apiBaseUrl, requestJson } from "../../../lib/api";
 import { SseParser } from "./sse";
 import type {
   AgentStateView,
@@ -14,48 +14,16 @@ import type {
   WhyNot,
 } from "./types";
 
-const DEFAULT_API_BASE_URL = "http://localhost:4000";
-const REQUEST_TIMEOUT_MS = 30_000;
 const STREAM_INACTIVITY_MS = 45_000;
 
-function apiBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
-}
+const AGENT_ERROR_MESSAGES = {
+  timeout: "The API took too long to respond.",
+  network:
+    "Could not reach the API. Check that the API server is running (and that CORS allows this method).",
+};
 
-async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${apiBaseUrl()}${path}`, {
-      method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw new ApiClientError("TIMEOUT", "The API took too long to respond.");
-    }
-    throw new ApiClientError(
-      "NETWORK_ERROR",
-      "Could not reach the API. Check that the API server is running (and that CORS allows this method).",
-    );
-  }
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    parsed = undefined;
-  }
-  if (!response.ok) {
-    const err = (
-      parsed as { error?: { code?: unknown; message?: unknown; details?: unknown } } | undefined
-    )?.error;
-    if (err && typeof err.code === "string" && typeof err.message === "string") {
-      throw new ApiClientError(err.code, err.message, err.details);
-    }
-    throw new ApiClientError("UNKNOWN_ERROR", `Request failed with status ${response.status}`);
-  }
-  return parsed as T;
+function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return requestJson<T>(method, path, body, AGENT_ERROR_MESSAGES);
 }
 
 export interface SessionResponse {
@@ -155,7 +123,7 @@ function inactivityGuard(parent: AbortSignal | undefined, ms: number) {
   return { signal: controller.signal, poke, stop: () => clearTimeout(timer) };
 }
 
-/** The last turn sent: a resend of the same text keeps its id so the server replays the stored reply. */
+/** A resend of the same text keeps its turn id, so the server replays the stored reply. */
 export interface SentTurn {
   message: string;
   turnId: string;
@@ -175,6 +143,7 @@ export function turnIdFor(last: SentTurn | null, message: string, resend: boolea
   return { message, turnId: newTurnId() };
 }
 
+/** Failures (bad status, no body, dropped or stalled connection) are yielded as `error` events. */
 export async function* streamTurn(
   sessionId: string,
   message: string,

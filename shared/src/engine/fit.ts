@@ -1,22 +1,16 @@
 // The fit uses a posterior over a fixed set of prior samples shared by every session, so a candidate prior is a reweighting and no session is replayed twice.
+import { effectiveSampleSize, replay } from "./belief.js";
+import { bindLikelihood, evidenceAreas } from "./evidence.js";
+import { buildAreaContext, hasTimes, profileLayoutSqm } from "./features.js";
+import { withAnchors } from "./firm-limits.js";
+import { ARCHETYPE_TIME_MULTIPLIER, C_T_DIVISOR, categorical, samplePrior } from "./prior.js";
+import { layoutClassOf, type LayoutClass } from "./priors.js";
+import { createRng } from "./rng.js";
 import {
   AFFLUENCE_INDEX,
   APPETITE_INDEX,
-  ARCHETYPE_TIME_MULTIPLIER,
-  C_T_DIVISOR,
-  C_T_INDEX,
-  categorical,
-  effectiveSampleSize,
-  replay,
-  samplePrior,
-} from "./belief.js";
-import { bindLikelihood, evidenceAreas } from "./evidence.js";
-import { buildAreaContext, hasTimes, profileLayoutSqm, withAnchors } from "./features.js";
-import { layoutClassOf, type LayoutClass } from "./priors.js";
-import { noiseFreeUtilities } from "./recommend.js";
-import { createRng } from "./rng.js";
-import {
   ARCHETYPES,
+  C_T_INDEX,
   PARAM_COUNT,
   ProfileSchema,
   type AnchorTimes,
@@ -26,6 +20,7 @@ import {
   type ModelParams,
   type Profile,
 } from "./types.js";
+import { noiseFreeUtilities } from "./utility.js";
 
 export interface FitSession {
   profile: Profile;

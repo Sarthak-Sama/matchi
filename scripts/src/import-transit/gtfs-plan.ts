@@ -1,26 +1,14 @@
-import type { Confidence } from "@tokyo/shared";
 import { OFFPEAK_WAIT_MINUTES, PEAK_WAIT_MINUTES } from "@tokyo/shared";
 
 import type { GtfsRoute, GtfsTrip } from "./gtfs-static.js";
 import type { GtfsStop } from "./gtfs-static.js";
 import type { StopTimeRow } from "./gtfs-stop-times.js";
+import type { NewRideEdge } from "./ride-edges.js";
 import type { RailLineCandidate } from "./route-line-mapping.js";
 import { mapRoutesToLines } from "./route-line-mapping.js";
 import type { CandidateStationGroup, ExistingGtfsRef, NewGtfsRef } from "./stop-matching.js";
 import { matchStops } from "./stop-matching.js";
 import { computeAdjacentPairStats, computeHeadways, directionKey } from "./travel-stats.js";
-
-export interface NewRideEdge {
-  readonly fromStationGroupId: string;
-  readonly toStationGroupId: string;
-  readonly railLineId: string;
-  readonly edgeType: "ride";
-  readonly peakTravelMinutes: number;
-  readonly offpeakTravelMinutes: number;
-  readonly peakWaitMinutes: number;
-  readonly offpeakWaitMinutes: number;
-  readonly confidence: Confidence;
-}
 
 export interface GtfsPlanInput {
   readonly stops: readonly GtfsStop[];

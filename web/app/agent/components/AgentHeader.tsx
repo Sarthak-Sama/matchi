@@ -55,9 +55,7 @@ export function AgentHeader({
   workingOpen: boolean;
   onWorking: () => void;
   onRestart: () => void;
-  /** Deletes this conversation on the server, then starts over. */
   onDelete: () => void;
-  /** Copies a link to a private copy of this session. */
   onShare: () => void;
   onCopyShortlist: () => void;
 }) {

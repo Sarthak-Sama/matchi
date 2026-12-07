@@ -6,6 +6,7 @@ interface GroundingRecord {
   markup: boolean;
 }
 
+/** The fields of the API's TurnRecord that the evaluation reads. */
 export interface TurnRecordPayload {
   traceId: string;
   ms: number;

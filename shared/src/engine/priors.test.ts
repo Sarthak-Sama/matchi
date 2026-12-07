@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { AFFLUENCE_INDEX, samplePrior } from "./belief.js";
+import { samplePrior } from "./prior.js";
 import { FittedPriorsSchema, HAND_SET_PRIORS, usableFittedPriors } from "./priors.js";
-import { ARCHETYPES, PARAM_COUNT } from "./types.js";
+import { AFFLUENCE_INDEX, ARCHETYPES, PARAM_COUNT } from "./types.js";
 
 const N = 3000;
 const familyShare = (b: ReturnType<typeof samplePrior>): number =>

@@ -12,6 +12,7 @@ export function quieter(strength: Strength = "normal"): Evidence {
   return { type: "direction", feature: "residential_calm", sign: 1, strength, quote: "quieter" };
 }
 
+// The evidence union has no "rent" term, so cheaper and closer are the two answers to one time-for-money trade.
 const TRADE_YEN = 10_000;
 const TRADE_MINUTES = 10;
 
@@ -70,9 +71,9 @@ export function dislikeArea(item: ShortlistItem): Evidence {
   };
 }
 
-export type FeedbackKind = "like" | "not_for_me" | "hide" | "pin";
-
 export type Reason = "too_expensive" | "too_far" | "too_noisy" | "too_quiet";
+
+export type FeedbackKind = "like" | "not_for_me" | "hide" | "pin";
 
 export const REASON_LABELS: Record<Reason, string> = {
   too_expensive: "Too expensive",
@@ -212,25 +213,18 @@ function tradeoffAnswer(
   return { ...e, quote: describeEvidence(e, makeNameOf([])) };
 }
 
-export interface Answer {
-  label: string;
-  evidence: Evidence;
-  localityId?: string;
-}
-
-export function answersFor(q: NextQuestion, names: NameOf): Answer[] {
+export function answersFor(
+  q: NextQuestion,
+  names: NameOf,
+): { label: string; evidence: Evidence }[] {
   if (q.kind === "pair") {
     return [
-      { label: names(q.a), evidence: preferPair(q.a, q.b, names), localityId: q.a },
-      { label: names(q.b), evidence: preferPair(q.b, q.a, names), localityId: q.b },
+      { label: names(q.a), evidence: preferPair(q.a, q.b, names) },
+      { label: names(q.b), evidence: preferPair(q.b, q.a, names) },
     ];
   }
   if (q.kind === "pick_from_shortlist") {
-    return q.set.map((id) => ({
-      label: names(id),
-      evidence: pickFromSet(id, q.set, names),
-      localityId: id,
-    }));
+    return q.set.map((id) => ({ label: names(id), evidence: pickFromSet(id, q.set, names) }));
   }
   if (q.kind === "time_tradeoff") {
     return [true, false].map((accept) => ({

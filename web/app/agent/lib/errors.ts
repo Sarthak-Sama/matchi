@@ -1,5 +1,8 @@
 import { ApiClientError } from "../../../lib/api";
 
+export const OUTDATED_NOTICE =
+  "That chat was from an older version, so I started a new one with your brief carried over. Send your message again.";
+
 export type ErrorAction = "resend" | "new_chat" | "none";
 
 export interface ChatErrorInfo {
@@ -119,41 +122,19 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
   }
 }
 
-const OUTDATED_NOTICE =
-  "That chat was from an older version, so I started a new one with your brief carried over. Send your message again.";
-const LOST_NOTICE =
-  "That chat was from an older version and could not be restored, so I started a new one. Send your message again.";
-
-export function forkNotice(hadBrief: boolean, rejectedCount: number): string {
-  if (!hadBrief) return LOST_NOTICE;
-  if (rejectedCount === 0) return OUTDATED_NOTICE;
-  const noun = rejectedCount === 1 ? "item" : "items";
-  return `${OUTDATED_NOTICE} ${rejectedCount} ${noun} could not be carried over.`;
-}
-
-export function errorMessage(err: unknown): string {
-  if (err instanceof ApiClientError) return apiErrorMessage(err);
+export function messageOf(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    if (err.code === "ENGINE_UNAVAILABLE" || err.code === "GRAPH_UNAVAILABLE") {
+      return `The recommendation engine is not available on the server yet (${err.code}). ${err.message}`;
+    }
+    if (err.code === "SESSION_NOT_FOUND")
+      return "The session expired on the server. Use Start over.";
+    if (err.code === "SESSION_OUTDATED") return OUTDATED_NOTICE;
+    if (err.code === "DAILY_LIMIT" || err.code === "BUDGET_EXHAUSTED") {
+      return describeChatError(err.code).message;
+    }
+    return err.message;
+  }
   if (err instanceof Error) return err.message;
   return "Something went wrong.";
-}
-
-function apiErrorMessage(err: ApiClientError): string {
-  switch (err.code) {
-    case "ENGINE_UNAVAILABLE":
-    case "GRAPH_UNAVAILABLE":
-      return `The recommendation engine is not available on the server yet (${err.code}). ${err.message}`;
-    case "SESSION_NOT_FOUND":
-      return "The session expired on the server. Use Start over.";
-    case "SESSION_OUTDATED":
-      return OUTDATED_NOTICE;
-    case "DAILY_LIMIT":
-    case "BUDGET_EXHAUSTED":
-      return describeChatError(err.code).message;
-    default:
-      return err.message;
-  }
-}
-
-export function hasErrorCode(err: unknown, code: string): boolean {
-  return err instanceof ApiClientError && err.code === code;
 }

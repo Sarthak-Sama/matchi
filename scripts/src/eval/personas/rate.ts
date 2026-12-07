@@ -1,16 +1,16 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
-import { fileURLToPath } from "node:url";
 
 import { createRng } from "@tokyo/shared";
 
 import { parseFlagValue, runIfMain } from "../../lib/cli.js";
+import { evalPath } from "../repo.js";
 import { CRITERIA, compactToolResults, parseLabels, type LabelledReply } from "./judge.js";
 
-const dir = fileURLToPath(new URL(".", import.meta.url));
+const personaFile = (name: string): string => evalPath(`personas/${name}`);
 const readLabels = (name: string): LabelledReply[] =>
-  parseLabels(readFileSync(`${dir}${name}`, "utf8"));
-const HUMAN_FILE = `${dir}judge-labels.human.jsonl`;
+  parseLabels(readFileSync(personaFile(name), "utf8"));
+const HUMAN_FILE = personaFile("judge-labels.human.jsonl");
 const ITEM_COUNT = 50;
 const PERTURBED_COUNT = 6;
 const MAX_BODY_CHARS = 10_000;
@@ -217,7 +217,7 @@ const readBody = (req: IncomingMessage): Promise<string> =>
 
 function main(argv: readonly string[]): void {
   const port = Number(parseFlagValue(argv, "--port") ?? DEFAULT_PORT);
-  const html = readFileSync(`${dir}rate.html`, "utf8");
+  const html = readFileSync(personaFile("rate.html"), "utf8");
   const items = pickItems(
     readLabels("judge-labels.challenge.jsonl"),
     readLabels("judge-labels.reference-perturbed.jsonl"),

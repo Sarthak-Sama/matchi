@@ -85,11 +85,6 @@ export function formFromProfile(profile: Profile): ProfileForm {
 }
 
 export function applyRelax(profile: Profile, option: RelaxOption): Profile {
-  if (option.limit === "budget") {
-    return { ...profile, budget: { value: option.newValue, firm: profile.budget?.firm ?? true } };
-  }
-  return {
-    ...profile,
-    commuteCap: { value: option.newValue, firm: profile.commuteCap?.firm ?? true },
-  };
+  const limit = option.limit === "budget" ? "budget" : "commuteCap";
+  return { ...profile, [limit]: { value: option.newValue, firm: profile[limit]?.firm ?? true } };
 }

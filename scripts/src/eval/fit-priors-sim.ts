@@ -19,11 +19,11 @@ import {
 } from "../fit-priors/em.js";
 import { fitBlocks, fitFromSessions, posteriorsFor } from "../fit-priors/sessions.js";
 import { parseFlagValue, runIfMain } from "../lib/cli.js";
-import { loadFormScoring, type FormScoring } from "./form-scoring.js";
-import { runSimulation, type MakeUsers } from "./simulate.js";
-import { syntheticDataset, type Dataset } from "./simulate/dataset.js";
+import { bootstrapMeans, interval95, mean } from "../lib/stats.js";
+import { syntheticDataset, type Dataset } from "./simulate/datasets.js";
+import { loadFormScoring, type FormScoring } from "./simulate/form.js";
+import { runSimulation, type MakeUsers } from "./simulate/simulation.js";
 import type { HiddenUser } from "./simulate/users.js";
-import { bootstrapMeans, interval95, mean } from "./stats.js";
 
 /** Its mix and scales differ from the hand-set priors on purpose. */
 const TRUE_PRIORS: FittedPriors = {

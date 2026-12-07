@@ -1,4 +1,9 @@
-// Drawn from a model the engine does not use: the engine's samplePrior is never called here.
+// Hidden people for the simulation, drawn from a model the engine does not use.
+// The engine's prior (belief.ts samplePrior) is never called here: weights are
+// Dirichlet shares of an income-scaled pool (income is drawn independently of
+// the budget), the value of travel time comes from a wage, archetypes are
+// correlated bundles, and answers are Thurstone (probit) choices with random
+// lapses rather than the engine's logistic choice model.
 import { FEATURE_KEYS, PARAM_COUNT, createRng } from "@tokyo/shared";
 import type { Belief, FeatureKey, Rng } from "@tokyo/shared";
 
@@ -8,10 +13,13 @@ type HiddenArchetype = (typeof HIDDEN_ARCHETYPES)[number];
 const MEDIAN_INCOME_YEN = 280_000;
 const INCOME_SIGMA = 0.35;
 const PAID_HOURS_PER_MONTH = 160;
+/** Share of monthly income spread over the area features. */
 const FEATURE_POOL_SHARE = 0.12;
+/** Value of an hour of travel, as a share of the hourly wage (median, then log sd). */
 const TIME_VALUE_SHARE = 0.4;
 const TIME_VALUE_SIGMA = 0.3;
 const BASE_CONCENTRATION = 1.5;
+/** Probit noise sd on the value of an option, as a share of the scale (the budget). */
 const PROBIT_SD_SHARE = 0.05;
 const LAPSE_RATE = 0.1;
 
@@ -19,7 +27,9 @@ interface Bundle {
   share: number;
   incomeMultiplier: number;
   timeMultiplier: number;
+  /** Multipliers on the Dirichlet concentration of a feature (1 when absent). */
   emphasis: Partial<Record<FeatureKey, number>>;
+  /** Sign of the bars weight: 1 likes them, -1 dislikes them, 0 a coin flip. */
   barsSign: -1 | 0 | 1;
 }
 
@@ -68,15 +78,18 @@ const BUNDLES: Record<HiddenArchetype, Bundle> = {
   other: { share: 0.35, incomeMultiplier: 1, timeMultiplier: 1, emphasis: {}, barsSign: 0 },
 };
 
+/** Weights on these features are negative (a nuisance), as in the engine's utility. */
 const NEGATIVE_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>([
   "road_rail_exposure",
   "station_walk",
 ]);
 
 export interface HiddenUser {
+  /** Packed like the engine's parameter vector: c_t, one weight per feature, lambda_b, gamma. */
   theta: number[];
 }
 
+/** Gamma(shape, 1) by Marsaglia and Tsang; shapes below 1 are boosted. */
 function gamma(shape: number, rng: Rng): number {
   if (shape < 1) return gamma(shape + 1, rng) * Math.pow(rng.next() || 1e-12, 1 / shape);
   const d = shape - 1 / 3;
@@ -105,7 +118,14 @@ function drawArchetype(rng: Rng): HiddenArchetype {
   return "other";
 }
 
-function coinFlipSign(rng: Rng): 1 | -1 {
+function weightSign(key: FeatureKey, barsSign: -1 | 1): -1 | 1 {
+  if (NEGATIVE_FEATURES.has(key)) return -1;
+  if (key === "bars") return barsSign;
+  return 1;
+}
+
+function drawBarsSign(bundle: Bundle, rng: Rng): -1 | 1 {
+  if (bundle.barsSign !== 0) return bundle.barsSign;
   return rng.next() < 0.5 ? -1 : 1;
 }
 
@@ -118,7 +138,7 @@ function drawUser(rng: Rng): HiddenUser {
     rng,
   );
   const pool = FEATURE_POOL_SHARE * incomeYen;
-  const barsSign = bundle.barsSign !== 0 ? bundle.barsSign : coinFlipSign(rng);
+  const barsSign = drawBarsSign(bundle, rng);
   const theta = new Array<number>(PARAM_COUNT).fill(0);
   theta[0] =
     (incomeYen / PAID_HOURS_PER_MONTH) *
@@ -126,13 +146,10 @@ function drawUser(rng: Rng): HiddenUser {
     bundle.timeMultiplier *
     rng.lognormal(0, TIME_VALUE_SIGMA);
   FEATURE_KEYS.forEach((key, j) => {
-    let sign = 1;
-    if (NEGATIVE_FEATURES.has(key)) sign = -1;
-    else if (key === "bars") sign = barsSign;
-    theta[1 + j] = sign * pool * shares[j]!;
+    theta[1 + j] = weightSign(key, barsSign) * pool * shares[j]!;
   });
-  theta[1 + FEATURE_KEYS.length] = rng.lognormal(Math.log(1.2), 0.5);
-  theta[2 + FEATURE_KEYS.length] = rng.lognormal(Math.log(4), 0.5);
+  theta[1 + FEATURE_KEYS.length] = rng.lognormal(Math.log(1.2), 0.5); // lambda_b
+  theta[2 + FEATURE_KEYS.length] = rng.lognormal(Math.log(4), 0.5); // gamma
   return { theta };
 }
 
@@ -141,6 +158,7 @@ export function generateUsers(n: number, seed: number): HiddenUser[] {
   return Array.from({ length: n }, () => drawUser(rng));
 }
 
+/** The users as a uniform-weight belief, which is the shape the engine's utility builder takes. */
 export function asBelief(users: readonly HiddenUser[], scale: number): Belief {
   const n = users.length;
   const theta = new Float64Array(n * PARAM_COUNT);
@@ -154,6 +172,7 @@ export function asBelief(users: readonly HiddenUser[], scale: number): Belief {
   };
 }
 
+/** Thurstone choice: the option with the highest value plus probit noise, or a uniformly random one on a lapse. Returns an index. */
 export function chooseProbit(values: readonly number[], scale: number, rng: Rng): number {
   if (rng.next() < LAPSE_RATE) return rng.int(values.length);
   let best = 0;
@@ -168,6 +187,7 @@ export function chooseProbit(values: readonly number[], scale: number, rng: Rng)
   return best;
 }
 
+/** Would the person pay `yen` a month for `hoursSaved` hours of travel a month? Probit noise, with lapses. */
 export function acceptsTradeoff(
   user: HiddenUser,
   yen: number,

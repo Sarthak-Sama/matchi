@@ -1,9 +1,8 @@
-import type { Anchor, AreaProfile } from "@tokyo/shared";
+import { reverseDijkstra } from "@tokyo/shared";
+import type { Anchor, AreaProfile, TransitGraphs } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
 import { rowsOf } from "../db.js";
-import type { TransitGraphs } from "../domain/transit/graph.js";
-import { reverseDijkstra } from "../domain/transit/dijkstra.js";
 import type { Destination, localityCommute } from "../routes/lib/candidates.js";
 import { graphFor, loadSamples, resolveAnchorTarget, routedCommutes } from "./anchor-times.js";
 

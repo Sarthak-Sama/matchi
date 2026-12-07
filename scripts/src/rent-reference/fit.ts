@@ -1,5 +1,6 @@
-import { median } from "@tokyo/shared";
 import type { LayoutId } from "@tokyo/shared";
+
+import { median } from "../lib/stats.js";
 
 export interface RatioCell {
   readonly ward: string;
