@@ -1,8 +1,15 @@
-import type { Anchor, AnchorTimes, AreaFeatures, ComputeAnchorTimes, RefusedAnchor } from "@tokyo/shared";
+import type {
+  Anchor,
+  AnchorTimes,
+  AreaFeatures,
+  ComputeAnchorTimes,
+  RefusedAnchor,
+} from "@tokyo/shared";
 import { MAX_DESTINATION_WALK_M } from "@tokyo/shared";
 
 import { ApiError } from "../application.js";
 import type { DbPool } from "../db.js";
+import { rowsOf } from "../db.js";
 import type { DijkstraSeed } from "../domain/transit/dijkstra.js";
 import { reverseDijkstra } from "../domain/transit/dijkstra.js";
 import type { TransitGraphs } from "../domain/transit/graph.js";
@@ -16,10 +23,10 @@ export interface AnchorTimesDeps {
   graphs: TransitGraphs;
 }
 
-// localityCommute only uses the lookups to label path hops, which we discard.
+// localityCommute only uses the lookups to label path hops, which these callers discard.
 const NO_LOOKUPS: NameLookups = { stationNames: new Map(), lineNames: new Map() };
 
-const SAMPLES_SQL = `
+const SAMPLES_SELECT = `
   SELECT
     ls.locality_id AS "localityId",
     ls.sample_number AS "sampleNumber",
@@ -34,8 +41,10 @@ const SAMPLES_SQL = `
       WHERE lss.locality_id = ls.locality_id AND lss.sample_number = ls.sample_number
     ), '[]'::jsonb) AS stations
   FROM public.locality_samples ls
-  ORDER BY ls.locality_id, ls.sample_number
 `;
+const SAMPLES_ORDER = `ORDER BY ls.locality_id, ls.sample_number`;
+const ALL_SAMPLES_SQL = `${SAMPLES_SELECT} ${SAMPLES_ORDER}`;
+const SAMPLES_OF_LOCALITIES_SQL = `${SAMPLES_SELECT} WHERE ls.locality_id = ANY($1::text[]) ${SAMPLES_ORDER}`;
 
 const STATION_POINT_SQL = `
   SELECT ST_Y(point) AS lat, ST_X(point) AS lon
@@ -57,24 +66,53 @@ interface SampleRow extends LocalitySample {
   localityId: string;
 }
 
-async function loadSamples(pool: DbPool): Promise<Map<string, LocalitySample[]>> {
-  const result = (await pool.query(SAMPLES_SQL)) as { rows: SampleRow[] };
+export async function loadSamples(
+  pool: DbPool,
+  localityIds?: readonly string[],
+): Promise<Map<string, LocalitySample[]>> {
+  const rows =
+    localityIds === undefined
+      ? await rowsOf<SampleRow>(pool, ALL_SAMPLES_SQL)
+      : await rowsOf<SampleRow>(pool, SAMPLES_OF_LOCALITIES_SQL, [localityIds]);
   const byLocality = new Map<string, LocalitySample[]>();
-  for (const row of result.rows) {
+  for (const row of rows) {
     const list = byLocality.get(row.localityId) ?? [];
-    list.push({ sampleNumber: row.sampleNumber, lat: row.lat, lon: row.lon, stations: row.stations });
+    list.push({
+      sampleNumber: row.sampleNumber,
+      lat: row.lat,
+      lon: row.lon,
+      stations: row.stations,
+    });
     byLocality.set(row.localityId, list);
   }
   return byLocality;
 }
 
-type Resolved = { ok: true; key: string; destination: Destination } | { ok: false; refused: RefusedAnchor };
+export const graphFor = (graphs: TransitGraphs, period: Anchor["period"]) =>
+  period === "peak" ? graphs.peak : graphs.offpeak;
+
+/** The routed commute of each locality, in `localityIds` order; null where no route exists. */
+export function routedCommutes(
+  dijkstra: ReturnType<typeof reverseDijkstra>,
+  destination: Destination,
+  samples: ReadonlyMap<string, LocalitySample[]>,
+  localityIds: readonly string[],
+) {
+  return localityIds.map((id) =>
+    localityCommute(samples.get(id) ?? [], destination, dijkstra, NO_LOOKUPS),
+  );
+}
+
+type Resolved =
+  { ok: true; key: string; destination: Destination } | { ok: false; refused: RefusedAnchor };
 
 async function isOutsideWards(pool: DbPool, point: { lat: number; lon: number }): Promise<boolean> {
-  const result = (await pool.query(OUTSIDE_WARDS_SQL, [point.lon, point.lat, MAX_DISTANCE_OUTSIDE_WARDS_M])) as {
-    rows: { outside: boolean }[];
-  };
-  return result.rows[0]?.outside === true;
+  const rows = await rowsOf<{ outside: boolean }>(pool, OUTSIDE_WARDS_SQL, [
+    point.lon,
+    point.lat,
+    MAX_DISTANCE_OUTSIDE_WARDS_M,
+  ]);
+  return rows[0]?.outside === true;
 }
 
 async function resolveAnchor(pool: DbPool, anchor: Anchor): Promise<Resolved> {
@@ -83,14 +121,17 @@ async function resolveAnchor(pool: DbPool, anchor: Anchor): Promise<Resolved> {
     refused: { anchorId: anchor.id, reason, message },
   });
 
-  // Station wins if both are given; the schema comment says exactly one is expected.
+  // The schema expects exactly one of the two; the station wins if both are given.
   if (anchor.stationId !== undefined) {
-    const result = (await pool.query(STATION_POINT_SQL, [anchor.stationId])) as {
-      rows: { lat: number | null; lon: number | null }[];
-    };
-    const row = result.rows[0];
+    const rows = await rowsOf<{ lat: number | null; lon: number | null }>(pool, STATION_POINT_SQL, [
+      anchor.stationId,
+    ]);
+    const row = rows[0];
     if (row === undefined) {
-      return refuse("unknown_station", `Unknown station "${anchor.stationId}". Use a station id from lookup.`);
+      return refuse(
+        "unknown_station",
+        `Unknown station "${anchor.stationId}". Use a station id from lookup.`,
+      );
     }
     const point = row.lat !== null && row.lon !== null ? { lat: row.lat, lon: row.lon } : null;
     return {
@@ -118,7 +159,7 @@ async function resolveAnchor(pool: DbPool, anchor: Anchor): Promise<Resolved> {
   return refuse("unknown_station", "Anchor has neither a stationId nor a point.");
 }
 
-/** The routing target of an anchor and its cache key, or null when it cannot be resolved (route facts use this). */
+/** The routing target of an anchor and its cache key, or null when it cannot be resolved. */
 export async function resolveAnchorTarget(
   pool: DbPool,
   anchor: Anchor,
@@ -186,19 +227,19 @@ export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTi
       let minutes = areaCache.get(cacheKey);
       if (minutes === undefined) {
         const samples = await getSamples();
-        const graph = anchor.period === "peak" ? deps.graphs.peak : deps.graphs.offpeak;
-        const dijkstra = reverseDijkstra(graph, resolved.destination.seeds);
-        minutes = new Float64Array(areas.length);
-        for (let i = 0; i < areas.length; i++) {
-          const area = areas[i]!;
-          const commute = localityCommute(
-            samples.get(area.locality_id) ?? [],
-            resolved.destination,
-            dijkstra,
-            NO_LOOKUPS,
-          );
-          minutes[i] = commute === null ? Number.NaN : commute.totalMinutes;
-        }
+        const dijkstra = reverseDijkstra(
+          graphFor(deps.graphs, anchor.period),
+          resolved.destination.seeds,
+        );
+        const commutes = routedCommutes(
+          dijkstra,
+          resolved.destination,
+          samples,
+          areas.map((area) => area.locality_id),
+        );
+        minutes = Float64Array.from(commutes, (commute) =>
+          commute === null ? Number.NaN : commute.totalMinutes,
+        );
         areaCache.set(cacheKey, minutes);
       }
 

@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import { SessionStateSchema } from "@tokyo/shared";
-import type { AnchorTimes, ComputeAnchorTimes, CreateEngine, Engine, SessionState } from "@tokyo/shared";
+import type {
+  AnchorTimes,
+  ComputeAnchorTimes,
+  CreateEngine,
+  Engine,
+  SessionState,
+} from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
 import type { TransitGraphs } from "../domain/transit/graph.js";
@@ -142,7 +148,8 @@ export class MemorySessionStore implements SessionStore {
 
   acquire(id: string, ttlMs: number): Promise<Lease | null> {
     const session = this.sessions.get(id);
-    if (session === undefined || (this.leases.get(id) ?? 0) > Date.now()) return Promise.resolve(null);
+    if (session === undefined || (this.leases.get(id) ?? 0) > Date.now())
+      return Promise.resolve(null);
     const expiry = Math.max(Date.now() + ttlMs, (this.leases.get(id) ?? 0) + 1);
     this.leases.set(id, expiry);
     return Promise.resolve({ version: session.version ?? 0, token: String(expiry) });
@@ -164,7 +171,8 @@ export class MemorySessionStore implements SessionStore {
 /** JSON has no NaN: unreachable minutes are stored as null and read back as NaN. */
 function encodeAnchorTimes(times: AnchorTimes): Record<string, (number | null)[]> {
   const out: Record<string, (number | null)[]> = {};
-  for (const [id, v] of Object.entries(times)) out[id] = Array.from(v, (x) => (Number.isFinite(x) ? x : null));
+  for (const [id, v] of Object.entries(times))
+    out[id] = Array.from(v, (x) => (Number.isFinite(x) ? x : null));
   return out;
 }
 
@@ -172,7 +180,8 @@ function decodeAnchorTimes(raw: unknown): AnchorTimes {
   const out: AnchorTimes = {};
   if (raw === null || typeof raw !== "object") return out;
   for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (Array.isArray(v)) out[id] = Float64Array.from(v, (x) => (typeof x === "number" ? x : Number.NaN));
+    if (Array.isArray(v))
+      out[id] = Float64Array.from(v, (x) => (typeof x === "number" ? x : Number.NaN));
   }
   return out;
 }
@@ -183,7 +192,8 @@ function decodeTurns(raw: unknown): AgentSession["turns"] {
     (t): t is AgentSession["turns"][number] =>
       t !== null &&
       typeof t === "object" &&
-      ((t as { role?: unknown }).role === "user" || (t as { role?: unknown }).role === "assistant") &&
+      ((t as { role?: unknown }).role === "user" ||
+        (t as { role?: unknown }).role === "assistant") &&
       typeof (t as { content?: unknown }).content === "string",
   );
 }
@@ -230,8 +240,13 @@ class SessionCache {
       turns: session.turns.map((t) => ({ ...t })),
     };
     this.entries.delete(session.id);
-    this.entries.set(session.id, { version: session.version ?? 0, session: copy, fingerprint: fingerprint(session.engine) });
-    if (this.entries.size > SESSION_CACHE_SIZE) this.entries.delete(this.entries.keys().next().value as string);
+    this.entries.set(session.id, {
+      version: session.version ?? 0,
+      session: copy,
+      fingerprint: fingerprint(session.engine),
+    });
+    if (this.entries.size > SESSION_CACHE_SIZE)
+      this.entries.delete(this.entries.keys().next().value as string);
   }
 
   delete(id: string): void {
@@ -277,7 +292,12 @@ export class PgSessionStore implements SessionStore {
     await this.pool.query(
       `INSERT INTO public.agent_sessions (id, state, anchor_times, turns, schema_version, data_release)
        VALUES ($1::uuid, $2::jsonb, '{}'::jsonb, '[]'::jsonb, $3::int, $4)`,
-      [session.id, JSON.stringify(session.engine.snapshot()), SESSION_SCHEMA_VERSION, this.features.release ?? null],
+      [
+        session.id,
+        JSON.stringify(session.engine.snapshot()),
+        SESSION_SCHEMA_VERSION,
+        this.features.release ?? null,
+      ],
     );
     try {
       await this.pool.query(
@@ -304,10 +324,15 @@ export class PgSessionStore implements SessionStore {
       return undefined;
     }
     const state = SessionStateSchema.safeParse(row.state);
-    if (row.schema_version !== SESSION_SCHEMA_VERSION || !state.success) throw new SessionOutdatedError(id);
+    if (row.schema_version !== SESSION_SCHEMA_VERSION || !state.success)
+      throw new SessionOutdatedError(id);
 
     const cached = this.cache.get(id);
-    if (cached !== undefined && cached.version === row.version && cached.fingerprint === fingerprint(cached.session.engine)) {
+    if (
+      cached !== undefined &&
+      cached.version === row.version &&
+      cached.fingerprint === fingerprint(cached.session.engine)
+    ) {
       return {
         ...cached.session,
         anchorTimes: cloneAnchorTimes(cached.session.anchorTimes),
@@ -316,7 +341,11 @@ export class PgSessionStore implements SessionStore {
     }
 
     // A fresh engine, never the cached one restored in place: a request in flight may still be using that.
-    const anchorTimes = await this.anchorTimesFor(state.data, decodeAnchorTimes(row.anchor_times), row.data_release);
+    const anchorTimes = await this.anchorTimesFor(
+      state.data,
+      decodeAnchorTimes(row.anchor_times),
+      row.data_release,
+    );
     const engine = this.createEngine(this.features.areas, this.features.params, state.data.seed);
     engine.restore(state.data, anchorTimes);
     const session: AgentSession = {
@@ -332,10 +361,17 @@ export class PgSessionStore implements SessionStore {
   }
 
   /** The stored travel times, or fresh ones when they were made for other data: a new release, or vectors that no longer line up with the areas. */
-  private async anchorTimesFor(state: SessionState, stored: AnchorTimes, savedRelease: string | null): Promise<AnchorTimes> {
+  private async anchorTimesFor(
+    state: SessionState,
+    stored: AnchorTimes,
+    savedRelease: string | null,
+  ): Promise<AnchorTimes> {
     const { areas, release } = this.features;
-    const stale = savedRelease !== (release ?? null) || Object.values(stored).some((v) => v.length !== areas.length);
-    if (!stale || this.computeAnchorTimes === undefined || state.profile.anchors.length === 0) return stored;
+    const stale =
+      savedRelease !== (release ?? null) ||
+      Object.values(stored).some((v) => v.length !== areas.length);
+    if (!stale || this.computeAnchorTimes === undefined || state.profile.anchors.length === 0)
+      return stored;
     try {
       return (await this.computeAnchorTimes(state.profile.anchors, areas)).times;
     } catch {
@@ -405,7 +441,7 @@ export interface AgentRuntime {
   sessions: SessionStore;
   computeAnchorTimes: ComputeAnchorTimes;
   /** Transfers and lines per shortlist commute (R9). */
-  computeRouteFacts?: ComputeRouteFacts;
+  computeRouteFacts: ComputeRouteFacts;
 }
 
 /** The release is checked at most this often per process (D15). */
@@ -419,7 +455,10 @@ export interface RuntimeOptions {
 }
 
 /** Wraps `fn` so the first successful call reports how long it took. */
-function timeFirstCall<A extends unknown[], R>(fn: (...args: A) => Promise<R>, onFirst: (ms: number) => void) {
+function timeFirstCall<A extends unknown[], R>(
+  fn: (...args: A) => Promise<R>,
+  onFirst: (ms: number) => void,
+) {
   let reported = false;
   return async (...args: A): Promise<R> => {
     const started = Date.now();
@@ -456,7 +495,9 @@ export function createAgentRuntimeGetter(
   const reportColdStart = (payload: Record<string, unknown>): void => {
     options.log?.info(payload, "agent.cold_start");
     void deps.pool
-      .query(`INSERT INTO public.agent_events (kind, payload) VALUES ('cold_start', $1::jsonb)`, [JSON.stringify(payload)])
+      .query(`INSERT INTO public.agent_events (kind, payload) VALUES ('cold_start', $1::jsonb)`, [
+        JSON.stringify(payload),
+      ])
       .catch(() => undefined);
   };
 
@@ -465,7 +506,11 @@ export function createAgentRuntimeGetter(
     const features = await loadFeatureStore(deps.pool);
     if (!coldStartReported) {
       coldStartReported = true;
-      reportColdStart({ graph_ms: options.graphMs ?? null, features_ms: Date.now() - started, areas: features.areas.length });
+      reportColdStart({
+        graph_ms: options.graphMs ?? null,
+        features_ms: Date.now() - started,
+        areas: features.areas.length,
+      });
     }
     // The first anchor computation of the process also loads the locality samples.
     const computeAnchorTimes = timeFirstCall(createComputeAnchorTimes(deps), (ms) => {

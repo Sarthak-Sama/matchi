@@ -10,7 +10,13 @@ import type {
 import { buildView } from "../routes/agent-direct.js";
 import type { Figure } from "./grounding.js";
 import type { GroundingResult } from "./grounding.js";
-import { TOOL_MARKUP, checkGrounding, hasToolMarkup, knownAreaNames, systemPromptLeak } from "./grounding.js";
+import {
+  TOOL_MARKUP,
+  checkGrounding,
+  hasToolMarkup,
+  knownAreaNames,
+  systemPromptLeak,
+} from "./grounding.js";
 import type {
   ChatMessage,
   ModelClient,
@@ -20,8 +26,10 @@ import type {
 } from "./model-client.js";
 import { buildContextMessages } from "./prompt.js";
 import type { AgentSession } from "./session.js";
-import type { AgentTools, ToolContext, ToolResult } from "./tools.js";
-import { MUTATING_TOOLS, toPercent } from "./tools.js";
+import { toPercent } from "./rounding.js";
+import type { ToolResult } from "./tool-result.js";
+import type { AgentTools, ToolContext } from "./tools.js";
+import { MUTATING_TOOLS } from "./tools.js";
 
 export const MAX_TOOL_CALLS_PER_TURN = 6;
 /** Including the one grounding retry: up to 6 tool-phase calls plus 1 retry. */
@@ -87,7 +95,10 @@ export interface RunTurnInput {
 }
 
 /** The stored assistant reply for a turn id answered earlier, if any. */
-export function findReplay(turns: AgentSession["turns"], turnId: string | undefined): string | undefined {
+export function findReplay(
+  turns: AgentSession["turns"],
+  turnId: string | undefined,
+): string | undefined {
   if (turnId === undefined) return undefined;
   const at = turns.findIndex((t) => t.role === "user" && t.turnId === turnId);
   const reply = at === -1 ? undefined : turns[at + 1];
@@ -356,7 +367,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     // later read still sees its change. Results keep the call order.
     const runRound = async (calls: readonly ModelToolCall[]): Promise<ToolResult[]> => {
       const results: ToolResult[] = [];
-      for (let i = 0; i < calls.length; ) {
+      for (let i = 0; i < calls.length;) {
         let end = i + 1;
         if (!MUTATING_TOOLS.has(calls[i]!.name)) {
           while (end < calls.length && !MUTATING_TOOLS.has(calls[end]!.name)) end++;
@@ -536,7 +547,11 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     });
 
     session.turns.push(
-      { role: "user", content: input.message, ...(input.turnId !== undefined ? { turnId: input.turnId } : {}) },
+      {
+        role: "user",
+        content: input.message,
+        ...(input.turnId !== undefined ? { turnId: input.turnId } : {}),
+      },
       { role: "assistant", content: text },
     );
   } catch (err) {
