@@ -4,6 +4,16 @@ The architecture review ('Matchi agent: architecture and harness review', https:
 
 Work happens on branch `feat/medium-severity-fixes`. The plan (the spec) is at `~/.claude/plans/medium-severity-fixes.md`. Each entry is updated in the commit that changes it.
 
+## Crucial follow-ups (deferred by the product owner, 2026-12-07)
+
+These need a person's time and review, so they wait until after this round. They are essential: do not launch to real users without them.
+
+1. **E13: rate the judge against a human.** Run `pnpm judge:rate` (opens http://127.0.0.1:4173, 45 replies, about 30 minutes, resumable). Score each reply 1–5 on faithful, answers, no jargon and one question; the judge's scores are hidden. Then run `pnpm eval:personas --calibrate scripts/src/eval/personas/judge-labels.human.jsonl` and record Cohen's κ per criterion in the E13 entry. Until then the judge's scores are only checked against model labels, and persona-run judge results should not be trusted on their own.
+2. **R15: learning across users, before launch.**
+   - Review the opt-in checkbox wording (`web/app/agent/components/ShareOutcome.tsx`).
+   - Decide and build a retention rule for `public.session_outcomes` (none exists: rows are kept until the person unticks).
+   - After launch, once 500 or more consented sessions exist, run `pnpm exec tsx scripts/src/fit-priors.ts --out data/fitted-priors.json` against the database holding the sessions (see R15), compare against the hand-set priors on the simulator and real outcomes, and only then set `FITTED_PRIORS_PATH`. The public-statistics file `data/public-priors.json` is the candidate base for that fit.
+
 ## Round summary
 
 Status of all 50 findings after this round. The word is read from each entry's Status line. Round 3 (2026-12-05) took up R9, D12, E13 and R15. "Deploy step" marks H13 and H14, which count as fixed. Round 2 (2026-12-05) took up the items that were blocked, partly fixed or deferred, and added R19.
