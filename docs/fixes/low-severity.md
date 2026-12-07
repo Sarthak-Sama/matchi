@@ -166,3 +166,26 @@ At 10 ms the p50 wait went from 24.0 ms to 0.2 ms and the p95 turn time from 354
 **Why this approach:** One place owns the "nothing fits" state, and it already holds the options, so the best one is pre-picked there. Moving the relax buttons into the question area was rejected: on mobile that would split them from the list they change.
 **Verification:** Typecheck and lint pass; read against the code. No test covers the components.
 **Open items:** None.
+## Cleanup
+
+A behaviour-preserving pass over this round's code: one home per concept, no nested ternaries or conditional spreads, no finding ids in code.
+
+- API: deleting and expiring sessions live in `agent/session.ts`. `PgSessionStore.create` and the cron route call the same `deleteExpiredSessions`, and `routes/agent-retention.ts` only handles HTTP.
+- API: `AgentSession.tokensUsed` is required, so every `?? 0` on it is gone.
+- API: `TurnLimits.prices` is one value, or null when no prices are set, and replaces the two optional prices and the conditional spreads.
+- API: the session-token and turn limit messages live in `agent/errors.ts` with the other turn messages.
+- API: `warnIfPoolTooLarge` in `db.ts` is called once from `buildApp`. `pool-warning.ts` and the duplicate calls in `app.ts` and `server.ts` are removed.
+- API: `landTrendFact` is extracted from `dailyLifeOf` in `tools.ts`.
+- Shared: `SESSION_TTL_DAYS` is exported from `contracts/outcome.ts` and used by the API and by the header's retention sentence.
+- Land trend: "from nearby points" means one thing everywhere: a used point lies outside the area (`farthestPointM > 0`). The importer log, the API and the docs agree.
+- Land trend: the importer reuses `median` from `import-transit/travel-stats.ts`. `nearestInRange` is extracted, `LocalityTrend extends PointChanges`, and the insert query uses real column names.
+- Web: `AgentHeader` has one button class, a `DeleteConfirm` component and a `toggleDelete` function.
+- Web: the three resend errors in `lib/errors.ts` read from one `RESEND_MESSAGES` record.
+- Web: `Chat` tracks streaming with one ref, which drives both the announcement and the refocus.
+- Web: `commuteLabel` in `lib/derive.ts` replaces the copies in `ChatShortlistCard`, `AreaFacts` and `share.ts`.
+- Web: `RelaxList` owns the "best option first, then Or" layout and exports `relaxLimitLabel`. `ShortlistPane` just renders it, and `applyRelax` uses one computed key.
+- Web: `useRankChanges` takes a required session id and is a flat effect with a `clear()` helper.
+- Web: `AreaLife` lists the hills-and-buildings sentences instead of chaining null checks, using `SPAN_PREFERENCE`, `plural` and `describeMove`.
+- Web: finding ids and restating comments are removed from `client.ts`, `useAgent.ts`, `AgentHeader.tsx`, `QuestionTurn.tsx` and migrations 0050 and 0051.
+
+**Verification:** `pnpm typecheck`, `pnpm lint` and `pnpm test` pass across the worktree: 933 tests passed and 78 skipped. The skips are DB-backed tests, which were not run. Playwright e2e was not run.
