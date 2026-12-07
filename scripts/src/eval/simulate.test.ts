@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { loadEngine, loadSynthetic } from './engine-loader.js';
-import { assertLocalDatabaseUrl, formatTable, quantile, runSimulation, summarise, withUrbanTradeoff } from './simulate.js';
+import { formatTable, quantile, runSimulation, summarise, withUrbanTradeoff } from './simulate.js';
 
 async function syntheticInput(people: number, questions: number) {
   const syn = await loadSynthetic();
@@ -30,22 +30,6 @@ describe('quantile and summarise', () => {
     const rows = summarise([[1, 3], [2]]);
     expect(rows.map((r) => r.questions)).toEqual([0, 1]);
     expect(rows[0]).toMatchObject({ n: 2, medianYen: 2, meanYen: 2 });
-  });
-});
-
-describe('assertLocalDatabaseUrl', () => {
-  it('accepts localhost only', () => {
-    expect(assertLocalDatabaseUrl('postgresql://u:p@localhost:5432/tokyo')).toContain('localhost');
-    expect(() => assertLocalDatabaseUrl('postgresql://u:p@ep-x.aws.neon.tech/neondb')).toThrow(/local/);
-    expect(() => assertLocalDatabaseUrl('postgresql://u:p@db.example.com:5432/tokyo')).toThrow(/local/);
-    expect(() => assertLocalDatabaseUrl(undefined)).toThrow(/DATABASE_URL/);
-  });
-  it('does not leak the URL in its errors', () => {
-    try {
-      assertLocalDatabaseUrl('postgresql://secretuser:secretpass@db.example.com:5432/tokyo');
-    } catch (e) {
-      expect(String(e)).not.toMatch(/secretpass|secretuser/);
-    }
   });
 });
 

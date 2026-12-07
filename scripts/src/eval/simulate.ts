@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { createRng, usableFittedPriors } from '@tokyo/shared';
 import type { AnchorTimes, AreaContext, AreaFeatures, Evidence, ModelParams, NextQuestion, Profile, Recommendation, Rng } from '@tokyo/shared';
 
+import { assertLocalDatabaseUrl } from '../lib/db.js';
 import { loadEngine, loadSynthetic, type EngineModules } from './engine-loader.js';
 import { calibrate, type Calibration, type CalibrationSample } from './simulate/calibration.js';
 import { createFormFiller, formCandidates, formTopPick } from './simulate/form.js';
@@ -427,21 +428,6 @@ export async function syntheticDataset(): Promise<Dataset> {
     })),
     anchorDescription: `${SYNTHETIC_ANCHORS} synthetic anchors, one-way minutes 10 to 70; synthetic fixtures with an imposed urban/quiet trade-off`,
   };
-}
-
-/** Refuses anything that is not a local Postgres. The URL is never printed. */
-export function assertLocalDatabaseUrl(url: string | undefined): string {
-  if (!url) throw new Error('DATABASE_URL is not set. Real-data mode needs the LOCAL tokyo database (see .env.example); or pass --synthetic.');
-  let host: string;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    throw new Error('DATABASE_URL is not a valid URL');
-  }
-  if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(host) || /neon/i.test(url)) {
-    throw new Error('Refusing to run: DATABASE_URL does not point at a local Postgres');
-  }
-  return url;
 }
 
 export async function realDataset(anchorStations: readonly string[]): Promise<Dataset & { close: () => Promise<void> }> {

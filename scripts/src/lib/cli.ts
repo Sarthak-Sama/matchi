@@ -49,14 +49,20 @@ async function runImportCli<Args, Result extends ImportResult>(
   }
 }
 
+/** Runs `main` when the module is the script being run, and exits with status 1 if it throws. */
+export function runIfMain(moduleUrl: string, main: () => Promise<void> | void): void {
+  if (process.argv[1] !== fileURLToPath(moduleUrl)) return;
+  Promise.resolve()
+    .then(main)
+    .catch((err: unknown) => {
+      console.error(err);
+      process.exit(1);
+    });
+}
+
 export function runImportCliIfMain<Args, Result extends ImportResult>(
   moduleUrl: string,
   options: ImportCliOptions<Args, Result>,
 ): void {
-  const isMain = process.argv[1] === fileURLToPath(moduleUrl);
-  if (!isMain) return;
-  runImportCli(options).catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
+  runIfMain(moduleUrl, () => runImportCli(options));
 }

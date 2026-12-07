@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { proposalStats, sessionPosterior, usableFittedPriors } from '@tokyo/shared';
 import type { AnchorTimes, AreaFeatures, Evidence, FitSession, FittedPriors, ModelParams, ProposalStats, Profile } from '@tokyo/shared';
 
-import { assertLocalDatabaseUrl } from './eval/simulate.js';
+import { assertLocalDatabaseUrl } from './lib/db.js';
 import { fitPriors, type FitOptions, type FitReport, type SessionPosteriorInBlock } from './fit-priors/em.js';
 
 export const FIT_SEED = 20261205;
