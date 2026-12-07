@@ -4,11 +4,11 @@
 // the budget), the value of travel time comes from a wage, archetypes are
 // correlated bundles, and answers are Thurstone (probit) choices with random
 // lapses rather than the engine's logistic choice model.
-import { FEATURE_KEYS, PARAM_COUNT, createRng } from '@tokyo/shared';
-import type { Belief, FeatureKey, Rng } from '@tokyo/shared';
+import { FEATURE_KEYS, PARAM_COUNT, createRng } from "@tokyo/shared";
+import type { Belief, FeatureKey, Rng } from "@tokyo/shared";
 
-export const HIDDEN_ARCHETYPES = ['student', 'family', 'remote_worker', 'other'] as const;
-export type HiddenArchetype = (typeof HIDDEN_ARCHETYPES)[number];
+const HIDDEN_ARCHETYPES = ["student", "family", "remote_worker", "other"] as const;
+type HiddenArchetype = (typeof HIDDEN_ARCHETYPES)[number];
 
 const MEDIAN_INCOME_YEN = 280_000;
 const INCOME_SIGMA = 0.35;
@@ -20,8 +20,8 @@ const TIME_VALUE_SHARE = 0.4;
 const TIME_VALUE_SIGMA = 0.3;
 const BASE_CONCENTRATION = 1.5;
 /** Probit noise sd on the value of an option, as a share of the scale (the budget). */
-export const PROBIT_SD_SHARE = 0.05;
-export const LAPSE_RATE = 0.1;
+const PROBIT_SD_SHARE = 0.05;
+const LAPSE_RATE = 0.1;
 
 interface Bundle {
   /** Share of the population. */
@@ -40,33 +40,53 @@ const BUNDLES: Record<HiddenArchetype, Bundle> = {
     share: 0.2,
     incomeMultiplier: 0.45,
     timeMultiplier: 0.6,
-    emphasis: { dining: 2.5, konbini: 2.5, late_night: 3, bars: 3, connectedness: 2.5, dining_reach: 2 },
+    emphasis: {
+      dining: 2.5,
+      konbini: 2.5,
+      late_night: 3,
+      bars: 3,
+      connectedness: 2.5,
+      dining_reach: 2,
+    },
     barsSign: 1,
   },
   family: {
     share: 0.25,
     incomeMultiplier: 1.3,
     timeMultiplier: 1,
-    emphasis: { supermarkets: 3, health: 3, green_space: 3, residential_calm: 3, road_rail_exposure: 2, safety: 4 },
+    emphasis: {
+      supermarkets: 3,
+      health: 3,
+      green_space: 3,
+      residential_calm: 3,
+      road_rail_exposure: 2,
+      safety: 4,
+    },
     barsSign: -1,
   },
   remote_worker: {
     share: 0.2,
     incomeMultiplier: 1,
     timeMultiplier: 0.3,
-    emphasis: { green_space: 2.5, residential_calm: 2.5, dining: 2.5, supermarkets: 2, connectedness: 0.4 },
+    emphasis: {
+      green_space: 2.5,
+      residential_calm: 2.5,
+      dining: 2.5,
+      supermarkets: 2,
+      connectedness: 0.4,
+    },
     barsSign: 0,
   },
   other: { share: 0.35, incomeMultiplier: 1, timeMultiplier: 1, emphasis: {}, barsSign: 0 },
 };
 
 /** Weights on these features are negative (a nuisance), as in the engine's utility. */
-const NEGATIVE_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['road_rail_exposure', 'station_walk']);
+const NEGATIVE_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>([
+  "road_rail_exposure",
+  "station_walk",
+]);
 
 export interface HiddenUser {
-  /** The simulator's own bundles, or (R15) an engine archetype name when the people are drawn from the engine's model. */
-  archetype: string;
-  incomeYen: number;
   /** Packed like the engine's parameter vector: c_t, one weight per feature, lambda_b, gamma. */
   theta: number[];
 }
@@ -97,7 +117,7 @@ function drawArchetype(rng: Rng): HiddenArchetype {
     u -= BUNDLES[name].share;
     if (u < 0) return name;
   }
-  return 'other';
+  return "other";
 }
 
 function drawUser(rng: Rng): HiddenUser {
@@ -111,14 +131,18 @@ function drawUser(rng: Rng): HiddenUser {
   const pool = FEATURE_POOL_SHARE * incomeYen;
   const barsSign = bundle.barsSign !== 0 ? bundle.barsSign : rng.next() < 0.5 ? -1 : 1;
   const theta = new Array<number>(PARAM_COUNT).fill(0);
-  theta[0] = (incomeYen / PAID_HOURS_PER_MONTH) * TIME_VALUE_SHARE * bundle.timeMultiplier * rng.lognormal(0, TIME_VALUE_SIGMA);
+  theta[0] =
+    (incomeYen / PAID_HOURS_PER_MONTH) *
+    TIME_VALUE_SHARE *
+    bundle.timeMultiplier *
+    rng.lognormal(0, TIME_VALUE_SIGMA);
   FEATURE_KEYS.forEach((key, j) => {
-    const sign = NEGATIVE_FEATURES.has(key) ? -1 : key === 'bars' ? barsSign : 1;
+    const sign = NEGATIVE_FEATURES.has(key) ? -1 : key === "bars" ? barsSign : 1;
     theta[1 + j] = sign * pool * shares[j]!;
   });
   theta[1 + FEATURE_KEYS.length] = rng.lognormal(Math.log(1.2), 0.5); // lambda_b
   theta[2 + FEATURE_KEYS.length] = rng.lognormal(Math.log(4), 0.5); // gamma
-  return { archetype, incomeYen, theta };
+  return { theta };
 }
 
 export function generateUsers(n: number, seed: number): HiddenUser[] {
@@ -131,7 +155,13 @@ export function asBelief(users: readonly HiddenUser[], scale: number): Belief {
   const n = users.length;
   const theta = new Float64Array(n * PARAM_COUNT);
   users.forEach((user, i) => theta.set(user.theta, i * PARAM_COUNT));
-  return { n, theta, archetype: new Uint8Array(n), weights: new Float64Array(n).fill(1 / n), scale };
+  return {
+    n,
+    theta,
+    archetype: new Uint8Array(n),
+    weights: new Float64Array(n).fill(1 / n),
+    scale,
+  };
 }
 
 /** Thurstone choice: the option with the highest value plus probit noise, or a uniformly random one on a lapse. Returns an index. */
@@ -150,7 +180,13 @@ export function chooseProbit(values: readonly number[], scale: number, rng: Rng)
 }
 
 /** Would the person pay `yen` a month for `hoursSaved` hours of travel a month? Probit noise, with lapses. */
-export function acceptsTradeoff(user: HiddenUser, yen: number, hoursSaved: number, scale: number, rng: Rng): boolean {
+export function acceptsTradeoff(
+  user: HiddenUser,
+  yen: number,
+  hoursSaved: number,
+  scale: number,
+  rng: Rng,
+): boolean {
   if (rng.next() < LAPSE_RATE) return rng.next() < 0.5;
   return user.theta[0]! * hoursSaved - yen + PROBIT_SD_SHARE * scale * rng.normal() >= 0;
 }

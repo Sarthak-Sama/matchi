@@ -1,34 +1,25 @@
-// Builds data/rent-reference.csv for `pnpm import:rent-reference` from LIFULL
-// HOME'S published 家賃相場 pages, one per ward (23 pages, 15 s apart, backing off when the site rate-limits).
-// Raw pages are kept in data/raw/rent-reference/ so a rerun with --cached
-// needs no network and the numbers can be audited.
+// Builds data/rent-reference.csv for `pnpm import:rent-reference` from LIFULL HOME'S published 家賃相場
+// pages, one per ward (23 pages, 15 s apart, backing off when the site rate-limits). Raw pages are kept
+// in data/raw/rent-reference/ so the numbers can be audited; with --cached nothing is fetched.
+// --collected-on DATE stamps the rows (default today).
 //
-//   pnpm tsx scripts/src/rent-reference/fetch-homes.ts            # fetch, save raw, write CSV
-//   pnpm tsx scripts/src/rent-reference/fetch-homes.ts --cached   # rebuild the CSV from saved pages
-//   --collected-on 2026-12-05  (date stamped on the rows; default today)
-//
-// The figures are asking-rent averages of current listings (walk <= 10 min to a
-// station, management fee excluded), not medians and not signed leases.
+// The figures are asking-rent averages of current listings (walk <= 10 min to a station,
+// management fee excluded), not medians and not signed leases.
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
-import { CSV_HEADER, WARD_SLUGS, csvLine, parseWardPage, referenceRows, wardUrl } from "./homes.js";
-import type { ReferenceRow } from "./homes.js";
+import { DATA_DIR } from "../data-catalog.js";
+import { parseFlagValue, runIfMain } from "../lib/cli.js";
+import { CSV_HEADER, WARDS, csvLine, parseWardPage, referenceRows, wardUrl } from "./homes.js";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const RAW_DIR = path.join(ROOT, "data/raw/rent-reference");
-const OUT_CSV = path.join(ROOT, "data/rent-reference.csv");
-const DELAY_MS = 15000;
+const RAW_DIR = path.join(DATA_DIR, "raw/rent-reference");
+const OUT_CSV = path.join(DATA_DIR, "rent-reference.csv");
+const DELAY_MS = 15_000;
+const BACKOFF_MS = 60_000;
 const MAX_ATTEMPTS = 5;
 const USER_AGENT = "Mozilla/5.0 (compatible; rent-reference research script)";
-
-function flagValue(flag: string): string | undefined {
-  const i = process.argv.indexOf(flag);
-  return i >= 0 ? process.argv[i + 1] : undefined;
-}
 
 async function pageHtml(slug: string, cached: boolean): Promise<string> {
   const file = path.join(RAW_DIR, `${slug}.html`);
@@ -44,21 +35,24 @@ async function pageHtml(slug: string, cached: boolean): Promise<string> {
       await sleep(DELAY_MS);
       return html;
     }
-    console.warn(`${url}: HTTP ${String(res.status)}, ${String(html.length)} bytes (attempt ${String(attempt)})`);
-    await sleep(60000 * attempt);
+    console.warn(
+      `${url}: HTTP ${String(res.status)}, ${String(html.length)} bytes (attempt ${String(attempt)})`,
+    );
+    await sleep(BACKOFF_MS * attempt);
   }
   throw new Error(`${url}: no usable page after ${String(MAX_ATTEMPTS)} attempts`);
 }
 
-async function main(): Promise<void> {
-  const cached = process.argv.includes("--cached");
-  const collectedOn = flagValue("--collected-on") ?? new Date().toISOString().slice(0, 10);
+async function main(argv: readonly string[]): Promise<void> {
+  const cached = argv.includes("--cached");
+  const collectedOn =
+    parseFlagValue(argv, "--collected-on") ?? new Date().toISOString().slice(0, 10);
   await mkdir(RAW_DIR, { recursive: true });
   const lines: string[] = [];
   let count = 0;
-  for (const [code, slug] of WARD_SLUGS) {
+  for (const { code, slug } of WARDS) {
     const html = await pageHtml(slug, cached);
-    const rows: ReferenceRow[] = referenceRows(code, parseWardPage(html), wardUrl(slug));
+    const rows = referenceRows(code, parseWardPage(html), wardUrl(slug));
     for (const row of rows) lines.push(csvLine(row, collectedOn));
     count += rows.length;
     console.log(`${code} ${slug}: ${String(rows.length)} layouts`);
@@ -67,4 +61,4 @@ async function main(): Promise<void> {
   console.log(`wrote ${String(count)} rows to ${OUT_CSV}`);
 }
 
-await main();
+runIfMain(import.meta.url, () => main(process.argv.slice(2)));

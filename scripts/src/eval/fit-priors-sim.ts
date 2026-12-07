@@ -1,38 +1,46 @@
-// R15 validation: does fitting the archetype mix and scale priors from
-// labelled sessions help, and does it recover the truth?
+// Does fitting the archetype mix and scale priors from labelled sessions help, and does it recover the truth?
 //
-// A population is drawn whose archetype mix and scale shifts differ from the
-// hand-set priors (it comes from the engine's own prior model with TRUE_PRIORS,
-// so the fit is well specified). Training people are interviewed by the engine
-// with the hand-set prior, exactly as in production, and each leaves a
-// session (profile, evidence, shortlist, final pick). The fit reads only those.
-// Held-out people from the same population then get the same interview under
-// three priors: hand-set, fitted, and the true ones (the ceiling), with paired
-// bootstrap 95% intervals on regret. A second block does the same with the
-// simulator's own people (a different model: the fit is misspecified there) to
-// check that fitting does not hurt.
+// A population is drawn whose archetype mix and scale shifts differ from the hand-set priors (it comes
+// from the engine's own prior model with TRUE_PRIORS, so the fit is well specified). Training people are
+// interviewed by the engine with the hand-set prior, exactly as in production, and each leaves a session.
+// The fit reads only those. Held-out people from the same population then get the same interview under
+// three priors: hand-set, fitted, and the true ones (the ceiling), with paired bootstrap 95% intervals on
+// regret. A second block does the same with the simulator's own people (a different model: the fit is
+// misspecified there) to check that fitting does not hurt.
 //
-// Usage (repo root):  npx tsx scripts/src/eval/fit-priors-sim.ts [--train N] [--test N] [--seed N] [--bootstrap N]
-//   --train/--test: people per layout class and anchor (default 120 / 100)
-//   --train-questions N: questions per training interview (default 6, the product's; more, with the stop rule off, shows what the fit recovers when sessions are informative)
-//   --exact N: also fit model-exact sessions (7 answers drawn from the engine's own likelihood), N people per class and anchor
-//   --fit-only: skip the held-out regret blocks
-import { performance } from 'node:perf_hooks';
+// Flags: --train N, --test N (people per layout class and anchor, default 120 / 100), --seed N,
+// --bootstrap N, --fit-bootstraps N, --train-questions N (default 6, the product's), --exact N, --fit-only.
+import { performance } from "node:perf_hooks";
 
-import { ARCHETYPES, HAND_SET_PRIORS, LAYOUT_CLASSES, PARAM_COUNT, createRng, samplePrior, simulateExactSession } from '@tokyo/shared';
-import type { FitSession, FittedPriors, LayoutClass, ModelParams, ProposalStats } from '@tokyo/shared';
+import {
+  ARCHETYPES,
+  HAND_SET_PRIORS,
+  LAYOUT_CLASSES,
+  PARAM_COUNT,
+  buildAreaContext,
+  createRng,
+  samplePrior,
+  simulateExactSession,
+} from "@tokyo/shared";
+import type { FitSession, FittedPriors, LayoutClass, Profile, ProposalStats } from "@tokyo/shared";
 
-import { fitBlocks, fitFromSessions, posteriorsFor } from '../fit-priors.js';
-import { fitPriors, meanLogLikelihoodGain, type SessionPosteriorInBlock } from '../fit-priors/em.js';
-import { loadEngine, type EngineModules } from './engine-loader.js';
-import { runSimulation, syntheticDataset, type Dataset, type SimulationResult } from './simulate.js';
-import { bootstrapMeans, interval95, mean } from './simulate/stats.js';
-import type { HiddenUser } from './simulate/users.js';
+import {
+  fitPriors,
+  meanLogLikelihoodGain,
+  type SessionPosteriorInBlock,
+} from "../fit-priors/em.js";
+import { fitBlocks, fitFromSessions, posteriorsFor } from "../fit-priors/sessions.js";
+import { parseFlagValue, runIfMain } from "../lib/cli.js";
+import { loadFormScoring, type FormScoring } from "./form-scoring.js";
+import { runSimulation, type MakeUsers } from "./simulate.js";
+import { syntheticDataset, type Dataset } from "./simulate/dataset.js";
+import type { HiddenUser } from "./simulate/users.js";
+import { bootstrapMeans, interval95, mean } from "./stats.js";
 
 /** The population the validation draws people from: its mix and scales differ from the hand-set priors on purpose. */
-export const TRUE_PRIORS: FittedPriors = {
-  kind: 'matchi-fitted-priors',
-  version: 'true-population',
+const TRUE_PRIORS: FittedPriors = {
+  kind: "matchi-fitted-priors",
+  version: "true-population",
   fitted: true,
   sessions: 0,
   mix: {
@@ -43,27 +51,20 @@ export const TRUE_PRIORS: FittedPriors = {
   scaleShift: { affluence: 0.25, appetite: 0.15, timeValue: -0.35 },
 };
 
-const LAYOUT_OF_CLASS: Record<LayoutClass, string> = { one_room: '1K', mid: '1LDK', large: '2LDK' };
-/** Monthly budget per class: the synthetic rents are about 2,000 to 5,500 yen per m2, so a 55 m2 flat needs far more than a 24 m2 one. */
-const BUDGET_OF_CLASS: Record<LayoutClass, number> = { one_room: 100_000, mid: 200_000, large: 350_000 };
-const profileOf = (data: Dataset, cell: Cell) => ({ ...data.profile, layout: cell.profileLayout, budget: { value: BUDGET_OF_CLASS[cell.cls], firm: false } });
-
-const arg = (name: string, argv: readonly string[]): string | undefined => {
-  const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : undefined;
+const LAYOUT_OF_CLASS: Record<LayoutClass, string> = {
+  one_room: "1K",
+  mid: "1LDK",
+  large: "2LDK",
 };
-
-/** People drawn from the engine's prior model under `priors`, for a layout. */
-function usersFrom(priors: FittedPriors, layoutSqm: number, n: number) {
-  return (scale: number, seed: number): HiddenUser[] => {
-    const b = samplePrior(scale, seed, { n, layoutSqm, fitted: priors });
-    return Array.from({ length: n }, (_, i) => ({
-      archetype: ARCHETYPES[b.archetype[i]!]!,
-      incomeYen: 0,
-      theta: Array.from(b.theta.subarray(i * PARAM_COUNT, (i + 1) * PARAM_COUNT)),
-    }));
-  };
-}
+/** Monthly budget per class: the synthetic rents are about 2,000 to 5,500 yen per m2, so a 55 m2 flat needs far more than a 24 m2 one. */
+const BUDGET_OF_CLASS: Record<LayoutClass, number> = {
+  one_room: 100_000,
+  mid: 200_000,
+  large: 350_000,
+};
+const HELD_OUT_QUESTIONS = 6;
+const EXACT_SESSION_ANSWERS = 7;
+const REGRET_TABLE_STEPS = [0, 1, 2, 3, 6];
 
 interface Cell {
   cls: LayoutClass;
@@ -71,184 +72,429 @@ interface Cell {
   anchorIdx: number;
 }
 
-const withPriors = (params: ModelParams, priors: FittedPriors | undefined): ModelParams => ({ ...params, fittedPriors: priors });
+/** The hidden people to use in a cell; undefined means the simulator's own. */
+type Population = (cell: Cell) => MakeUsers | undefined;
 
-function collectSessions(eng: EngineModules, data: Dataset, cells: readonly Cell[], people: number, seed: number, population: (cell: Cell) => ((scale: number, seed: number) => HiddenUser[]) | undefined, questions = 6, noStop = false): FitSession[] {
+interface Study {
+  scoring: FormScoring;
+  data: Dataset;
+  cells: readonly Cell[];
+}
+
+interface Options {
+  train: number;
+  test: number;
+  seed: number;
+  resamples: number;
+  fitBootstraps: number;
+  trainQuestions: number;
+  exactPerCell: number;
+  fitOnly: boolean;
+}
+
+function readOptions(argv: readonly string[]): Options {
+  const number = (flag: string, fallback: number): number =>
+    Number(parseFlagValue(argv, flag) ?? fallback);
+  return {
+    train: number("--train", 120),
+    test: number("--test", 100),
+    seed: number("--seed", 20261205),
+    resamples: number("--bootstrap", 500),
+    fitBootstraps: number("--fit-bootstraps", 10),
+    trainQuestions: number("--train-questions", 6),
+    exactPerCell: number("--exact", 0),
+    fitOnly: argv.includes("--fit-only"),
+  };
+}
+
+const profileOf = (data: Dataset, cell: Cell): Profile => ({
+  ...data.profile,
+  layout: cell.profileLayout,
+  budget: { value: BUDGET_OF_CLASS[cell.cls], firm: false },
+});
+
+const anchorTimesOf = (data: Dataset, cell: Cell) => data.scenarios[cell.anchorIdx]!.anchorTimes;
+
+/** A person drawn from the engine's prior model; the exact sessions need the index of the archetype. */
+interface DrawnPerson extends HiddenUser {
+  archetypeIndex: number;
+}
+
+function drawPeople(
+  priors: FittedPriors,
+  layoutSqm: number,
+  n: number,
+  scale: number,
+  seed: number,
+): DrawnPerson[] {
+  const belief = samplePrior(scale, seed, { n, layoutSqm, fitted: priors });
+  return Array.from({ length: n }, (_, i) => ({
+    archetypeIndex: belief.archetype[i]!,
+    theta: Array.from(belief.theta.subarray(i * PARAM_COUNT, (i + 1) * PARAM_COUNT)),
+  }));
+}
+
+const usersFrom =
+  (priors: FittedPriors, layoutSqm: number, n: number): MakeUsers =>
+  (scale, seed) =>
+    drawPeople(priors, layoutSqm, n, scale, seed);
+
+interface CollectRun {
+  people: number;
+  seed: number;
+  population: Population;
+  questions?: number;
+  noStop?: boolean;
+}
+
+function collectSessions(study: Study, run: CollectRun): FitSession[] {
+  const { scoring, data, cells } = study;
   const sessions: FitSession[] = [];
   cells.forEach((cell, c) => {
     const profile = profileOf(data, cell);
-    const anchorTimes = data.scenarios[cell.anchorIdx]!.anchorTimes;
-    const makeUsers = population(cell);
-    runSimulation(eng, {
+    const anchorTimes = anchorTimesOf(data, cell);
+    const makeUsers = run.population(cell);
+    runSimulation(scoring, {
       areas: data.areas,
       params: data.params,
       anchorTimes,
       profile,
-      people,
-      questions,
-      noStop,
-      seed: seed + c,
+      people: run.people,
+      questions: run.questions ?? HELD_OUT_QUESTIONS,
+      noStop: run.noStop ?? false,
+      seed: run.seed + c,
       ...(makeUsers ? { makeUsers } : {}),
-      collect: (s) => sessions.push({ profile, evidence: s.evidence, shortlist: s.shortlist, finalPick: s.finalPick, anchorTimes }),
+      collect: (s) =>
+        sessions.push({
+          profile,
+          evidence: s.evidence,
+          shortlist: s.shortlist,
+          finalPick: s.finalPick,
+          anchorTimes,
+        }),
     });
   });
   return sessions;
 }
 
-/** Held-out regret by number of questions, one array per person, for the same people under one prior. */
-function heldOut(eng: EngineModules, data: Dataset, cells: readonly Cell[], people: number, seed: number, population: (cell: Cell) => ((scale: number, seed: number) => HiddenUser[]) | undefined, priors: FittedPriors | undefined): number[][] {
-  const runs: SimulationResult[] = cells.map((cell, c) =>
-    runSimulation(eng, {
-      areas: data.areas,
-      params: withPriors(data.params, priors),
-      anchorTimes: data.scenarios[cell.anchorIdx]!.anchorTimes,
-      profile: profileOf(data, cell),
-      people,
-      questions: 6,
-      seed: seed + c,
-      ...(population(cell) ? { makeUsers: population(cell)! } : {}),
-    }),
-  );
-  return Array.from({ length: 7 }, (_, q) => runs.flatMap((r) => r.agentRegret[q]!));
+interface HeldOutRun {
+  people: number;
+  seed: number;
+  population: Population;
+  priors: FittedPriors | undefined;
 }
 
-const yen = (x: number): string => Math.round(x).toLocaleString('en-US');
-const l1 = (a: readonly number[], b: readonly number[]): number => a.reduce((s, x, i) => s + Math.abs(x - b[i]!), 0);
-const pct = (xs: readonly number[]): string => xs.map((x) => (100 * x).toFixed(0).padStart(3)).join(' ');
-
-function regretTable(label: string, variants: { name: string; regret: number[][] }[], seed: number, resamples: number): void {
-  console.log(`\n${label}: mean regret, yen per month, after q questions (paired bootstrap 95% CI of the difference from hand-set; positive = less regret)`);
-  const columns = variants.flatMap((v) => v.regret);
-  const boot = bootstrapMeans(columns, seed, resamples);
-  const Q = variants[0]!.regret.length;
-  for (const q of [0, 1, 2, 3, 6]) {
-    const cells = variants.map((v, vi) => {
-      const m = mean(v.regret[q]!);
-      if (vi === 0) return `${v.name} ${yen(m).padStart(7)}`;
-      const diff = boot.map((r) => r[q]! - r[vi * Q + q]!);
-      const ci = interval95(diff);
-      return `${v.name} ${yen(m).padStart(7)} (less regret by ${yen(mean(variants[0]!.regret[q]!) - m).padStart(5)} [${yen(ci.low)}, ${yen(ci.high)}])`;
+/** Held-out regret by number of questions, one array per person, for the same people under one prior. */
+function heldOutRegret(study: Study, run: HeldOutRun): number[][] {
+  const { scoring, data, cells } = study;
+  const results = cells.map((cell, c) => {
+    const makeUsers = run.population(cell);
+    return runSimulation(scoring, {
+      areas: data.areas,
+      params: { ...data.params, fittedPriors: run.priors },
+      anchorTimes: anchorTimesOf(data, cell),
+      profile: profileOf(data, cell),
+      people: run.people,
+      questions: HELD_OUT_QUESTIONS,
+      seed: run.seed + c,
+      ...(makeUsers ? { makeUsers } : {}),
     });
-    console.log(`  q=${q}  n=${variants[0]!.regret[q]!.length}  ${cells.join('   ')}`);
+  });
+  return Array.from({ length: HELD_OUT_QUESTIONS + 1 }, (_, q) =>
+    results.flatMap((r) => r.agentRegret[q]!),
+  );
+}
+
+const yen = (x: number): string => Math.round(x).toLocaleString("en-US");
+const l1 = (a: readonly number[], b: readonly number[]): number =>
+  a.reduce((sum, x, i) => sum + Math.abs(x - b[i]!), 0);
+const percentColumns = (xs: readonly number[]): string =>
+  xs.map((x) => (100 * x).toFixed(0).padStart(3)).join(" ");
+
+interface RegretVariant {
+  name: string;
+  regret: number[][];
+}
+
+/** The first variant is the hand-set prior the others are compared with. */
+function printRegretTable(
+  label: string,
+  variants: readonly RegretVariant[],
+  seed: number,
+  resamples: number,
+): void {
+  const handSet = variants[0]!;
+  console.log(
+    `\n${label}: mean regret, yen per month, after q questions (paired bootstrap 95% CI of the difference from hand-set; positive = less regret)`,
+  );
+  const resampled = bootstrapMeans(
+    variants.flatMap((v) => v.regret),
+    seed,
+    resamples,
+  );
+  const questionColumns = handSet.regret.length;
+  for (const q of REGRET_TABLE_STEPS) {
+    const cells = variants.map((variant, v) => {
+      const meanRegret = mean(variant.regret[q]!);
+      const name = `${variant.name} ${yen(meanRegret).padStart(7)}`;
+      if (v === 0) return name;
+      const differences = resampled.map((r) => r[q]! - r[v * questionColumns + q]!);
+      const interval = interval95(differences);
+      const gain = yen(mean(handSet.regret[q]!) - meanRegret).padStart(5);
+      return `${name} (less regret by ${gain} [${yen(interval.low)}, ${yen(interval.high)}])`;
+    });
+    console.log(`  q=${q}  n=${handSet.regret[q]!.length}  ${cells.join("   ")}`);
   }
 }
+
+const spread = (values: readonly number[]): number => {
+  const centre = mean(values);
+  return Math.sqrt(mean(values.map((x) => (x - centre) ** 2)));
+};
 
 /** Prints the fitted mix and shifts against the truth, with a bootstrap over sessions for the spread. */
-function recovery(stats: readonly ProposalStats[], posteriors: readonly SessionPosteriorInBlock[], fit: FittedPriors, seed: number, bootstraps: number): void {
-  const rng = createRng(seed);
-  const boots = Array.from({ length: bootstraps }, () => fitPriors(stats, posteriors.map(() => posteriors[rng.int(posteriors.length)]!)).priors);
-  console.log('\nArchetype mix recovery, percent, order: ' + ARCHETYPES.join(', '));
+function printRecovery(
+  stats: readonly ProposalStats[],
+  posteriors: readonly SessionPosteriorInBlock[],
+  fit: FittedPriors,
+  options: Options,
+): void {
+  const rng = createRng(options.seed);
+  const refits = Array.from(
+    { length: options.fitBootstraps },
+    () =>
+      fitPriors(
+        stats,
+        posteriors.map(() => posteriors[rng.int(posteriors.length)]!),
+      ).priors,
+  );
+  console.log("\nArchetype mix recovery, percent, order: " + ARCHETYPES.join(", "));
   for (const cls of LAYOUT_CLASSES) {
-    const sd = ARCHETYPES.map((_, k) => Math.sqrt(mean(boots.map((b) => (b.mix[cls][k]! - mean(boots.map((x) => x.mix[cls][k]!))) ** 2))));
-    console.log(`  ${cls.padEnd(9)} hand-set ${pct(HAND_SET_PRIORS.mix[cls])} | true ${pct(TRUE_PRIORS.mix[cls])} | fitted ${pct(fit.mix[cls])} (bootstrap sd ${pct(sd)})   L1 to truth: hand-set ${l1(HAND_SET_PRIORS.mix[cls], TRUE_PRIORS.mix[cls]).toFixed(2)}, fitted ${l1(fit.mix[cls], TRUE_PRIORS.mix[cls]).toFixed(2)}`);
+    const sd = ARCHETYPES.map((_, k) => spread(refits.map((b) => b.mix[cls][k]!)));
+    const handSetError = l1(HAND_SET_PRIORS.mix[cls], TRUE_PRIORS.mix[cls]).toFixed(2);
+    const fittedError = l1(fit.mix[cls], TRUE_PRIORS.mix[cls]).toFixed(2);
+    console.log(
+      `  ${cls.padEnd(9)} hand-set ${percentColumns(HAND_SET_PRIORS.mix[cls])} | true ${percentColumns(TRUE_PRIORS.mix[cls])} | fitted ${percentColumns(fit.mix[cls])} (bootstrap sd ${percentColumns(sd)})   L1 to truth: hand-set ${handSetError}, fitted ${fittedError}`,
+    );
   }
-  console.log('Scale shifts (log of the median; hand-set 0):');
-  for (const key of ['affluence', 'appetite', 'timeValue'] as const) {
-    const sd = Math.sqrt(mean(boots.map((b) => (b.scaleShift[key] - mean(boots.map((x) => x.scaleShift[key]))) ** 2)));
-    console.log(`  ${key.padEnd(10)} true ${TRUE_PRIORS.scaleShift[key].toFixed(2)}  fitted ${fit.scaleShift[key].toFixed(2)} (bootstrap sd ${sd.toFixed(2)})`);
+  console.log("Scale shifts (log of the median; hand-set 0):");
+  for (const key of ["affluence", "appetite", "timeValue"] as const) {
+    const sd = spread(refits.map((b) => b.scaleShift[key]));
+    console.log(
+      `  ${key.padEnd(10)} true ${TRUE_PRIORS.scaleShift[key].toFixed(2)}  fitted ${fit.scaleShift[key].toFixed(2)} (bootstrap sd ${sd.toFixed(2)})`,
+    );
   }
 }
 
-export async function main(argv: readonly string[]): Promise<void> {
-  const train = Number(arg('--train', argv) ?? 120);
-  const test = Number(arg('--test', argv) ?? 100);
-  const seed = Number(arg('--seed', argv) ?? 20261205);
-  const resamples = Number(arg('--bootstrap', argv) ?? 500);
-  const bootstraps = Number(arg('--fit-bootstraps', argv) ?? 10);
-  const eng = await loadEngine();
-  const data = await syntheticDataset();
-  const sqm = (cls: LayoutClass): number => data.params.layoutAreaSqm[LAYOUT_OF_CLASS[cls]]!;
-  const cells: Cell[] = LAYOUT_CLASSES.flatMap((cls) => data.scenarios.map((_, anchorIdx) => ({ cls, profileLayout: LAYOUT_OF_CLASS[cls], anchorIdx })));
-  const truePopulation = (cell: Cell) => usersFrom(TRUE_PRIORS, sqm(cell.cls), train);
-  const t0 = performance.now();
-
-  // ---- Block 0: model-exact answers. Sessions of 7 answers drawn from the engine's own likelihood, so the fit's model is right:
-  // this separates "the fit is wrong" from "short, noisy sessions carry little about the population".
-  const exactPerCell = Number(arg('--exact', argv) ?? 0);
-  let fitExact: FittedPriors | undefined;
-  if (exactPerCell > 0) {
-    const stats0 = fitBlocks();
-    const exact: FitSession[] = [];
-    cells.forEach((cell, c) => {
-      const profile = profileOf(data, cell);
-      const anchorTimes = data.scenarios[cell.anchorIdx]!.anchorTimes;
-      const scale = eng.buildAreaContext(data.areas, data.params, profile, anchorTimes).scale;
-      const users = usersFrom(TRUE_PRIORS, sqm(cell.cls), exactPerCell)(scale, seed + 77 + c);
-      users.forEach((u, i) => {
-        const k = ARCHETYPES.indexOf(u.archetype as (typeof ARCHETYPES)[number]);
-        const sess = simulateExactSession(data.areas, data.params, { profile, anchorTimes }, { theta: u.theta, archetype: k }, 7, seed * 7 + c * 100003 + i);
-        if (sess) exact.push(sess);
-      });
+/**
+ * Sessions of 7 answers drawn from the engine's own likelihood, so the fit's model is right:
+ * this separates "the fit is wrong" from "short, noisy sessions carry little about the population".
+ */
+function runExactBlock(study: Study, options: Options): FittedPriors {
+  const { data, cells } = study;
+  const exact: FitSession[] = [];
+  cells.forEach((cell, c) => {
+    const profile = profileOf(data, cell);
+    const anchorTimes = anchorTimesOf(data, cell);
+    const { scale } = buildAreaContext(data.areas, data.params, profile, anchorTimes);
+    const layoutSqm = data.params.layoutAreaSqm[LAYOUT_OF_CLASS[cell.cls]]!;
+    const people = drawPeople(
+      TRUE_PRIORS,
+      layoutSqm,
+      options.exactPerCell,
+      scale,
+      options.seed + 77 + c,
+    );
+    people.forEach((person, i) => {
+      const session = simulateExactSession(
+        data.areas,
+        data.params,
+        { profile, anchorTimes },
+        { theta: person.theta, archetype: person.archetypeIndex },
+        EXACT_SESSION_ANSWERS,
+        options.seed * 7 + c * 100003 + i,
+      );
+      if (session) exact.push(session);
     });
-    const post0 = posteriorsFor(data.areas, data.params, exact).filter((p) => p !== null);
-    const fit0 = fitPriors(stats0, post0, { version: 'validation-exact' }).priors;
-    fitExact = fit0;
-    console.log(`Block 0: model-exact answers. ${exact.length} sessions of 7 answers each (fitted=${fit0.fitted}, iterations ${(fit0.info as { iterations: number }).iterations})`);
-    recovery(stats0, post0, fit0, seed, bootstraps);
-    console.log('');
-  }
+  });
+  const stats = fitBlocks();
+  const posteriors = posteriorsFor(data.areas, data.params, exact).filter((p) => p !== null);
+  const { priors, report } = fitPriors(stats, posteriors, { version: "validation-exact" });
+  console.log(
+    `Block 0: model-exact answers. ${exact.length} sessions of ${EXACT_SESSION_ANSWERS} answers each (fitted=${priors.fitted}, iterations ${report.iterations})`,
+  );
+  printRecovery(stats, posteriors, priors, options);
+  console.log("");
+  return priors;
+}
 
-  // ---- Block 1: the true population is the engine's own model with a different mix and scales.
-  const trainQuestions = Number(arg('--train-questions', argv) ?? 6);
-  const sessions = collectSessions(eng, data, cells, train, seed, truePopulation, trainQuestions, trainQuestions > 6);
-  console.log(`Block 1: well-specified. ${sessions.length} training sessions (${train} people x ${cells.length} class-anchor cells), ${((performance.now() - t0) / 1000).toFixed(0)}s`);
+function printSampleSizeCurve(
+  stats: readonly ProposalStats[],
+  posteriors: readonly SessionPosteriorInBlock[],
+): void {
+  console.log(
+    "\nSessions used vs error (mean L1 distance of the mix to truth over the 3 classes; hand-set error shown for scale):",
+  );
+  const meanError = (mix: FittedPriors["mix"]): number =>
+    mean(LAYOUT_CLASSES.map((c) => l1(mix[c], TRUE_PRIORS.mix[c])));
+  console.log(`  hand-set ${meanError(HAND_SET_PRIORS.mix).toFixed(2)}`);
+  for (const n of [100, 200, 400, 800, posteriors.length]) {
+    const every = Math.ceil(posteriors.length / n);
+    const subset = posteriors.filter((_, i) => i % every === 0).slice(0, n);
+    const fitted = fitPriors(stats, subset).priors;
+    console.log(
+      `  N=${String(subset.length).padStart(5)}  fitted=${String(fitted.fitted).padEnd(5)}  L1 ${meanError(fitted.mix).toFixed(2)}`,
+    );
+  }
+}
+
+function printLikelihoodGain(
+  stats: readonly ProposalStats[],
+  training: readonly SessionPosteriorInBlock[],
+  fresh: readonly SessionPosteriorInBlock[],
+  priorsByName: readonly (readonly [string, FittedPriors])[],
+): void {
+  console.log(
+    "\nMean log-likelihood gain per session over the hand-set priors (higher = explains the sessions better):",
+  );
+  for (const [name, priors] of priorsByName) {
+    const trainingGain = meanLogLikelihoodGain(stats, training, priors).toFixed(3);
+    const freshGain = meanLogLikelihoodGain(stats, fresh, priors).toFixed(3);
+    console.log(`  ${name.padEnd(9)} training ${trainingGain}   fresh ${freshGain}`);
+  }
+}
+
+/** The true population is the engine's own model with a different mix and scales. */
+function runWellSpecifiedBlock(
+  study: Study,
+  options: Options,
+  populations: { training: Population; test: Population },
+  fitExact: FittedPriors | undefined,
+  startedAt: number,
+): FittedPriors {
+  const { data, cells } = study;
+  const sessions = collectSessions(study, {
+    people: options.train,
+    seed: options.seed,
+    population: populations.training,
+    questions: options.trainQuestions,
+    noStop: options.trainQuestions > 6,
+  });
+  const elapsedSeconds = ((performance.now() - startedAt) / 1000).toFixed(0);
+  console.log(
+    `Block 1: well-specified. ${sessions.length} training sessions (${options.train} people x ${cells.length} class-anchor cells), ${elapsedSeconds}s`,
+  );
   const stats = fitBlocks();
   const posteriors = posteriorsFor(data.areas, data.params, sessions).filter((p) => p !== null);
   const ess = posteriors.map((p) => p.ess).sort((a, b) => a - b);
-  console.log(`Evidence items per session: mean ${mean(sessions.map((x) => x.evidence.length + (x.finalPick ? 1 : 0))).toFixed(1)}; posterior effective samples (of 3000): median ${Math.round(ess[ess.length >> 1]!)}, p10 ${Math.round(ess[Math.floor(ess.length * 0.1)]!)}`);
-  const fit = fitPriors(stats, posteriors, { version: 'validation' }).priors;
-  console.log(`Fit: fitted=${fit.fitted}, sessions used ${fit.sessions}, per class ${JSON.stringify((fit.info as { sessionsPerClass: unknown }).sessionsPerClass)}, iterations ${(fit.info as { iterations: number }).iterations}`);
+  const evidenceItems = sessions.map((s) => s.evidence.length + (s.finalPick ? 1 : 0));
+  console.log(
+    `Evidence items per session: mean ${mean(evidenceItems).toFixed(1)}; posterior effective samples (of 3000): median ${Math.round(ess[ess.length >> 1]!)}, p10 ${Math.round(ess[Math.floor(ess.length * 0.1)]!)}`,
+  );
+  const { priors: fit, report } = fitPriors(stats, posteriors, { version: "validation" });
+  console.log(
+    `Fit: fitted=${fit.fitted}, sessions used ${fit.sessions}, per class ${JSON.stringify(report.sessionsPerClass)}, iterations ${report.iterations}`,
+  );
+  printRecovery(stats, posteriors, fit, options);
+  printSampleSizeCurve(stats, posteriors);
 
-  recovery(stats, posteriors, fit, seed, bootstraps);
-
-  // Sample-size curve: L1 error of the mix and the gate.
-  console.log('\nSessions used vs error (mean L1 distance of the mix to truth over the 3 classes; hand-set error shown for scale):');
-  const handErr = mean(LAYOUT_CLASSES.map((c) => l1(HAND_SET_PRIORS.mix[c], TRUE_PRIORS.mix[c])));
-  console.log(`  hand-set ${handErr.toFixed(2)}`);
-  for (const n of [100, 200, 400, 800, posteriors.length]) {
-    const pick = posteriors.filter((_, i) => i % Math.ceil(posteriors.length / n) === 0).slice(0, n);
-    const f = fitPriors(stats, pick).priors;
-    console.log(`  N=${String(pick.length).padStart(5)}  fitted=${String(f.fitted).padEnd(5)}  L1 ${mean(LAYOUT_CLASSES.map((c) => l1(f.mix[c], TRUE_PRIORS.mix[c]))).toFixed(2)}`);
-  }
-
-  // What the fit maximises, on the sessions it saw and on fresh ones (mean log marginal-likelihood gain per session over the hand-set priors).
-  const testPopulationSessions = (cell: Cell) => usersFrom(TRUE_PRIORS, sqm(cell.cls), test);
-  const freshSessions = collectSessions(eng, data, cells, test, seed + 2000, testPopulationSessions);
-  const fresh = posteriorsFor(data.areas, data.params, freshSessions).filter((p) => p !== null);
-  console.log('\nMean log-likelihood gain per session over the hand-set priors (higher = explains the sessions better):');
-  for (const [name, priors] of [['fitted', fit], ...(fitExact ? [['fit-exact', fitExact] as const] : []), ['true', TRUE_PRIORS]] as const) {
-    console.log(`  ${name.padEnd(9)} training ${meanLogLikelihoodGain(stats, posteriors, priors).toFixed(3)}   fresh ${meanLogLikelihoodGain(stats, fresh, priors).toFixed(3)}`);
-  }
-  if (argv.includes('--fit-only')) return;
-
-  // Held-out regret on fresh people from the true population.
-  const testPopulation = (cell: Cell) => usersFrom(TRUE_PRIORS, sqm(cell.cls), test);
-  const testSeed = seed + 1000;
-  const regret = [
-    { name: 'hand-set', regret: heldOut(eng, data, cells, test, testSeed, testPopulation, undefined) },
-    { name: 'fitted', regret: heldOut(eng, data, cells, test, testSeed, testPopulation, fit) },
-    ...(fitExact ? [{ name: 'fit-exact', regret: heldOut(eng, data, cells, test, testSeed, testPopulation, fitExact) }] : []),
-    { name: 'true', regret: heldOut(eng, data, cells, test, testSeed, testPopulation, TRUE_PRIORS) },
-  ];
-  regretTable('Held-out, true population', regret, seed, resamples);
-
-  // ---- Block 2: the simulator's own people (a different model): the fit is misspecified.
-  const cell0: Cell[] = [{ cls: 'one_room', profileLayout: '1K', anchorIdx: 0 }, { cls: 'one_room', profileLayout: '1K', anchorIdx: 1 }, { cls: 'one_room', profileLayout: '1K', anchorIdx: 2 }];
-  const sessions2 = collectSessions(eng, data, cell0, train * 3, seed + 5000, () => undefined);
-  const fit2 = fitFromSessions(data.areas, data.params, sessions2).priors;
-  console.log(`\nBlock 2: misspecified (the simulator's own people). ${sessions2.length} sessions, fitted=${fit2.fitted}`);
-  console.log(`  one_room mix: hand-set ${pct(HAND_SET_PRIORS.mix.one_room)} -> fitted ${pct(fit2.mix.one_room)};  shifts affluence ${fit2.scaleShift.affluence.toFixed(2)}, appetite ${fit2.scaleShift.appetite.toFixed(2)}, timeValue ${fit2.scaleShift.timeValue.toFixed(2)}`);
-  const none = () => undefined;
-  regretTable('Held-out, simulator people', [
-    { name: 'hand-set', regret: heldOut(eng, data, cell0, test * 3, seed + 9000, none, undefined) },
-    { name: 'fitted', regret: heldOut(eng, data, cell0, test * 3, seed + 9000, none, fit2) },
-  ], seed, resamples);
-  console.log(`\nTotal ${((performance.now() - t0) / 1000).toFixed(0)}s`);
-}
-
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
-  main(process.argv.slice(2)).catch((err: unknown) => {
-    console.error(err instanceof Error ? err.stack : String(err));
-    process.exit(1);
+  const freshSessions = collectSessions(study, {
+    people: options.test,
+    seed: options.seed + 2000,
+    population: populations.test,
   });
+  const fresh = posteriorsFor(data.areas, data.params, freshSessions).filter((p) => p !== null);
+  const priorsByName: (readonly [string, FittedPriors])[] = [["fitted", fit]];
+  if (fitExact) priorsByName.push(["fit-exact", fitExact]);
+  priorsByName.push(["true", TRUE_PRIORS]);
+  printLikelihoodGain(stats, posteriors, fresh, priorsByName);
+  return fit;
 }
+
+function printHeldOutTrueRegret(
+  study: Study,
+  options: Options,
+  population: Population,
+  fit: FittedPriors,
+  fitExact: FittedPriors | undefined,
+): void {
+  const heldOut = (priors: FittedPriors | undefined): number[][] =>
+    heldOutRegret(study, {
+      people: options.test,
+      seed: options.seed + 1000,
+      population,
+      priors,
+    });
+  const variants: RegretVariant[] = [
+    { name: "hand-set", regret: heldOut(undefined) },
+    { name: "fitted", regret: heldOut(fit) },
+  ];
+  if (fitExact) variants.push({ name: "fit-exact", regret: heldOut(fitExact) });
+  variants.push({ name: "true", regret: heldOut(TRUE_PRIORS) });
+  printRegretTable("Held-out, true population", variants, options.seed, options.resamples);
+}
+
+/** The simulator's own people come from a different model: the fit is misspecified. */
+function runMisspecifiedBlock(study: Study, options: Options): void {
+  const oneRoomCells = study.cells.filter((cell) => cell.cls === "one_room");
+  const oneRoomStudy = { ...study, cells: oneRoomCells };
+  const simulatorPeople: Population = () => undefined;
+  const sessions = collectSessions(oneRoomStudy, {
+    people: options.train * 3,
+    seed: options.seed + 5000,
+    population: simulatorPeople,
+  });
+  const fit = fitFromSessions(study.data.areas, study.data.params, sessions).priors;
+  console.log(
+    `\nBlock 2: misspecified (the simulator's own people). ${sessions.length} sessions, fitted=${fit.fitted}`,
+  );
+  const shifts = fit.scaleShift;
+  console.log(
+    `  one_room mix: hand-set ${percentColumns(HAND_SET_PRIORS.mix.one_room)} -> fitted ${percentColumns(fit.mix.one_room)};  shifts affluence ${shifts.affluence.toFixed(2)}, appetite ${shifts.appetite.toFixed(2)}, timeValue ${shifts.timeValue.toFixed(2)}`,
+  );
+  const heldOut = (priors: FittedPriors | undefined): number[][] =>
+    heldOutRegret(oneRoomStudy, {
+      people: options.test * 3,
+      seed: options.seed + 9000,
+      population: simulatorPeople,
+      priors,
+    });
+  printRegretTable(
+    "Held-out, simulator people",
+    [
+      { name: "hand-set", regret: heldOut(undefined) },
+      { name: "fitted", regret: heldOut(fit) },
+    ],
+    options.seed,
+    options.resamples,
+  );
+}
+
+async function main(argv: readonly string[]): Promise<void> {
+  const options = readOptions(argv);
+  const scoring = await loadFormScoring();
+  const data = syntheticDataset();
+  const cells: Cell[] = LAYOUT_CLASSES.flatMap((cls) =>
+    data.scenarios.map((_, anchorIdx) => ({ cls, profileLayout: LAYOUT_OF_CLASS[cls], anchorIdx })),
+  );
+  const study: Study = { scoring, data, cells };
+  const truePopulation = (people: number): Population => {
+    return (cell) =>
+      usersFrom(TRUE_PRIORS, data.params.layoutAreaSqm[LAYOUT_OF_CLASS[cell.cls]]!, people);
+  };
+  const populations = {
+    training: truePopulation(options.train),
+    test: truePopulation(options.test),
+  };
+  const startedAt = performance.now();
+
+  const fitExact = options.exactPerCell > 0 ? runExactBlock(study, options) : undefined;
+  const fit = runWellSpecifiedBlock(study, options, populations, fitExact, startedAt);
+  if (options.fitOnly) return;
+
+  printHeldOutTrueRegret(study, options, populations.test, fit, fitExact);
+  runMisspecifiedBlock(study, options);
+  console.log(`\nTotal ${((performance.now() - startedAt) / 1000).toFixed(0)}s`);
+}
+
+runIfMain(import.meta.url, () => main(process.argv.slice(2)));

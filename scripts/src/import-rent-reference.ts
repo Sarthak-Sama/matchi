@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { PoolClient } from "pg";
 
-import { LAYOUTS, pickRentStat, rentSizeFactor } from "@tokyo/shared";
+import { LAYOUTS, median, pickRentStat, rentSizeFactor } from "@tokyo/shared";
 import type { LayoutId, RentStatRow } from "@tokyo/shared";
 
 import { DATA_DIR } from "./data-catalog.js";
@@ -15,10 +15,8 @@ import { expectColumns } from "./lib/validate.js";
 const RUN_SOURCE = "rent-reference";
 const DEFAULT_CSV_PATH = path.join(DATA_DIR, "rent-reference.csv");
 
-// Survey rent is a sitting-tenant rent; asking rents sit about 1.6 to 1.8 times it
-// (fitted on 23 wards, data/rent-reference.csv: ward factors 1.57 to 1.81). The
-// first upper bound, 1.6, cut off most wards. The clamp only guards a bad
-// reference row, so it is wide: 0.8 to 2.5.
+// Survey rent is a sitting-tenant rent; asking rents sit about 1.6 to 1.8 times it (fitted ward
+// factors 1.57 to 1.81). The clamp only guards a bad reference row, so it is wide.
 const MARKET_FACTOR_MIN = 0.8;
 const MARKET_FACTOR_MAX = 2.5;
 
@@ -90,12 +88,6 @@ export function parseRentReferenceCsv(text: string): RentReference[] {
   });
 }
 
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-}
-
 function clampFactor(factor: number): number {
   return Math.min(MARKET_FACTOR_MAX, Math.max(MARKET_FACTOR_MIN, factor));
 }
@@ -107,12 +99,9 @@ export interface ModelledRent {
 }
 
 /**
- * Per ward: median(reference / perSqmPart) over its references, clamped, so a
- * perfect fit reproduces the reference. The reference is an asking rent
- * without the management fee (as listing portals show it), the same basis as
- * the survey rent per m2; the engine adds the fee on top, so the fee is not
- * part of the ratio. Wards without references get the median of the fitted
- * wards' factors.
+ * Per ward: median(reference / perSqmPart) over its references, clamped. The reference excludes
+ * the management fee (as listing portals show it) and the engine adds the fee on top, so the fee
+ * is not part of the ratio. Wards without references get the median of the fitted wards' factors.
  */
 export function fitMarketFactors(
   references: readonly RentReference[],
@@ -142,10 +131,11 @@ interface WardRentStat extends RentStatRow {
   readonly ward_code: string;
 }
 
-// Modelled ward rent for a layout as the engine computes it, before the
-// land-value multiplier and the market factor: per-sqm rent x layout factor x
-// area, plus the fee. Leaving the layout factor out would make the fitted
-// market factor absorb the layout premium the engine adds again.
+/**
+ * Modelled ward rent for a layout as the engine computes it, before the land-value multiplier and
+ * the market factor. The layout size factor is part of it: leaving it out would make the fitted
+ * market factor absorb the layout premium the engine adds again.
+ */
 async function loadModelledRent(
   client: PoolClient,
 ): Promise<(wardCode: string, layout: LayoutId) => ModelledRent> {

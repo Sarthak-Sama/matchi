@@ -21,7 +21,9 @@ describe("HOME'S 家賃相場 page", () => {
     const rows = referenceRows("13113", parseWardPage(PAGE), "https://example.test/");
     expect(rows.find((r) => r.layout === "2K_2DK")?.medianRentYen).toBe(243_850);
     expect(rows.find((r) => r.layout === "1R")?.medianRentYen).toBe(149_400);
-    expect(csvLine(rows[0]!, "2026-12-05")).toMatch(/^13113,1R,149400,"LIFULL HOME'S .*",2026-12-05$/);
+    expect(csvLine(rows[0]!, "2026-12-05")).toMatch(
+      /^13113,1R,149400,"LIFULL HOME'S .*",2026-12-05$/,
+    );
   });
 
   it("refuses a page without the table", () => {

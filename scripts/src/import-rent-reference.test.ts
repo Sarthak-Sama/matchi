@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { fitMarketFactors } from "./import-rent-reference.js";
 import type { RentReference } from "./import-rent-reference.js";
 
-const ref = (wardCode: string, layout: RentReference["layout"], medianRentYen: number): RentReference => ({
+const ref = (
+  wardCode: string,
+  layout: RentReference["layout"],
+  medianRentYen: number,
+): RentReference => ({
   wardCode,
   layout,
   medianRentYen,

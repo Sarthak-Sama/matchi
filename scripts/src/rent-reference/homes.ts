@@ -6,32 +6,39 @@ import type { LayoutId } from "@tokyo/shared";
 
 export const HOMES_BASE = "https://www.homes.co.jp/chintai/tokyo";
 
-/** Ward code -> HOME'S URL slug, in code order 13101..13123. */
-export const WARD_SLUGS: readonly (readonly [string, string])[] = [
-  ["13101", "chiyoda"],
-  ["13102", "chuo"],
-  ["13103", "minato"],
-  ["13104", "shinjuku"],
-  ["13105", "bunkyo"],
-  ["13106", "taito"],
-  ["13107", "sumida"],
-  ["13108", "koto"],
-  ["13109", "shinagawa"],
-  ["13110", "meguro"],
-  ["13111", "ota"],
-  ["13112", "setagaya"],
-  ["13113", "shibuya"],
-  ["13114", "nakano"],
-  ["13115", "suginami"],
-  ["13116", "toshima"],
-  ["13117", "kita"],
-  ["13118", "arakawa"],
-  ["13119", "itabashi"],
-  ["13120", "nerima"],
-  ["13121", "adachi"],
-  ["13122", "katsushika"],
-  ["13123", "edogawa"],
+const FIRST_WARD_CODE = 13101;
+
+/** HOME'S URL slug of each ward, in ward code order. */
+const WARD_SLUGS = [
+  "chiyoda",
+  "chuo",
+  "minato",
+  "shinjuku",
+  "bunkyo",
+  "taito",
+  "sumida",
+  "koto",
+  "shinagawa",
+  "meguro",
+  "ota",
+  "setagaya",
+  "shibuya",
+  "nakano",
+  "suginami",
+  "toshima",
+  "kita",
+  "arakawa",
+  "itabashi",
+  "nerima",
+  "adachi",
+  "katsushika",
+  "edogawa",
 ];
+
+export const WARDS: readonly { code: string; slug: string }[] = WARD_SLUGS.map((slug, i) => ({
+  code: String(FIRST_WARD_CODE + i),
+  slug,
+}));
 
 export function wardUrl(slug: string): string {
   return `${HOMES_BASE}/${slug}-city/price/`;
@@ -42,9 +49,21 @@ export interface WardRentTable {
   readonly byLabel: ReadonlyMap<string, number>;
 }
 
-const LABELS = ["ワンルーム", "1K", "1DK", "1LDK", "2K", "2DK", "2LDK", "3K", "3DK", "3LDK", "4K", "4DK"];
+const LABELS = [
+  "ワンルーム",
+  "1K",
+  "1DK",
+  "1LDK",
+  "2K",
+  "2DK",
+  "2LDK",
+  "3K",
+  "3DK",
+  "3LDK",
+  "4K",
+  "4DK",
+];
 
-/** Reads the 間取り / 家賃相場 table out of a page's HTML. Throws when the table is missing. */
 export function parseWardPage(html: string): WardRentTable {
   const text = html
     .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "")
@@ -70,6 +89,11 @@ export interface ReferenceRow {
   readonly note: string;
 }
 
+function twoRoomSource(twoK: number | undefined, twoDK: number | undefined): string {
+  if (twoK !== undefined && twoDK !== undefined) return "2K/2DK mean";
+  return twoK !== undefined ? "2K" : "2DK";
+}
+
 /**
  * Rows for the layouts the model knows. 2K and 2DK share the model's 2K_2DK
  * layout and enter as the mean of the two published figures.
@@ -87,18 +111,19 @@ export function referenceRows(wardCode: string, table: WardRentTable, url: strin
   ];
   for (const [label, layout] of direct) {
     const v = table.byLabel.get(label);
-    if (v !== undefined) rows.push({ wardCode, layout, medianRentYen: v, note: note(`${label} average`) });
+    if (v !== undefined)
+      rows.push({ wardCode, layout, medianRentYen: v, note: note(`${label} average`) });
   }
-  const k = table.byLabel.get("2K");
-  const dk = table.byLabel.get("2DK");
-  const both = [k, dk].filter((v): v is number => v !== undefined);
-  if (both.length > 0) {
-    const mean = Math.round(both.reduce((a, b) => a + b, 0) / both.length);
+  const twoK = table.byLabel.get("2K");
+  const twoDK = table.byLabel.get("2DK");
+  const published = [twoK, twoDK].filter((v): v is number => v !== undefined);
+  if (published.length > 0) {
+    const mean = Math.round(published.reduce((a, b) => a + b, 0) / published.length);
     rows.push({
       wardCode,
       layout: "2K_2DK",
       medianRentYen: mean,
-      note: note(`${both.length === 2 ? "2K/2DK mean" : k !== undefined ? "2K" : "2DK"} average`),
+      note: note(`${twoRoomSource(twoK, twoDK)} average`),
     });
   }
   return rows;
@@ -107,5 +132,7 @@ export function referenceRows(wardCode: string, table: WardRentTable, url: strin
 export const CSV_HEADER = "ward_code,layout,median_rent_yen,source_note,collected_on";
 
 export function csvLine(row: ReferenceRow, collectedOn: string): string {
-  return [row.wardCode, row.layout, String(row.medianRentYen), `"${row.note}"`, collectedOn].join(",");
+  return [row.wardCode, row.layout, String(row.medianRentYen), `"${row.note}"`, collectedOn].join(
+    ",",
+  );
 }
