@@ -31,6 +31,7 @@ const features: FeatureStore = {
   sources: {},
   aliases: [],
   release: null,
+  schemaVersion: null,
   areaIndex: new Map([
     ["a", 0],
     ["b", 1],

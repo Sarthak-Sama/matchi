@@ -2,24 +2,19 @@ import { LAYOUTS } from "@tokyo/shared";
 import type { AreaFeatures, CommuteErrorBand, ModelParams } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
+import { rowsOf, rowsOrEmptyIfMissing } from "../db.js";
 import { fittedPriorsParam } from "./fitted-priors.js";
 
 export interface FeatureStore {
-  /** One row per locality, ordered by locality_id. Anchor-time vectors align to this order. */
+  /** Ordered by locality_id; anchor-time vectors align to this order. */
   areas: AreaFeatures[];
   params: ModelParams;
-  /** Column name -> COMMENT from agent.area_features (pg col_description). */
   columnComments: Record<string, string>;
-  /** locality_id -> index into `areas`. */
   areaIndex: Map<string, number>;
-  /** feature (engine key, rent, commute, census) -> where it comes from and how far to trust it. Empty before migration 0029. */
   sources: Record<string, FeatureSource>;
-  /** Colloquial names for localities (public.locality_aliases). Empty before migration 0031. */
   aliases: LocalityAlias[];
-  /** Id of the latest data release (public.data_releases); null before migration 0032 or when none is recorded. */
   release: string | null;
-  /** Highest row of agent.feature_schema_versions (migration 0034): the version of the area_features column set. Null before 0034. */
-  schemaVersion?: number | null;
+  schemaVersion: number | null;
 }
 
 /** The area_features column set this code reads (AREA_FEATURES_SQL). A database on another version is logged, not refused. */
@@ -37,7 +32,6 @@ export interface LocalityAlias {
   localityId: string;
 }
 
-// The columns the engine reads (AreaFeatures), nothing else.
 const AREA_FEATURES_SQL = `
   SELECT
     locality_id, name_en, name_ja, ward_code, ward_name_en, ward_name_ja, lat, lon,
@@ -82,8 +76,6 @@ const RELEASE_SQL = `SELECT id FROM public.data_releases ORDER BY created_at DES
 
 const SCHEMA_VERSION_SQL = `SELECT max(version)::int AS version FROM agent.feature_schema_versions`;
 
-// Terrain (per locality) and building age (per ward), migration 0036. Their own query, not
-// part of agent.area_features, so the view and its schema version are untouched.
 const TERRAIN_SQL = `
   SELECT l.locality_id,
     t.slope_median_pct, t.slope_p90_pct, t.elevation_median_m, t.relief_m,
@@ -106,23 +98,13 @@ type TerrainRow = Pick<
   | "building_share_since_2001"
 > & { locality_id: string };
 
-/** Adds terrain and building age to the feature rows, in place. A missing row leaves the fields undefined. */
 export function mergeTerrain(areas: AreaFeatures[], rows: readonly TerrainRow[]): void {
   const byId = new Map(rows.map((r) => [r.locality_id, r]));
   for (const area of areas) {
-    const r = byId.get(area.locality_id);
-    if (r === undefined) continue;
-    area.slope_median_pct = r.slope_median_pct;
-    area.slope_p90_pct = r.slope_p90_pct;
-    area.elevation_median_m = r.elevation_median_m;
-    area.relief_m = r.relief_m;
-    area.building_median_year = r.building_median_year;
-    area.building_share_before_1981 = r.building_share_before_1981;
-    area.building_share_since_2001 = r.building_share_since_2001;
+    const row = byId.get(area.locality_id);
+    if (row !== undefined) Object.assign(area, row);
   }
 }
-
-const UNDEFINED_TABLE = "42P01";
 
 const COLUMN_COMMENTS_SQL = `
   SELECT a.attname AS column_name, col_description(c.oid, a.attnum) AS comment
@@ -152,11 +134,7 @@ interface CommuteErrorRow {
   p90_abs_error_minutes: number;
 }
 
-/** Tables the engine reads beyond model_params. All may be empty, and the engine then falls back to its constants. */
-export type CalibrationTables = Pick<
-  ModelParams,
-  "commuteError" | "rentSpreadByWard"
->;
+export type CalibrationTables = Pick<ModelParams, "commuteError" | "rentSpreadByWard">;
 
 /**
  * Quantile of the rent distribution held in survey bands, interpolating inside
@@ -213,15 +191,7 @@ function commuteErrorByConfidence(
   return byConfidence;
 }
 
-/**
- * ModelParams mapping:
- *  - rentElasticity <- model_params row `rent_land_elasticity` (0.3555 locally).
- *    types.ts quotes 0.356, which is that value rounded.
- *  - layoutAreaSqm  <- LAYOUTS[id].midSqm for every layout id in shared/config/scoring.
- *  - rentClamp      <- model_params rows `rent_local_multiplier_min/max`, when both exist.
- *  - betaShare, tauShare <- model_params rows `evidence_beta_share`, `evidence_tau_share` (migration 0025), when present.
- * The other model_params rows (reach_decay_minutes, CI and R2 rows) are not read by the engine.
- */
+/** Layout areas come from LAYOUTS; the clamp and the evidence shares are read only when their rows exist. */
 export function toModelParams(
   rows: readonly { key: string; value: number }[],
   tables: CalibrationTables = {},
@@ -252,18 +222,13 @@ export function toModelParams(
   };
 }
 
-function optionalParam<K extends keyof ModelParams>(key: K, value: number | undefined): Partial<Pick<ModelParams, K>> {
-  return value !== undefined && Number.isFinite(value) ? ({ [key]: value } as Partial<Pick<ModelParams, K>>) : {};
-}
-
-/** Rows of a query on a table a later migration adds; empty when the table does not exist yet. */
-async function rowsOrEmpty<Row>(pool: DbPool, sql: string): Promise<Row[]> {
-  try {
-    return ((await pool.query(sql)) as { rows: Row[] }).rows;
-  } catch (err) {
-    if ((err as { code?: string }).code === UNDEFINED_TABLE) return [];
-    throw err;
-  }
+function optionalParam<K extends keyof ModelParams>(
+  key: K,
+  value: number | undefined,
+): Partial<Pick<ModelParams, K>> {
+  return value !== undefined && Number.isFinite(value)
+    ? ({ [key]: value } as Partial<Pick<ModelParams, K>>)
+    : {};
 }
 
 interface FeatureSourceRow extends FeatureSource {
@@ -272,32 +237,53 @@ interface FeatureSourceRow extends FeatureSource {
 
 export function featureSources(rows: readonly FeatureSourceRow[]): Record<string, FeatureSource> {
   return Object.fromEntries(
-    rows.map((r) => [r.feature, { source: r.source, vintage: r.vintage, confidence: r.confidence }]),
+    rows.map((r) => [
+      r.feature,
+      { source: r.source, vintage: r.vintage, confidence: r.confidence },
+    ]),
   );
 }
 
-/** Id of the latest data release, or null before migration 0032 or when none is recorded. */
 export async function loadLatestRelease(pool: DbPool): Promise<string | null> {
-  const rows = await rowsOrEmpty<{ id: string }>(pool, RELEASE_SQL);
+  const rows = await rowsOrEmptyIfMissing<{ id: string }>(pool, RELEASE_SQL);
   return rows[0]?.id ?? null;
 }
 
+export async function loadModelParams(
+  pool: DbPool,
+  tables: CalibrationTables = {},
+): Promise<ModelParams> {
+  return toModelParams(
+    await rowsOf<{ key: string; value: number }>(pool, MODEL_PARAMS_SQL),
+    tables,
+  );
+}
+
 export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
-  const [areaResult, paramResult, commentResult, commuteResult, bandResult, sourceRows, aliasRows, release, versionRows, terrainRows] =
-    await Promise.all([
-      pool.query(AREA_FEATURES_SQL) as Promise<{ rows: AreaFeatures[] }>,
-      pool.query(MODEL_PARAMS_SQL) as Promise<{ rows: { key: string; value: number }[] }>,
-      pool.query(COLUMN_COMMENTS_SQL) as Promise<{
-        rows: { column_name: string; comment: string | null }[];
-      }>,
-      pool.query(COMMUTE_ERROR_SQL) as Promise<{ rows: CommuteErrorRow[] }>,
-      pool.query(RENT_BANDS_SQL) as Promise<{ rows: WardRentBand[] }>,
-      rowsOrEmpty<FeatureSourceRow>(pool, FEATURE_SOURCES_SQL),
-      rowsOrEmpty<{ alias_key: string; alias: string; locality_id: string }>(pool, ALIASES_SQL),
-      loadLatestRelease(pool),
-      rowsOrEmpty<{ version: number | null }>(pool, SCHEMA_VERSION_SQL),
-      rowsOrEmpty<TerrainRow>(pool, TERRAIN_SQL),
-    ]);
+  const [
+    areas,
+    commentRows,
+    commuteRows,
+    bandRows,
+    sourceRows,
+    aliasRows,
+    release,
+    versionRows,
+    terrainRows,
+  ] = await Promise.all([
+    rowsOf<AreaFeatures>(pool, AREA_FEATURES_SQL),
+    rowsOf<{ column_name: string; comment: string | null }>(pool, COLUMN_COMMENTS_SQL),
+    rowsOf<CommuteErrorRow>(pool, COMMUTE_ERROR_SQL),
+    rowsOf<WardRentBand>(pool, RENT_BANDS_SQL),
+    rowsOrEmptyIfMissing<FeatureSourceRow>(pool, FEATURE_SOURCES_SQL),
+    rowsOrEmptyIfMissing<{ alias_key: string; alias: string; locality_id: string }>(
+      pool,
+      ALIASES_SQL,
+    ),
+    loadLatestRelease(pool),
+    rowsOrEmptyIfMissing<{ version: number | null }>(pool, SCHEMA_VERSION_SQL),
+    rowsOrEmptyIfMissing<TerrainRow>(pool, TERRAIN_SQL),
+  ]);
   const schemaVersion = versionRows[0]?.version ?? null;
   if (schemaVersion !== null && schemaVersion !== FEATURE_SCHEMA_VERSION) {
     console.warn(
@@ -305,7 +291,6 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
     );
   }
 
-  const areas = areaResult.rows;
   if (areas.length === 0) {
     throw new Error("loadFeatureStore: agent.area_features returned no rows");
   }
@@ -317,15 +302,15 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
   }
 
   const columnComments: Record<string, string> = {};
-  for (const row of commentResult.rows) {
+  for (const row of commentRows) {
     if (row.comment !== null) columnComments[row.column_name] = row.comment;
   }
 
   const params: ModelParams = {
-    ...toModelParams(paramResult.rows, {
-      commuteError: commuteErrorByConfidence(commuteResult.rows),
-      rentSpreadByWard: rentSpreadByWard(bandResult.rows),
-    }),
+    ...(await loadModelParams(pool, {
+      commuteError: commuteErrorByConfidence(commuteRows),
+      rentSpreadByWard: rentSpreadByWard(bandRows),
+    })),
     ...fittedPriorsParam(),
   };
   return {
@@ -334,7 +319,11 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
     columnComments,
     areaIndex,
     sources: featureSources(sourceRows),
-    aliases: aliasRows.map((r) => ({ aliasKey: r.alias_key, alias: r.alias, localityId: r.locality_id })),
+    aliases: aliasRows.map((r) => ({
+      aliasKey: r.alias_key,
+      alias: r.alias,
+      localityId: r.locality_id,
+    })),
     release,
     schemaVersion,
   };

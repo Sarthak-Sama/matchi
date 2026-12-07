@@ -18,6 +18,7 @@ const features = {
   sources: {},
   aliases: [],
   release: "rel-1",
+  schemaVersion: null,
   areaIndex: new Map([["a", 0], ["b", 1]]),
 } as FeatureStore;
 

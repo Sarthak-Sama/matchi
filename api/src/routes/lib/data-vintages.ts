@@ -1,4 +1,5 @@
 import type { DbPool } from "../../db.js";
+import { rowsOf, rowsOrEmptyIfMissing } from "../../db.js";
 
 const LATEST_IMPORT_RUNS_SQL = `
   SELECT DISTINCT ON (source)
@@ -59,18 +60,16 @@ function mapRow(row: LatestImportRunRow): LatestImportRun {
 }
 
 export async function loadLatestImportRuns(pool: DbPool): Promise<LatestImportRun[]> {
-  const result = (await pool.query(LATEST_IMPORT_RUNS_SQL)) as { rows: LatestImportRunRow[] };
-  return result.rows.map(mapRow);
+  const rows = await rowsOf<LatestImportRunRow>(pool, LATEST_IMPORT_RUNS_SQL);
+  return rows.map(mapRow);
 }
 
 export async function loadLatestSuccessfulImportRuns(pool: DbPool): Promise<LatestImportRun[]> {
-  const result = (await pool.query(LATEST_SUCCESSFUL_IMPORT_RUNS_SQL)) as {
-    rows: LatestImportRunRow[];
-  };
-  return result.rows.map(mapRow);
+  const rows = await rowsOf<LatestImportRunRow>(pool, LATEST_SUCCESSFUL_IMPORT_RUNS_SQL);
+  return rows.map(mapRow);
 }
 
-// Census and land-survey data are annual, so a release over a year old (with slack for a late refresh) is stale.
+// Census and land-survey data are annual: a release older than a year plus slack for a late refresh is stale.
 export const DATA_STALE_DAYS = 400;
 
 export interface DataReleaseInfo {
@@ -85,20 +84,8 @@ export interface FeatureSourceInfo {
   readonly confidence: string | null;
 }
 
-const UNDEFINED_TABLE = "42P01";
-
-// A relation that a migration has not created yet reads as empty, so the route works on an older database.
-async function queryOrEmpty<Row>(pool: DbPool, sql: string): Promise<Row[]> {
-  try {
-    return ((await pool.query(sql)) as { rows: Row[] }).rows;
-  } catch (error) {
-    if ((error as { code?: string }).code === UNDEFINED_TABLE) return [];
-    throw error;
-  }
-}
-
 export async function loadLatestDataRelease(pool: DbPool): Promise<DataReleaseInfo | null> {
-  const rows = await queryOrEmpty<{ id: string; createdAt: Date }>(
+  const rows = await rowsOrEmptyIfMissing<{ id: string; createdAt: Date }>(
     pool,
     `SELECT id, created_at AS "createdAt" FROM public.data_releases ORDER BY created_at DESC LIMIT 1`,
   );
@@ -113,7 +100,7 @@ export function isReleaseStale(release: DataReleaseInfo | null, now: Date = new 
 }
 
 export async function loadFeatureSources(pool: DbPool): Promise<FeatureSourceInfo[]> {
-  return queryOrEmpty<FeatureSourceInfo>(
+  return rowsOrEmptyIfMissing<FeatureSourceInfo>(
     pool,
     "SELECT feature, source, vintage, confidence FROM agent.feature_sources ORDER BY feature, source",
   );
