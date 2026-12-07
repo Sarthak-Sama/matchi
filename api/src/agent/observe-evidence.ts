@@ -17,7 +17,6 @@ const NEXT_STRENGTH: Record<Strength, Strength> = {
   strong: "strong",
 };
 
-/** Items equal on this key are one statement said twice. Null: the type is never merged. */
 function mergeKey(e: Evidence): string | null {
   switch (e.type) {
     case "direction":
@@ -41,7 +40,6 @@ function mergeKey(e: Evidence): string | null {
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   new Set(a).size === new Set(b).size && a.every((id) => b.includes(id));
 
-/** What the person was last asked, and the cards they last saw. Read once, before the batch changes either. */
 export function pendingState(engine: Engine): PendingState {
   try {
     const rec = engine.recommend();
@@ -51,7 +49,6 @@ export function pendingState(engine: Engine): PendingState {
   }
 }
 
-/** A conflict question is answered by resolve-conflict, never by an item. */
 function answersQuestion(item: ModelEvidence, question: NextQuestion | null): boolean {
   if (question === null) return false;
   switch (question.kind) {

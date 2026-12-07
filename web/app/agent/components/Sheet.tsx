@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { linkBtn } from "./ui";
 
-/** Native modal dialogs supply inert background, nested focus containment and focus restoration. */
 export function Sheet({
   open,
   onClose,
@@ -16,7 +15,6 @@ export function Sheet({
   open: boolean;
   onClose: () => void;
   title: string;
-  /** Language of the title when it is not the page language, e.g. "ja". */
   titleLang?: string;
   children: ReactNode;
   shortlist?: boolean;

@@ -4,9 +4,7 @@ import { aboutYen, yen } from "./format";
 import { hasBrief } from "./derive";
 
 export interface QuickChoice {
-  /** Japanese name. Also the key that matches a row in the model's comparison table. */
   label: string;
-  /** What the card shows as its heading. Falls back to the Japanese label. */
   title?: string;
   sublabel: string | null;
   message: string;
@@ -52,7 +50,6 @@ function tradeoffChoices(q: { yen: number; minutes: number }): QuickChoice[] {
   ].map((c) => ({ ...c, sublabel: null, metrics: [] }));
 }
 
-/** The engine's next question, when it is shown inline under the reply. */
 export function inlineQuestion(view: AgentStateView | null): NextQuestion | null {
   const rec = view?.recommendation;
   if (!hasBrief(view?.profile) || !rec) return null;
@@ -65,7 +62,6 @@ const YEN_FIGURE =
 /** Rent-sized amounts only; smaller yen figures (trade-offs, fees) stay exact. */
 const ROUNDING_FLOOR = 10_000;
 
-/** Display only: "63,000 yen" becomes "about ¥63k", as on the cards. Grounding has already passed. */
 export function aboutFigures(text: string): string {
   return text.replace(
     YEN_FIGURE,
@@ -80,7 +76,6 @@ export function aboutFigures(text: string): string {
   );
 }
 
-/** With an inline question on the page, the model's trailing question is dropped so the turn asks one thing. */
 export function presentReply(text: string, choices: QuickChoice[] = [], hasInlineQuestion = false) {
   const { body, question } = splitQuestion(parseBlocks(text));
   const asksAboutChoices =
@@ -106,7 +101,6 @@ export function presentReply(text: string, choices: QuickChoice[] = [], hasInlin
         metrics: [
           ...c.metrics,
           ...b.header.slice(1).flatMap((label, i) => {
-            // The engine owns rent and travel values; keep any other comparison facts.
             if (/rent|commute|one.way|to campus|trip/i.test(label)) return [];
             return [{ label, value: row[i + 1]!.replace(/\*\*/g, "") }];
           }),

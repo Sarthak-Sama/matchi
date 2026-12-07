@@ -79,7 +79,6 @@ describe("MemorySessionStore", () => {
     const expired = await store.acquire(id, -1);
     const successor = await store.acquire(id, 1000);
     expect(successor?.version).toBe(0);
-    // The expired holder finishing late must not free its successor's lease.
     await store.release(id, expired!);
     expect(await store.acquire(id, 1000)).toBeNull();
     expect(await store.acquire("nope", 1000)).toBeNull();
@@ -234,17 +233,14 @@ describe("PgSessionStore", () => {
         { computeAnchorTimes },
       );
 
-    // Same release, same length: stored times are used.
     await store("r1").get(ID);
     expect(computeAnchorTimes).not.toHaveBeenCalled();
 
-    // New release.
     const session = await store("r2").get(ID);
     expect(computeAnchorTimes).toHaveBeenCalledWith(withAnchor.profile.anchors, areas);
     expect(session!.anchorTimes).toBe(fresh);
     expect(engine.restore).toHaveBeenLastCalledWith(withAnchor, fresh);
 
-    // Same release, vector of the wrong length.
     computeAnchorTimes.mockClear();
     row.anchor_times = { work: [9, 9, 9] };
     await store("r1").get(ID);

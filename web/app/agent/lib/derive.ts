@@ -19,13 +19,10 @@ export function plainParam(param: ParamKey): string {
   return PARAM_PLAIN[param] ?? PARAM_LABELS[param].toLowerCase();
 }
 
-/** Cards within this much of #1's chance of being best read as close options. */
 const CLOSE_PBEST_GAP = 0.05;
 
-/** A feature gap smaller than this (yen a month of value) is not worth a word on the card. */
 const MIN_FEATURE_GAP_YEN = 300;
 
-/** The label is relative to the list: pBest is a chance of being best, not a fit score. */
 export function matchLabel(item: ShortlistItem, list: readonly ShortlistItem[]): string {
   const top = list[0];
   if (!top || item.localityId === top.localityId) return "Best fit so far";
@@ -38,7 +35,6 @@ export function chanceLabel(value: number): string {
   return value > 0 && value < 0.0001 ? "less than 0.01%" : `${Number((value * 100).toFixed(2))}%`;
 }
 
-/** What stands out about an area; empty when nothing does. */
 export function highlightLine(item: ShortlistItem, list: readonly ShortlistItem[]): string {
   let line = "";
   if (item.role) {
@@ -78,7 +74,6 @@ function featureGapWord(feature: FeatureKey, better: boolean): string {
   return `${better ? "better" : "weaker"} ${FEATURE_LABELS[feature].toLowerCase()}`;
 }
 
-/** How an area differs from the top pick: "¥8k cheaper, +6 min, quieter". Empty for the top pick itself. */
 export function tradeoffLine(item: ShortlistItem, top: ShortlistItem): string {
   if (item.localityId === top.localityId) return "";
   const parts: string[] = [];
@@ -96,7 +91,6 @@ export function tradeoffLine(item: ShortlistItem, top: ShortlistItem): string {
   return parts.join(", ");
 }
 
-/** "about ¥70–82k": rent is modelled, so it is shown as the range it could plausibly fall in. */
 export function rentRangeLabel([lo, hi]: readonly [number, number]): string {
   const [a, b] = [Math.round(lo / 1000), Math.round(hi / 1000)];
   return a === b ? `about ¥${a}k` : `about ¥${a}–${b}k`;
@@ -123,7 +117,6 @@ export function paretoTags(pareto: Recommendation["pareto"], localityId: string)
     .map((k) => PARETO_LABELS[k]);
 }
 
-/** Monthly uncertainty in yen below which the meter shows that many steps. Describes learning, not data quality. */
 const RISK_BANDS = [
   [300, 5],
   [1000, 4],
@@ -142,7 +135,6 @@ export function confidenceMeter(
   rec: Pick<Recommendation, "riskYen" | "shouldStop" | "stopReason" | "priorDriven">,
 ) {
   const bandSteps = RISK_BANDS.find(([max]) => rec.riskYen < max)?.[1] ?? 1;
-  // A belief that has barely moved off the prior is not "known", whatever the risk says.
   if (rec.priorDriven) {
     return {
       steps: Math.min(bandSteps, 2),
@@ -162,7 +154,6 @@ export function confidenceMeter(
 export function groupEvidence(items: readonly LoggedEvidence[]) {
   const groups = new Map<string, { item: LoggedEvidence; count: number }>();
   for (const item of items) {
-    // Without a quote, group only the identical claim; do not merge unrelated directions.
     const key = item.quote ? `${item.type}:${item.quote}` : JSON.stringify(withoutId(item));
     const group = groups.get(key);
     if (group) group.count++;
@@ -200,7 +191,6 @@ function isLikeArea(evidence: LoggedEvidence): evidence is LikeAreaEvidence {
   return evidence.type === "like_area";
 }
 
-/** The area the person ended on: the last one pinned, else the last one they liked. */
 export function finalPickFor(
   evidence: readonly LoggedEvidence[],
   pinned: readonly ShortlistItem[],

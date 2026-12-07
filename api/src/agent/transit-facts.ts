@@ -7,7 +7,6 @@ import { reverseDijkstra } from "../domain/transit/dijkstra.js";
 import type { Destination, localityCommute } from "../routes/lib/candidates.js";
 import { graphFor, loadSamples, resolveAnchorTarget, routedCommutes } from "./anchor-times.js";
 
-/** Stations within this many minutes' walk of the area count as "nearest". */
 const NEAR_STATION_WALK_MIN = 20;
 const NEAR_STATION_LIMIT = 3;
 
@@ -23,11 +22,9 @@ export interface LineCrowding {
 export interface LastTrain {
   stationJa: string;
   walkMinutes: number;
-  /** "HH:MM"; 00:00 to 03:59 are after midnight. */
   latest: string;
   operatorJa: string;
   lineJa: string;
-  /** Nearest stations (within the walk limit) that have timetable data, out of those checked. */
   stationsWithData: number;
   stationsChecked: number;
 }
@@ -124,7 +121,6 @@ function groupByLocality(rows: readonly NearRow[]): Map<string, NearRow[]> {
   return byLocality;
 }
 
-/** The latest train of the nearest station that has timetable data. */
 function lastTrainOf(
   stations: readonly NearRow[],
   lastByStation: ReadonlyMap<string, LastTrainRow>,
@@ -157,10 +153,7 @@ function crowdingOf(
   return [...lines.values()].sort((a, b) => b.peakPercent - a.peakPercent);
 }
 
-/**
- * The facts of each locality in `localityIds`; a locality with nothing to report is absent from the map.
- * The facts are extras, so a failed query leaves them all out instead of failing the caller.
- */
+/** The facts are extras: a failed query leaves them out instead of failing the caller. */
 export async function areaTransitFacts(
   pool: DbPool,
   localityIds: readonly string[],
@@ -221,7 +214,6 @@ const crowdingLabel = (fiscalYear: number): string =>
 const LAST_TRAIN_LABEL =
   "latest weekday departure from the nearest station that has timetable data, any direction (away from the centre it is usually the last train home). Times after 24:00 are shown as 00:xx. Only Toei and JR East timetables are covered; other lines are unknown, which does not mean there is no late train.";
 
-/** The JSON a tool returns for the facts of an area. */
 export function formatAreaTransitFacts(
   facts: AreaTransitFacts | undefined,
 ): Record<string, unknown> | null {
@@ -270,7 +262,6 @@ export interface RouteFact {
   anchorId: string;
   mode: "transit" | "walk";
   transfers: number;
-  /** Rail lines on the median routed commute, in riding order. */
   lines: RouteLine[];
 }
 
@@ -312,13 +303,6 @@ function routeFactOf(
   return { anchorId, mode: "transit", transfers: commute.transferCount, lines };
 }
 
-/**
- * Per locality and anchor, the transfers and lines of the commute the anchor-times
- * computation routes (the median over the area's sample points of the best route).
- * Anchors that cannot be resolved, and areas without a route, are left out. The
- * minutes are not touched: transfers already cost TRANSFER_PENALTY_MINUTES plus a
- * boarding wait in the routing, so this only reports them.
- */
 export function createComputeRouteFacts(deps: RouteFactsDeps): ComputeRouteFacts {
   let linesPromise: Promise<Map<string, RouteLine>> | null = null;
   const getLines = (): Promise<Map<string, RouteLine>> => {
@@ -371,7 +355,6 @@ export interface ShortlistFacts {
   areas: Map<string, AreaTransitFacts>;
 }
 
-/** The route and area facts of the shortlist. A failure leaves them out: the recommendation is complete without them. */
 export async function loadShortlistFacts(
   deps: { pool: DbPool; computeRouteFacts: ComputeRouteFacts },
   anchors: readonly Anchor[],

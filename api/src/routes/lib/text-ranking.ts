@@ -5,7 +5,6 @@ export function escapeLikeWildcards(query: string): string {
 const ACCENTED_VOWELS = "āáàâäīíìîïūúùûüēéèêëōóòôö";
 const PLAIN_VOWELS = "aaaaaiiiiiuuuuueeeeeooooo";
 
-/** The same key as `romanizedKey` in @tokyo/shared, computed in SQL (no `unaccent` extension: translate() covers the vowels romaji uses). */
 export function romanizedKeySql(expression: string): string {
   return (
     `regexp_replace(regexp_replace(regexp_replace(` +
@@ -17,7 +16,6 @@ export function romanizedKeySql(expression: string): string {
 export interface TextMatchColumns {
   readonly text: readonly string[];
 
-  /** Romanized columns, also matched through `romanizedKeySql`; Japanese columns keep plain matching. */
   readonly romanized?: readonly string[];
 
   readonly arrays?: readonly string[];

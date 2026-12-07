@@ -24,7 +24,6 @@ import type { AgentTools, ToolContext } from "./tools.js";
 import { MUTATING_TOOLS } from "./tools.js";
 
 export const MAX_TOOL_CALLS_PER_TURN = 6;
-/** Up to 6 tool-phase calls plus one grounding rewrite. */
 export const MAX_MODEL_CALLS_PER_TURN = 7;
 export const MAX_TURNS_PER_SESSION = 40;
 
@@ -43,7 +42,6 @@ export interface ToolCallRecord {
 
 export interface GroundingRecord {
   pass: boolean;
-  /** The figures and claims no tool result backed. */
   unmatched: string[];
   markup: boolean;
 }
@@ -53,12 +51,10 @@ export type TurnOutcome = "ok" | "TURN_LIMIT" | "TURN_FAILED";
 export interface TurnRecord {
   traceId: string;
   ms: number;
-  /** The turn id was already answered: the stored reply was sent and no model ran. */
   replayed: boolean;
   outcome: TurnOutcome;
   modelCalls: ModelCallRecord[];
   toolCalls: ToolCallRecord[];
-  /** The reply as the model first wrote it, and the one the page got. Null when no reply was checked. */
   firstGrounding: GroundingRecord | null;
   finalGrounding: GroundingRecord | null;
   fallbackUsed: boolean;
@@ -74,15 +70,11 @@ export interface RunTurnInput {
   columnComments: Readonly<Record<string, string>>;
   emit: (event: AgentStreamEvent) => void;
   signal?: AbortSignal;
-  /** Where the detail of a failed turn goes; the page only ever sees a typed code. */
   onError?: (err: unknown) => void;
-  /** Client-chosen id; a repeat of an answered one replays the stored reply. */
   turnId?: string;
-  /** After each round that changed the engine, so the route can save before the next model call. */
   onMutated?: () => Promise<void>;
 }
 
-/** The stored assistant reply for a turn id answered earlier, if any. */
 export function findReplay(
   turns: readonly ChatTurn[],
   turnId: string | undefined,
@@ -93,7 +85,6 @@ export function findReplay(
   return reply?.role === "assistant" ? reply.content : undefined;
 }
 
-/** Stored assistant turns that still carry markup (sessions polluted earlier) are left out of context. */
 const cleanTurns = (turns: readonly ChatTurn[]): ChatTurn[] =>
   turns.filter((t) => !(t.role === "assistant" && hasToolMarkup(t.content)));
 
@@ -120,7 +111,6 @@ const groundingRecord = (check: GroundingResult): GroundingRecord =>
     ? { pass: true, unmatched: [], markup: check.markup }
     : { pass: false, unmatched: check.unmatched.map((u) => u.raw), markup: check.markup };
 
-/** Never throws: a failure becomes an `error` event, and `done` is always last. Returns what the turn did. */
 export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
   const { emit, toolContext: ctx, tools } = input;
   const session = ctx.session;
@@ -184,7 +174,6 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     let modelCalls = 0;
     let autoId = 0;
     let finalText: string | null = null;
-    /** Tool executions this turn, harness recommends included. */
     let ran = 0;
     let stateSent = false;
 
@@ -234,8 +223,6 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
       return executed;
     };
 
-    // Up to MAX - 1 model calls, keeping one for the grounding rewrite. Tools are always offered:
-    // if the last of these calls still asks for tools they are not run and the turn ends on the fallback reply.
     let failed = false;
     let exhausted = false;
     try {
@@ -299,14 +286,12 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
         messages.push(assistant, ...toolMessages);
       }
     } catch (err) {
-      // Before any tool ran, keep the plain error path; after, answer from the state.
       if (ran === 0) throw err;
       failed = true;
     }
 
     const after: AgentStateView = buildView(session.engine);
     const knownAreas = knownAreaNames(ctx.features.areas);
-    // Areas on the shortlist or named in the person's evidence (a liked area, a dislike) may be named again.
     const shortlist = [
       ...(after.recommendation?.shortlist.map((s) => s.localityId) ?? []),
       ...after.evidence.flatMap((e) => ("area" in e && typeof e.area === "string" ? [e.area] : [])),
@@ -370,9 +355,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     record.finalGrounding = groundingRecord(check);
     record.markupLeaked ||= settled.firstCheck.markup || check.markup;
 
-    // A turn that changed nothing still ends with a state event.
     if (!stateSent) emit({ type: "state", state: after });
-    // One text event and one grounding event, both final: no figure reaches the page unchecked.
     if (text !== "") emit({ type: "text", delta: text });
     emit({
       type: "grounding",

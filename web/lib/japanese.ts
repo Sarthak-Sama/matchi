@@ -1,7 +1,6 @@
 const JAPANESE_RUN =
   /[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f][\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f・ー々]*/g;
 
-/** Splits text into Japanese and other runs, so the renderer can tag the Japanese ones with lang="ja". */
 export function splitJapanese(text: string): { text: string; ja: boolean }[] {
   const parts: { text: string; ja: boolean }[] = [];
   let last = 0;

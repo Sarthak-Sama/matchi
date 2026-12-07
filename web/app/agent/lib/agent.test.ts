@@ -19,7 +19,6 @@ import { SseParser } from "./sse";
 import { entryFromEvent } from "./trace";
 import { FEATURE_KEY_LIST, type ShortlistItem } from "./types";
 
-// MOCK: test-only shortlist items; not real areas.
 function mockItem(id: string, nameEn: string | null = `Mock ${id}`): ShortlistItem {
   return { localityId: id, nameEn, nameJa: `モック${id}` } as unknown as ShortlistItem;
 }

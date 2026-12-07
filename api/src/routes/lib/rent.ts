@@ -83,7 +83,6 @@ export function recomputeRentForLayout(
   });
 }
 
-/** The land value and its distance, as the agent engine reads them, in place of a stored multiplier. */
 export interface LocalityRentInputs {
   readonly rentPerSqmYen: number;
   readonly managementFeeYen: number;
@@ -99,7 +98,6 @@ export type LocalityRentInputRow = {
   readonly [Key in keyof LocalityRentInputs]: LocalityRentInputs[Key] | null;
 };
 
-/** Null when the ward has no rent stats. A missing land value or fallback flag is allowed (multiplier 1). */
 export function readLocalityRentInputs(row: LocalityRentInputRow): LocalityRentInputs | null {
   if (
     row.rentPerSqmYen === null ||

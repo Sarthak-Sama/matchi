@@ -6,13 +6,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildView } from "../routes/agent-direct.js";
 import { PgSessionStore, SessionConflictError } from "./session.js";
 
-// Writes and deletes its own rows in public.agent_sessions (migration 0019).
-// Runs only when DATABASE_URL points at a local database; the repo-wide vitest
-// guard also requires a _test database name or ALLOW_DESTRUCTIVE_TESTS=1.
+// Needs a local DATABASE_URL; the vitest guard also requires a _test database name or ALLOW_DESTRUCTIVE_TESTS=1.
 const url = process.env["DATABASE_URL"] ?? "";
 const isLocal = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
 
-// Synthetic areas, generated from a seed; not real data.
 function syntheticAreas(n: number): AreaFeatures[] {
   const rng = createRng(7);
   return Array.from({ length: n }, (_, i): AreaFeatures => ({
@@ -76,7 +73,6 @@ describe.skipIf(!isLocal)("PgSessionStore against the local database", () => {
     const session = await writer.create();
     created.push(session.id);
 
-    // One unreachable area, stored as null and read back as NaN.
     const minutes = areas.map((_, i) => (i === 5 ? Number.NaN : 10 + i * 2));
     session.anchorTimes = { work: Float64Array.from(minutes) };
     session.engine.setProfile(

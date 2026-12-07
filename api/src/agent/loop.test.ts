@@ -210,7 +210,6 @@ describe("runTurn", () => {
       "L1",
     );
     expect(state?.type === "state" && state.state.evidence).toHaveLength(1);
-    // The second model call saw the harness recommend result.
     const second = t.model.requests[1]!.messages;
     expect(
       second.some(
@@ -224,7 +223,6 @@ describe("runTurn", () => {
       { role: "user", content: "I work in Shibuya, budget 100k, I like parks" },
       { role: "assistant", content: GROUNDED },
     ]);
-    // Static rules first, the state as a data message, the person's message last; no column reference while query_areas is off.
     const sent = t.model.requests[0]!.messages;
     expect(sent[0]).toMatchObject({
       role: "system",
@@ -259,7 +257,6 @@ describe("runTurn", () => {
     await t.run("what do you suggest?");
     const types = t.events.map((e) => e.type);
     expect(types.slice(-4)).toEqual(["state", "text", "grounding", "done"]);
-    // Only the final check reaches the page; the first pass lives in the turn record.
     expect(t.events.filter((e) => e.type === "grounding")).toEqual([
       { type: "grounding", pass: true, failures: [] },
     ]);
@@ -336,7 +333,6 @@ describe("runTurn", () => {
       fake,
     );
     await t.run("go");
-    // Both lookups start before either ends.
     expect(log.slice(0, 2)).toEqual(["start:lookup:1", "start:lookup:2"]);
     expect(log.slice(4, 6)).toEqual(["start:set_profile:3", "end:set_profile:3"]);
     expect(log.indexOf("start:lookup:4")).toBeGreaterThan(log.indexOf("end:set_profile:3"));
@@ -391,10 +387,8 @@ describe("runTurn", () => {
       { result: { code: "budget_exceeded" } },
       { result: { code: "budget_exceeded" } },
     ]);
-    // Tools stay on offer; the budget error is what stops the extra calls.
     expect(t.model.requests[1]!.tools).toBeDefined();
     const first = t.model.requests[0]!.messages;
-    // system, digest of the 4 older turns, the last 16 turns, state, message.
     expect(first).toHaveLength(1 + 1 + 16 + 1 + 1);
     expect(first[2]).toEqual({ role: "user", content: "m4" });
   });
@@ -468,7 +462,6 @@ describe("runTurn", () => {
     const toolPhase = MAX_MODEL_CALLS_PER_TURN - 1;
     expect(t.model.requests).toHaveLength(toolPhase);
     expect(t.model.requests.every((r) => r.tools !== undefined && r.tools.length > 0)).toBe(true);
-    // The last tool-phase call's tool requests are not run.
     expect(t.events.filter((e) => e.type === "tool_call")).toHaveLength(toolPhase - 1);
     expect(t.events.find((e) => e.type === "text")).toEqual({ type: "text", delta: FALLBACK });
     expect(noMarkup(t.events)).toBe(true);

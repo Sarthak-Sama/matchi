@@ -32,7 +32,6 @@ export interface AppDeps {
   config: Config;
   pool: DbPool;
   graphs: TransitGraphs;
-  /** How long the entrypoint spent loading `graphs`, for the cold-start report. */
   graphMs?: number;
 }
 

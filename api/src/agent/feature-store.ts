@@ -6,7 +6,6 @@ import { rowsOf, rowsOrEmptyIfMissing } from "../db.js";
 import { fittedPriorsParam } from "./fitted-priors.js";
 
 export interface FeatureStore {
-  /** Ordered by locality_id; anchor-time vectors align to this order. */
   areas: AreaFeatures[];
   params: ModelParams;
   columnComments: Record<string, string>;
@@ -17,7 +16,6 @@ export interface FeatureStore {
   schemaVersion: number | null;
 }
 
-/** The area_features column set this code reads (AREA_FEATURES_SQL). A database on another version is logged, not refused. */
 export const FEATURE_SCHEMA_VERSION = 2;
 
 export interface FeatureSource {
@@ -136,11 +134,6 @@ interface CommuteErrorRow {
 
 export type CalibrationTables = Pick<ModelParams, "commuteError" | "rentSpreadByWard">;
 
-/**
- * Quantile of the rent distribution held in survey bands, interpolating inside
- * the band that holds it. The 0-yen and not-stated bands are skipped, and a
- * quantile in the open top band returns that band's lower bound.
- */
 export function bandQuantile(bands: readonly RentBand[], q: number): number | null {
   const priced = bands
     .filter((b) => b.band_low_yen !== null && b.band_low_yen > 0)
@@ -159,7 +152,6 @@ export function bandQuantile(bands: readonly RentBand[], q: number): number | nu
   return null;
 }
 
-/** Per ward: 75th / 25th percentile rent. Wards whose bands give no usable ratio are left out. */
 export function rentSpreadByWard(rows: readonly WardRentBand[]): Record<string, number> {
   const byWard = new Map<string, RentBand[]>();
   for (const row of rows) byWard.set(row.ward_code, [...(byWard.get(row.ward_code) ?? []), row]);
@@ -191,7 +183,6 @@ function commuteErrorByConfidence(
   return byConfidence;
 }
 
-/** Layout areas come from LAYOUTS; the clamp and the evidence shares are read only when their rows exist. */
 export function toModelParams(
   rows: readonly { key: string; value: number }[],
   tables: CalibrationTables = {},

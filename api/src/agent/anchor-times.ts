@@ -51,8 +51,6 @@ const STATION_POINT_SQL = `
   FROM public.station_groups WHERE station_group_id = $1
 `;
 
-// Rail reaches beyond the 23 wards, but we have no localities there: an anchor
-// further out than this is refused even when trains get to it.
 const MAX_DISTANCE_OUTSIDE_WARDS_M = 3000;
 
 const OUTSIDE_WARDS_SQL = `
@@ -91,7 +89,6 @@ export async function loadSamples(
 export const graphFor = (graphs: TransitGraphs, period: Anchor["period"]) =>
   period === "peak" ? graphs.peak : graphs.offpeak;
 
-/** The routed commute of each locality, in `localityIds` order; null where no route exists. */
 export function routedCommutes(
   dijkstra: ReturnType<typeof reverseDijkstra>,
   destination: Destination,
@@ -121,7 +118,6 @@ async function resolveAnchor(pool: DbPool, anchor: Anchor): Promise<Resolved> {
     refused: { anchorId: anchor.id, reason, message },
   });
 
-  // The schema expects exactly one of the two; the station wins if both are given.
   if (anchor.stationId !== undefined) {
     const rows = await rowsOf<{ lat: number | null; lon: number | null }>(pool, STATION_POINT_SQL, [
       anchor.stationId,
@@ -159,7 +155,6 @@ async function resolveAnchor(pool: DbPool, anchor: Anchor): Promise<Resolved> {
   return refuse("unknown_station", "Anchor has neither a stationId nor a point.");
 }
 
-/** The routing target of an anchor and its cache key, or null when it cannot be resolved. */
 export async function resolveAnchorTarget(
   pool: DbPool,
   anchor: Anchor,
@@ -168,17 +163,6 @@ export async function resolveAnchorTarget(
   return resolved.ok ? { key: resolved.key, destination: resolved.destination } : null;
 }
 
-/**
- * Per anchor, one-way door-to-door minutes to every area, in `areas` order.
- * Per area this is localityCommute (the /v1/optimize logic): the median over the
- * locality's sample points of the best of walk or rail+walk, on the peak or
- * offpeak graph according to anchor.period. NaN = no route from any sample point.
- *
- * Refusals: no stationId/point or unknown stationId -> unknown_station; a point
- * with no station within 1500 m -> no_station_within_1500m; an anchor more than
- * 3 km outside the ward union, or one that reaches no area at all -> outside_coverage.
- * Results are cached per (areas array, anchor target, period).
- */
 export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTimes {
   let samplesPromise: Promise<Map<string, LocalitySample[]>> | null = null;
   const getSamples = (): Promise<Map<string, LocalitySample[]>> => {

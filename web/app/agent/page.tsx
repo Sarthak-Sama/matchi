@@ -53,7 +53,7 @@ export default function AgentPage() {
     try {
       setWorkingOpen(localStorage.getItem("matchi.agent.working") === "true");
     } catch {
-      /* Storage may be disabled in private browsing. */
+      // Storage may be disabled in private browsing.
     }
   }, []);
   useEffect(() => {
@@ -80,7 +80,7 @@ export default function AgentPage() {
     try {
       localStorage.setItem("matchi.agent.working", String(open));
     } catch {
-      /* Storage may be disabled in private browsing. */
+      // Storage may be disabled in private browsing.
     }
   }
   function toast(text: string) {

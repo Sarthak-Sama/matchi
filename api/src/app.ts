@@ -1,7 +1,3 @@
-/**
- * Vercel's Fastify preset discovers this conventional entrypoint. It needs a
- * request handler (not the Fastify instance) as the default export.
- */
 import { buildApp } from "./application.js";
 import { loadConfig } from "./config.js";
 import { createPool } from "./db.js";
@@ -30,7 +26,6 @@ function getApp(): Promise<FastifyInstance> {
       throw error;
     }
   })().catch((error) => {
-    // Let the next request retry after a temporary database failure.
     appPromise = undefined;
     throw error;
   });

@@ -13,7 +13,6 @@ import type { DbPool } from "../db.js";
 import { rowsOf } from "../db.js";
 import type { FeatureStore } from "./feature-store.js";
 
-/** `turnId` is on a user turn the client tagged, so a repeat of it can replay the reply. */
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
@@ -26,11 +25,9 @@ export interface AgentSession {
   engine: Engine;
   anchorTimes: AnchorTimes;
   turns: ChatTurn[];
-  /** The stored version this session was read at; `save` only succeeds if it is still current. */
   version?: number;
 }
 
-/** Another writer saved the session since it was read. */
 export class SessionConflictError extends Error {
   constructor(id: string) {
     super(`Session "${id}" changed since it was read`);
@@ -38,13 +35,9 @@ export class SessionConflictError extends Error {
   }
 }
 
-/**
- * Shape of the stored session (agent_sessions.schema_version). Raise it only when a stored row
- * could no longer be read or would mean something else; additive changes do not count.
- */
+/** Raise only when a stored row could no longer be read; additive changes do not count. */
 export const SESSION_SCHEMA_VERSION = 1;
 
-/** The stored session was written in a shape this API does not read; the client starts over from its brief (HTTP 410). */
 export class SessionOutdatedError extends Error {
   readonly reset = "schema";
   constructor(id: string) {
@@ -58,27 +51,18 @@ export const SESSION_CACHE_SIZE = 64;
 export interface SessionStoreOptions {
   makeSeed?: () => number;
   makeId?: () => string;
-  /** Rebuilds anchor travel times when the stored ones belong to other data; without it stored times are used as they are. */
   computeAnchorTimes?: ComputeAnchorTimes;
 }
 
-/** A held lease. `token` identifies the holder; it is the lease's expiry, which each acquire sets anew. */
 export interface Lease {
   version: number;
   token: string;
 }
 
-/**
- * Where agent sessions live between requests. Callers must `save` after any change to the engine,
- * anchorTimes or turns: with the database store, `get` returns a fresh object rebuilt from the row.
- *
- * A request that changes a session holds its lease: `acquire` before `get`, `release` when done.
- * `save` throws SessionConflictError if the version moved.
- */
+/** Callers must `save` after changing the engine, anchorTimes or turns: the database store's `get` returns a fresh object. */
 export interface SessionStore {
   create(): Promise<AgentSession>;
   get(id: string): Promise<AgentSession | undefined>;
-  /** The lease, or null when the session is leased by someone else or does not exist. */
   acquire(id: string, ttlMs: number): Promise<Lease | null>;
   /** Frees the lease only if it is still this holder's: an expired holder must not free its successor's. */
   release(id: string, lease: Lease): Promise<void>;
@@ -96,10 +80,7 @@ const randomSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
 type Features = Pick<FeatureStore, "areas" | "params" | "release">;
 
-/**
- * Process-local sessions, for tests and local tooling. `get` returns the same object `create`
- * returned, so mutations are visible without `save`. Use PgSessionStore when more than one process serves requests.
- */
+/** Process-local: `get` returns the same object, so mutations are visible without `save`. */
 export class MemorySessionStore implements SessionStore {
   private readonly sessions = new Map<string, AgentSession>();
   private readonly leases = new Map<string, number>();
@@ -198,7 +179,6 @@ interface SessionRow {
 interface CacheEntry {
   version: number;
   session: AgentSession;
-  /** A different snapshot than this means someone changed the engine without saving. */
   fingerprint: string;
 }
 
@@ -214,7 +194,6 @@ const cloneSession = (session: AgentSession): AgentSession => ({
   turns: session.turns.map((t) => ({ ...t })),
 });
 
-/** Least recently used first out; a Map keeps insertion order, so a touched key moves to the end. */
 class SessionCache {
   private readonly entries = new Map<string, CacheEntry>();
 
@@ -243,12 +222,6 @@ class SessionCache {
   }
 }
 
-/**
- * Sessions in public.agent_sessions, so a chat survives across serverless instances. A `get` whose
- * row is at the version this process last saw returns that session with its warm engine; otherwise
- * it builds an engine from the stored seed and replays the stored state. The lease keeps concurrent
- * requests off one session; the version check catches a lease that expired mid-request.
- */
 export class PgSessionStore implements SessionStore {
   private readonly makeSeed: () => number;
   private readonly makeId: () => string;
@@ -297,7 +270,6 @@ export class PgSessionStore implements SessionStore {
     return session;
   }
 
-  /** Throws SessionOutdatedError for a row written in a shape this API cannot read. */
   async get(id: string): Promise<AgentSession | undefined> {
     if (!UUID.test(id)) return undefined;
     const [row] = await rowsOf<SessionRow>(
@@ -343,7 +315,6 @@ export class PgSessionStore implements SessionStore {
     return session;
   }
 
-  /** The stored travel times, or fresh ones when they were made for another release or no longer line up with the areas. */
   private async anchorTimesFor(
     state: SessionState,
     stored: AnchorTimes,
@@ -357,7 +328,6 @@ export class PgSessionStore implements SessionStore {
     try {
       return (await this.computeAnchorTimes(state.profile.anchors, areas)).times;
     } catch {
-      // The engine then ignores anchors it has no times for; the next save tries again.
       return stored;
     }
   }

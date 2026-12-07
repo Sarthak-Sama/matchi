@@ -104,7 +104,6 @@ export function registerOptimizeRoute(app: FastifyInstance, deps: AppDeps): void
       }>,
       loadRentModelParams(deps.pool),
     ]);
-    // Ward medians over every locality, as the engine takes them, before any candidate is excluded.
     const rentModel = buildRentModel(rentModelParams, candidateRowsResult.rows);
 
     const destination = await resolveDestinationSeeds(deps.pool, body, nameLookups);

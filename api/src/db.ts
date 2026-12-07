@@ -61,7 +61,6 @@ export async function rowsOf<Row>(pool: DbPool, sql: string, params?: unknown[])
 
 const UNDEFINED_TABLE = "42P01";
 
-/** Like rowsOf, but a table that a later migration adds reads as empty on an older database. */
 export async function rowsOrEmptyIfMissing<Row>(
   pool: DbPool,
   sql: string,

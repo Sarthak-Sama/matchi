@@ -127,11 +127,9 @@ export function AreaCard({
   index: number;
   list: readonly ShortlistItem[];
   sessionId: string | null;
-  /** A turn is running, so feedback is paused. */
   locked: boolean;
   onDetails: () => void;
   delta?: number | "New";
-  /** Pareto readings this area stands for ("Cheapest", "Closest", "Balanced alternative"). */
   tags?: string[];
   pinned: boolean;
   onFeedback: (kind: FeedbackKind, reason?: Reason) => void;

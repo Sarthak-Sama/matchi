@@ -1,8 +1,4 @@
-// A small, safe Markdown subset for guide replies. No HTML passes through:
-// the output is a tree the renderer maps to React elements.
-//
-// Blocks: # / ## / ### headings, paragraphs, - / * / 1. lists, > quotes,
-// --- rules and pipe tables. Inline: **strong**, *em* / _em_, `code`.
+// No HTML passes through: the output is a tree the renderer maps to React elements.
 
 export type Inline =
   | { kind: "text"; text: string }
@@ -102,7 +98,6 @@ export function parseBlocks(source: string): Block[] {
           items.push(parseInline(m[1]!));
           i++;
         } else if (lines[i]!.trim() !== "" && /^\s{2,}\S/.test(lines[i]!) && items.length > 0) {
-          // Continuation line of the previous item.
           items[items.length - 1]!.push(
             { kind: "text", text: " " },
             ...parseInline(lines[i]!.trim()),
@@ -136,7 +131,6 @@ export function parseBlocks(source: string): Block[] {
   return blocks;
 }
 
-/** Inline parse: code spans first, then ** strong, then * / _ em. Unclosed markers stay literal. */
 export function parseInline(source: string): Inline[] {
   const out: Inline[] = [];
   let buffer = "";
@@ -200,7 +194,6 @@ export interface CellFigure {
 const CELL_FIGURE =
   /^[~≈]?\s*(¥\s*)?(\d[\d,]*(?:\.\d+)?)\s*(万)?\s*(円|yen|jpy|min(?:ute)?s?|分|%|percent|h(?:ou)?rs?|hours?|時間)?/i;
 
-/** The figure a table cell leads with ("63,000 yen", "¥63,000", "24 min", "46%"), if any. */
 export function cellFigure(cell: string): CellFigure | null {
   const m = CELL_FIGURE.exec(cell.replace(/\*\*/g, "").normalize("NFKC").trim());
   if (!m) return null;
@@ -222,11 +215,9 @@ export interface NumericColumn {
   values: (number | null)[];
   min: number;
   max: number;
-  /** Lower is better for costs and times; higher for percents. */
   best: number;
 }
 
-/** Columns where at least two cells share one unit and no cell has another. */
 export function numericColumns(table: { header: string[]; rows: string[][] }): NumericColumn[] {
   const out: NumericColumn[] = [];
   table.header.forEach((_, index) => {
@@ -245,14 +236,12 @@ export function numericColumns(table: { header: string[]; rows: string[][] }): N
   return out;
 }
 
-/** "北沢 (Setagaya)" -> ["北沢", "Setagaya"]. */
 export function splitName(cell: string): [string, string | null] {
   const clean = cell.replace(/\*\*/g, "").trim();
   const m = /^(.+?)\s*[(（]([^()（）]+)[)）]\s*$/.exec(clean);
   return m ? [m[1]!, m[2]!] : [clean, null];
 }
 
-/** The closing question: the last paragraph, when it ends in a question mark. */
 export function splitQuestion(blocks: readonly Block[]): { body: Block[]; question: Block | null } {
   const last = blocks[blocks.length - 1];
   if (!last || (last.kind !== "paragraph" && last.kind !== "quote"))
@@ -260,7 +249,6 @@ export function splitQuestion(blocks: readonly Block[]): { body: Block[]; questi
   if (!/[?？]\s*\**\s*$/.test(plainText(last.children)))
     return { body: [...blocks], question: null };
   if (last.kind === "paragraph") {
-    // Prose that ends in a question: only the final sentence is the question.
     const cut = lastSentenceStart(last.raw);
     if (cut > 0) {
       const lead = last.raw.slice(0, cut).trim();
@@ -277,7 +265,6 @@ export function splitQuestion(blocks: readonly Block[]): { body: Block[]; questi
   return { body: blocks.slice(0, -1), question: last };
 }
 
-/** Index where the last sentence starts (after ". " / "! " / "。"), or 0 for a single sentence. */
 function lastSentenceStart(raw: string): number {
   let at = 0;
   for (const m of raw.matchAll(/[.!。！](?:\*\*)?\s+|[。！]/g)) {

@@ -8,7 +8,6 @@ export type VerdictsState =
   | { status: "error" }
   | { status: "ready"; byId: Record<string, Comparison> };
 
-/** The engine's pairwise answer for each other area against the first one picked. */
 export function useVerdicts(
   sessionId: string | null,
   items: readonly ShortlistItem[],

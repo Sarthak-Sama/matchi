@@ -18,7 +18,6 @@ describe("/find and the agent engine give the same rent", () => {
       rentClamp: [0.85, 1.15] as const,
     };
     const base = syntheticAreas(1)[0]!;
-    // One ward: near and far from a price point, a fallback, and a missing land value.
     const cases = [
       { land: 1_800_000, nearestM: 100, fallback: false },
       { land: 1_500_000, nearestM: 900, fallback: false },
@@ -43,7 +42,6 @@ describe("/find and the agent engine give the same rent", () => {
     );
 
     for (const layout of Object.keys(LAYOUTS) as LayoutId[]) {
-      // The engine's own rent vector for a profile with this layout.
       const engineRent = buildAreaContext(areas, params, syntheticProfile({ layout }), {}).rent;
       for (const [i, area] of areas.entries()) {
         const engine = engineRent[i]!;

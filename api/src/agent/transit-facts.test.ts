@@ -27,7 +27,6 @@ const both = (a: string, b: string, line: string, minutes: number) => [
   ride(b, a, line, minutes),
 ];
 
-/** Routes by the table the SQL names; anything else is a test mistake. */
 function fakePool(handlers: Record<string, unknown[]>): DbPool {
   return {
     query: async (sql: string) => {
@@ -70,7 +69,6 @@ describe("areaTransitFacts", () => {
   it("reports the busiest line and the latest train of the nearest station that has data", async () => {
     const facts = (await areaTransitFacts(pool, ["a"])).get("a");
     expect(facts?.crowding.map((c) => c.peakPercent)).toEqual([160, 130]);
-    // s1 has no timetable row, so the fact comes from s2 and says 1 of 2 stations had data.
     expect(facts?.lastTrain).toMatchObject({
       stationJa: "乙",
       latest: "00:41",
@@ -94,7 +92,6 @@ describe("areaTransitFacts", () => {
 
 describe("createComputeRouteFacts", () => {
   it("counts the transfer between two lines and names the busiest one", async () => {
-    // origin o --L1--> hub --L2--> dest
     const graphs = buildGraphs([...both("o", "hub", "L1", 10), ...both("hub", "dest", "L2", 10)]);
     const pool = fakePool({
       "FROM public.station_groups": [{ lat: 35.68, lon: 139.76 }],

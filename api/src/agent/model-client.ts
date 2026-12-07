@@ -1,17 +1,12 @@
-// One model interface, one OpenAI-compatible implementation (fetch, streaming
-// chat completions with tool calls) and a scripted fake for tests and no-key runs.
-
 export interface ToolSpec {
   name: string;
   description: string;
-  /** JSON Schema for the tool's input. */
   parameters: Record<string, unknown>;
 }
 
 export interface ModelToolCall {
   id: string;
   name: string;
-  /** Raw JSON string as produced by the model. */
   arguments: string;
 }
 
@@ -23,9 +18,7 @@ export type ChatMessage =
 
 export interface ModelRequest {
   messages: readonly ChatMessage[];
-  /** Omitted or empty: the model must answer in text. */
   tools?: readonly ToolSpec[];
-  /** Called with each text delta as it streams. */
   onText?: (delta: string) => void;
   signal?: AbortSignal;
 }
@@ -35,18 +28,14 @@ export interface TokenUsage {
   completionTokens: number;
 }
 
-/** What the stream carries; `ms` is added by the client that timed the call. */
 export interface StreamResult {
   text: string;
   toolCalls: ModelToolCall[];
-  /** Null when the provider sent no usage chunk. */
   usage: TokenUsage | null;
-  /** The provider's finish_reason (stop, tool_calls, length, ...), null if absent. */
   finishReason: string | null;
 }
 
 export interface ModelResponse extends StreamResult {
-  /** Wall time of the call, until the stream was fully read. */
   ms: number;
 }
 
@@ -54,11 +43,7 @@ export interface ModelClient {
   complete(request: ModelRequest): Promise<ModelResponse>;
 }
 
-/**
- * The part of fetch this client uses. Declared here rather than taken from
- * `typeof fetch`: Vercel's build type-checks with a setup where the global
- * Response type resolves to an empty interface (no ok/status/body).
- */
+/** Not `typeof fetch`: Vercel's build resolves the global Response to an empty interface (no ok/status/body). */
 export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal },
@@ -69,7 +54,6 @@ export type FetchLike = (
   headers: { get(name: string): string | null };
 }>;
 
-/** The reply hit max_tokens before it was complete; the loop treats the call as failed. */
 export class ModelTruncatedError extends Error {
   constructor() {
     super("model reply was cut off at the token limit");
@@ -82,17 +66,13 @@ export interface OpenAiCompatibleOptions {
   apiKey: string;
   model: string;
   fetchImpl?: FetchLike;
-  /** Per model call. */
   timeoutMs?: number;
-  /** Completion cap; defaults to a limit that suits a grounded turn answer. */
   maxTokens?: number;
-  /** Omitted: the provider's own default. */
   temperature?: number;
 }
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_TIMEOUT_MS = 25_000;
-/** Bounds a runaway reply; a grounded turn answer is far shorter. */
 const MAX_COMPLETION_TOKENS = 1_500;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
 
@@ -138,7 +118,6 @@ type ModelHttpResponse = Awaited<ReturnType<FetchLike>>;
 const requestFailed = (status: number): Error =>
   new Error(`model request failed with HTTP ${String(status)}`);
 
-/** One retry on 429, 5xx or a network error, only before any byte of the stream was read. */
 async function sendWithOneRetry(
   send: () => ReturnType<FetchLike>,
   signal: AbortSignal,
@@ -162,7 +141,6 @@ async function sendWithOneRetry(
   return send();
 }
 
-/** A length finish: calls whose arguments were cut off are dropped; with nothing usable left the call failed. */
 function dropTruncatedCalls(result: StreamResult): StreamResult {
   const parses = (call: ModelToolCall): boolean => {
     try {
@@ -191,7 +169,6 @@ interface StreamChunk {
   usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
 }
 
-/** Parses an SSE body of chat.completion.chunk objects. Exported for tests. */
 export async function readChatStream(
   body: ReadableStream<Uint8Array>,
   onText?: (delta: string) => void,
@@ -215,7 +192,6 @@ export async function readChatStream(
     } catch {
       return;
     }
-    // The usage chunk comes last, with an empty choices list.
     if (chunk.usage) {
       usage = {
         promptTokens: chunk.usage.prompt_tokens ?? 0,
@@ -307,7 +283,6 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
   };
 }
 
-/** Null when AGENT_MODEL_API_KEY is unset: the API still starts, the turn route reports "no model configured". */
 export function createModelClientFromEnv(env: NodeJS.ProcessEnv = process.env): ModelClient | null {
   const apiKey = env["AGENT_MODEL_API_KEY"];
   if (apiKey === undefined || apiKey === "") return null;
@@ -322,18 +297,15 @@ export function createModelClientFromEnv(env: NodeJS.ProcessEnv = process.env): 
   });
 }
 
-/** One scripted reply: text, tool calls, or a function of the request. */
 export type ScriptedStep =
   | { text: string; toolCalls?: undefined }
   | { text?: string; toolCalls: { id?: string; name: string; input: unknown }[] }
   | ((request: ModelRequest) => Pick<ModelResponse, "text" | "toolCalls">);
 
 export interface ScriptedModel extends ModelClient {
-  /** Every request received, in order (messages copied). */
   requests: ModelRequest[];
 }
 
-/** Plays `steps` in order; past the end it answers with empty text. */
 export function createScriptedModel(steps: readonly ScriptedStep[]): ScriptedModel {
   let next = 0;
   let callCounter = 0;

@@ -6,9 +6,7 @@ export interface ChatErrorInfo {
   code: string;
   message: string;
   action: ErrorAction;
-  /** Seconds to wait before a resend is allowed. */
   waitSeconds?: number;
-  /** Chat is off until the problem is fixed or tomorrow; the shortlist and details stay usable. */
   disablesChat: boolean;
 }
 

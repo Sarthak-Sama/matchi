@@ -25,7 +25,6 @@ export function ShareOutcome({
   const finalPick = finalPickFor(evidence, pinned);
   const evidenceIds = evidence.map((e) => e.id).join(",");
   const shortlistIds = shortlist.map((s) => s.localityId).join(",");
-  // The server snapshots the session on every save, so a changed shortlist is sent again too.
   const stateKey = `${consent}|${evidenceIds}|${shortlistIds}|${finalPick ?? ""}`;
 
   useEffect(() => {

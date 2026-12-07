@@ -1,5 +1,3 @@
-// localStorage throws when it is disabled (private browsing); a missing value and an unreadable one are the same here.
-
 export function readText(key: string): string | null {
   try {
     return localStorage.getItem(key);

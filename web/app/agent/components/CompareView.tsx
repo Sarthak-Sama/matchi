@@ -9,7 +9,6 @@ import { linkBtn } from "./ui";
 
 const FEATURE_ROWS = 4;
 
-/** The features on which the picked areas differ most, as monthly yen per area. */
 function topFeatureRows(items: readonly ShortlistItem[]) {
   return FEATURE_KEY_LIST.map((k) => {
     const values = items.map((i) => i.breakdown.features[k]);

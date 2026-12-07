@@ -105,7 +105,7 @@ export function DataSources() {
         setFeatures(status.featureSources);
         setStale(status.stale);
       })
-      .catch(() => undefined); // Informational footer: hidden when the data is unavailable.
+      .catch(() => undefined);
     return () => {
       active = false;
     };

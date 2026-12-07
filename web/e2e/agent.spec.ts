@@ -223,7 +223,6 @@ function watchErrors(page: Page): string[] {
 }
 
 test.beforeEach(async ({ page, baseURL }) => {
-  // Nothing leaves the machine: the layout's third-party and analytics scripts get an empty script.
   await page.route("**/*", (route) => {
     const url = route.request().url();
     if (url.startsWith(API)) return handle(route);

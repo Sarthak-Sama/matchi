@@ -16,7 +16,6 @@ import type {
 
 const DEFAULT_API_BASE_URL = "http://localhost:4000";
 const REQUEST_TIMEOUT_MS = 30_000;
-/** A turn that sends nothing for this long is treated as dead. */
 const STREAM_INACTIVITY_MS = 45_000;
 
 function apiBaseUrl(): string {
@@ -79,7 +78,6 @@ export interface SessionStateResponse extends ViewResponse {
 
 export const agentApi = {
   createSession: () => send<SessionResponse>("POST", "/v1/agent/session", {}),
-  /** A copy of the session's profile and evidence with no turns; the original is never touched. */
   forkSession: (fromId: string) => send<SessionResponse>("POST", "/v1/agent/session", { fromId }),
   getSession: (id: string) =>
     send<SessionStateResponse>("GET", `/v1/agent/session/${encodeURIComponent(id)}`),
@@ -106,7 +104,6 @@ export const agentApi = {
       `/v1/agent/session/${encodeURIComponent(id)}/evidence/${encodeURIComponent(evidenceId)}`,
       { strength },
     ),
-  /** Keeps one of two conflicting statements and removes the other. */
   resolveConflict: (id: string, keepId: string, dropId: string) =>
     send<ViewResponse>("POST", `/v1/agent/session/${encodeURIComponent(id)}/resolve-conflict`, {
       keepId,
@@ -130,7 +127,6 @@ export const agentApi = {
       `/v1/agent/session/${encodeURIComponent(id)}/compare`,
       { a, b },
     ),
-  /** Daily-life counts and census figures for one area; read-only, served from memory. */
   areaProfile: (localityId: string) =>
     send<AreaProfile>("GET", `/v1/agent/areas/${encodeURIComponent(localityId)}/profile`),
   putOutcome: (id: string, consent: boolean, finalPick?: string) =>
@@ -146,7 +142,6 @@ export const agentApi = {
     ),
 };
 
-/** Aborts the request when nothing has arrived for `ms`; `poke` restarts the clock. */
 function inactivityGuard(parent: AbortSignal | undefined, ms: number) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -164,7 +159,6 @@ export interface SentTurn {
   turnId: string;
 }
 
-/** crypto.randomUUID needs a secure origin; plain-http dev and LAN hosts build a v4 id from random bytes. */
 function newTurnId(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -179,7 +173,6 @@ export function turnIdFor(last: SentTurn | null, message: string, resend: boolea
   return { message, turnId: newTurnId() };
 }
 
-/** Yields the SSE events of a turn. Every way a turn can fail to complete becomes an `error` event. */
 export async function* streamTurn(
   sessionId: string,
   message: string,

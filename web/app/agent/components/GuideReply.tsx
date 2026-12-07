@@ -22,7 +22,6 @@ import {
 import { aboutFigures, presentReply, type QuickChoice } from "../lib/reply";
 import { JaText } from "../../components/JaText";
 
-// Figures in prose get tabular, slightly heavier ink so the eye can scan them.
 const PROSE_FIGURE = new RegExp(
   [
     String.raw`(?:(?:about|around|roughly|approximately)\s+|[~≈]\s*)?(?:`,
@@ -203,7 +202,6 @@ interface Box {
 
 const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
-/** Rough rendered width: CJK glyphs are a full em, Latin about 0.56 em. */
 function textWidth(s: string, size: number): number {
   let w = 0;
   for (const ch of s) w += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? size : size * 0.56;
@@ -212,7 +210,6 @@ function textWidth(s: string, size: number): number {
 
 type Placed = { x: number; y: number; anchor: "start" | "end" } | null;
 
-/** Greedy label placement: try eight spots around each point, skip the label if none is free. */
 function placeLabels(points: { cx: number; cy: number; name: string }[], width: number): Placed[] {
   const taken: Box[] = points.map((p) => ({
     x0: p.cx - 5,
@@ -297,7 +294,6 @@ function TradeoffPlot({ table }: { table: Extract<Block, { kind: "table" }> }) {
   const rentLabel = table.header[rent.index] ?? "Rent";
   const fmtYen = (v: number) => `¥${Math.round(v / 1000)}k`;
 
-  // Lead first, so it wins the best label spot.
   const ordered = [...points].sort((a, b) => Number(b.lead) - Number(a.lead));
   const placed =
     measured > 0
@@ -491,7 +487,6 @@ function BlockView({ block, index, headline }: { block: Block; index: number; he
   }
 }
 
-/** A headline is a leading heading, or a leading paragraph that is entirely bold. */
 function isHeadline(block: Block | undefined): boolean {
   if (!block) return false;
   if (block.kind === "heading") return true;

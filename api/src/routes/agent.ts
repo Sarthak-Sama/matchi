@@ -21,10 +21,8 @@ import { parseOrThrow } from "./lib/validation.js";
 export interface AgentRouteDeps {
   getRuntime: () => Promise<AgentRuntime>;
   pool: AgentPool;
-  /** Undefined reads AGENT_MODEL_* from the environment; null means no model is configured. */
   model?: ModelClient | null;
   queryAreasEnabled?: boolean;
-  /** Single-connection pool on the read-only agent role; query_areas stays off without it. */
   agentReadPool?: AgentPool;
 }
 
@@ -38,10 +36,8 @@ export const TURN_DEADLINE_MS = 60_000;
 /** Slack on top of the deadline, so the lease outlasts the turn's final save. */
 const LEASE_MARGIN_MS = 15_000;
 
-/** Lower than the global ceiling: every turn costs model calls. */
 const TURN_RATE_LIMIT = { max: 20, timeWindow: "1 minute" };
 
-/** Logged, then stored as one agent_events row. A failed write only logs: the turn already answered. */
 async function recordTurn(
   request: FastifyRequest,
   pool: AgentPool,
@@ -66,7 +62,6 @@ function totalTokens(record: TurnRecord): number {
   );
 }
 
-/** Adds the turn's tokens to the day's budget. Best effort: the turn already answered. */
 async function recordTokens(
   request: FastifyRequest,
   pool: DbPool,
@@ -113,7 +108,6 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
       return reply;
     }
 
-    // Listen for a disconnect before the first await, so one during setup still aborts the turn.
     const abort = new AbortController();
     reply.raw.on("close", () => {
       if (!reply.raw.writableFinished) abort.abort();
@@ -142,7 +136,6 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
     const tools = createAgentTools(() => Object.keys(runtime.features.params.layoutAreaSqm), {
       queryAreasEnabled,
     });
-    // Stops the turn when a save fails mid-way: more model calls would only add to what cannot be saved.
     const saveFailed = new AbortController();
     const signal = AbortSignal.any([
       abort.signal,
@@ -151,10 +144,7 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
     ]);
 
     sendStream();
-    // `done` is held back until the session is saved: a client that sends its next message on `done`
-    // reads the saved state, and a serverless instance may be frozen once the response ends. The save
-    // runs on every path, since tools may have changed the engine on any of them, and again after each
-    // round that changed it, so a killed function loses at most the round in flight.
+    // `done` waits for the session save: a client that sends its next message on `done` must read the saved state, and a serverless instance may freeze once the response ends.
     const save = async (): Promise<void> => {
       if (saveFailed.signal.aborted) return;
       try {
@@ -200,10 +190,8 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
           onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
         });
       } catch (err) {
-        // runTurn reports its own failures as events; this is a last resort.
         request.log.error({ err, sessionId }, "agent turn threw");
       } finally {
-        // A replayed turn changed nothing; a failed mid-turn save already reported itself.
         if (record?.replayed !== true) await save();
         await releaseLease(runtime.sessions, sessionId, lease, request.log);
         emit({ type: "done" });

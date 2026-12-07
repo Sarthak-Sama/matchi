@@ -65,13 +65,12 @@ export type Explanation =
   | { kind: "compare"; result: Comparison }
   | { kind: "relax"; result: RelaxOption[] };
 
-/** Everything on the page, in the order it happened. `seq` is also the message id. */
 export type TimelineItem =
   | { kind: "message"; seq: number; message: ChatMessage }
   | { kind: "explanation"; seq: number; explanation: Explanation; names: NameOf }
   | { kind: "receipt"; seq: number; label: string };
 
-/** chat: unknown until the first turn; "off" when an error says chat cannot work (no key, daily limit). */
+/** unknown until the first turn; "off" when an error says chat cannot work (no key, daily limit). */
 export type ChatStatus = "unknown" | "on" | "off";
 
 export const MAX_COMPARE = 3;
@@ -192,7 +191,6 @@ export function useAgent() {
 
   const forkFromBrief = useCallback(async () => {
     const oldId = idRef.current ?? savedSessionId();
-    // The live view is newest; after a reload there is none, so the stored brief stands in.
     let old: StoredBrief | null = null;
     if (viewRef.current) old = briefOf(viewRef.current);
     else if (oldId) old = readBrief(oldId);
@@ -413,7 +411,6 @@ export function useAgent() {
       setRemoved((r) => r.filter((x) => x.id !== item.id));
       const before = viewRef.current?.evidence.length ?? 0;
       await addEvidence([withoutId(item)]);
-      // If the engine refused it, keep it available to try again.
       if ((viewRef.current?.evidence.length ?? 0) <= before) setRemoved((r) => [...r, item]);
     },
     [addEvidence],
@@ -525,7 +522,6 @@ export function useAgent() {
       const id = idRef.current;
       const message = text.trim();
       if (!id || message === "" || streaming) return;
-      // A resend keeps its turn id, so a turn the server already finished is replayed, not run twice.
       const turn = turnIdFor(lastTurn.current, message, resend);
       lastTurn.current = turn;
       setStreaming(true);
@@ -537,7 +533,6 @@ export function useAgent() {
       try {
         let outcome = await streamAttempt(id, message, turn.turnId, controller.signal, true);
         if (outcome === "busy") {
-          // The previous turn may still be finishing its save: wait a moment, once.
           await delay(BUSY_RETRY_MS);
           outcome = await streamAttempt(id, message, turn.turnId, controller.signal, false);
         }
@@ -568,7 +563,6 @@ export function useAgent() {
     if (res) adopt(res.sessionId, res.view, []);
   }, [run, adopt]);
 
-  /** A copy of this session for someone else; their edits never touch this one. */
   const shareLink = useCallback(async (): Promise<string | null> => {
     const res = await run("Share", (id) => agentApi.forkSession(id));
     if (!res) return null;

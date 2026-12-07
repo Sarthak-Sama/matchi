@@ -60,7 +60,6 @@ describe("GET /v1/agent/areas/:localityId/profile", () => {
       personsPerHousehold: 1.8,
       shareUnder15: 0.123,
     });
-    // 800 m circle x 1.3 street detour = 1,040 m of walking, at 80 m/min.
     expect(body.catchment).toEqual({ radiusM: 1040, walkMinutes: 13 });
   });
 

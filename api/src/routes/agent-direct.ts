@@ -21,12 +21,10 @@ import type { DbPool } from "../db.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentDirectDeps {
-  /** Resolves the shared runtime (feature store, sessions, anchor times); see createAgentRuntimeGetter. */
   getRuntime: () => Promise<AgentRuntime>;
   pool: DbPool;
 }
 
-/** A direct mutation is one quick read-modify-write; the lease only has to outlast that. */
 const DIRECT_LEASE_TTL_MS = 5_000;
 
 const EvidenceBodySchema = z.object({ items: z.array(EvidenceSchema).min(1).max(50) });
@@ -64,7 +62,6 @@ function findEvidence(session: AgentSession, evidenceId: string): Evidence {
 
 const BUSY_MESSAGE = "Another request is using this session; try again in a moment.";
 
-/** Takes the session's lease, or throws 404 for an unknown session and 409 SESSION_BUSY for a busy one. */
 export async function acquireLease(
   sessions: SessionStore,
   id: string,
@@ -77,7 +74,6 @@ export async function acquireLease(
   throw new ApiError(409, "SESSION_BUSY", BUSY_MESSAGE);
 }
 
-/** Frees the lease. A failure is not worth failing the request: the lease expires on its own. */
 export async function releaseLease(
   sessions: SessionStore,
   id: string,
@@ -91,7 +87,6 @@ export async function releaseLease(
   }
 }
 
-/** Counts the request against the caller's daily limits and throws the API error when one is hit. */
 export async function enforceDailyLimit(pool: DbPool, ip: string, kind: UsageKind): Promise<void> {
   const decision = await checkAndCount(pool, { ip, kind });
   if (decision.ok) return;
@@ -102,10 +97,6 @@ export async function enforceDailyLimit(pool: DbPool, ip: string, kind: UsageKin
   throw new ApiError(decision.status, decision.code, message);
 }
 
-/**
- * A new session with the source's profile and evidence and no turns, for share
- * links and "continue in a new chat". The source session is only read.
- */
 async function forkSession(sessions: SessionStore, fromId: string): Promise<AgentSession> {
   const source = await requireSession(sessions, fromId);
   const fork = await sessions.create();
@@ -116,11 +107,6 @@ async function forkSession(sessions: SessionStore, fromId: string): Promise<Agen
   return fork;
 }
 
-/**
- * Builds the state view from the engine alone; nothing derived is stored.
- * A recommendation the engine cannot produce (it throws, e.g. profile too
- * incomplete) shows as null with belief and evidence still present.
- */
 export function buildView(engine: Engine, k?: number): AgentStateView {
   const snapshot = engine.snapshot();
   let recommendation: Recommendation | null;
@@ -139,12 +125,6 @@ export function buildView(engine: Engine, k?: number): AgentStateView {
   };
 }
 
-/**
- * Sessions persist between requests (see SessionStore): the routes that change
- * engine state (profile, evidence add and remove) save before replying. The
- * others only read: recommend, why-not, compare and relax leave the snapshot
- * unchanged.
- */
 export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirectDeps): void {
   const sessionFor = async (
     request: FastifyRequest,
@@ -154,7 +134,6 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
     return { session: await requireSession(runtime.sessions, id), runtime };
   };
 
-  /** Runs a read-modify-write on one session under its lease. */
   const withLease = async <T>(
     sessionId: string,
     run: (runtime: AgentRuntime) => Promise<T>,
@@ -216,8 +195,6 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
       async (runtime) => {
         const session = await requireSession(runtime.sessions, id);
         const { items } = parseOrThrow(EvidenceBodySchema, request.body);
-        // Items default to the person's taps; the page may also send implicit tracking (viewed_area) or
-        // replay text-sourced items. The engine's validateEvidence is the guard.
         const results: ObserveResult[] = items.map((item) =>
           session.engine.observe({ ...item, source: item.source ?? "tap" }),
         );
@@ -248,7 +225,6 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
     reply.status(200).send(payload);
   });
 
-  // The same id is an edit, so the item keeps its place in the log and its source.
   app.put("/v1/agent/session/:id/evidence/:evidenceId", async (request, reply) => {
     const { id, evidenceId } = parseOrThrow(EditEvidenceParamsSchema, request.params);
     const { strength } = parseOrThrow(EditEvidenceBodySchema, request.body);
@@ -266,7 +242,6 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
     reply.status(200).send(payload);
   });
 
-  // The person says which of two conflicting statements holds; the other is removed.
   app.post("/v1/agent/session/:id/resolve-conflict", async (request, reply) => {
     const { id } = parseOrThrow(SessionParamsSchema, request.params);
     const { keepId, dropId } = parseOrThrow(ResolveConflictBodySchema, request.body);

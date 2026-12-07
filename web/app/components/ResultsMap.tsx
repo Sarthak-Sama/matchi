@@ -129,11 +129,6 @@ function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/**
- * Locality centroids often sit almost on top of one another. Keep the geographic
- * anchor honest, but gently fan colliding controls out so every result remains
- * reachable. A hairline leader marks any displaced pin.
- */
 function placePins(points: readonly Point[]): PinPlacement[] {
   const placed: Point[] = [];
 
@@ -172,7 +167,6 @@ interface ResultsMapProps {
   readonly onHighlight: (localityId: string | null) => void;
   readonly onSelect: (result: NeighborhoodResult) => void;
   readonly expanded: boolean;
-  /** Replaces the commute, rent and score wording for callers whose results lack those /find fields. */
   readonly detail?: (result: NeighborhoodResult) => string;
 }
 

@@ -76,7 +76,6 @@ const truncate = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 const untrusted = (value: unknown) => ({ untrusted_text: value });
 
-/** Repeats collapse into one item with a count. Newest first, capped. viewed_area is the page's own tracking and stays out. */
 function summariseEvidence(evidence: readonly LoggedEvidence[]) {
   const groups = new Map<string, { item: LoggedEvidence; count: number }>();
   for (const item of [...evidence].reverse()) {
@@ -187,7 +186,6 @@ export function buildContextMessages(input: ContextInput): ChatMessage[] {
   ];
 }
 
-/** The prompt as one string; scripts/src/eval/personas/run-info.ts hashes it to fingerprint a run. */
 export function buildSystemPrompt(input: PromptInput): string {
   return [
     SYSTEM_PROMPT,

@@ -59,7 +59,6 @@ import {
   loadShortlistFacts,
 } from "./transit-facts.js";
 
-/** A pg Pool satisfies this; connect() is needed only by query_areas (on agentReadPool). */
 export interface AgentPool extends DbPool {
   connect?: () => Promise<{
     query(text: string, params?: unknown[]): Promise<unknown>;
@@ -74,7 +73,6 @@ export interface ToolContext {
   computeRouteFacts: ComputeRouteFacts;
   pool: AgentPool;
   queryAreasEnabled: boolean;
-  /** Single-connection pool of the read-only agent role; without it query_areas is disabled. */
   agentReadPool?: AgentPool;
 }
 
@@ -91,7 +89,6 @@ export const TOOL_NAMES = [
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
-/** Tools after which the harness makes sure a fresh recommend is in the turn. */
 export const MUTATING_TOOLS: ReadonlySet<string> = new Set([
   "set_profile",
   "observe",
@@ -486,7 +483,6 @@ async function lookupStationsOrPlaces(
     const rows = await rowsOf<LookupRow>(ctx.pool, sql, [escapeLikeWildcards(query), LOOKUP_LIMIT]);
     const matches = rows.map((r) => ({
       kind: r.kind ?? "station",
-      // A station id goes in anchor.stationId; a place goes in anchor.point.
       ...(r.kind === "poi" ? { place_id: r.id } : { station_id: r.id }),
       names: {
         untrusted_text: { name_en: r.nameEn, name_ja: r.nameJa, category: r.category ?? null },
@@ -767,10 +763,6 @@ export interface AgentTools {
   run(name: string, rawArguments: string | unknown, ctx: ToolContext): Promise<ToolResult>;
 }
 
-/**
- * `layouts` lists the allowed layout ids. With `queryAreasEnabled: false` query_areas is not
- * offered to the model; it stays callable and answers "disabled".
- */
 export function createAgentTools(
   layouts: () => readonly string[],
   options: { queryAreasEnabled?: boolean } = {},
@@ -813,7 +805,6 @@ export function createAgentTools(
         return await def.run(parsed.data, ctx);
       } catch (err) {
         const message = err instanceof Error ? err.message.slice(0, 300) : "The tool failed.";
-        // Engine.compare throws Error{code:'unknown_area'} for ids it cannot use.
         const code = (err as { code?: unknown } | null)?.code;
         if (code === "unknown_area") return fail("unknown_area", message);
         return fail("engine_error", message);

@@ -19,7 +19,6 @@ import type { AgentSession } from "../agent/session.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
 import { registerAgentRoute } from "./agent.js";
 
-// The usage counters need a real database; the limits have their own tests.
 vi.mock("../agent/usage.js", () => ({
   checkAndCount: vi.fn(async () => ({ ok: true })),
   addTokens: vi.fn(async () => undefined),
@@ -255,7 +254,6 @@ describe("POST /v1/agent/turn", () => {
       payload: { sessionId: "s1", message: "parks" },
     });
     await app.close();
-    // Once after the mutating round, once at the end.
     expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenCalledWith(session);
     expect(turnsAtSave).toBe(2);
@@ -292,7 +290,6 @@ describe("POST /v1/agent/turn", () => {
     await app.close();
     expect(res.statusCode).toBe(200);
     const events = parseSse(res.body);
-    // The mid-turn save failed: one error, and no second save attempt at the end.
     expect(events.filter((e) => e.type === "error")).toEqual([
       expect.objectContaining({ code: "SESSION_SAVE_FAILED" }),
     ]);

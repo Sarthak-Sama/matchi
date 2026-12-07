@@ -18,7 +18,6 @@ export interface AgentOutcomeDeps {
 
 const ParamsSchema = z.object({ id: z.string().min(1) });
 
-/** The profile without free text or locations: anchors keep their id, station, trips, period and cap. */
 export function scrubProfile(profile: Profile): Profile {
   return {
     ...profile,
@@ -26,12 +25,10 @@ export function scrubProfile(profile: Profile): Profile {
   };
 }
 
-/** The evidence without the person's words. */
 export function scrubEvidence(evidence: readonly Evidence[]): Evidence[] {
   return evidence.map((item) => omit(item, ["quote"]));
 }
 
-/** The profile may not allow a shortlist yet; the outcome then keeps the evidence alone. */
 function shortlistOf(engine: Engine): string[] {
   try {
     return engine.recommend().shortlist.map((s) => s.localityId);

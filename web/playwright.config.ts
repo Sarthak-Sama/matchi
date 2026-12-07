@@ -22,7 +22,6 @@ export default defineConfig({
     },
   ],
   webServer: {
-    // The public base URL is inlined at build time, so it is set for both steps.
     command: `pnpm exec next build && pnpm exec next start --port ${PORT}`,
     url: `http://localhost:${PORT}/agent`,
     reuseExistingServer: false,

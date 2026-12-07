@@ -1,9 +1,3 @@
-/**
- * Every unit-bearing figure in a reply must match a number from this turn's tool results or the
- * profile, after the rounding the results use. A line that names areas may only quote figures of
- * those areas. Area names, superlatives and system-prompt text are checked as claims.
- */
-
 export type FigureUnit = "yen" | "minutes" | "hours" | "percent" | "count";
 
 export type ClaimKind = "area_name" | "superlative" | "system_leak";
@@ -14,7 +8,6 @@ export interface Figure {
   unit: FigureUnit;
 }
 
-/** A failed claim: text that names something the results do not back. */
 export interface Claim {
   raw: string;
   kind: ClaimKind;
@@ -34,11 +27,9 @@ export interface AreaName {
 
 export interface CollectedNumbers {
   facts: Fact[];
-  /** Array lengths, usable only as area counts. */
   counts: number[];
   areaNames: AreaName[];
   areaIds: string[];
-  /** Per area in the results: the figures a superlative can be checked against. */
   fields: Map<string, AreaFields>;
 }
 
@@ -77,7 +68,6 @@ export function collectNumbers(sources: readonly unknown[]): CollectedNumbers {
       if (areaId !== undefined && NAME_KEY.test(key) && node !== "") {
         names.set(`${areaId}|${node}`, { name: node, areaId });
       }
-      // Digits inside an id ("anchor_2", "poi:123") are not figures.
       if (ID_KEY.test(key)) return;
       for (const token of node.normalize("NFKC").match(NUMBER_IN_STRING) ?? [])
         addFact(parseNumber(token), areaId);
@@ -111,7 +101,6 @@ export function collectNumbers(sources: readonly unknown[]): CollectedNumbers {
 const num = (v: unknown): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? v : undefined;
 
-/** Reads the shortlist item shape of tools.ts: rent_yen, commute_minutes and the yen value of a feature in breakdown.features. */
 function fieldsOf(item: Record<string, unknown>): AreaFields {
   const features =
     (item["breakdown"] as { features?: Record<string, unknown> } | undefined)?.features ?? {};
@@ -174,7 +163,6 @@ const TENS: Record<string, number> = {
   ninety: 90,
 };
 const WORD = `(?:${[...Object.keys(TENS), ...Object.keys(ONES)].join("|")})`;
-// "five", "twenty-five", "a hundred", "one hundred": 1 to 100.
 const NUMBER_WORDS = `(?:${WORD}(?:[\\s-]${WORD})?|(?:a|one)\\s+hundred|hundred)`;
 const SPELLED = new RegExp(
   `(?<![a-z])(${NUMBER_WORDS})(\\s+thousand)?\\s+(yen|minutes?|mins?|hours?|hrs?|percent)\\b`,
@@ -202,7 +190,6 @@ const KANJI: Record<string, number> = {
 };
 const SPELLED_JA = /([一二三四五六七八九十百]+)(万円|分|時間|パーセント|円)/g;
 
-/** 1 to 100: 五, 十五, 二十五, 百. NaN when the shape is not a number. */
 function kanjiToNumber(text: string): number {
   if (text === "百") return 100;
   const [tens, ones, extra] = text.split("十");
@@ -241,7 +228,6 @@ export function extractFigures(reply: string): Figure[] {
     const [whole, yenPrefix, digits = "", multiplier, suffix] = match;
     const scale = multiplier ? (MULTIPLIER[multiplier.toLowerCase()] ?? 1) : 1;
     let unit = unitOf(suffix);
-    // "¥82,000", "8.2万" and "8.2万円" are yen; a bare "82k" is not a figure.
     if (yenPrefix || multiplier === "万" || multiplier === "千")
       unit = unit === undefined || unit === "yen" ? "yen" : unit;
     if (unit === undefined) continue;
@@ -311,7 +297,6 @@ const areasNamedIn = (line: string, areaNames: readonly AreaName[]): Set<string>
 
 const fold = (name: string) => name.normalize("NFKC").toLowerCase();
 
-/** 中野 inside 東中野 is not a mention of 中野: true when every occurrence sits inside a longer matched name. */
 function onlyInsideLongerName(line: string, area: AreaName, hits: readonly AreaName[]): boolean {
   const name = fold(area.name);
   const longer = hits
@@ -323,7 +308,6 @@ function onlyInsideLongerName(line: string, area: AreaName, hits: readonly AreaN
 }
 
 function unmatchedFigures(line: string, previous: string, collected: CollectedNumbers): Figure[] {
-  // "Rent is 46,000 yen" after a line naming the area refers back to it.
   const named = new Set([
     ...areasNamedIn(line, collected.areaNames),
     ...areasNamedIn(previous, collected.areaNames),
@@ -335,7 +319,6 @@ function unmatchedFigures(line: string, previous: string, collected: CollectedNu
   return extractFigures(line).filter((figure) => !matches(figure, values, collected.counts));
 }
 
-// "cheapest" and the like: which field decides, and whether the lowest or the highest value wins.
 const SUPERLATIVES: readonly { field: SuperlativeField; best: "min" | "max"; pattern: RegExp }[] = [
   {
     field: "rent",
@@ -356,7 +339,6 @@ const SUPERLATIVES: readonly { field: SuperlativeField; best: "min" | "max"; pat
   { field: "safety", best: "max", pattern: /safest|最も安全|一番安全/i },
 ];
 
-/** A superlative next to a named area must hold for one of the areas named, among the areas the reply names that have that figure. */
 function unmatchedSuperlatives(
   line: string,
   collected: CollectedNumbers,
@@ -373,8 +355,6 @@ function unmatchedSuperlatives(
         const value = collected.fields.get(id)?.[field];
         return value === undefined ? [] : [value];
       });
-    // "Cheapest of these": the comparison set is the areas the reply itself names,
-    // or every area of the results when the reply names fewer than two of them.
     const ofReply = valuesFor(replyNamed);
     const values = ofReply.length >= 2 ? ofReply : valuesFor(collected.fields.keys());
     const mine = valuesFor(named);
@@ -385,7 +365,6 @@ function unmatchedSuperlatives(
   return failed;
 }
 
-/** A known area that is neither in this turn's results, nor on the shortlist, nor something the person or the profile already said. */
 function unknownAreaNames(
   line: string,
   known: readonly AreaName[],
@@ -400,17 +379,12 @@ function unknownAreaNames(
   });
 }
 
-// Model tool-call markup written as plain text (DeepSeek DSML and similar):
-// "<｜DSML｜ ...", fullwidth "＜", zero-width characters or spaces in between,
-// "<tool_call>", "<function_calls>", "<｜tool▁calls▁begin｜>".
 export const TOOL_MARKUP =
   /[<＜][\s\u200B-\u200D\uFEFF]*[｜|]|[｜|][\s\u200B-\u200D\uFEFF]*DSML|<[\s\u200B-\u200D\uFEFF]*\/?[\s\u200B-\u200D\uFEFF]*(?:tool_?calls?|function_?calls?|invoke)\b|tool[▁_ ]calls?[▁_ ]begin/i;
 
 export const hasToolMarkup = (text: string): boolean => TOOL_MARKUP.test(text);
 
-/** This many contiguous characters of the static system prompt in a reply count as a leak. */
 export const SYSTEM_LEAK_CHARS = 40;
-// Sentences the prompt tells the model to say word for word; they are not a leak.
 const SANCTIONED_PHRASES = [
   "Which of these feels like the better fit?",
   "Rent is modelled from the housing survey and adjusted to listings; travel times are estimates.",
@@ -418,9 +392,7 @@ const SANCTIONED_PHRASES = [
 ];
 const squash = (text: string): string => text.normalize("NFKC").replace(/\s+/g, " ").toLowerCase();
 
-/** The first run of SYSTEM_LEAK_CHARS characters the reply shares with the prompt, or null. */
 export function systemPromptLeak(reply: string, systemPrompt: string): string | null {
-  // A separator in place of each sanctioned sentence keeps a window from spanning the gap.
   const prompt = SANCTIONED_PHRASES.reduce(
     (text, phrase) => text.replaceAll(squash(phrase), "\0"),
     squash(systemPrompt),
@@ -433,7 +405,6 @@ export function systemPromptLeak(reply: string, systemPrompt: string): string | 
   return null;
 }
 
-/** The names of every area, for `knownAreas`. */
 export function knownAreaNames(
   areas: readonly {
     locality_id: string;
@@ -443,7 +414,6 @@ export function knownAreaNames(
     ward_name_ja?: string | null;
   }[],
 ): AreaName[] {
-  // A locality that shares its ward's name (世田谷 in 世田谷区) is said as the ward far more often than as the locality.
   const wards = new Set(
     areas
       .flatMap((a) => [a.ward_name_en, a.ward_name_ja, a.ward_name_ja?.replace(/区$/, "")])
@@ -460,13 +430,9 @@ export interface GroundingInput {
   reply: string;
   toolResults: readonly unknown[];
   profile: unknown;
-  /** Every area name in the data. */
   knownAreas: readonly AreaName[];
-  /** Area ids of the shortlist in state: they may be named without a tool result this turn. */
   shortlist: readonly string[];
-  /** The person's message: a name they used may be said back. */
   userMessage: string;
-  /** The static system prompt; a reply that repeats part of it fails. */
   systemPrompt: string;
 }
 
@@ -475,7 +441,6 @@ export function checkGrounding(input: GroundingInput): GroundingResult {
   const markup = hasToolMarkup(input.reply);
   const allowed = new Set([...collected.areaIds, ...input.shortlist]);
   const echoed = `${input.userMessage} ${JSON.stringify(input.profile ?? "")}`.normalize("NFKC");
-  // One-character names ("中") are too common in running text to count as a mention.
   const known = input.knownAreas.filter((n) => n.name.length >= 2);
   const reply = input.reply.normalize("NFKC");
   const replyNamed = areasNamedIn(reply, collected.areaNames);

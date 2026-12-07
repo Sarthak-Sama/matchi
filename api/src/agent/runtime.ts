@@ -17,7 +17,6 @@ export interface AgentRuntime {
   computeRouteFacts: ComputeRouteFacts;
 }
 
-/** The release is checked at most this often per process. */
 export const RELEASE_CHECK_MS = 60_000;
 
 export interface RuntimeOptions {
@@ -42,12 +41,7 @@ function timeFirstCall<A extends unknown[], R>(
   };
 }
 
-/**
- * buildApp is synchronous, so the feature store is loaded on the first agent request and memoised;
- * a failed load is retried on the next request. Once a minute at most, a request also checks for a
- * newer data release and, if there is one, loads a fresh runtime so no warm engine outlives its
- * data. A failed check or reload keeps the runtime in use.
- */
+/** buildApp is synchronous, so the feature store loads on the first agent request. */
 export function createAgentRuntimeGetter(
   deps: { pool: DbPool; graphs: TransitGraphs },
   createEngine: CreateEngine,
@@ -79,7 +73,6 @@ export function createAgentRuntimeGetter(
         areas: features.areas.length,
       });
     }
-    // The first anchor computation also loads the locality samples, which is most of its time.
     const computeAnchorTimes = timeFirstCall(createComputeAnchorTimes(deps), (ms) => {
       if (anchorTimesReported) return;
       anchorTimesReported = true;
@@ -103,7 +96,6 @@ export function createAgentRuntimeGetter(
     }
   };
 
-  // A rejected runtime is dropped, so the next request tries again.
   const track = (next: Promise<AgentRuntime>): Promise<AgentRuntime> => {
     runtime = next;
     next.catch(() => {

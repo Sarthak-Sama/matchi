@@ -11,10 +11,6 @@ const slug = (text: string): string =>
     .replace(/^_+|_+$/g, "")
     .slice(0, 40);
 
-/**
- * Anchor ids come from the label (else the station id), so reordering the list keeps them.
- * Ids given are kept; `taken` holds ids already in use, and a collision gets a `_2`, `_3` suffix.
- */
 export function assignAnchorIds<T extends { id?: string; label: string; stationId?: string }>(
   anchors: readonly T[],
   taken: Iterable<string> = [],
@@ -31,12 +27,6 @@ export function assignAnchorIds<T extends { id?: string; label: string; stationI
   });
 }
 
-/**
- * Stores a profile on the session. An anchor we refuse is not part of the person's
- * profile: it is dropped before the engine sees it, so the stored and shown profile
- * never holds a place the system turned down. The refusal, with its real reason, is
- * returned instead. Throws when travel times cannot be computed; nothing is changed then.
- */
 export async function applyProfile(
   session: AgentSession,
   profile: Profile,
@@ -45,7 +35,6 @@ export async function applyProfile(
 ): Promise<ProfileResult> {
   const { times, refused } = await computeAnchorTimes(profile.anchors, areas as AreaFeatures[]);
   const refusedIds = new Set(refused.map((r) => r.anchorId));
-  // A refused first anchor takes profile.commuteCap with it (withAnchors).
   const accepted: Profile = withAnchors(profile, (a) => !refusedIds.has(a.id));
 
   session.anchorTimes = times;

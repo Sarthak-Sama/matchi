@@ -14,7 +14,6 @@ import { fail } from "./tool-result.js";
 
 export const MAX_ANCHORS = 5;
 
-/** Monthly rent budgets above this are rejected as a likely slip. */
 export const BUDGET_CAP_YEN = 2_000_000;
 
 export const ProfileAnchorInputSchema = AnchorSchema.extend({
@@ -55,7 +54,6 @@ export function checkBudgetCap(budget: { value: number } | undefined): ToolFailu
   );
 }
 
-/** The first station or place matching free text, as an anchor location. Null: no match. Throws when the search fails. */
 async function resolvePlace(
   pool: DbPool,
   from: string,
@@ -75,7 +73,6 @@ async function resolvePlace(
   return { location: { stationId: row.id }, resolved: { from, station_id: row.id, name } };
 }
 
-/** Replaces each anchor's `place` with the station id or point it resolves to. */
 async function withLocations(
   pool: DbPool,
   anchors: readonly AnchorInput[],
@@ -104,7 +101,6 @@ async function withLocations(
   }
 }
 
-/** Replace, then remove, then add; added anchors get ids that do not collide with the ones kept. */
 export async function composeAnchors(
   pool: DbPool,
   changes: AnchorChanges,

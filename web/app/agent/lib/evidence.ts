@@ -12,8 +12,6 @@ export function quieter(strength: Strength = "normal"): Evidence {
   return { type: "direction", feature: "residential_calm", sign: 1, strength, quote: "quieter" };
 }
 
-// The evidence union has no "rent" term: "cheaper" and "closer" are the two answers to one
-// time-for-money trade, so both are time_tradeoff.
 const TRADE_YEN = 10_000;
 const TRADE_MINUTES = 10;
 
@@ -194,7 +192,6 @@ function householdLine(e: Extract<Evidence, { type: "household" }>): string {
   return `Household: ${parts.join(", ")}`;
 }
 
-/** The same evidence without its id, so the engine assigns a new one when it is re-added. */
 export function withoutId(e: LoggedEvidence): Evidence {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the rest pattern is how the id is dropped
   const { id, ...evidence } = e;
@@ -218,7 +215,6 @@ function tradeoffAnswer(
 export interface Answer {
   label: string;
   evidence: Evidence;
-  /** The area this answer picks, when it picks one. */
   localityId?: string;
 }
 

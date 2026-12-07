@@ -30,7 +30,6 @@ export type {
 
 import type { BreakdownTerm, FeatureKey, ParamKey } from "@tokyo/shared";
 
-/** Exhaustive records, so a contract change fails typecheck. */
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   supermarkets: "Supermarkets",
   dining: "Dining",
@@ -48,7 +47,6 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   station_walk: "Walk to station",
 };
 
-/** Provenance rows also name sources that are not features ("rent", "commute"), which have no label here. */
 export function featureLabel(feature: string): string {
   return Object.hasOwn(FEATURE_LABELS, feature) ? FEATURE_LABELS[feature as FeatureKey] : feature;
 }

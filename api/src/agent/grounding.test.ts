@@ -173,7 +173,6 @@ describe("claims", () => {
   });
 
   it("does not flag claims seen as false positives in the persona runs", () => {
-    // "Cheapest of these" ranks among the areas the reply names; a rent after a line naming the area refers back.
     const three = [
       {
         shortlist: [
@@ -196,7 +195,6 @@ describe("claims", () => {
         knownAreas,
       }).pass,
     ).toBe(true);
-    // A ward that shares a locality's name is not an unknown area.
     const wardNamed = knownAreaNames([
       {
         locality_id: "s",
@@ -210,7 +208,6 @@ describe("claims", () => {
       grounded({ reply: "Both sit in Setagaya.", toolResults: areaResults, knownAreas: wardNamed })
         .pass,
     ).toBe(true);
-    // The sentence the prompt asks for is not a leak.
     const prompt =
       "- Say what is estimated. Rent is modelled from the housing survey and adjusted to listings; travel times are estimates.";
     expect(

@@ -25,7 +25,6 @@ const HILLINESS_WORDS = {
   steep: "Steep",
 } as const;
 
-/** "HH:MM" as a plain time; 00:xx to 03:xx are after midnight and say so. */
 export function lastTrainTime(hhmm: string): string {
   const hour = Number(hhmm.slice(0, 2));
   return hour < 4 ? `${hhmm} (after midnight)` : hhmm;
@@ -39,7 +38,6 @@ function present(
   return value === undefined ? [] : [`${format(value)} ${label}`];
 }
 
-/** Missing figures are left out, never shown as 0. */
 function dailyLifeLine(profile: AreaProfile): string {
   const d = profile.dailyLife;
   const counts: [string, number | undefined][] = [
@@ -101,7 +99,6 @@ function section(title: string, lines: (string | null)[], notes: (string | null)
   return [{ title, lines: kept, note: notes.filter(Boolean).join(" ") }];
 }
 
-/** The area sheet's sections, each only when it has something to say. */
 export function areaLifeSections(profile: AreaProfile): LifeSection[] {
   const crowding = crowdingLine(profile);
   const lastTrain = lastTrainLine(profile);

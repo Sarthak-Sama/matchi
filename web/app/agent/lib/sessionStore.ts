@@ -15,7 +15,6 @@ export function briefOf(view: AgentStateView): StoredBrief {
   return { profile: view.profile ?? null, evidence: view.evidence };
 }
 
-/** The shared link's `?s=` wins over the id this browser remembered. */
 export function savedSessionId(): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get("s");
   return fromUrl || readText(SESSION_KEY);

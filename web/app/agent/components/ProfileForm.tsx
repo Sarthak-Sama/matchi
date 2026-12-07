@@ -19,7 +19,6 @@ const MISSING_FACT_WORDS: Record<string, string> = {
   trips_per_week: "trips per week",
 };
 
-/** The suggestion to highlight after an arrow key; -1 when there are none. */
 function nextActiveIndex(current: number, count: number, down: boolean): number {
   if (count === 0) return -1;
   if (down) return (current + 1) % count;
@@ -50,7 +49,6 @@ export function ProfileForm({
     dirty.current = true;
     setForm((f) => ({ ...f, ...patch }));
   }
-  // Hydrate from the server while clean. Closing the sheet keeps both edits and search state mounted.
   useEffect(() => {
     if (serverProfile && !dirty.current) {
       setForm(formFromProfile(serverProfile));

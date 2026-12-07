@@ -119,7 +119,6 @@ export function ShortlistPane({
   agent: AgentController;
   onDetails: () => void;
   onArea: (id: string) => void;
-  /** A turn is running: the shortlist may change under the reader. */
   busy?: boolean;
 }) {
   const reduced = useReducedMotion();
@@ -133,7 +132,6 @@ export function ShortlistPane({
   const shortlist = rec?.shortlist ?? [];
   const locked = agent.busy || agent.streaming;
   const pinnedIds = new Set(agent.pinned.map((p) => p.localityId));
-  // A pinned area shows its live card while it is still on the shortlist, else its snapshot.
   const pinnedRows = agent.pinned.map((snap) => {
     const rank = shortlist.findIndex((s) => s.localityId === snap.localityId);
     return { item: shortlist[rank] ?? snap, rank };

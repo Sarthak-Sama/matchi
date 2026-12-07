@@ -11,18 +11,15 @@ const CLAUSE_END = /(?<=[,;]\s+)|(?<=[，、；])/;
 const TRAILING_PUNCTUATION = /[\s,;，、；]+$/;
 const LEADING_CONJUNCTION = /^(?:and|but|while|so|or|though|whereas)\s+/i;
 
-/** Last resort when even the fallback has nothing left to say; the cards carry the answer. */
 const EMPTY_REPLY = "The cards show the details.";
 
 export interface FallbackReply {
   text: string;
-  /** What grounding must be allowed to see, since the text quotes it. */
   figures: unknown[];
 }
 
 export interface SettledReply {
   text: string;
-  /** The text the grounding check ran on, before any clause was dropped. */
   checkedText: string;
   check: GroundingResult;
   firstCheck: GroundingResult;
@@ -30,16 +27,13 @@ export interface SettledReply {
 }
 
 export interface SettleInput {
-  /** The model's reply, cleaned of tool markup; null when there is none to use. */
   draft: string | null;
   fallback: FallbackReply;
   ground: (reply: string, extraFigures: readonly unknown[]) => GroundingResult;
   systemPrompt: string;
-  /** One model call that rewrites a reply which failed grounding; null when it gave nothing usable. Absent when no call is left. */
   rewrite: ((draft: string, unmatched: readonly Unmatched[]) => Promise<string | null>) | undefined;
 }
 
-/** Cuts from the first tool-call marker to the end; `flagged` says one was found. */
 export function sanitizeReply(text: string): { text: string; flagged: boolean } {
   const at = text.search(TOOL_MARKUP);
   if (at === -1) return { text: text.trim(), flagged: false };
@@ -64,7 +58,6 @@ export function correctionMessage(unmatched: readonly Unmatched[]): string {
   );
 }
 
-/** One sentence without the clauses that carry an unmatched figure; "" when nothing is left. */
 function dropClausesIn(sentence: string, bad: (s: string) => boolean): string {
   if (!bad(sentence)) return sentence;
   const clauses = sentence.split(CLAUSE_END);
@@ -79,19 +72,12 @@ function dropClausesIn(sentence: string, bad: (s: string) => boolean): string {
   return joined + end;
 }
 
-/** Repairs what a dropped clause leaves behind: a doubled full stop, an unpaired bold marker. */
 function tidy(line: string): string {
   const fixed = line.replace(/(?<!\.)\.\.(?!\.)/g, ".");
   return (fixed.match(/\*\*/g) ?? []).length % 2 === 1 ? fixed.replaceAll("**", "") : fixed;
 }
 
-/**
- * Drops only the clauses carrying unmatched figures or claims, so the cards still show.
- * A table row or list item with one goes whole; prose loses just the failing clauses.
- */
 function dropClauses(text: string, unmatched: readonly Unmatched[]): string {
-  // Figures are found in the NFKC form of the reply, so compare in that form:
-  // full-width "￥８５，０００" in the text is "¥85,000" in raw.
   const bad = (s: string) => {
     const normalized = s.normalize("NFKC").toLowerCase();
     return unmatched.some((u) => normalized.includes(u.raw.toLowerCase()));
@@ -143,11 +129,6 @@ function areaName(ctx: ToolContext, view: AgentStateView, id: string): string | 
   return area ? (area.name_en ?? area.name_ja) : null;
 }
 
-/**
- * Built only from the current state view, so its one figure (the top area's
- * chance of being best, as a whole percent like the tools round it) is in the
- * state the page shows.
- */
 export function fallbackReply(view: AgentStateView, ctx: ToolContext): FallbackReply {
   const rec = view.recommendation;
   const top = rec?.shortlist[0];
@@ -161,7 +142,6 @@ export function fallbackReply(view: AgentStateView, ctx: ToolContext): FallbackR
     );
   }
   const question = rec?.nextQuestion ? questionSentence(rec.nextQuestion, ctx, view) : null;
-  // The trade-off question quotes its own figures, so grounding must see them.
   if (rec?.nextQuestion?.kind === "time_tradeoff") {
     figures.push({ yen: rec.nextQuestion.yen, minutes: rec.nextQuestion.minutes });
   }
@@ -169,11 +149,6 @@ export function fallbackReply(view: AgentStateView, ctx: ToolContext): FallbackR
   return { text: parts.join(" "), figures };
 }
 
-/**
- * Turns a draft into the reply that is sent: checked against the tool results, rewritten once by
- * the model if it fails, cut down to its grounded clauses, and the state-built fallback when
- * nothing is left. The fallback quotes its own figures, so it is never rewritten.
- */
 export async function settleReply(input: SettleInput): Promise<SettledReply> {
   const { fallback, ground, systemPrompt } = input;
   let fallbackUsed = false;
@@ -195,7 +170,6 @@ export async function settleReply(input: SettleInput): Promise<SettledReply> {
 
   if (!reply.check.pass) {
     let text = dropClauses(reply.text, reply.check.unmatched);
-    // A leak split across clauses can survive the cut; nothing of it may be sent.
     if (systemPromptLeak(text, systemPrompt) !== null) text = "";
     reply = { ...reply, text };
   }

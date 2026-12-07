@@ -189,7 +189,6 @@ const tools = createAgentTools(() => ["1K", "1LDK"]);
 
 afterEach(() => vi.restoreAllMocks());
 
-/** How many times the station-to-localities search ran; the transit-facts queries are not counted. */
 const stationSearches = (pool: AgentPool): number =>
   (pool.query as ReturnType<typeof vi.fn>).mock.calls.filter(([sql]) =>
     String(sql).includes("ST_DWithin(l.geom"),
@@ -268,7 +267,6 @@ describe("agent tools", () => {
       const r = await tools.run("lookup", { kind: "area", query }, context);
       expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: id }] } });
     }
-    // A punctuation-only query has an empty key and must not match everything.
     const none = await tools.run("lookup", { kind: "area", query: "..." }, context);
     expect(none).toMatchObject({ ok: true, result: { matches: [] } });
   });
@@ -289,7 +287,6 @@ describe("agent tools", () => {
       result: { matches: [{ area_id: "L2", matched_via: { station: "下北沢" } }] },
     });
     expect((r as { result: { matches: unknown[] } }).result.matches).toHaveLength(1);
-    // A locality-name hit never runs the station search (the transit facts query is separate).
     await tools.run("lookup", { kind: "area", query: "ebi" }, context);
     expect(stationSearches(pool)).toBe(1);
   });

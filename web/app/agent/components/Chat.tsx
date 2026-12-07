@@ -140,7 +140,6 @@ export function Chat({
 }: {
   agent: AgentController;
   onDetails: () => void;
-  /** The active question, pinned after the timeline. */
   children?: ReactNode;
   mobileShortlist?: ReactNode;
 }) {
@@ -152,7 +151,6 @@ export function Chat({
   const nearBottom = useRef(true);
   const wasStreaming = useRef(false);
   const reduced = useReducedMotion();
-  // Only errors that make chat unusable (no model, daily limit) turn it off.
   const off = agent.chatStatus === "off";
   const disabled = !agent.sessionId || agent.streaming || agent.busy || off;
   const fresh = agent.messages.length === 0 && !hasBrief(agent.view?.profile);

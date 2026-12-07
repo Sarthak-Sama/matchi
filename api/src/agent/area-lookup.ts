@@ -28,8 +28,6 @@ export const LOOKUP_STATIONS_SQL = `
   LIMIT $2
 `;
 
-// Many neighbourhood names people use (下北沢, 自由が丘) are station names, not locality names: fall back to the
-// localities containing or within 800 m of the best-matching station.
 const STATION_AREAS_LIMIT = 3;
 const STATION_AREAS_RADIUS_M = 800;
 const LOOKUP_STATION_AREAS_SQL = `
@@ -123,7 +121,7 @@ function definedEntries(values: Record<string, number | undefined>): Record<stri
   return defined;
 }
 
-/** Daily-life counts and census figures of an area. Missing figures are left out, never shown as 0. */
+/** Missing figures are omitted, never 0. */
 export function dailyLifeOf(area: AreaFeatures) {
   const profile = areaProfileOf(area);
   const { dailyLife, residents, terrain, buildings } = profile;
@@ -212,7 +210,6 @@ function areasByAlias(directory: AreaDirectory, query: string): FoundArea[] {
   return [...found.values()].slice(0, LOOKUP_LIMIT);
 }
 
-/** Localities around the station best matching `query`: empty when no station matches, null when the search itself failed. */
 async function areasAroundStation(
   pool: DbPool,
   directory: AreaDirectory,
@@ -233,7 +230,6 @@ async function areasAroundStation(
   }
 }
 
-/** By name first, then by alias, then by the station the name belongs to. Null when the station search failed. */
 export async function findAreas(
   pool: DbPool,
   directory: AreaDirectory,
