@@ -110,7 +110,7 @@ export function AreaLife({ state }: { state: AreaProfileState }) {
           )}
           <p className="mt-1 text-xs leading-relaxed text-ink-muted">
             {transit.crowding !== null && "Crowding is from the Ministry of Land, Infrastructure, Transport and Tourism (fiscal 2025): 100% is a seat or strap for everyone, 150% is shoulder to shoulder, and your part of the line may be quieter. "}
-            {transit.lastTrain !== null && "The last train is the latest departure in any direction, which away from the centre is usually the last train home. Only Toei and JR East timetables are checked; no time shown means unknown, not no late train."}
+            {transit.lastTrain !== null && "The last train is the latest departure in any direction, which away from the centre is usually the last train home. No time shown means unknown, not no late train."}
           </p>
         </>
       )}
