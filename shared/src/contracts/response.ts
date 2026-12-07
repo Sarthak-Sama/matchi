@@ -173,7 +173,14 @@ export const dataStatusSchema = z.object({
   stale: z.boolean().optional(),
   /** Per-feature provenance from agent.feature_sources (D16). */
   featureSources: z
-    .array(z.object({ feature: z.string(), source: z.string(), vintage: z.string().nullable(), confidence: z.string().nullable() }))
+    .array(
+      z.object({
+        feature: z.string(),
+        source: z.string(),
+        vintage: z.string().nullable(),
+        confidence: z.string().nullable(),
+      }),
+    )
     .optional(),
 });
 export type DataStatus = z.infer<typeof dataStatusSchema>;

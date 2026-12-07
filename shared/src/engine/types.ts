@@ -1,29 +1,29 @@
 // Contracts for the Matchi recommendation engine (docs/plans/engine-spec.md)
 // and the agent stream (docs/plans/agent-harness-plan.md). Types only, plus
 // zod schemas for everything that crosses the model or network boundary.
-import { z } from 'zod';
+import { z } from "zod";
 
-import type { FittedPriors } from './priors.js';
+import type { FittedPriors } from "./priors.js";
 
 // ---------- Features and parameters ----------
 
 export const FEATURE_KEYS = [
-  'supermarkets',
-  'dining',
-  'konbini',
-  'cuisine_variety',
-  'late_night',
-  'health',
-  'green_space',
-  'residential_calm',
-  'road_rail_exposure',
-  'bars',
-  'dining_reach',
-  'connectedness',
+  "supermarkets",
+  "dining",
+  "konbini",
+  "cuisine_variety",
+  "late_night",
+  "health",
+  "green_space",
+  "residential_calm",
+  "road_rail_exposure",
+  "bars",
+  "dining_reach",
+  "connectedness",
   // Appended last so the packed index of every earlier parameter is unchanged.
-  'safety',
+  "safety",
   // R9: walk to the nearest station for everyday trips; appended for the same reason.
-  'station_walk',
+  "station_walk",
 ] as const;
 export const FeatureKeySchema = z.enum(FEATURE_KEYS);
 export type FeatureKey = z.infer<typeof FeatureKeySchema>;
@@ -33,15 +33,28 @@ export type FeatureKey = z.infer<typeof FeatureKeySchema>;
  * affluence (R8) and appetite (R7) are latent factors already multiplied into c_T and the weights;
  * the utility never reads them directly.
  */
-export const PARAM_KEYS = ['c_t', ...FEATURE_KEYS, 'lambda_b', 'gamma', 'affluence', 'appetite'] as const;
+export const PARAM_KEYS = [
+  "c_t",
+  ...FEATURE_KEYS,
+  "lambda_b",
+  "gamma",
+  "affluence",
+  "appetite",
+] as const;
 export const ParamKeySchema = z.enum(PARAM_KEYS);
 export type ParamKey = z.infer<typeof ParamKeySchema>;
 export const PARAM_COUNT = PARAM_KEYS.length; // 19
 
-export const ARCHETYPES = ['student', 'young_professional', 'couple', 'family', 'remote_worker'] as const;
+export const ARCHETYPES = [
+  "student",
+  "young_professional",
+  "couple",
+  "family",
+  "remote_worker",
+] as const;
 export type Archetype = (typeof ARCHETYPES)[number];
 
-export type FeatureSign = 'positive' | 'negative' | 'either';
+export type FeatureSign = "positive" | "negative" | "either";
 export interface FeatureDef {
   key: FeatureKey;
   label: string;
@@ -89,7 +102,7 @@ export interface AreaFeatures {
   line_count: number | null;
   reach_restaurant: number | null;
   nearest_station_walk_min: number | null;
-  access_confidence: 'high' | 'medium' | 'low' | null;
+  access_confidence: "high" | "medium" | "low" | null;
   /** Residents, 2020 census. Optional so older fixtures stay valid; null or absent means unknown. */
   population?: number | null;
   /** Earthquake risk rank 1 (safest) to 5. Shown on cards; the engine reads safety_score only. */
@@ -134,7 +147,7 @@ export interface AreaFeatures {
   building_share_since_2001?: number | null;
 }
 
-export const PeriodSchema = z.enum(['peak', 'offpeak']);
+export const PeriodSchema = z.enum(["peak", "offpeak"]);
 export type Period = z.infer<typeof PeriodSchema>;
 
 /**
@@ -156,7 +169,7 @@ export interface ModelParams {
   /** [min, max] clamp on the land-value rent multiplier (model_params rent_local_multiplier_min/max). */
   rentClamp?: readonly [number, number];
   /** Commute model error per path confidence (agent.commute_error_model). Empty or absent when no reference journeys are loaded. */
-  commuteError?: Readonly<Partial<Record<'high' | 'medium' | 'low', CommuteErrorBand>>>;
+  commuteError?: Readonly<Partial<Record<"high" | "medium" | "low", CommuteErrorBand>>>;
   /** ward_code -> interquartile ratio (75th / 25th percentile rent) of the ward's rented dwellings, from the survey rent bands. */
   rentSpreadByWard?: Readonly<Record<string, number>>;
   /** Choice noise beta and statement noise tau as shares of scale (model_params evidence_beta_share / evidence_tau_share). */
@@ -208,7 +221,7 @@ export const AnchorSchema = z.object({
   stationId: z.string().optional(),
   point: z.object({ lat: z.number(), lon: z.number() }).optional(),
   tripsPerWeek: z.number().positive(),
-  period: PeriodSchema.default('peak'),
+  period: PeriodSchema.default("peak"),
   /** Flags the result: last trains are not in the data. */
   lateReturn: z.boolean().optional(),
   /** One-way minutes cap for this anchor. The main anchor's cap may instead be profile.commuteCap. */
@@ -233,29 +246,37 @@ export type Profile = z.infer<typeof ProfileSchema>;
 export interface RefusedAnchor {
   anchorId: string;
   /** 'no_times' is set by the engine when setProfile gets no vector for an anchor. */
-  reason: 'outside_coverage' | 'no_station_within_1500m' | 'unknown_station' | 'no_times';
+  reason: "outside_coverage" | "no_station_within_1500m" | "unknown_station" | "no_times";
   message: string;
 }
 export interface ProfileResult {
   profile: Profile;
   refusedAnchors: RefusedAnchor[];
   feasibleCount: number;
-  missing: ('anchor' | 'trips_per_week' | 'layout' | 'budget')[];
+  missing: ("anchor" | "trips_per_week" | "layout" | "budget")[];
 }
 
 // ---------- Evidence ----------
 
-export const StrengthSchema = z.enum(['weak', 'normal', 'strong']);
+export const StrengthSchema = z.enum(["weak", "normal", "strong"]);
 export type Strength = z.infer<typeof StrengthSchema>;
-export const STRENGTH_ALPHA: Readonly<Record<Strength, number>> = { weak: 0.5, normal: 1, strong: 1.5 };
+export const STRENGTH_ALPHA: Readonly<Record<Strength, number>> = {
+  weak: 0.5,
+  normal: 1,
+  strong: 1.5,
+};
 
 /** Who produced an item: a tap on the page, the model reading free text, or the page's own tracking (R17). Stamped by the server. */
-export const EvidenceSourceSchema = z.enum(['tap', 'text', 'implicit']);
+export const EvidenceSourceSchema = z.enum(["tap", "text", "implicit"]);
 export type EvidenceSource = z.infer<typeof EvidenceSourceSchema>;
 /** Lapse rate epsilon per source: a tap is rarely a slip, a reading of free text more often is, a look at an area barely says anything. */
-export const SOURCE_EPSILON: Readonly<Record<EvidenceSource, number>> = { tap: 0.02, text: 0.1, implicit: 0.3 };
+export const SOURCE_EPSILON: Readonly<Record<EvidenceSource, number>> = {
+  tap: 0.02,
+  text: 0.1,
+  implicit: 0.3,
+};
 
-export const MagnitudeTierSchema = z.enum(['low', 'medium', 'high', 'essential']);
+export const MagnitudeTierSchema = z.enum(["low", "medium", "high", "essential"]);
 export type MagnitudeTier = z.infer<typeof MagnitudeTierSchema>;
 export const MAGNITUDE_TIER_SHARE: Readonly<Record<MagnitudeTier, number>> = {
   low: 0.01,
@@ -267,7 +288,7 @@ export const MAGNITUDE_TIER_SHARE: Readonly<Record<MagnitudeTier, number>> = {
 const modelEvidenceBase = {
   /** Assigned by the engine in observe() when absent. */
   id: z.string().optional(),
-  strength: StrengthSchema.default('normal'),
+  strength: StrengthSchema.default("normal"),
   /** The person's words; shown on the chip. */
   quote: z.string().optional(),
 };
@@ -282,15 +303,40 @@ const areaId = z.string().min(1);
 
 function evidenceMembers<B extends typeof modelEvidenceBase>(base: B) {
   return [
-    z.object({ ...base, type: z.literal('prefer_area'), a: areaId, b: areaId }),
-    z.object({ ...base, type: z.literal('pick_from_set'), chosen: areaId, set: z.array(areaId).min(2) }),
-    z.object({ ...base, type: z.literal('reject_area'), rejected: areaId, set: z.array(areaId).min(2) }),
-    z.object({ ...base, type: z.literal('direction'), feature: FeatureKeySchema, sign: z.union([z.literal(1), z.literal(-1)]) }),
-    z.object({ ...base, type: z.literal('magnitude'), feature: FeatureKeySchema, tier: MagnitudeTierSchema }),
-    z.object({ ...base, type: z.literal('compare_importance'), more: FeatureKeySchema, less: FeatureKeySchema }),
+    z.object({ ...base, type: z.literal("prefer_area"), a: areaId, b: areaId }),
     z.object({
       ...base,
-      type: z.literal('time_tradeoff'),
+      type: z.literal("pick_from_set"),
+      chosen: areaId,
+      set: z.array(areaId).min(2),
+    }),
+    z.object({
+      ...base,
+      type: z.literal("reject_area"),
+      rejected: areaId,
+      set: z.array(areaId).min(2),
+    }),
+    z.object({
+      ...base,
+      type: z.literal("direction"),
+      feature: FeatureKeySchema,
+      sign: z.union([z.literal(1), z.literal(-1)]),
+    }),
+    z.object({
+      ...base,
+      type: z.literal("magnitude"),
+      feature: FeatureKeySchema,
+      tier: MagnitudeTierSchema,
+    }),
+    z.object({
+      ...base,
+      type: z.literal("compare_importance"),
+      more: FeatureKeySchema,
+      less: FeatureKeySchema,
+    }),
+    z.object({
+      ...base,
+      type: z.literal("time_tradeoff"),
       yen: z.number().positive(),
       /** One-way minutes saved. */
       minutes: z.number().positive(),
@@ -298,32 +344,49 @@ function evidenceMembers<B extends typeof modelEvidenceBase>(base: B) {
       /** Defaults to the main anchor's trips per week. */
       tripsPerWeek: z.number().positive().optional(),
     }),
-    z.object({ ...base, type: z.literal('like_area'), area: areaId }),
-    z.object({ ...base, type: z.literal('dislike_area'), area: areaId }),
+    z.object({ ...base, type: z.literal("like_area"), area: areaId }),
+    z.object({ ...base, type: z.literal("dislike_area"), area: areaId }),
     /** "I don't care about X": |w| near zero. */
-    z.object({ ...base, type: z.literal('no_preference'), feature: FeatureKeySchema }),
+    z.object({ ...base, type: z.literal("no_preference"), feature: FeatureKeySchema }),
     /** At least one of the three is set (checked in validateEvidence). */
-    z.object({ ...base, type: z.literal('household'), kids: z.boolean().optional(), pets: z.boolean().optional(), car: z.boolean().optional() }),
+    z.object({
+      ...base,
+      type: z.literal("household"),
+      kids: z.boolean().optional(),
+      pets: z.boolean().optional(),
+      car: z.boolean().optional(),
+    }),
     /** Would you pay `yen` a month more for plenty of `feature`? */
-    z.object({ ...base, type: z.literal('amenity_tradeoff'), feature: FeatureKeySchema, yen: z.number().positive(), accept: z.boolean() }),
+    z.object({
+      ...base,
+      type: z.literal("amenity_tradeoff"),
+      feature: FeatureKeySchema,
+      yen: z.number().positive(),
+      accept: z.boolean(),
+    }),
     /** Best first. */
-    z.object({ ...base, type: z.literal('rank_areas'), ranked: z.array(areaId).min(2).max(5) }),
+    z.object({ ...base, type: z.literal("rank_areas"), ranked: z.array(areaId).min(2).max(5) }),
   ] as const;
 }
-export const EvidenceSchema = z.discriminatedUnion('type', [
+export const EvidenceSchema = z.discriminatedUnion("type", [
   ...evidenceMembers(evidenceBase),
   /** The page's own tracking, never the model's: a look at an area for `seconds` (R17). Needs source 'implicit'. */
-  z.object({ ...evidenceBase, type: z.literal('viewed_area'), area: areaId, seconds: z.number().positive() }),
+  z.object({
+    ...evidenceBase,
+    type: z.literal("viewed_area"),
+    area: areaId,
+    seconds: z.number().positive(),
+  }),
 ]);
 /** What the model may send: no source, which the server stamps. Unknown keys such as a source are stripped. */
-export const ModelEvidenceSchema = z.discriminatedUnion('type', evidenceMembers(modelEvidenceBase));
+export const ModelEvidenceSchema = z.discriminatedUnion("type", evidenceMembers(modelEvidenceBase));
 export type Evidence = z.infer<typeof EvidenceSchema>;
-export type EvidenceType = Evidence['type'];
+export type EvidenceType = Evidence["type"];
 /** An item in the log: id is always set. */
 export type LoggedEvidence = Evidence & { id: string };
 
 export interface EngineError {
-  code: 'invalid_evidence' | 'unknown_area' | 'unknown_evidence_id' | 'profile_incomplete';
+  code: "invalid_evidence" | "unknown_area" | "unknown_evidence_id" | "profile_incomplete";
   message: string;
 }
 /** predictive: how likely the belief made this answer from a consistent user (no lapse floor); surprising when below surpriseThreshold. */
@@ -374,19 +437,19 @@ export interface Breakdown {
   capPenalty: number; // <= 0
   total: number;
 }
-export type BreakdownTerm = 'rent' | 'timeCost' | 'budgetPenalty' | 'capPenalty' | FeatureKey;
+export type BreakdownTerm = "rent" | "timeCost" | "budgetPenalty" | "capPenalty" | FeatureKey;
 
 export interface AreaConfidence {
-  rent: 'near_price_point' | 'distant_price_point' | 'ward_fallback';
+  rent: "near_price_point" | "distant_price_point" | "ward_fallback";
   landValueNearestM: number | null;
-  access: 'high' | 'medium' | 'low' | null;
+  access: "high" | "medium" | "low" | null;
   commuteBandMinutes: number;
   lateReturnNotCovered: boolean;
   /** R9: features whose value was missing and filled with the ward median (else the median over all areas). */
   imputed: FeatureKey[];
 }
 /** Crime relative to other areas (terciles of reported offences per 1,000 residents); never the raw rate. */
-export type CrimeBand = 'low' | 'typical' | 'high';
+export type CrimeBand = "low" | "typical" | "high";
 export interface AreaSafety {
   /** 1 (safest) to 5. */
   quakeRank: number | null;
@@ -416,7 +479,7 @@ export interface ShortlistItem {
   monthlyTravelHours: number;
   pBest: number;
   regretYen: number;
-  role: { param: ParamKey; direction: 'higher' | 'lower' } | null;
+  role: { param: ParamKey; direction: "higher" | "lower" } | null;
   breakdown: Breakdown;
   /** breakdown minus the median feasible area's, per term. */
   vsMedian: Breakdown;
@@ -426,17 +489,17 @@ export interface ShortlistItem {
 }
 /** evoiYen: expected value of the answer, yen per month (R2). */
 export type NextQuestion =
-  | { kind: 'profile_fact'; missing: 'anchor' | 'trips_per_week' | 'layout' | 'budget' }
-  | { kind: 'pick_from_shortlist'; set: string[] }
-  | { kind: 'pair'; a: string; b: string; pABeatsB: number; evoiYen?: number }
+  | { kind: "profile_fact"; missing: "anchor" | "trips_per_week" | "layout" | "budget" }
+  | { kind: "pick_from_shortlist"; set: string[] }
+  | { kind: "pair"; a: string; b: string; pABeatsB: number; evoiYen?: number }
   /** Would you pay `yen` more a month to save `minutes` one way, at the main anchor's trips per week? */
-  | { kind: 'time_tradeoff'; yen: number; minutes: number; evoiYen: number }
+  | { kind: "time_tradeoff"; yen: number; minutes: number; evoiYen: number }
   /**
    * R14: the last item surprised the belief and `conflictsWith` explains it
    * best. Asked before any other question; the answer keeps one and removes
    * or weakens the other.
    */
-  | { kind: 'clarify_conflict'; itemId: string; conflictsWith: string };
+  | { kind: "clarify_conflict"; itemId: string; conflictsWith: string };
 /** Count per reason; an area is counted once, under the first reason in this order. */
 export interface ExcludedSummary {
   /** Fewer than 100 residents (offices, parks, port land); unknown population is not excluded. */
@@ -453,7 +516,7 @@ export interface ExcludedSummary {
   overCommuteCapFirm: number;
 }
 export interface RelaxOption {
-  limit: 'budget' | 'commute_cap';
+  limit: "budget" | "commute_cap";
   /** commute_cap only: the anchor whose cap is raised. */
   anchorId?: string;
   /**
@@ -478,7 +541,7 @@ export interface Recommendation {
   feasibleCount: number;
   riskYen: number;
   shouldStop: boolean;
-  stopReason: 'risk_below_threshold' | 'question_limit' | 'nothing_left_to_learn' | null;
+  stopReason: "risk_below_threshold" | "question_limit" | "nothing_left_to_learn" | null;
   nextQuestion: NextQuestion | null;
   excluded: ExcludedSummary;
   /** Attached when fewer than k areas are feasible. */
@@ -501,12 +564,19 @@ export interface Recommendation {
 // ---------- Explanations ----------
 
 export type WhyNot =
-  | { kind: 'unknown_area'; localityId: string }
-  | { kind: 'is_top_pick'; localityId: string }
+  | { kind: "unknown_area"; localityId: string }
+  | { kind: "is_top_pick"; localityId: string }
   | {
-      kind: 'fails_firm_limit';
+      kind: "fails_firm_limit";
       localityId: string;
-      limit: 'budget' | 'commute_cap' | 'uninhabited' | 'null_rent' | 'null_lifestyle' | 'no_access' | 'disconnected';
+      limit:
+        | "budget"
+        | "commute_cap"
+        | "uninhabited"
+        | "null_rent"
+        | "null_lifestyle"
+        | "no_access"
+        | "disconnected";
       /**
        * budget / commute_cap: the point gap (rent - budget, minutes - cap).
        * When the point estimate is within the limit but short of
@@ -515,19 +585,26 @@ export type WhyNot =
        * z_0.8 sd minus the cap. Always positive for these two limits.
        */
       by: number;
-      unit: 'yen' | 'minutes' | 'none';
+      unit: "yen" | "minutes" | "none";
       /** commute_cap only: the anchor whose cap is missed. */
       anchorId?: string;
     }
-  | { kind: 'wins_for_some'; localityId: string; weight: number; param: ParamKey; ratio: number }
+  | { kind: "wins_for_some"; localityId: string; weight: number; param: ParamKey; ratio: number }
   /**
    * term 'rent' (R13): x would need to be gapYen cheaper; factor is then the
    * share of its rent that would remain. pWin: posterior probability that x
    * beats the top pick (noisy matrix when both are covered).
    */
-  | { kind: 'needs_weight_change'; localityId: string; term: BreakdownTerm; factor: number; gapYen: number; pWin: number }
+  | {
+      kind: "needs_weight_change";
+      localityId: string;
+      term: BreakdownTerm;
+      factor: number;
+      gapYen: number;
+      pWin: number;
+    }
   /** Never for a cheaper area with pWin >= 0.05 (R13). */
-  | { kind: 'dominated'; localityId: string; gapYen: number; pWin: number };
+  | { kind: "dominated"; localityId: string; gapYen: number; pWin: number };
 
 export interface Comparison {
   a: string;
@@ -569,22 +646,32 @@ export interface GroundingFailure {
   context: string;
 }
 export type AgentStreamEvent =
-  | { type: 'text'; delta: string }
-  | { type: 'tool_call'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; id: string; name: string; ok: boolean; result: unknown }
-  | { type: 'state'; state: AgentStateView }
-  | { type: 'grounding'; pass: boolean; failures: GroundingFailure[] }
-  | { type: 'done' }
-  | { type: 'error'; message: string; code?: string };
+  | { type: "text"; delta: string }
+  | { type: "tool_call"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; id: string; name: string; ok: boolean; result: unknown }
+  | { type: "state"; state: AgentStateView }
+  | { type: "grounding"; pass: boolean; failures: GroundingFailure[] }
+  | { type: "done" }
+  | { type: "error"; message: string; code?: string };
 
-export const AgentStreamEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('text'), delta: z.string() }),
-  z.object({ type: z.literal('tool_call'), id: z.string(), name: z.string(), input: z.unknown() }),
-  z.object({ type: z.literal('tool_result'), id: z.string(), name: z.string(), ok: z.boolean(), result: z.unknown() }),
-  z.object({ type: z.literal('state'), state: z.custom<AgentStateView>() }),
-  z.object({ type: z.literal('grounding'), pass: z.boolean(), failures: z.array(z.object({ figure: z.string(), context: z.string() })) }),
-  z.object({ type: z.literal('done') }),
-  z.object({ type: z.literal('error'), message: z.string(), code: z.string().optional() }),
+export const AgentStreamEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), delta: z.string() }),
+  z.object({ type: z.literal("tool_call"), id: z.string(), name: z.string(), input: z.unknown() }),
+  z.object({
+    type: z.literal("tool_result"),
+    id: z.string(),
+    name: z.string(),
+    ok: z.boolean(),
+    result: z.unknown(),
+  }),
+  z.object({ type: z.literal("state"), state: z.custom<AgentStateView>() }),
+  z.object({
+    type: z.literal("grounding"),
+    pass: z.boolean(),
+    failures: z.array(z.object({ figure: z.string(), context: z.string() })),
+  }),
+  z.object({ type: z.literal("done") }),
+  z.object({ type: z.literal("error"), message: z.string(), code: z.string().optional() }),
 ]);
 
 // ---------- Module export signatures ----------
@@ -630,16 +717,37 @@ export interface AreaContext {
 }
 export type Saturate = (x: number, h: number) => number;
 export type FeatureTable = readonly FeatureDef[];
-export type ModelledRent = (area: AreaFeatures, wardMedianLandValue: number | null, layoutAreaSqm: number, params: ModelParams) => number;
+export type ModelledRent = (
+  area: AreaFeatures,
+  wardMedianLandValue: number | null,
+  layoutAreaSqm: number,
+  params: ModelParams,
+) => number;
 export type MonthlyHours = (oneWayMinutes: number, tripsPerWeek: number) => number;
-export type BuildAreaContext = (areas: readonly AreaFeatures[], params: ModelParams, profile: Profile, anchorTimes: AnchorTimes) => AreaContext;
+export type BuildAreaContext = (
+  areas: readonly AreaFeatures[],
+  params: ModelParams,
+  profile: Profile,
+  anchorTimes: AnchorTimes,
+) => AreaContext;
 
 /** belief.ts */
 /** layoutSqm: the profile's layout size, which conditions the archetype mix (R7); unknown gives a uniform mix. */
-export type SamplePrior = (scale: number, seed: number, n?: number, layoutSqm?: number, fitted?: FittedPriors) => Belief;
+export type SamplePrior = (
+  scale: number,
+  seed: number,
+  n?: number,
+  layoutSqm?: number,
+  fitted?: FittedPriors,
+) => Belief;
 export type EffectiveSampleSize = (weights: Float64Array) => number;
 /** Prior times every likelihood in the log; returns a new Belief with fresh weights. epsilon overrides the per-item SOURCE_EPSILON. */
-export type Replay = (prior: Belief, log: readonly LoggedEvidence[], likelihood: Likelihood, epsilon?: number) => Belief;
+export type Replay = (
+  prior: Belief,
+  log: readonly LoggedEvidence[],
+  likelihood: Likelihood,
+  epsilon?: number,
+) => Belief;
 export type SummarizeBelief = (belief: Belief, essFloor?: number) => BeliefSummary;
 
 /**
@@ -662,20 +770,56 @@ export interface UtilityMatrix {
   };
 }
 /** Noisy utilities for an arbitrary area list; an area's values do not depend on which other areas are listed. */
-export type NoisyUtilities = (belief: Belief, ctx: AreaContext, profile: Profile, seed: number, areaIdx: readonly number[]) => UtilityMatrix['noisy'];
-export type BuildUtilities = (belief: Belief, ctx: AreaContext, profile: Profile, seed: number) => UtilityMatrix;
+export type NoisyUtilities = (
+  belief: Belief,
+  ctx: AreaContext,
+  profile: Profile,
+  seed: number,
+  areaIdx: readonly number[],
+) => UtilityMatrix["noisy"];
+export type BuildUtilities = (
+  belief: Belief,
+  ctx: AreaContext,
+  profile: Profile,
+  seed: number,
+) => UtilityMatrix;
 
 /** evidence.ts: fills out[i] with L_e(theta_i) in [0, 1]. Uses util.u (noise-free). */
-export type Likelihood = (e: Evidence, belief: Belief, util: UtilityMatrix, ctx: AreaContext, profile: Profile, out: Float64Array) => void;
+export type Likelihood = (
+  e: Evidence,
+  belief: Belief,
+  util: UtilityMatrix,
+  ctx: AreaContext,
+  profile: Profile,
+  out: Float64Array,
+) => void;
 /** p_e under the current weights. */
-export type Predictive = (weights: Float64Array, likelihoods: Float64Array, epsilon?: number) => number;
+export type Predictive = (
+  weights: Float64Array,
+  likelihoods: Float64Array,
+  epsilon?: number,
+) => number;
 export type SurpriseThreshold = (e: Evidence) => number;
 
 /** recommend.ts */
-export type GreedyShortlist = (util: UtilityMatrix, weights: Float64Array, feasible: Uint8Array, k: number) => number[];
+export type GreedyShortlist = (
+  util: UtilityMatrix,
+  weights: Float64Array,
+  feasible: Uint8Array,
+  k: number,
+) => number[];
 /** Length nAreas; zero outside util.noisy.areaIdx; sums to 1. Risk reads util.noisy too. */
-export type PBest = (util: UtilityMatrix, weights: Float64Array, feasible: Uint8Array) => Float64Array;
-export type RiskOfSet = (util: UtilityMatrix, weights: Float64Array, feasible: Uint8Array, set: readonly number[]) => number;
+export type PBest = (
+  util: UtilityMatrix,
+  weights: Float64Array,
+  feasible: Uint8Array,
+) => Float64Array;
+export type RiskOfSet = (
+  util: UtilityMatrix,
+  weights: Float64Array,
+  feasible: Uint8Array,
+  set: readonly number[],
+) => number;
 /** opts.log: the evidence so far; pairs already asked as prefer_area are not asked again. */
 export type Recommend = (
   belief: Belief,
@@ -695,9 +839,27 @@ export type Recommend = (
 ) => Recommendation;
 
 /** explain.ts */
-export type BreakdownAt = (areaIdx: number, belief: Belief, ctx: AreaContext, profile: Profile) => Breakdown;
-export type ExplainWhyNot = (localityId: string, belief: Belief, util: UtilityMatrix, ctx: AreaContext, profile: Profile) => WhyNot;
-export type ExplainCompare = (a: string, b: string, belief: Belief, util: UtilityMatrix, ctx: AreaContext, profile: Profile) => Comparison;
+export type BreakdownAt = (
+  areaIdx: number,
+  belief: Belief,
+  ctx: AreaContext,
+  profile: Profile,
+) => Breakdown;
+export type ExplainWhyNot = (
+  localityId: string,
+  belief: Belief,
+  util: UtilityMatrix,
+  ctx: AreaContext,
+  profile: Profile,
+) => WhyNot;
+export type ExplainCompare = (
+  a: string,
+  b: string,
+  belief: Belief,
+  util: UtilityMatrix,
+  ctx: AreaContext,
+  profile: Profile,
+) => Comparison;
 /** Needs the raw inputs to build the context of the current profile; k: the shortlist size the minimum relaxation must reach (R13). ctx: that context when the caller already holds it (R11). */
 export type ExplainRelax = (
   areas: readonly AreaFeatures[],

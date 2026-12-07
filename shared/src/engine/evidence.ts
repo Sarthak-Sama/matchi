@@ -1,8 +1,8 @@
 // Evidence likelihoods, predictive probability and surprise
 // (docs/plans/engine-spec.md, "Evidence"). E01: every likelihood reads the
 // noise-free util.u. Pure and deterministic.
-import { FEATURE_OFFSET, C_T_DIVISOR, C_T_INDEX, LAMBDA_B_INDEX } from './belief.js';
-import { monthlyHours } from './features.js';
+import { FEATURE_OFFSET, C_T_DIVISOR, C_T_INDEX, LAMBDA_B_INDEX } from "./belief.js";
+import { monthlyHours } from "./features.js";
 import {
   ARCHETYPES,
   FEATURE_KEYS,
@@ -19,7 +19,7 @@ import {
   type Profile,
   type SurpriseThreshold,
   type UtilityMatrix,
-} from './types.js';
+} from "./types.js";
 
 /**
  * Choice noise beta and statement noise tau, as shares of scale, used only
@@ -50,14 +50,18 @@ export const SURPRISE_MAGNITUDE = 0.1;
 export const NO_PREFERENCE_SHARE = 0.005;
 /** household kids: likelihood of the archetypes the statement points away from. */
 export const HOUSEHOLD_KIDS_OTHER = 0.25;
-const FAMILY = ARCHETYPES.indexOf('family');
+const FAMILY = ARCHETYPES.indexOf("family");
 
-const sigmoid = (z: number): number => (z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z)));
+const sigmoid = (z: number): number =>
+  z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z));
 
 const featureParam = (key: FeatureKey): number => FEATURE_OFFSET + FEATURE_KEYS.indexOf(key);
 
 /** Trips per week a time_tradeoff item refers to: its own, else the main anchor's (E10). */
-export function tradeoffTrips(e: Extract<Evidence, { type: 'time_tradeoff' }>, profile: Profile): number | null {
+export function tradeoffTrips(
+  e: Extract<Evidence, { type: "time_tradeoff" }>,
+  profile: Profile,
+): number | null {
   const n = e.tripsPerWeek ?? profile.anchors[0]?.tripsPerWeek;
   return n !== undefined && n > 0 ? n : null;
 }
@@ -65,17 +69,17 @@ export function tradeoffTrips(e: Extract<Evidence, { type: 'time_tradeoff' }>, p
 /** Area ids an item names. */
 export function evidenceAreas(e: Evidence): string[] {
   switch (e.type) {
-    case 'prefer_area':
+    case "prefer_area":
       return [e.a, e.b];
-    case 'pick_from_set':
+    case "pick_from_set":
       return [e.chosen, ...e.set];
-    case 'reject_area':
+    case "reject_area":
       return [e.rejected, ...e.set];
-    case 'like_area':
-    case 'dislike_area':
-    case 'viewed_area':
+    case "like_area":
+    case "dislike_area":
+    case "viewed_area":
       return [e.area];
-    case 'rank_areas':
+    case "rank_areas":
       return e.ranked;
     default:
       return [];
@@ -88,44 +92,71 @@ export function evidenceAreas(e: Evidence): string[] {
  * -> invalid_evidence (E11). time_tradeoff with no trips -> profile_incomplete.
  * `util` is optional: without it only id membership is checked.
  */
-export function validateEvidence(e: Evidence, ctx: AreaContext, profile: Profile, util?: UtilityMatrix): EngineError | null {
+export function validateEvidence(
+  e: Evidence,
+  ctx: AreaContext,
+  profile: Profile,
+  util?: UtilityMatrix,
+): EngineError | null {
   for (const id of evidenceAreas(e)) {
     const a = ctx.index.get(id);
-    if (a === undefined) return { code: 'unknown_area', message: `No area with id ${id}` };
+    if (a === undefined) return { code: "unknown_area", message: `No area with id ${id}` };
     if (util && util.nSamples > 0 && !Number.isFinite(util.u[a]!)) {
-      return { code: 'invalid_evidence', message: `Area ${id} has missing data or is unreachable, so it cannot be scored` };
+      return {
+        code: "invalid_evidence",
+        message: `Area ${id} has missing data or is unreachable, so it cannot be scored`,
+      };
     }
   }
-  if (e.type === 'pick_from_set' && !e.set.includes(e.chosen)) {
-    return { code: 'invalid_evidence', message: 'chosen must be one of set' };
+  if (e.type === "pick_from_set" && !e.set.includes(e.chosen)) {
+    return { code: "invalid_evidence", message: "chosen must be one of set" };
   }
-  if (e.type === 'reject_area' && !e.set.includes(e.rejected)) {
-    return { code: 'invalid_evidence', message: 'rejected must be one of set' };
+  if (e.type === "reject_area" && !e.set.includes(e.rejected)) {
+    return { code: "invalid_evidence", message: "rejected must be one of set" };
   }
-  if (e.type === 'prefer_area' && e.a === e.b) return { code: 'invalid_evidence', message: 'a and b must differ' };
-  if (e.type === 'compare_importance' && e.more === e.less) {
-    return { code: 'invalid_evidence', message: 'more and less must differ' };
+  if (e.type === "prefer_area" && e.a === e.b)
+    return { code: "invalid_evidence", message: "a and b must differ" };
+  if (e.type === "compare_importance" && e.more === e.less) {
+    return { code: "invalid_evidence", message: "more and less must differ" };
   }
-  if (e.type === 'time_tradeoff') {
-    if (!(e.yen > 0) || !(e.minutes > 0)) return { code: 'invalid_evidence', message: 'yen and minutes must be positive' };
+  if (e.type === "time_tradeoff") {
+    if (!(e.yen > 0) || !(e.minutes > 0))
+      return { code: "invalid_evidence", message: "yen and minutes must be positive" };
     if (tradeoffTrips(e, profile) === null) {
-      return { code: 'profile_incomplete', message: 'time_tradeoff needs tripsPerWeek or a main anchor' };
+      return {
+        code: "profile_incomplete",
+        message: "time_tradeoff needs tripsPerWeek or a main anchor",
+      };
     }
   }
-  if (e.type === 'rank_areas' && new Set(e.ranked).size !== e.ranked.length) {
-    return { code: 'invalid_evidence', message: 'ranked areas must differ' };
+  if (e.type === "rank_areas" && new Set(e.ranked).size !== e.ranked.length) {
+    return { code: "invalid_evidence", message: "ranked areas must differ" };
   }
-  if (e.type === 'household' && e.kids === undefined && e.pets === undefined && e.car === undefined) {
-    return { code: 'invalid_evidence', message: 'household needs at least one of kids, pets, car' };
+  if (
+    e.type === "household" &&
+    e.kids === undefined &&
+    e.pets === undefined &&
+    e.car === undefined
+  ) {
+    return { code: "invalid_evidence", message: "household needs at least one of kids, pets, car" };
   }
-  if (e.type === 'viewed_area' && e.source !== 'implicit') {
-    return { code: 'invalid_evidence', message: "viewed_area is implicit evidence: its source must be 'implicit'" };
+  if (e.type === "viewed_area" && e.source !== "implicit") {
+    return {
+      code: "invalid_evidence",
+      message: "viewed_area is implicit evidence: its source must be 'implicit'",
+    };
   }
   return null;
 }
 
 /** log of the softmax probability of `pick` among `members` (E05: log-sum-exp). */
-function logChoice(u: Float32Array, row: number, pick: number, members: readonly number[], beta: number): number {
+function logChoice(
+  u: Float32Array,
+  row: number,
+  pick: number,
+  members: readonly number[],
+  beta: number,
+): number {
   let max = -Infinity;
   for (const m of members) {
     const v = u[row + m]!;
@@ -155,7 +186,15 @@ function scorableIndices(ids: readonly string[], ctx: AreaContext, util: Utility
  * V(x) = U(x) + R(x) + lambda_B [R(x) - B]+ (E11) among all areas with a
  * utility, ignoring firm limits; q = (below + ties/2 + 0.5) / m.
  */
-function likeArea(x: number, like: boolean, belief: { theta: Float64Array }, util: UtilityMatrix, ctx: AreaContext, profile: Profile, out: Float64Array): void {
+function likeArea(
+  x: number,
+  like: boolean,
+  belief: { theta: Float64Array },
+  util: UtilityMatrix,
+  ctx: AreaContext,
+  profile: Profile,
+  out: Float64Array,
+): void {
   const nA = util.nAreas;
   const B = profile.budget?.value;
   const list: number[] = [];
@@ -174,7 +213,10 @@ function likeArea(x: number, like: boolean, belief: { theta: Float64Array }, uti
   for (let i = 0; i < util.nSamples; i++) {
     const row = i * nA;
     const lambda = belief.theta[i * PARAM_COUNT + LAMBDA_B_INDEX]!;
-    const vx = util.u[row + x]! + ctx.rent[x]! + lambda * (B !== undefined ? Math.max(0, ctx.rent[x]! - B) : 0);
+    const vx =
+      util.u[row + x]! +
+      ctx.rent[x]! +
+      lambda * (B !== undefined ? Math.max(0, ctx.rent[x]! - B) : 0);
     let below = 0;
     let ties = 0;
     for (let k = 0; k < m; k++) {
@@ -206,9 +248,14 @@ function magnitudeKernel(belief: Belief, param: number, share: number, out: Floa
  * sigmoid favouring c_T below its prior median scale / C_T_DIVISOR, width one
  * median. pets: green_space weight positive, as a direction item.
  */
-function householdLikelihood(e: Extract<Evidence, { type: 'household' }>, belief: Belief, tau: number, out: Float64Array): void {
+function householdLikelihood(
+  e: Extract<Evidence, { type: "household" }>,
+  belief: Belief,
+  tau: number,
+  out: Float64Array,
+): void {
   const cMedian = belief.scale / C_T_DIVISOR;
-  const green = featureParam('green_space');
+  const green = featureParam("green_space");
   for (let i = 0; i < belief.n; i++) {
     const row = i * PARAM_COUNT;
     let l = 1;
@@ -231,56 +278,60 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
   const nA = util.nAreas;
   const th = belief.theta;
   switch (e.type) {
-    case 'prefer_area': {
+    case "prefer_area": {
       const idx = scorableIndices([e.a, e.b], ctx, util);
       const a = ctx.index.get(e.a);
       const b = ctx.index.get(e.b);
       if (idx.length < 2 || a === undefined || b === undefined) return void out.fill(1);
-      for (let i = 0; i < n; i++) out[i] = sigmoid((util.u[i * nA + a]! - util.u[i * nA + b]!) / beta);
+      for (let i = 0; i < n; i++)
+        out[i] = sigmoid((util.u[i * nA + a]! - util.u[i * nA + b]!) / beta);
       return;
     }
-    case 'pick_from_set':
-    case 'reject_area': {
-      const pickId = e.type === 'pick_from_set' ? e.chosen : e.rejected;
+    case "pick_from_set":
+    case "reject_area": {
+      const pickId = e.type === "pick_from_set" ? e.chosen : e.rejected;
       const members = scorableIndices(e.set, ctx, util);
       const pick = ctx.index.get(pickId);
-      if (pick === undefined || !members.includes(pick) || members.length < 2) return void out.fill(1);
+      if (pick === undefined || !members.includes(pick) || members.length < 2)
+        return void out.fill(1);
       for (let i = 0; i < n; i++) {
         const p = Math.exp(logChoice(util.u, i * nA, pick, members, beta));
-        out[i] = e.type === 'pick_from_set' ? p : 1 - p;
+        out[i] = e.type === "pick_from_set" ? p : 1 - p;
       }
       return;
     }
-    case 'direction': {
+    case "direction": {
       const p = featureParam(e.feature);
       for (let i = 0; i < n; i++) out[i] = sigmoid((e.sign * th[i * PARAM_COUNT + p]!) / tau);
       return;
     }
-    case 'magnitude':
+    case "magnitude":
       return magnitudeKernel(belief, featureParam(e.feature), MAGNITUDE_TIER_SHARE[e.tier], out);
-    case 'no_preference':
+    case "no_preference":
       return magnitudeKernel(belief, featureParam(e.feature), NO_PREFERENCE_SHARE, out);
-    case 'amenity_tradeoff': {
+    case "amenity_tradeoff": {
       // The time_tradeoff shape on w_j: accept iff half the saturation range, 0.5 w_j, is worth more than yen.
       const p = featureParam(e.feature);
       const sign = e.accept ? 1 : -1;
-      for (let i = 0; i < n; i++) out[i] = sigmoid((sign * (0.5 * th[i * PARAM_COUNT + p]! - e.yen)) / (0.25 * e.yen));
+      for (let i = 0; i < n; i++)
+        out[i] = sigmoid((sign * (0.5 * th[i * PARAM_COUNT + p]! - e.yen)) / (0.25 * e.yen));
       return;
     }
-    case 'household':
+    case "household":
       return householdLikelihood(e, belief, tau, out);
-    case 'rank_areas': {
+    case "rank_areas": {
       // Plackett-Luce: each place is a softmax choice among the places not yet filled; the last place is forced.
       const order = scorableIndices(e.ranked, ctx, util);
       if (order.length < 2) return void out.fill(1);
       for (let i = 0; i < n; i++) {
         let logP = 0;
-        for (let k = 0; k < order.length - 1; k++) logP += logChoice(util.u, i * nA, order[k]!, order.slice(k), beta);
+        for (let k = 0; k < order.length - 1; k++)
+          logP += logChoice(util.u, i * nA, order[k]!, order.slice(k), beta);
         out[i] = Math.exp(logP);
       }
       return;
     }
-    case 'compare_importance': {
+    case "compare_importance": {
       const pm = featureParam(e.more);
       const pl = featureParam(e.less);
       for (let i = 0; i < n; i++) {
@@ -289,21 +340,23 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
       }
       return;
     }
-    case 'time_tradeoff': {
+    case "time_tradeoff": {
       const trips = tradeoffTrips(e, profile);
       const hours = trips === null ? 0 : monthlyHours(e.minutes, trips);
       if (!(hours > 0) || !(e.yen > 0)) return void out.fill(1); // E10
       const cStar = e.yen / hours;
       const sign = e.accept ? 1 : -1;
-      for (let i = 0; i < n; i++) out[i] = sigmoid((sign * (th[i * PARAM_COUNT + C_T_INDEX]! - cStar)) / (0.25 * cStar));
+      for (let i = 0; i < n; i++)
+        out[i] = sigmoid((sign * (th[i * PARAM_COUNT + C_T_INDEX]! - cStar)) / (0.25 * cStar));
       return;
     }
-    case 'like_area':
-    case 'dislike_area':
-    case 'viewed_area': {
+    case "like_area":
+    case "dislike_area":
+    case "viewed_area": {
       const x = ctx.index.get(e.area);
-      if (x === undefined || util.nSamples === 0 || !Number.isFinite(util.u[x]!)) return void out.fill(1);
-      likeArea(x, e.type !== 'dislike_area', belief, util, ctx, profile, out);
+      if (x === undefined || util.nSamples === 0 || !Number.isFinite(util.u[x]!))
+        return void out.fill(1);
+      likeArea(x, e.type !== "dislike_area", belief, util, ctx, profile, out);
       return;
     }
   }
@@ -314,7 +367,11 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
  * carries only prior, log and likelihood). The bound function ignores the
  * util/ctx/profile arguments it is called with.
  */
-export function bindLikelihood(util: UtilityMatrix, ctx: AreaContext, profile: Profile): Likelihood {
+export function bindLikelihood(
+  util: UtilityMatrix,
+  ctx: AreaContext,
+  profile: Profile,
+): Likelihood {
   return (e, belief, _u, _c, _p, out) => likelihood(e, belief, util, ctx, profile, out);
 }
 
@@ -341,21 +398,21 @@ const factorial = (n: number): number => (n <= 1 ? 1 : n * factorial(n - 1));
  */
 export const surpriseThreshold: SurpriseThreshold = (e) => {
   switch (e.type) {
-    case 'pick_from_set':
+    case "pick_from_set":
       return 0.5 / new Set(e.set).size;
-    case 'reject_area': {
+    case "reject_area": {
       const n = new Set(e.set).size;
       return (0.5 * (n - 1)) / n;
     }
-    case 'rank_areas':
+    case "rank_areas":
       return 0.5 / factorial(new Set(e.ranked).size);
-    case 'like_area':
-    case 'dislike_area':
+    case "like_area":
+    case "dislike_area":
       return SURPRISE_AREA_REACTION;
-    case 'magnitude':
+    case "magnitude":
       return SURPRISE_MAGNITUDE;
-    case 'no_preference':
-    case 'viewed_area':
+    case "no_preference":
+    case "viewed_area":
       return 0;
     default:
       return SURPRISE_TWO_OUTCOME;

@@ -58,11 +58,22 @@ export const areaProfileSchema = z.object({
     .object({
       /** MLIT peak-hour load of the busiest section of the most crowded line at the nearest stations. */
       peakCrowding: z
-        .object({ operatorJa: z.string(), lineJa: z.string(), percent: z.number(), fiscalYear: z.number() })
+        .object({
+          operatorJa: z.string(),
+          lineJa: z.string(),
+          percent: z.number(),
+          fiscalYear: z.number(),
+        })
         .optional(),
       /** Latest weekday departure at the nearest station with timetable data, any direction; "HH:MM", 00:xx is after midnight. */
       lastTrain: z
-        .object({ stationJa: z.string(), walkMinutes: z.number(), latest: z.string(), operatorJa: z.string(), lineJa: z.string() })
+        .object({
+          stationJa: z.string(),
+          walkMinutes: z.number(),
+          latest: z.string(),
+          operatorJa: z.string(),
+          lineJa: z.string(),
+        })
         .optional(),
     })
     .optional(),
@@ -71,13 +82,16 @@ export const areaProfileSchema = z.object({
 });
 export type AreaProfile = z.infer<typeof areaProfileSchema>;
 
-const present = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
+const present = (v: number | null | undefined): v is number =>
+  typeof v === "number" && Number.isFinite(v);
 const rounded = (v: number | null | undefined, places: number): number | undefined =>
   present(v) ? Math.round(v * 10 ** places) / 10 ** places : undefined;
 
 /** Drops the keys whose value is undefined, so JSON carries only what is known. */
 function defined<T extends Record<string, number | undefined>>(o: T): { [K in keyof T]?: number } {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: number };
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as {
+    [K in keyof T]?: number;
+  };
 }
 
 export type Hilliness = "flat" | "gentle" | "hilly" | "steep";
@@ -130,6 +144,9 @@ export function areaProfileOf(a: AreaFeatures): AreaProfile {
       }),
       ...(present(a.building_median_year) ? { level: "ward" as const } : {}),
     },
-    catchment: { radiusM: WALK_CATCHMENT_M, walkMinutes: Math.round(WALK_CATCHMENT_M / WALK_SPEED_M_PER_MIN) },
+    catchment: {
+      radiusM: WALK_CATCHMENT_M,
+      walkMinutes: Math.round(WALK_CATCHMENT_M / WALK_SPEED_M_PER_MIN),
+    },
   };
 }

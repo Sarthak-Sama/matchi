@@ -1,8 +1,25 @@
 // Breakdowns, whyNot, compare and relax (docs/plans/engine-spec.md,
 // "Explanations"). Computed from the same samples and utilities as the
 // recommendation. Does not import recommend.ts (recommend imports this file).
-import { C_T_INDEX, FEATURE_OFFSET, GAMMA_INDEX, LAMBDA_B_INDEX, distinguishingParam, weightedMoments } from './belief.js';
-import { FIRM_LIMIT_Z, anchorCaps, areaTerms, buildAreaContext, dataGap, firmBudgetMet, firmCapMet, firmFailure, travelNoiseSd } from './features.js';
+import {
+  C_T_INDEX,
+  FEATURE_OFFSET,
+  GAMMA_INDEX,
+  LAMBDA_B_INDEX,
+  distinguishingParam,
+  weightedMoments,
+} from "./belief.js";
+import {
+  FIRM_LIMIT_Z,
+  anchorCaps,
+  areaTerms,
+  buildAreaContext,
+  dataGap,
+  firmBudgetMet,
+  firmCapMet,
+  firmFailure,
+  travelNoiseSd,
+} from "./features.js";
 import {
   FEATURE_KEYS,
   type AreaContext,
@@ -18,7 +35,7 @@ import {
   type Profile,
   type RelaxOption,
   type UtilityMatrix,
-} from './types.js';
+} from "./types.js";
 
 /** whyNot step 2: samples where x is best must carry at least this weight. */
 export const WINS_FOR_SOME_MIN_WEIGHT = 0.01;
@@ -56,7 +73,14 @@ export const breakdownAt: BreakdownAt = (areaIdx, belief, ctx, profile) => {
   const timeCost = -c * terms.hours[areaIdx]!;
   const budgetPenalty = -mean[LAMBDA_B_INDEX]! * terms.overBudget[areaIdx]!;
   const capPenalty = -mean[GAMMA_INDEX]! * c * terms.overCap[areaIdx]!;
-  return { rent, timeCost, features, budgetPenalty, capPenalty, total: rent + timeCost + featureSum + budgetPenalty + capPenalty };
+  return {
+    rent,
+    timeCost,
+    features,
+    budgetPenalty,
+    capPenalty,
+    total: rent + timeCost + featureSum + budgetPenalty + capPenalty,
+  };
 };
 
 export function subtractBreakdown(a: Breakdown, b: Breakdown): Breakdown {
@@ -77,7 +101,8 @@ export function medianFeasibleArea(belief: Belief, ctx: AreaContext, profile: Pr
   const { mean, gammaCt } = weightedMoments(belief);
   const eu = meanUtility(mean, gammaCt, ctx, profile, false);
   const idx: number[] = [];
-  for (let a = 0; a < ctx.areas.length; a++) if (ctx.feasible[a] && Number.isFinite(eu[a]!)) idx.push(a);
+  for (let a = 0; a < ctx.areas.length; a++)
+    if (ctx.feasible[a] && Number.isFinite(eu[a]!)) idx.push(a);
   if (idx.length === 0) return -1;
   idx.sort((x, y) => eu[x]! - eu[y]! || x - y);
   return idx[Math.floor((idx.length - 1) / 2)]!;
@@ -88,7 +113,13 @@ export function medianFeasibleArea(belief: Belief, ctx: AreaContext, profile: Pr
  * the cap term, so it equals the weighted expected U (U is linear in c_T, w,
  * lambda and gamma c_T); false uses mean gamma times mean c_T (breakdown).
  */
-function meanUtility(mean: Float64Array, gammaCt: number, ctx: AreaContext, profile: Profile, exact: boolean): Float64Array {
+function meanUtility(
+  mean: Float64Array,
+  gammaCt: number,
+  ctx: AreaContext,
+  profile: Profile,
+  exact: boolean,
+): Float64Array {
   const terms = areaTerms(ctx, profile);
   const c = mean[C_T_INDEX]!;
   const capCoef = exact ? gammaCt : mean[GAMMA_INDEX]! * c;
@@ -98,7 +129,11 @@ function meanUtility(mean: Float64Array, gammaCt: number, ctx: AreaContext, prof
       out[a] = -Infinity;
       continue;
     }
-    let v = -ctx.rent[a]! - c * terms.hours[a]! - mean[LAMBDA_B_INDEX]! * terms.overBudget[a]! - capCoef * terms.overCap[a]!;
+    let v =
+      -ctx.rent[a]! -
+      c * terms.hours[a]! -
+      mean[LAMBDA_B_INDEX]! * terms.overBudget[a]! -
+      capCoef * terms.overCap[a]!;
     for (let j = 0; j < NF; j++) v += mean[FEATURE_OFFSET + j]! * ctx.sat[a * NF + j]!;
     out[a] = v;
   }
@@ -115,7 +150,8 @@ export function topPick(util: UtilityMatrix, belief: Belief, ctx: AreaContext): 
     for (let a = 0; a < nA; a++) eu[a] = eu[a]! + w * util.u[i * nA + a]!;
   }
   let best = -1;
-  for (let a = 0; a < nA; a++) if (ctx.feasible[a] && Number.isFinite(eu[a]!) && (best < 0 || eu[a]! > eu[best]!)) best = a;
+  for (let a = 0; a < nA; a++)
+    if (ctx.feasible[a] && Number.isFinite(eu[a]!) && (best < 0 || eu[a]! > eu[best]!)) best = a;
   return best;
 }
 
@@ -136,19 +172,29 @@ function budgetGap(rent: number, budget: number, sigma: number): number {
  */
 export const explainWhyNot: ExplainWhyNot = (localityId, belief, util, ctx, profile) => {
   const x = ctx.index.get(localityId);
-  if (x === undefined) return { kind: 'unknown_area', localityId };
+  if (x === undefined) return { kind: "unknown_area", localityId };
 
   if (!ctx.feasible[x]) {
     const gap = dataGap(ctx.areas[x]!);
-    if (gap === 'uninhabited') return { kind: 'fails_firm_limit', localityId, limit: 'uninhabited', by: 0, unit: 'none' };
-    if (gap === 'nullRent' || !Number.isFinite(ctx.rent[x]!)) return { kind: 'fails_firm_limit', localityId, limit: 'null_rent', by: 0, unit: 'none' };
-    if (gap === 'missingAccess') return { kind: 'fails_firm_limit', localityId, limit: 'no_access', by: 0, unit: 'none' };
-    if (ctx.minutes.some((row) => !Number.isFinite(row[x]!))) return { kind: 'fails_firm_limit', localityId, limit: 'disconnected', by: 0, unit: 'none' };
+    if (gap === "uninhabited")
+      return { kind: "fails_firm_limit", localityId, limit: "uninhabited", by: 0, unit: "none" };
+    if (gap === "nullRent" || !Number.isFinite(ctx.rent[x]!))
+      return { kind: "fails_firm_limit", localityId, limit: "null_rent", by: 0, unit: "none" };
+    if (gap === "missingAccess")
+      return { kind: "fails_firm_limit", localityId, limit: "no_access", by: 0, unit: "none" };
+    if (ctx.minutes.some((row) => !Number.isFinite(row[x]!)))
+      return { kind: "fails_firm_limit", localityId, limit: "disconnected", by: 0, unit: "none" };
     const budget = profile.budget;
     const rent = ctx.rent[x]!;
     const sigma = ctx.sigmaRent[x]!;
     if (budget?.firm && !firmBudgetMet(rent, budget.value, sigma)) {
-      return { kind: 'fails_firm_limit', localityId, limit: 'budget', by: budgetGap(rent, budget.value, sigma), unit: 'yen' };
+      return {
+        kind: "fails_firm_limit",
+        localityId,
+        limit: "budget",
+        by: budgetGap(rent, budget.value, sigma),
+        unit: "yen",
+      };
     }
     const caps = anchorCaps(profile);
     for (let m = 0; m < caps.length; m++) {
@@ -159,13 +205,20 @@ export const explainWhyNot: ExplainWhyNot = (localityId, belief, util, ctx, prof
       if (!firmCapMet(t, cap.value, sd)) {
         const anchorId = profile.anchors[m]!.id;
         const by = t > cap.value ? t - cap.value : t + FIRM_LIMIT_Z * sd - cap.value;
-        return { kind: 'fails_firm_limit', localityId, limit: 'commute_cap', by, unit: 'minutes', anchorId };
+        return {
+          kind: "fails_firm_limit",
+          localityId,
+          limit: "commute_cap",
+          by,
+          unit: "minutes",
+          anchorId,
+        };
       }
     }
   }
 
   const top = topPick(util, belief, ctx);
-  if (top === x) return { kind: 'is_top_pick', localityId };
+  if (top === x) return { kind: "is_top_pick", localityId };
 
   // Step 2: samples under which x is the best feasible area.
   const nA = util.nAreas;
@@ -185,11 +238,11 @@ export const explainWhyNot: ExplainWhyNot = (localityId, belief, util, ctx, prof
   }
   const d = distinguishingParam(belief, mask);
   if (d && d.weight >= WINS_FOR_SOME_MIN_WEIGHT) {
-    return { kind: 'wins_for_some', localityId, weight: d.weight, param: d.param, ratio: d.ratio };
+    return { kind: "wins_for_some", localityId, weight: d.weight, param: d.param, ratio: d.ratio };
   }
 
   // Step 3 at the mean parameters.
-  if (top < 0) return { kind: 'dominated', localityId, gapYen: 0, pWin: 0 };
+  if (top < 0) return { kind: "dominated", localityId, gapYen: 0, pWin: 0 };
   const pWin = pBeats(util, belief, x, top);
   const bx = breakdownAt(x, belief, ctx, profile);
   const bt = breakdownAt(top, belief, ctx, profile);
@@ -203,19 +256,42 @@ export const explainWhyNot: ExplainWhyNot = (localityId, belief, util, ctx, prof
         if (!best || factor < best.factor) best = { term, factor };
       }
     };
-    consider('timeCost', bx.timeCost - bt.timeCost);
+    consider("timeCost", bx.timeCost - bt.timeCost);
     for (const k of FEATURE_KEYS) consider(k, bx.features[k] - bt.features[k]);
     const found = best as { term: BreakdownTerm; factor: number } | null;
     // R13: past a plausible shift in what the person values, a rent G lower is the plainer reason.
     const plausible = found !== null && found.factor <= PLAUSIBLE_WEIGHT_FACTOR;
-    if (!plausible && G < rentX) return { kind: 'needs_weight_change', localityId, term: 'rent', factor: 1 - G / rentX, gapYen: G, pWin };
-    if (found) return { kind: 'needs_weight_change', localityId, term: found.term, factor: found.factor, gapYen: G, pWin };
+    if (!plausible && G < rentX)
+      return {
+        kind: "needs_weight_change",
+        localityId,
+        term: "rent",
+        factor: 1 - G / rentX,
+        gapYen: G,
+        pWin,
+      };
+    if (found)
+      return {
+        kind: "needs_weight_change",
+        localityId,
+        term: found.term,
+        factor: found.factor,
+        gapYen: G,
+        pWin,
+      };
   }
   if (rentX < ctx.rent[top]! && pWin >= DOMINATED_MAX_PWIN) {
     const gap = Math.max(0, G);
-    return { kind: 'needs_weight_change', localityId, term: 'rent', factor: 1 - gap / rentX, gapYen: gap, pWin };
+    return {
+      kind: "needs_weight_change",
+      localityId,
+      term: "rent",
+      factor: 1 - gap / rentX,
+      gapYen: gap,
+      pWin,
+    };
   }
-  return { kind: 'dominated', localityId, gapYen: G, pWin };
+  return { kind: "dominated", localityId, gapYen: G, pWin };
 };
 
 /** P(x beats y) under the belief: from util.noisy when it covers both, else from the noise-free util.u. */
@@ -244,9 +320,14 @@ export const explainCompare: ExplainCompare = (a, b, belief, util, ctx, profile)
   const ia = ctx.index.get(a);
   const ib = ctx.index.get(b);
   if (ia === undefined || ib === undefined) {
-    throw Object.assign(new Error(`No area with id ${ia === undefined ? a : b}`), { code: 'unknown_area' });
+    throw Object.assign(new Error(`No area with id ${ia === undefined ? a : b}`), {
+      code: "unknown_area",
+    });
   }
-  const diff = subtractBreakdown(breakdownAt(ia, belief, ctx, profile), breakdownAt(ib, belief, ctx, profile));
+  const diff = subtractBreakdown(
+    breakdownAt(ia, belief, ctx, profile),
+    breakdownAt(ib, belief, ctx, profile),
+  );
   return { a, b, diff, pABeatsB: pBeats(util, belief, ia, ib) };
 };
 
@@ -271,7 +352,16 @@ function withAnchorCap(profile: Profile, m: number, cap: Limit): Profile {
  * limit (and anchor) with the largest yen gain at its first step (ties: more
  * areas gained, then the earlier limit). `seed` is unused: no noise enters relax.
  */
-export const explainRelax: ExplainRelax = (areas, params, profile, anchorTimes, belief, _seed, k = RELAX_TARGET_K, held) => {
+export const explainRelax: ExplainRelax = (
+  areas,
+  params,
+  profile,
+  anchorTimes,
+  belief,
+  _seed,
+  k = RELAX_TARGET_K,
+  held,
+) => {
   const ctx = held ?? buildAreaContext(areas, params, profile, anchorTimes);
   const { scorable } = areaTerms(ctx, profile);
   const { mean, gammaCt } = weightedMoments(belief);
@@ -292,11 +382,26 @@ export const explainRelax: ExplainRelax = (areas, params, profile, anchorTimes, 
   const base = evaluate(profile);
   const reference = base.count > 0 ? base.best : base.bestScorable;
   const options: RelaxOption[] = [];
-  const add = (limit: RelaxOption['limit'], step: number, newValue: number, p: Profile, anchorId?: string): void => {
+  const add = (
+    limit: RelaxOption["limit"],
+    step: number,
+    newValue: number,
+    p: Profile,
+    anchorId?: string,
+  ): void => {
     const r = evaluate(p);
     const after = Number.isFinite(r.best) ? r.best : null;
-    const yenGained = Number.isFinite(reference) && after !== null ? Math.max(0, after - reference) : 0;
-    const option: RelaxOption = { limit, step, newValue, areasGained: r.count - base.count, yenGained, bestAfterYen: after, binding: false };
+    const yenGained =
+      Number.isFinite(reference) && after !== null ? Math.max(0, after - reference) : 0;
+    const option: RelaxOption = {
+      limit,
+      step,
+      newValue,
+      areasGained: r.count - base.count,
+      yenGained,
+      bestAfterYen: after,
+      binding: false,
+    };
     options.push(anchorId !== undefined ? { ...option, anchorId } : option);
   };
   const need = base.count < k;
@@ -305,10 +410,10 @@ export const explainRelax: ExplainRelax = (areas, params, profile, anchorTimes, 
     const B = budget.value;
     const min = need ? minimumBudget(ctx, profile, scorable, k) : null;
     const withBudget = (v: number): Profile => ({ ...profile, budget: { ...budget, value: v } });
-    if (min !== null) add('budget', min / B - 1, min, withBudget(min));
+    if (min !== null) add("budget", min / B - 1, min, withBudget(min));
     for (const s of RELAX_BUDGET_STEPS) {
       const v = B * (1 + s);
-      if (min === null || v > min) add('budget', s, v, withBudget(v));
+      if (min === null || v > min) add("budget", s, v, withBudget(v));
     }
   }
   anchorCaps(profile).forEach((cap, m) => {
@@ -316,18 +421,23 @@ export const explainRelax: ExplainRelax = (areas, params, profile, anchorTimes, 
     const anchorId = profile.anchors[m]!.id;
     const min = need ? minimumCap(ctx, profile, scorable, m, k) : null;
     const withCap = (v: number): Profile => withAnchorCap(profile, m, { ...cap, value: v });
-    if (min !== null) add('commute_cap', min - cap.value, min, withCap(min), anchorId);
+    if (min !== null) add("commute_cap", min - cap.value, min, withCap(min), anchorId);
     for (const s of RELAX_CAP_STEPS) {
       const v = cap.value + s;
-      if (min === null || v > min) add('commute_cap', s, v, withCap(v), anchorId);
+      if (min === null || v > min) add("commute_cap", s, v, withCap(v), anchorId);
     }
   });
-  const group = (o: RelaxOption): string => `${o.limit}:${o.anchorId ?? ''}`;
+  const group = (o: RelaxOption): string => `${o.limit}:${o.anchorId ?? ""}`;
   let binding: RelaxOption | null = null;
   for (const o of options) {
     const isFirstStep = options.find((x) => group(x) === group(o)) === o;
     if (!isFirstStep) continue;
-    if (!binding || o.yenGained > binding.yenGained || (o.yenGained === binding.yenGained && o.areasGained > binding.areasGained)) binding = o;
+    if (
+      !binding ||
+      o.yenGained > binding.yenGained ||
+      (o.yenGained === binding.yenGained && o.areasGained > binding.areasGained)
+    )
+      binding = o;
   }
   for (const o of options) o.binding = binding !== null && group(o) === group(binding);
   return options;
@@ -341,7 +451,12 @@ export const explainRelax: ExplainRelax = (areas, params, profile, anchorTimes, 
  * FIRM_LIMIT_CONFIDENCE, so the k-th smallest of those is the answer (the
  * exact result a bisection on the budget would converge to).
  */
-function minimumBudget(ctx: AreaContext, profile: Profile, scorable: Uint8Array, k: number): number | null {
+function minimumBudget(
+  ctx: AreaContext,
+  profile: Profile,
+  scorable: Uint8Array,
+  k: number,
+): number | null {
   const budget = profile.budget;
   if (!budget?.firm) return null;
   const others: Profile = { ...profile, budget: { ...budget, firm: false } };
@@ -358,7 +473,13 @@ function minimumBudget(ctx: AreaContext, profile: Profile, scorable: Uint8Array,
 }
 
 /** R13: the smallest firm cap of anchor m (whole minutes) giving at least k feasible areas; as minimumBudget, within RELAX_CAP_MAX_MINUTES. */
-function minimumCap(ctx: AreaContext, profile: Profile, scorable: Uint8Array, m: number, k: number): number | null {
+function minimumCap(
+  ctx: AreaContext,
+  profile: Profile,
+  scorable: Uint8Array,
+  m: number,
+  k: number,
+): number | null {
   const cap = anchorCaps(profile)[m];
   if (!cap?.firm) return null;
   const others = withAnchorCap(profile, m, { ...cap, firm: false });

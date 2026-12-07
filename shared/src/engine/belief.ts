@@ -3,10 +3,10 @@
 // the person"). Seeded; no DB, no model.
 // rejuvenate() reads evidence.ts and recommend.ts, which import constants
 // from here; the cycle is safe because nothing is read at module load.
-import { bindLikelihood } from './evidence.js';
-import { noiseFreeUtilities } from './recommend.js';
-import { layoutClassOf, type FittedPriors, type LayoutClass } from './priors.js';
-import { createRng } from './rng.js';
+import { bindLikelihood } from "./evidence.js";
+import { noiseFreeUtilities } from "./recommend.js";
+import { layoutClassOf, type FittedPriors, type LayoutClass } from "./priors.js";
+import { createRng } from "./rng.js";
 import {
   ARCHETYPES,
   FEATURE_KEYS,
@@ -29,7 +29,7 @@ import {
   type SamplePrior,
   type SummarizeBelief,
   type UtilityMatrix,
-} from './types.js';
+} from "./types.js";
 
 export const DEFAULT_SAMPLES = 4000;
 export const DEFAULT_ESS_FLOOR = 200;
@@ -68,16 +68,96 @@ export const SPIKE_PROB = 0.15;
 export const SPIKE_SHARE = 0.05;
 /** R7: these weights take the opposite sign with FLIP_PROB (some people avoid dining streets or nightlife). */
 export const FLIP_PROB = 0.1;
-const FLIPPABLE: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['dining', 'late_night', 'connectedness']);
+const FLIPPABLE: ReadonlySet<FeatureKey> = new Set<FeatureKey>([
+  "dining",
+  "late_night",
+  "connectedness",
+]);
 
 /** Archetype medians, percent of budget, in FEATURE_KEYS order (spec table; hand-set starting values; safety is a modest D10 addition, station_walk a small R9 one). */
-export const ARCHETYPE_PERCENT: Readonly<Record<Archetype, Readonly<Record<FeatureKey, number>>>> = {
-  student: { supermarkets: 3, dining: 2, konbini: 3, cuisine_variety: 1, late_night: 3, health: 1, green_space: 1, residential_calm: 1, road_rail_exposure: -1, bars: 2, dining_reach: 2, connectedness: 2, safety: 1, station_walk: -1 },
-  young_professional: { supermarkets: 2, dining: 4, konbini: 3, cuisine_variety: 3, late_night: 3, health: 1, green_space: 2, residential_calm: 2, road_rail_exposure: -2, bars: 2, dining_reach: 3, connectedness: 3, safety: 1, station_walk: -1 },
-  couple: { supermarkets: 4, dining: 4, konbini: 1, cuisine_variety: 3, late_night: 1, health: 2, green_space: 3, residential_calm: 3, road_rail_exposure: -3, bars: 0, dining_reach: 2, connectedness: 2, safety: 2, station_walk: -1 },
-  family: { supermarkets: 5, dining: 2, konbini: 1, cuisine_variety: 1, late_night: 0.5, health: 4, green_space: 5, residential_calm: 5, road_rail_exposure: -4, bars: -3, dining_reach: 1, connectedness: 1, safety: 3, station_walk: -2 },
-  remote_worker: { supermarkets: 4, dining: 4, konbini: 2, cuisine_variety: 2, late_night: 1, health: 2, green_space: 4, residential_calm: 4, road_rail_exposure: -4, bars: 0, dining_reach: 2, connectedness: 1, safety: 2, station_walk: -1 },
-};
+export const ARCHETYPE_PERCENT: Readonly<Record<Archetype, Readonly<Record<FeatureKey, number>>>> =
+  {
+    student: {
+      supermarkets: 3,
+      dining: 2,
+      konbini: 3,
+      cuisine_variety: 1,
+      late_night: 3,
+      health: 1,
+      green_space: 1,
+      residential_calm: 1,
+      road_rail_exposure: -1,
+      bars: 2,
+      dining_reach: 2,
+      connectedness: 2,
+      safety: 1,
+      station_walk: -1,
+    },
+    young_professional: {
+      supermarkets: 2,
+      dining: 4,
+      konbini: 3,
+      cuisine_variety: 3,
+      late_night: 3,
+      health: 1,
+      green_space: 2,
+      residential_calm: 2,
+      road_rail_exposure: -2,
+      bars: 2,
+      dining_reach: 3,
+      connectedness: 3,
+      safety: 1,
+      station_walk: -1,
+    },
+    couple: {
+      supermarkets: 4,
+      dining: 4,
+      konbini: 1,
+      cuisine_variety: 3,
+      late_night: 1,
+      health: 2,
+      green_space: 3,
+      residential_calm: 3,
+      road_rail_exposure: -3,
+      bars: 0,
+      dining_reach: 2,
+      connectedness: 2,
+      safety: 2,
+      station_walk: -1,
+    },
+    family: {
+      supermarkets: 5,
+      dining: 2,
+      konbini: 1,
+      cuisine_variety: 1,
+      late_night: 0.5,
+      health: 4,
+      green_space: 5,
+      residential_calm: 5,
+      road_rail_exposure: -4,
+      bars: -3,
+      dining_reach: 1,
+      connectedness: 1,
+      safety: 3,
+      station_walk: -2,
+    },
+    remote_worker: {
+      supermarkets: 4,
+      dining: 4,
+      konbini: 2,
+      cuisine_variety: 2,
+      late_night: 1,
+      health: 2,
+      green_space: 4,
+      residential_calm: 4,
+      road_rail_exposure: -4,
+      bars: 0,
+      dining_reach: 2,
+      connectedness: 1,
+      safety: 2,
+      station_walk: -1,
+    },
+  };
 /** Multiplier on the c_T median per archetype. */
 export const ARCHETYPE_TIME_MULTIPLIER: Readonly<Record<Archetype, number>> = {
   student: 0.7,
@@ -95,7 +175,10 @@ export const ARCHETYPE_PRIOR_BY_LAYOUT: Readonly<Record<LayoutClass, readonly nu
 };
 
 /** Archetype probabilities for a layout size; null (uniform) when the layout is unknown. R15: `fitted` replaces the hand-set table. */
-export function archetypePrior(layoutSqm: number | undefined, fitted?: FittedPriors): readonly number[] | null {
+export function archetypePrior(
+  layoutSqm: number | undefined,
+  fitted?: FittedPriors,
+): readonly number[] | null {
   if (layoutSqm === undefined || !Number.isFinite(layoutSqm)) return null;
   const cls: LayoutClass = layoutClassOf(layoutSqm);
   return fitted ? fitted.mix[cls] : ARCHETYPE_PRIOR_BY_LAYOUT[cls];
@@ -103,23 +186,27 @@ export function archetypePrior(layoutSqm: number | undefined, fitted?: FittedPri
 
 /** The hand-set priors in the shape of a fitted file: what the fit shrinks toward, and what a fit below its sample gate reports. */
 export const HAND_SET_PRIORS: FittedPriors = {
-  kind: 'matchi-fitted-priors',
-  version: 'hand-set',
+  kind: "matchi-fitted-priors",
+  version: "hand-set",
   fitted: false,
   sessions: 0,
-  mix: { one_room: [...ARCHETYPE_PRIOR_BY_LAYOUT.one_room], mid: [...ARCHETYPE_PRIOR_BY_LAYOUT.mid], large: [...ARCHETYPE_PRIOR_BY_LAYOUT.large] },
+  mix: {
+    one_room: [...ARCHETYPE_PRIOR_BY_LAYOUT.one_room],
+    mid: [...ARCHETYPE_PRIOR_BY_LAYOUT.mid],
+    large: [...ARCHETYPE_PRIOR_BY_LAYOUT.large],
+  },
   scaleShift: { affluence: 0, appetite: 0, timeValue: 0 },
 };
 
-const EITHER_SIGN: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['bars']);
+const EITHER_SIGN: ReadonlySet<FeatureKey> = new Set<FeatureKey>(["bars"]);
 /** The one parameter that can take either sign; every other one keeps its sign. */
-const BARS_INDEX = FEATURE_OFFSET + FEATURE_KEYS.indexOf('bars');
+const BARS_INDEX = FEATURE_OFFSET + FEATURE_KEYS.indexOf("bars");
 
 /** Features drawn from their own stream, so adding them left every earlier draw of a seed unchanged. */
-const LATE_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['safety']);
+const LATE_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(["safety"]);
 const LATE_STREAM_SALT = 0x5afe7e11;
 /** R9: station_walk takes every draw (z, spike, sign) from its own stream, so the latent stream is unchanged too. */
-const OWN_STREAM_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(['station_walk']);
+const OWN_STREAM_FEATURES: ReadonlySet<FeatureKey> = new Set<FeatureKey>(["station_walk"]);
 const WALK_STREAM_SALT = 0x3a1c5eed;
 /** Stream of the R7/R8 draws (affluence, appetite, spike and sign), so the earlier z draws of a seed are unchanged. */
 const LATENT_STREAM_SALT = 0xaff1e7ce;
@@ -182,7 +269,11 @@ export const samplePrior: SamplePrior = (scale, seed, n = DEFAULT_SAMPLES, layou
     const affluence = latent.lognormal(shift?.affluence ?? 0, AFFLUENCE_SIGMA);
     const appetite = latent.lognormal(shift?.appetite ?? 0, APPETITE_SIGMA);
     archetype[i] = k;
-    theta[row + C_T_INDEX] = (scale / C_T_DIVISOR) * ARCHETYPE_TIME_MULTIPLIER[name] * affluence * rng.lognormal(shift?.timeValue ?? 0, C_T_SIGMA);
+    theta[row + C_T_INDEX] =
+      (scale / C_T_DIVISOR) *
+      ARCHETYPE_TIME_MULTIPLIER[name] *
+      affluence *
+      rng.lognormal(shift?.timeValue ?? 0, C_T_SIGMA);
     for (let j = 0; j < FEATURE_KEYS.length; j++) {
       const key = FEATURE_KEYS[j]!;
       const own = OWN_STREAM_FEATURES.has(key);
@@ -190,7 +281,8 @@ export const samplePrior: SamplePrior = (scale, seed, n = DEFAULT_SAMPLES, layou
       const lat = own ? walkRng : latent;
       const shape = weightShape(key, percent[key], scale);
       if (EITHER_SIGN.has(key)) {
-        theta[row + FEATURE_OFFSET + j] = affluence * (shape.centre + BARS_SD_SHARE * scale * r.normal());
+        theta[row + FEATURE_OFFSET + j] =
+          affluence * (shape.centre + BARS_SD_SHARE * scale * r.normal());
         continue;
       }
       const z = r.normal();
@@ -204,7 +296,9 @@ export const samplePrior: SamplePrior = (scale, seed, n = DEFAULT_SAMPLES, layou
     theta[row + AFFLUENCE_INDEX] = affluence;
     theta[row + APPETITE_INDEX] = appetite;
   }
-  return fitted ? { n, theta, archetype, weights, scale, priors: fitted } : { n, theta, archetype, weights, scale };
+  return fitted
+    ? { n, theta, archetype, weights, scale, priors: fitted }
+    : { n, theta, archetype, weights, scale };
 };
 
 /** ESS = 1 / sum of squared weights. */
@@ -250,21 +344,41 @@ export const replay: Replay = (prior, log, likelihood, epsilon) => {
     }
     for (let i = 0; i < n; i++) weights[i] = weights[i]! / sum;
   }
-  return { n, theta: prior.theta, archetype: prior.archetype, weights, scale: prior.scale, ...keepPriors(prior) };
+  return {
+    n,
+    theta: prior.theta,
+    archetype: prior.archetype,
+    weights,
+    scale: prior.scale,
+    ...keepPriors(prior),
+  };
 };
 
 /** logw[i] += sum_e alpha_e log((1 - eps_e) L_e(theta_i) + eps_e), items in id order (E17). */
-function addLogLikelihood(logw: Float64Array, belief: Belief, log: readonly LoggedEvidence[], likelihood: Likelihood, epsilon?: number): void {
+function addLogLikelihood(
+  logw: Float64Array,
+  belief: Belief,
+  log: readonly LoggedEvidence[],
+  likelihood: Likelihood,
+  epsilon?: number,
+): void {
   const ordered = [...log].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const out = new Float64Array(belief.n);
   for (const e of ordered) addItemLogLikelihood(logw, belief, e, likelihood, out, epsilon);
 }
 
 /** logw[i] += alpha_e log((1 - eps_e) L_e(theta_i) + eps_e) for one item; `out` is scratch of length n. */
-function addItemLogLikelihood(logw: Float64Array, belief: Belief, e: LoggedEvidence, likelihood: Likelihood, out: Float64Array, epsilon?: number): void {
+function addItemLogLikelihood(
+  logw: Float64Array,
+  belief: Belief,
+  e: LoggedEvidence,
+  likelihood: Likelihood,
+  out: Float64Array,
+  epsilon?: number,
+): void {
   out.fill(0);
   likelihood(e, belief, UNBOUND_UTIL, UNBOUND_CTX, UNBOUND_PROFILE, out);
-  const alpha = STRENGTH_ALPHA[e.strength ?? 'normal'] ?? 1;
+  const alpha = STRENGTH_ALPHA[e.strength ?? "normal"] ?? 1;
   const eps = epsilon ?? itemEpsilon(e);
   for (let i = 0; i < belief.n; i++) {
     const l = out[i]!;
@@ -274,7 +388,11 @@ function addItemLogLikelihood(logw: Float64Array, belief: Belief, e: LoggedEvide
 }
 
 /** Each item's own log-likelihood row, as replay adds it; `likelihood` bound as for replay. */
-export function itemLogLikelihoods(belief: Belief, items: readonly LoggedEvidence[], likelihood: Likelihood): Float64Array[] {
+export function itemLogLikelihoods(
+  belief: Belief,
+  items: readonly LoggedEvidence[],
+  likelihood: Likelihood,
+): Float64Array[] {
   const out = new Float64Array(belief.n);
   return items.map((e) => {
     const row = new Float64Array(belief.n);
@@ -302,7 +420,7 @@ export function weightsFromLogLikelihood(prior: Belief, logLik: Float64Array): F
 
 /** Lapse rate of one item: by who produced it, text when unstated (R4). */
 export function itemEpsilon(e: { source?: EvidenceSource }): number {
-  return SOURCE_EPSILON[e.source ?? 'text'];
+  return SOURCE_EPSILON[e.source ?? "text"];
 }
 
 /** Rejuvenate when ESS falls below this share of n (R1). */
@@ -371,7 +489,16 @@ export function rejuvenate(
     curLik[i] = logLik[src]!;
   }
   const uniform = new Float64Array(n).fill(1 / n);
-  const moved: Belief = { n, theta, archetype, weights: uniform, scale: prior.scale, rejuvenated: true, essBeforeMove, ...keepPriors(prior) };
+  const moved: Belief = {
+    n,
+    theta,
+    archetype,
+    weights: uniform,
+    scale: prior.scale,
+    rejuvenated: true,
+    essBeforeMove,
+    ...keepPriors(prior),
+  };
   for (let i = 0; i < n; i++) curPrior[i] = logPriorDensity(moved, i);
 
   for (let s = 0; s < MH_STEPS; s++) {
@@ -390,7 +517,14 @@ export function rejuvenate(
         }
       }
     }
-    const proposed: Belief = { n, theta: proposal, archetype, weights: uniform, scale: prior.scale, ...keepPriors(prior) };
+    const proposed: Belief = {
+      n,
+      theta: proposal,
+      archetype,
+      weights: uniform,
+      scale: prior.scale,
+      ...keepPriors(prior),
+    };
     const propUtil = noiseFreeUtilities(proposed, ctx, profile);
     const propLik = new Float64Array(n);
     addLogLikelihood(propLik, proposed, log, bindLikelihood(propUtil, ctx, profile));
@@ -405,7 +539,15 @@ export function rejuvenate(
     }
   }
 
-  return { belief: moved, util: { u, nSamples: n, nAreas: nA, noisy: { areaIdx: new Int32Array(0), u: new Float32Array(0) } } };
+  return {
+    belief: moved,
+    util: {
+      u,
+      nSamples: n,
+      nAreas: nA,
+      noisy: { areaIdx: new Int32Array(0), u: new Float32Array(0) },
+    },
+  };
 }
 
 /** Seed of the resampling and move stream: one per (session seed, log length). */
@@ -468,7 +610,12 @@ function logAddExp(a: number, b: number): number {
  * sign (kept with 1 - flipProb) and spike/slab, each a lognormal in |w|
  * sharing sigma, so the dropped constants are the same for every sample.
  */
-function logWeightDensity(v: number, shape: WeightShape, affluence: number, appetite: number): number {
+function logWeightDensity(
+  v: number,
+  shape: WeightShape,
+  affluence: number,
+  appetite: number,
+): number {
   const sameSign = Math.sign(v) === Math.sign(shape.centre);
   const pSign = sameSign ? 1 - shape.flipProb : shape.flipProb;
   if (!(pSign > 0)) return -Infinity;
@@ -493,8 +640,17 @@ export function logPriorDensity(belief: Belief, i: number): number {
   const affluence = th[row + AFFLUENCE_INDEX]!;
   const appetite = th[row + APPETITE_INDEX]!;
   const shift = belief.priors?.scaleShift;
-  let lp = logLognormal(affluence, shift ? Math.exp(shift.affluence) : 1, AFFLUENCE_SIGMA) + logLognormal(appetite, shift ? Math.exp(shift.appetite) : 1, APPETITE_SIGMA);
-  lp += logLognormal(th[row + C_T_INDEX]!, (scale / C_T_DIVISOR) * ARCHETYPE_TIME_MULTIPLIER[name] * affluence * (shift ? Math.exp(shift.timeValue) : 1), C_T_SIGMA);
+  let lp =
+    logLognormal(affluence, shift ? Math.exp(shift.affluence) : 1, AFFLUENCE_SIGMA) +
+    logLognormal(appetite, shift ? Math.exp(shift.appetite) : 1, APPETITE_SIGMA);
+  lp += logLognormal(
+    th[row + C_T_INDEX]!,
+    (scale / C_T_DIVISOR) *
+      ARCHETYPE_TIME_MULTIPLIER[name] *
+      affluence *
+      (shift ? Math.exp(shift.timeValue) : 1),
+    C_T_SIGMA,
+  );
   for (let j = 0; j < FEATURE_KEYS.length; j++) {
     const key = FEATURE_KEYS[j]!;
     const shape = weightShape(key, percent[key], scale);
@@ -523,7 +679,6 @@ function weightedQuantiles(belief: Belief, p: number, qs: readonly number[]): nu
   return fastQuantiles(values, belief.weights, qs);
 }
 
-
 /**
  * R16: p10-p90 width of c_T and each feature weight (the yen parameters, in
  * PARAM_KEYS order up to lambda_B), under the belief's weights. Measured on
@@ -533,7 +688,10 @@ function weightedQuantiles(belief: Belief, p: number, qs: readonly number[]): nu
 export function paramWidths(belief: Belief): Float64Array {
   const out = new Float64Array(LAMBDA_B_INDEX);
   for (let p = 0; p < LAMBDA_B_INDEX; p++) {
-    const [p10, p90] = fastQuantiles(widthValues(belief, p), belief.weights, [0.1, 0.9]) as [number, number];
+    const [p10, p90] = fastQuantiles(widthValues(belief, p), belief.weights, [0.1, 0.9]) as [
+      number,
+      number,
+    ];
     out[p] = p90 - p10;
   }
   return out;
@@ -544,7 +702,11 @@ export function paramWidths(belief: Belief): Float64Array {
  * No comparator sort: the values are sorted natively and each sample's weight is added at its
  * value's rank (ties share a rank, and their order never changes a quantile).
  */
-function fastQuantiles(values: Float64Array, weights: Float64Array, qs: readonly number[]): number[] {
+function fastQuantiles(
+  values: Float64Array,
+  weights: Float64Array,
+  qs: readonly number[],
+): number[] {
   const n = values.length;
   const sorted = Float64Array.from(values).sort();
   const atRank = new Float64Array(n);
@@ -586,7 +748,6 @@ function widthValues(belief: Belief, p: number): Float64Array {
   return v;
 }
 
-
 /** R16: 1 - mean over the yen parameters of posterior width / prior width, each ratio capped at 1; 0 without prior widths. */
 export function informationShare(belief: Belief, priorWidths: Float64Array | undefined): number {
   if (!priorWidths || priorWidths.length === 0) return 0;
@@ -604,7 +765,11 @@ export function informationShare(belief: Belief, priorWidths: Float64Array | und
 /** Weighted median and 10th to 90th percentile per parameter, plus ESS. */
 export const summarizeBelief: SummarizeBelief = (belief, essFloor = DEFAULT_ESS_FLOOR) => {
   const params: ParamSummary[] = PARAM_KEYS.map((param, p) => {
-    const [p10, median, p90] = weightedQuantiles(belief, p, [0.1, 0.5, 0.9]) as [number, number, number];
+    const [p10, median, p90] = weightedQuantiles(belief, p, [0.1, 0.5, 0.9]) as [
+      number,
+      number,
+      number,
+    ];
     const yen = p < LAMBDA_B_INDEX;
     return {
       param,
@@ -625,7 +790,10 @@ export const summarizeBelief: SummarizeBelief = (belief, essFloor = DEFAULT_ESS_
  * samples: largest |mean within - mean overall| / overall sd (E13). ratio is
  * mean within / mean overall (0 when the overall mean is 0).
  */
-export function distinguishingParam(belief: Belief, mask: Uint8Array): { param: ParamKey; direction: 'higher' | 'lower'; weight: number; ratio: number } | null {
+export function distinguishingParam(
+  belief: Belief,
+  mask: Uint8Array,
+): { param: ParamKey; direction: "higher" | "lower"; weight: number; ratio: number } | null {
   const { mean, sd } = weightedMoments(belief);
   const within = new Float64Array(PARAM_COUNT);
   let weight = 0;
@@ -633,7 +801,8 @@ export function distinguishingParam(belief: Belief, mask: Uint8Array): { param: 
     if (!mask[i]) continue;
     const w = belief.weights[i]!;
     weight += w;
-    for (let p = 0; p < PARAM_COUNT; p++) within[p] = within[p]! + w * belief.theta[i * PARAM_COUNT + p]!;
+    for (let p = 0; p < PARAM_COUNT; p++)
+      within[p] = within[p]! + w * belief.theta[i * PARAM_COUNT + p]!;
   }
   if (!(weight > 0)) return null;
   let best = 0;
@@ -647,13 +816,17 @@ export function distinguishingParam(belief: Belief, mask: Uint8Array): { param: 
       best = p;
     }
   }
-  const direction = within[best]! >= mean[best]! ? 'higher' : 'lower';
+  const direction = within[best]! >= mean[best]! ? "higher" : "lower";
   const ratio = mean[best]! !== 0 ? within[best]! / mean[best]! : 0;
   return { param: PARAM_KEYS[best]!, direction, weight, ratio };
 }
 
 /** Weighted mean and standard deviation of every parameter, plus the mean of gamma * c_T (for exact expected U). */
-export function weightedMoments(belief: Belief): { mean: Float64Array; sd: Float64Array; gammaCt: number } {
+export function weightedMoments(belief: Belief): {
+  mean: Float64Array;
+  sd: Float64Array;
+  gammaCt: number;
+} {
   const mean = new Float64Array(PARAM_COUNT);
   const sq = new Float64Array(PARAM_COUNT);
   let gammaCt = 0;
