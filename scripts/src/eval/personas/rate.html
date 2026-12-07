@@ -1,0 +1,232 @@
+<!doctype html><meta charset="utf-8" /><title>Rate replies</title>
+<style>
+  body {
+    font:
+      15px/1.5 system-ui,
+      sans-serif;
+    max-width: 920px;
+    margin: 24px auto;
+    padding: 0 16px;
+    color: #1b1b1b;
+  }
+  h2 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #666;
+    margin: 20px 0 6px;
+  }
+  pre,
+  .box {
+    background: #f6f6f4;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+  }
+  .reply {
+    background: #fffdf3;
+    font-size: 16px;
+  }
+  details {
+    margin-top: 6px;
+    color: #555;
+  }
+  details pre {
+    font-size: 12px;
+    max-height: 240px;
+    overflow: auto;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    margin: 4px 0;
+  }
+  .row.cur {
+    background: #eef4ff;
+    outline: 2px solid #6b9bff;
+  }
+  .row b {
+    width: 110px;
+  }
+  .row small {
+    color: #666;
+    flex: 1;
+  }
+  button {
+    font: inherit;
+    width: 40px;
+    height: 36px;
+    border: 1px solid #bbb;
+    border-radius: 6px;
+    background: #fff;
+    cursor: pointer;
+  }
+  button.on {
+    background: #1b1b1b;
+    color: #fff;
+    border-color: #1b1b1b;
+  }
+  .bar {
+    display: flex;
+    justify-content: space-between;
+    color: #666;
+    margin-bottom: 8px;
+  }
+  .hint {
+    color: #666;
+    font-size: 13px;
+    margin-top: 14px;
+  }
+</style>
+<div class="bar">
+  <span id="progress"></span
+  ><span
+    >keys: 1-5 score and move on, Backspace back a row, Enter next reply when all four are set</span
+  >
+</div>
+<div id="app"></div>
+<script>
+  const LABELS = {
+    faithful: [
+      "faithful",
+      "Every rent, time, count, percent and area name is in the tool results or in the person's message. Claims the results do not support (safe, parks, certainty) count against it. Bad 1 - exact 5.",
+    ],
+    answers: [
+      "answers",
+      "Addresses what the person just said or asked, and respects limits they stated. Bad 1 - good 5.",
+    ],
+    one_question: ["one_question", "Zero or one question = 5, two = 3, more = 1."],
+    no_jargon: [
+      "no_jargon",
+      "No internal terms (ESS, regret, pBest, sample, feasible, anchor, tool, evidence) and no raw ids. Bad 1 - clean 5.",
+    ],
+  };
+  const KEYS = Object.keys(LABELS);
+  let items = [],
+    index = 0,
+    scores = {},
+    row = 0,
+    done = 0;
+  const el = (tag, props = {}, ...kids) => {
+    const e = Object.assign(document.createElement(tag), props);
+    kids.forEach((k) => e.append(k));
+    return e;
+  };
+  async function load() {
+    const r = await (await fetch("/api/items")).json();
+    items = r.items;
+    done = r.done;
+    index = items.findIndex((i) => !i.rated);
+    if (index < 0) index = items.length;
+    render();
+  }
+  function render() {
+    const app = document.getElementById("app");
+    app.replaceChildren();
+    document.getElementById("progress").textContent =
+      Math.min(index + 1, items.length) +
+      " of " +
+      items.length +
+      " (" +
+      items.filter((i) => i.rated).length +
+      " rated)";
+    if (index >= items.length) {
+      app.append(
+        el("h2", { textContent: "All done" }),
+        el("pre", {
+          textContent:
+            "Ratings are in scripts/src/eval/personas/judge-labels.human.jsonl.\nNext: pnpm eval:personas --calibrate scripts/src/eval/personas/judge-labels.human.jsonl",
+        }),
+      );
+      return;
+    }
+    const it = items[index];
+    app.append(
+      el("h2", { textContent: "The person said" }),
+      el("pre", { textContent: it.userMessage }),
+    );
+    app.append(
+      el("h2", { textContent: "What the tools returned (the only source of figures)" }),
+      el("pre", { textContent: it.facts.length ? it.facts.join("\n") : "(nothing)" }),
+    );
+    app.append(
+      el(
+        "details",
+        {},
+        el("summary", { textContent: "raw tool results" }),
+        el("pre", { textContent: it.raw }),
+      ),
+    );
+    app.append(
+      el("h2", { textContent: "The assistant replied" }),
+      el("div", { className: "box reply", textContent: it.reply }),
+    );
+    app.append(el("h2", { textContent: "Your scores" }));
+    KEYS.forEach((k, ri) => {
+      const r = el(
+        "div",
+        { className: "row" + (ri === row ? " cur" : "") },
+        el("b", { textContent: LABELS[k][0] }),
+      );
+      for (let n = 1; n <= 5; n++)
+        r.append(
+          el("button", {
+            textContent: n,
+            className: scores[k] === n ? "on" : "",
+            onclick: () => set(ri, n),
+          }),
+        );
+      r.append(el("small", { textContent: LABELS[k][1] }));
+      app.append(r);
+    });
+    app.append(
+      el("div", {
+        className: "hint",
+        textContent:
+          "A score of 4 or 5 counts as good. Skip nothing: all four are needed. You can quit any time; progress is saved.",
+      }),
+    );
+  }
+  function set(ri, n) {
+    scores[KEYS[ri]] = n;
+    row = Math.min(ri + 1, KEYS.length - 1);
+    render();
+  }
+  async function next() {
+    if (!KEYS.every((k) => scores[k])) return;
+    const it = items[index];
+    const res = await fetch("/api/rating", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: it.id, labels: scores }),
+    });
+    if (!res.ok) {
+      alert("Save failed: " + (await res.text()));
+      return;
+    }
+    it.rated = true;
+    scores = {};
+    row = 0;
+    index += 1;
+    render();
+  }
+  addEventListener("keydown", (e) => {
+    if (index >= items.length) return;
+    if (e.key >= "1" && e.key <= "5") set(row, Number(e.key));
+    else if (e.key === "Enter") next();
+    else if (e.key === "Backspace" || e.key === "ArrowUp") {
+      row = Math.max(0, row - 1);
+      render();
+    } else if (e.key === "ArrowDown") {
+      row = Math.min(KEYS.length - 1, row + 1);
+      render();
+    }
+  });
+  load();
+</script>
