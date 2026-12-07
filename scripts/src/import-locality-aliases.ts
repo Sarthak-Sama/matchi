@@ -1,12 +1,12 @@
-// Loads data/locality-aliases.csv (alias, ward_code, name_ja, note) into
-// locality_aliases (D18). Each row names an official locality by ward and 町
-// name; rows that match no locality are reported and skipped.
+// Loads data/locality-aliases.csv (alias, ward_code, name_ja, note) into locality_aliases.
+// Rows that match no locality are reported and skipped.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { aliasKey } from "@tokyo/shared";
 import type { PoolClient } from "pg";
 
 import { DATA_DIR } from "./data-catalog.js";
+import { wardNameKey } from "./import-localities.js";
 import { runImportCliIfMain, parseFlagValue } from "./lib/cli.js";
 import { parseCsvRecords } from "./lib/csv.js";
 import type { ImportResult } from "./lib/import-run.js";
@@ -26,14 +26,16 @@ export async function runAliasImport(
   const { rows } = await client.query<{ locality_id: string; ward_code: string; name_ja: string }>(
     "SELECT locality_id, ward_code, name_ja FROM localities",
   );
-  const idByName = new Map(rows.map((r) => [`${r.ward_code}\u0000${r.name_ja}`, r.locality_id]));
+  const idByName = new Map(rows.map((r) => [wardNameKey(r.ward_code, r.name_ja), r.locality_id]));
 
   const found: { alias: string; key: string; localityId: string }[] = [];
   const unmatched: string[] = [];
   for (const record of records) {
     const alias = record["alias"] ?? "";
-    const label = `${alias} -> ${record["ward_code"] ?? ""} ${record["name_ja"] ?? ""}`;
-    const localityId = idByName.get(`${record["ward_code"] ?? ""}\u0000${record["name_ja"] ?? ""}`);
+    const wardCode = record["ward_code"] ?? "";
+    const nameJa = record["name_ja"] ?? "";
+    const label = `${alias} -> ${wardCode} ${nameJa}`;
+    const localityId = idByName.get(wardNameKey(wardCode, nameJa));
     const key = aliasKey(alias);
     if (!alias || !key || localityId === undefined) unmatched.push(label);
     else found.push({ alias, key, localityId });

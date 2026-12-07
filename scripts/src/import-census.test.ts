@@ -24,20 +24,32 @@ describe("aggregateCensus", () => {
     expect(unmatched).toEqual(["13113 どこにもない町"]);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.localityId).toBe("13113-hatsudai");
-    expect(rows[0]?.shares).toEqual([0.15, 0.35, 0.15, 0.1]);
+    expect(rows[0]).toMatchObject({
+      age0to14: 0.15,
+      age20to39: 0.35,
+      age65Plus: 0.15,
+      foreign: 0.1,
+    });
   });
 
   it("joins by town code before name, and reads an empty cell as unknown, not zero", () => {
     const { rows, matchedByCode, matchedByName } = aggregateCensus(
-      records([
-        "13113,別名で書かれた町,1000,100,400,200,,131130010",
-        "13113,初台,200,,100,20,,",
-      ]),
+      records(["13113,別名で書かれた町,1000,100,400,200,,131130010", "13113,初台,200,,100,20,,"]),
       idByKey,
       new Map([["131130010", "13113-code-only"]]),
     );
     expect([matchedByCode, matchedByName]).toEqual([1, 1]);
-    expect(rows.find((r) => r.localityId === "13113-code-only")?.shares).toEqual([0.1, 0.4, 0.2, null]);
-    expect(rows.find((r) => r.localityId === "13113-hatsudai")?.shares).toEqual([null, 0.5, 0.1, null]);
+    expect(rows.find((r) => r.localityId === "13113-code-only")).toMatchObject({
+      age0to14: 0.1,
+      age20to39: 0.4,
+      age65Plus: 0.2,
+      foreign: null,
+    });
+    expect(rows.find((r) => r.localityId === "13113-hatsudai")).toMatchObject({
+      age0to14: null,
+      age20to39: 0.5,
+      age65Plus: 0.1,
+      foreign: null,
+    });
   });
 });
