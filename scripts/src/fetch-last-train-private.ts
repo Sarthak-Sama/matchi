@@ -17,7 +17,6 @@ import {
   parseJson,
   politeGet,
   RAW_LAST_TRAIN_DIR,
-  requiredPage,
   stripTags,
   type LastTrainRow,
 } from "./last-train/common.js";
@@ -333,7 +332,8 @@ function addRow(rows: LastTrainRow[], parts: RowParts): void {
 
 async function fetchKeio(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const dir = path.join(RAW_LAST_TRAIN_DIR, "keio");
-  const list = await requiredPage(path.join(dir, "station-list.html.gz"), KEIO_LIST, GAP_MS);
+  const list = await cachedPage(path.join(dir, "station-list.html.gz"), KEIO_LIST, GAP_MS);
+  if (list === null) return [];
   const rows: LastTrainRow[] = [];
   for (const id of parseKeioStationIds(list)) {
     const linesUrl = `${KEIO_API}/station/${id}/lines?lang=ja`;
@@ -366,7 +366,8 @@ async function fetchKeio(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
 
 async function fetchOdakyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const dir = path.join(RAW_LAST_TRAIN_DIR, "odakyu");
-  const list = await requiredPage(path.join(dir, "station-list.html.gz"), ODAKYU_LIST, GAP_MS);
+  const list = await cachedPage(path.join(dir, "station-list.html.gz"), ODAKYU_LIST, GAP_MS);
+  if (list === null) return [];
   const rows: LastTrainRow[] = [];
   for (const link of parseOdakyuLinks(list)) {
     const lineJa = ODAKYU_LINES[link.linkId];
@@ -395,7 +396,8 @@ async function fetchOdakyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]>
 
 async function fetchSeibu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const dir = path.join(RAW_LAST_TRAIN_DIR, "seibu");
-  const js = await requiredPage(path.join(dir, "time1.js.gz"), SEIBU_JS, GAP_MS);
+  const js = await cachedPage(path.join(dir, "time1.js.gz"), SEIBU_JS, GAP_MS);
+  if (js === null) return [];
   const rows: LastTrainRow[] = [];
   for (const entry of parseSeibuStationTable(js)) {
     if (!wanted.has(entry.stationJa)) continue;
@@ -486,7 +488,8 @@ async function fetchTokyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> 
   const dir = path.join(RAW_LAST_TRAIN_DIR, "tokyu");
   await mkdir(dir, { recursive: true });
   const binary = buildOcrBinary(dir);
-  const list = await requiredPage(path.join(dir, "timetable-list.html.gz"), TOKYU_LIST, GAP_MS);
+  const list = await cachedPage(path.join(dir, "timetable-list.html.gz"), TOKYU_LIST, GAP_MS);
+  if (list === null) return [];
 
   let unreadable = 0;
   const seen = new Set<string>();
@@ -519,7 +522,8 @@ async function fetchTokyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> 
 async function fetchYurikamome(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const dir = path.join(RAW_LAST_TRAIN_DIR, "yurikamome");
   const namesFile = path.join(dir, "station_names.json");
-  const namesJson = await requiredPage(namesFile, `${YKM_MASTER}/station_names.json`, GAP_MS);
+  const namesJson = await cachedPage(namesFile, `${YKM_MASTER}/station_names.json`, GAP_MS);
+  if (namesJson === null) return [];
   const directionNames: Record<string, string> = { "0": "新橋方面", "1": "豊洲方面" };
   const rows: LastTrainRow[] = [];
   for (const station of parseYurikamomeStations(namesJson)) {
@@ -569,7 +573,8 @@ async function fetchTsukubaExpress(wanted: ReadonlySet<string>): Promise<LastTra
 async function fetchRinkai(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const dir = path.join(RAW_LAST_TRAIN_DIR, "rinkai");
   const routeUrl = `${RINKAI_ORIGIN}/route/tabid/102/Default.aspx`;
-  const list = await requiredPage(path.join(dir, "route.html.gz"), routeUrl, GAP_MS);
+  const list = await cachedPage(path.join(dir, "route.html.gz"), routeUrl, GAP_MS);
+  if (list === null) return [];
   const rows: LastTrainRow[] = [];
   for (const station of parseRinkaiStationPages(list)) {
     if (!wanted.has(station.stationJa)) continue;

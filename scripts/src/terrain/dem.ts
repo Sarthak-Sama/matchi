@@ -150,7 +150,7 @@ export class DemReader {
   }
 }
 
-/** The tile's elevations, or null when it was never downloaded or GSI does not serve it (an empty file). */
+/** The tile's elevations, or null when it was never downloaded, GSI does not serve it (an empty file) or it cannot be decoded. */
 async function readTile(tx: number, ty: number): Promise<Float32Array | null> {
   let bytes: Buffer;
   try {
@@ -159,5 +159,10 @@ async function readTile(tx: number, ty: number): Promise<Float32Array | null> {
     if (err instanceof Error && "code" in err && err.code === "ENOENT") return null;
     throw err;
   }
-  return bytes.length > 0 ? decodeDemTile(bytes) : null;
+  if (bytes.length === 0) return null;
+  try {
+    return decodeDemTile(bytes);
+  } catch {
+    return null;
+  }
 }
