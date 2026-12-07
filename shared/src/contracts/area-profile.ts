@@ -61,7 +61,7 @@ export const areaProfileSchema = z.object({
       change5yPct: z.number().optional(),
       change10yPct: z.number().optional(),
       pointCount: z.number().int().min(1),
-      /** True when no point lies inside the area and the figure comes from the nearest ones. */
+      /** True when any point used lies outside the area, so the figure is not about this area alone. */
       fromNearbyPoints: z.boolean(),
     })
     .optional(),
@@ -117,7 +117,7 @@ export interface LandTrendFields {
   land_change_1y_pct?: number | null;
   land_change_5y_pct?: number | null;
   land_change_10y_pct?: number | null;
-  /** Survey points the changes are medians over, and metres from the locality to the nearest used (0 = inside). */
+  /** Survey points the changes are medians over, and metres from the locality to the farthest used (0 = all inside). */
   land_trend_points?: number | null;
   land_trend_farthest_m?: number | null;
 }

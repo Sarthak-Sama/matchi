@@ -16,6 +16,7 @@ import type { PoolClient } from "pg";
 import { classifyLandUseCategory } from "./import-mlit/land-prices.js";
 import { parseFeatureCollection, pickProperty, pointGeometryToLonLat } from "./import-mlit/geojson.js";
 import type { GeoJSONFeature } from "./import-mlit/geojson.js";
+import { median } from "./import-transit/travel-stats.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import type { ImportResult } from "./lib/import-run.js";
 
@@ -43,9 +44,9 @@ export interface LandPoint extends PointChanges {
 
 /** Percent change from `years` before the last entry; null when either price is 0 or missing. */
 export function changeOverYears(prices: readonly number[], years: number): number | null {
-  const now = prices[prices.length - 1];
-  const before = prices[prices.length - 1 - years];
-  if (!now || !before || now <= 0 || before <= 0) return null;
+  const now = prices.at(-1) ?? 0;
+  const before = prices.at(-1 - years) ?? 0;
+  if (!(now > 0 && before > 0)) return null;
   return ((now - before) / before) * 100;
 }
 
@@ -88,10 +89,7 @@ export function parseLandTrendPoints(features: readonly GeoJSONFeature[]): { poi
 }
 
 export function medianOf(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  return values.length === 0 ? null : median(values);
 }
 
 export interface Candidate extends PointChanges {
@@ -99,32 +97,34 @@ export interface Candidate extends PointChanges {
   readonly distanceM: number;
 }
 
-export interface LocalityTrend {
-  readonly change1y: number | null;
-  readonly change5y: number | null;
-  readonly change10y: number | null;
+export interface LocalityTrend extends PointChanges {
   readonly pointCount: number;
   readonly farthestPointM: number;
 }
 
 const presentOnly = (values: readonly (number | null)[]): number[] => values.filter((v): v is number => v !== null);
 
+function nearestInRange(candidates: readonly Candidate[]): Candidate[] {
+  return candidates
+    .filter((c) => c.distanceM <= NEAREST_RADIUS_M)
+    .sort((a, b) => a.distanceM - b.distanceM)
+    .slice(0, NEAREST_COUNT);
+}
+
 /** Points inside when there are enough, else the nearest few in range; null when nothing usable. */
 export function localityTrend(candidates: readonly Candidate[]): LocalityTrend | null {
   const inside = candidates.filter((c) => c.inside);
-  const used =
-    inside.length >= MIN_INSIDE
-      ? inside
-      : [...candidates].sort((a, b) => a.distanceM - b.distanceM).filter((c) => c.distanceM <= NEAREST_RADIUS_M).slice(0, NEAREST_COUNT);
+  const used = inside.length >= MIN_INSIDE ? inside : nearestInRange(candidates);
   if (used.length === 0) return null;
-  const trend = {
+  const trend: LocalityTrend = {
     change1y: medianOf(presentOnly(used.map((c) => c.change1y))),
     change5y: medianOf(presentOnly(used.map((c) => c.change5y))),
     change10y: medianOf(presentOnly(used.map((c) => c.change10y))),
     pointCount: used.length,
     farthestPointM: Math.max(...used.map((c) => c.distanceM)),
   };
-  return trend.change1y === null && trend.change5y === null && trend.change10y === null ? null : trend;
+  if (trend.change1y === null && trend.change5y === null && trend.change10y === null) return null;
+  return trend;
 }
 
 interface CandidateRow {
@@ -171,33 +171,33 @@ async function runLandTrendImport(client: PoolClient, args: { file: string }): P
   if (points.length === 0) throw new Error(`no residential L01 points in ${args.file}`);
   const candidates = await candidatesByLocality(client, points);
   const { rows: all } = await client.query<{ locality_id: string }>("SELECT locality_id FROM localities");
-  const out: { id: string; t: LocalityTrend; fallback: boolean }[] = [];
-  for (const { locality_id } of all) {
-    const list = candidates.get(locality_id) ?? [];
-    const t = localityTrend(list);
-    if (t) out.push({ id: locality_id, t, fallback: list.filter((c) => c.inside).length < MIN_INSIDE });
+  const trends: { localityId: string; trend: LocalityTrend }[] = [];
+  for (const { locality_id: localityId } of all) {
+    const trend = localityTrend(candidates.get(localityId) ?? []);
+    if (trend) trends.push({ localityId, trend });
   }
   await client.query("DELETE FROM locality_land_trend");
   await client.query(
     `INSERT INTO locality_land_trend (locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, farthest_point_m, source, vintage)
-     SELECT t.id, t.a, t.b, t.c, t.d, t.e, $7::text, $8::text
-     FROM unnest($1::text[], $2::real[], $3::real[], $4::real[], $5::int[], $6::real[]) AS t(id, a, b, c, d, e)`,
+     SELECT t.locality_id, t.change_1y_pct, t.change_5y_pct, t.change_10y_pct, t.point_count, t.farthest_point_m, $7::text, $8::text
+     FROM unnest($1::text[], $2::real[], $3::real[], $4::real[], $5::int[], $6::real[])
+       AS t(locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, farthest_point_m)`,
     [
-      out.map((o) => o.id),
-      out.map((o) => o.t.change1y),
-      out.map((o) => o.t.change5y),
-      out.map((o) => o.t.change10y),
-      out.map((o) => o.t.pointCount),
-      out.map((o) => o.t.farthestPointM),
+      trends.map((t) => t.localityId),
+      trends.map((t) => t.trend.change1y),
+      trends.map((t) => t.trend.change5y),
+      trends.map((t) => t.trend.change10y),
+      trends.map((t) => t.trend.pointCount),
+      trends.map((t) => t.trend.farthestPointM),
       SOURCE,
       `L01-${String(year)}`,
     ],
   );
-  const fallback = out.filter((o) => o.fallback).length;
+  const nearby = trends.filter((t) => t.trend.farthestPointM > 0).length;
   console.log(
-    `import:land-trend — ${String(out.length)} of ${String(all.length)} localities (${String(out.length - fallback)} from points inside, ${String(fallback)} from nearby points) from ${String(points.length)} residential points`,
+    `import:land-trend — ${String(trends.length)} of ${String(all.length)} localities (${String(trends.length - nearby)} from points inside, ${String(nearby)} from nearby points) from ${String(points.length)} residential points`,
   );
-  return { rowsImported: out.length };
+  return { rowsImported: trends.length };
 }
 
 runImportCliIfMain(import.meta.url, {

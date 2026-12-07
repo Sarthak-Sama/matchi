@@ -1,4 +1,4 @@
--- Land-price trend per locality (finding D20).
+-- Land-price trend per locality.
 --
 -- Change in the official residential land price over 1, 5 and 10 years, from the
 -- yearly prices every MLIT 地価公示 point (L01) carries since 1995. Filled by
@@ -16,7 +16,7 @@ CREATE TABLE locality_land_trend (
   change_5y_pct real,
   change_10y_pct real,
   point_count integer NOT NULL CHECK (point_count > 0),
-  -- Distance from the locality boundary to the nearest point used, metres (0 when a point lies inside).
+  -- Distance from the locality boundary to the farthest point used, metres (0 when every point used lies inside).
   farthest_point_m real NOT NULL CHECK (farthest_point_m >= 0),
   source text NOT NULL,
   vintage text NOT NULL,
