@@ -18,15 +18,21 @@ import {
   syntheticProfile,
   syntheticTimes,
 } from "./synthetic-fixtures.js";
-import { FEATURE_KEYS, PARAM_COUNT } from "./types.js";
+import { FEATURE_KEYS, PARAM_COUNT, type RecommendOptions } from "./types.js";
 
 const areas = syntheticAreas(60);
 const times = syntheticTimes(areas);
 
+function recommendOptions(
+  opts: Pick<RecommendOptions, "questionsAsked" | "defaults"> & { log?: RecommendOptions["log"] },
+): RecommendOptions {
+  return { k: 5, priorWidths: new Float64Array(0), conflict: null, ...opts };
+}
+
 describe("utilities", () => {
   const profile = syntheticProfile();
   const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, times);
-  const belief = samplePrior(ctx.scale, 1, 500);
+  const belief = samplePrior(ctx.scale, 1, { n: 500 });
   const util = buildUtilities(belief, ctx, profile, 1);
 
   it("no U for a scorable area is NaN or infinite", () => {
@@ -46,7 +52,7 @@ describe("utilities", () => {
     for (let i = 0; i < 20; i++) expect(alone.u[i]).toBe(util.noisy.u[i * nC + 3]);
   });
 
-  it("greedy returns min(k, |F|) distinct feasible areas (E16)", () => {
+  it("greedy returns min(k, |F|) distinct feasible areas", () => {
     const few = new Uint8Array(util.nAreas);
     few[2] = 1;
     few[9] = 1;
@@ -55,11 +61,13 @@ describe("utilities", () => {
   });
 
   it("recommend returns an ordered shortlist with breakdowns that sum to total", () => {
-    const rec = recommend(belief, util, ctx, profile, {
-      k: 5,
-      questionsAsked: 0,
-      defaults: DEFAULTS,
-    });
+    const rec = recommend(
+      belief,
+      util,
+      ctx,
+      profile,
+      recommendOptions({ questionsAsked: 0, defaults: DEFAULTS }),
+    );
     expect(rec.shortlist).toHaveLength(5);
     for (let r = 1; r < rec.shortlist.length; r++)
       expect(rec.shortlist[r - 1]!.pBest).toBeGreaterThanOrEqual(rec.shortlist[r]!.pBest);
@@ -78,38 +86,44 @@ describe("utilities", () => {
     expect(rec.ess).toBeCloseTo(belief.n, 6);
   });
 
-  it("R3: stops when the best question is worth less than minEvoiShare of scale, unless ESS is below the floor", () => {
+  it("stops when the best question is worth less than minEvoiShare of scale, unless ESS is below the floor", () => {
     const nothingWorthAsking = { ...DEFAULTS, minEvoiShare: 1e9 };
-    const r = recommend(belief, util, ctx, profile, {
-      k: 5,
-      questionsAsked: 0,
-      defaults: nothingWorthAsking,
-    });
+    const r = recommend(
+      belief,
+      util,
+      ctx,
+      profile,
+      recommendOptions({ questionsAsked: 0, defaults: nothingWorthAsking }),
+    );
     expect(r.shouldStop).toBe(true);
     expect(r.stopReason).toBe("nothing_left_to_learn");
     expect(r.nextQuestion).toBeNull();
     // All weight on one sample: ESS 1 is below the floor, so the EVOI stop does not apply.
     const w = new Float64Array(belief.n);
     w[0] = 1;
-    const peaked = recommend({ ...belief, weights: w }, util, ctx, profile, {
-      k: 5,
-      questionsAsked: 1,
-      defaults: nothingWorthAsking,
-    });
+    const peaked = recommend(
+      { ...belief, weights: w },
+      util,
+      ctx,
+      profile,
+      recommendOptions({ questionsAsked: 1, defaults: nothingWorthAsking }),
+    );
     expect(peaked.shouldStop).toBe(false);
     expect(peaked.nextQuestion).not.toBeNull();
   });
 
-  it("R2: asks the highest-EVOI question and never repeats a pair already in the log", () => {
+  it("asks the highest-EVOI question and never repeats a pair already in the log", () => {
     const keepAsking = { ...DEFAULTS, minEvoiShare: -1 };
     const feasibleIds = new Set(
       ctx.areas.filter((_, a) => ctx.feasible[a]).map((x) => x.locality_id),
     );
-    const r = recommend(belief, util, ctx, profile, {
-      k: 5,
-      questionsAsked: 1,
-      defaults: keepAsking,
-    });
+    const r = recommend(
+      belief,
+      util,
+      ctx,
+      profile,
+      recommendOptions({ questionsAsked: 1, defaults: keepAsking }),
+    );
     const q = r.nextQuestion;
     expect(q?.kind === "pair" || q?.kind === "time_tradeoff").toBe(true);
     if (q?.kind === "pair") {
@@ -117,12 +131,13 @@ describe("utilities", () => {
       expect(q.a).not.toBe(q.b);
       expect(feasibleIds.has(q.a) && feasibleIds.has(q.b)).toBe(true);
       const log = [{ type: "prefer_area" as const, a: q.b, b: q.a, strength: "normal" as const }];
-      const again = recommend(belief, util, ctx, profile, {
-        k: 5,
-        questionsAsked: 1,
-        defaults: keepAsking,
-        log,
-      });
+      const again = recommend(
+        belief,
+        util,
+        ctx,
+        profile,
+        recommendOptions({ questionsAsked: 1, defaults: keepAsking, log }),
+      );
       const next = again.nextQuestion;
       expect(
         next?.kind === "pair" && [next.a, next.b].sort().join() === [q.a, q.b].sort().join(),
@@ -136,11 +151,13 @@ describe("utilities", () => {
   it("P8: stops when no question can be formed (one feasible area)", () => {
     const one = new Uint8Array(util.nAreas);
     one[ctx.areas.findIndex((_, a) => ctx.feasible[a])] = 1;
-    const r = recommend(belief, util, { ...ctx, feasible: one }, profile, {
-      k: 5,
-      questionsAsked: 0,
-      defaults: DEFAULTS,
-    });
+    const r = recommend(
+      belief,
+      util,
+      { ...ctx, feasible: one },
+      profile,
+      recommendOptions({ questionsAsked: 0, defaults: DEFAULTS }),
+    );
     expect(r.shortlist).toHaveLength(1);
     expect(r.shouldStop).toBe(true);
     expect(r.nextQuestion).toBeNull();
@@ -148,28 +165,32 @@ describe("utilities", () => {
 
   it("asks the shortlist first, then by EVOI, while a question is worth asking", () => {
     const keepAsking = { ...DEFAULTS, minEvoiShare: -1 };
-    const first = recommend(belief, util, ctx, profile, {
-      k: 5,
-      questionsAsked: 0,
-      defaults: keepAsking,
-    });
+    const first = recommend(
+      belief,
+      util,
+      ctx,
+      profile,
+      recommendOptions({ questionsAsked: 0, defaults: keepAsking }),
+    );
     expect(first.nextQuestion?.kind).toBe("pick_from_shortlist");
-    const second = recommend(belief, util, ctx, profile, {
-      k: 5,
-      questionsAsked: 1,
-      defaults: keepAsking,
-    });
+    const second = recommend(
+      belief,
+      util,
+      ctx,
+      profile,
+      recommendOptions({ questionsAsked: 1, defaults: keepAsking }),
+    );
     expect(["pair", "time_tradeoff"]).toContain(second.nextQuestion?.kind);
   });
 });
 
-describe("R6 correlated rent noise", () => {
+describe("correlated rent noise", () => {
   it("two areas in one ward correlate at rho_w = 0.5; areas in different wards do not", () => {
     const profile = syntheticProfile({ budget: undefined });
     const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, times);
     // Zero parameters: u = -rent, so log(-u) is the rent's log noise.
     const belief = {
-      ...samplePrior(ctx.scale, 1, 4000),
+      ...samplePrior(ctx.scale, 1, { n: 4000 }),
       theta: new Float64Array(4000 * PARAM_COUNT),
     };
     const cols = [0, 3, 1]; // syntheticAreas: ward = i % 3
@@ -268,11 +289,11 @@ describe("createEngine", () => {
     expect(r.ok && first.ok && r.conflictsWith).toBeTruthy();
   });
 
-  it("flags a typed pick among five that contradicts a strong stated preference (R4: the lapse floor does not mask it)", () => {
+  it("flags a typed pick among five that contradicts a strong stated preference (the lapse floor does not mask it)", () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
     e.setProfile(syntheticProfile(), times);
     // The contradictor persona: "quiet matters more than dining", then picks the liveliest card.
-    // A relative statement: an absolute "essential" also lifts affluence and appetite (R7/R8), and with them every amenity weight.
+    // A relative statement: an absolute "essential" also lifts affluence and appetite, and with them every amenity weight.
     const quiet = e.observe({
       type: "compare_importance",
       more: "residential_calm",
@@ -295,7 +316,7 @@ describe("createEngine", () => {
     expect(r.ok && quiet.ok && r.conflictsWith).toBeTruthy();
   });
 
-  it("snapshot and restore reproduce the recommendation, relax and whyNot of an engine fed incrementally (R11 caches)", () => {
+  it("snapshot and restore reproduce the recommendation, relax and whyNot of an engine fed incrementally", () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 3);
     e.setProfile(
       syntheticProfile({
@@ -418,7 +439,7 @@ describe("two anchors", () => {
   });
 });
 
-describe("R12 questions asked", () => {
+describe("questions asked", () => {
   const ids = areas.map((a) => a.locality_id);
   const count = (flag: boolean | undefined): number => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 3);
@@ -440,29 +461,33 @@ describe("R12 questions asked", () => {
   });
 });
 
-describe("R10 diversity", () => {
+describe("diversity", () => {
   it("similarNearby names a near-identical neighbour; pareto ids are feasible areas", () => {
     const profile = syntheticProfile();
     const first = areas.slice();
     const t0 = syntheticTimes(first);
     const ctx0 = buildAreaContext(first, SYNTHETIC_PARAMS, profile, t0);
-    const b0 = samplePrior(ctx0.scale, 1, 500);
-    const top = recommend(b0, buildUtilities(b0, ctx0, profile, 1), ctx0, profile, {
-      k: 5,
-      questionsAsked: 0,
-      defaults: DEFAULTS,
-    }).shortlist[0]!;
+    const b0 = samplePrior(ctx0.scale, 1, { n: 500 });
+    const top = recommend(
+      b0,
+      buildUtilities(b0, ctx0, profile, 1),
+      ctx0,
+      profile,
+      recommendOptions({ questionsAsked: 0, defaults: DEFAULTS }),
+    ).shortlist[0]!;
     // A twin 200 m from the top pick, same features and travel time: the same expected value.
     const src = first.find((a) => a.locality_id === top.localityId)!;
     const withTwin = [...first, { ...src, locality_id: "syn-twin", lat: src.lat + 0.002 }];
     const times2 = { work: [...t0.work!, t0.work![first.indexOf(src)]!] };
     const ctx = buildAreaContext(withTwin, SYNTHETIC_PARAMS, profile, times2);
-    const belief = samplePrior(ctx.scale, 1, 500);
-    const rec = recommend(belief, buildUtilities(belief, ctx, profile, 1), ctx, profile, {
-      k: 5,
-      questionsAsked: 0,
-      defaults: DEFAULTS,
-    });
+    const belief = samplePrior(ctx.scale, 1, { n: 500 });
+    const rec = recommend(
+      belief,
+      buildUtilities(belief, ctx, profile, 1),
+      ctx,
+      profile,
+      recommendOptions({ questionsAsked: 0, defaults: DEFAULTS }),
+    );
 
     const counterpart = new Map([
       [src.locality_id, "syn-twin"],
@@ -484,7 +509,7 @@ describe("R10 diversity", () => {
   });
 });
 
-describe("R14 conflicts that act", () => {
+describe("conflicts that act", () => {
   it('the contradictor ("quiet is essential", then prefers the loud twin) gets clarify_conflict naming the statement, kept on restore', () => {
     // Two areas alike but for calm, at the same commute.
     const calm = { ...areas[6]!, residential_zoning_share: 1, road_rail_exposure_share: 0 };
@@ -526,7 +551,7 @@ describe("R14 conflicts that act", () => {
   });
 });
 
-describe("R16 uncertainty", () => {
+describe("uncertainty", () => {
   it("ranges hold the point estimates; zero evidence is prior-driven and tap answers raise informationShare", () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 2);
     e.setProfile(syntheticProfile(), times);

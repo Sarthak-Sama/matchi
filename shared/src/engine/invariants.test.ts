@@ -1,5 +1,4 @@
-// The invariants from docs/plans/engine-spec.md "Interface, defaults and
-// tests", on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
+// Engine invariants on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from "vitest";
 
 import { samplePrior, summarizeBelief } from "./belief.js";
@@ -42,7 +41,7 @@ function weightsOf(engine: Engine): number[] {
 describe("engine invariants (synthetic areas)", () => {
   it("1. weights are non-negative and sum to 1 after every operation", () => {
     const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, syntheticProfile(), times);
-    const prior = samplePrior(ctx.scale, 1, 500);
+    const prior = samplePrior(ctx.scale, 1, { n: 500 });
     const check = (w: Float64Array): void => {
       let s = 0;
       for (const x of w) {
@@ -64,10 +63,10 @@ describe("engine invariants (synthetic areas)", () => {
   it("2. with no evidence the belief summary equals the prior summary", () => {
     const engine = engineWith();
     const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, syntheticProfile(), times);
-    // The engine conditions the archetype mix on the profile's layout (R7).
+    // The engine conditions the archetype mix on the profile's layout.
     const layoutSqm = SYNTHETIC_PARAMS.layoutAreaSqm[syntheticProfile().layout!];
     expect(engine.beliefSummary()).toEqual(
-      summarizeBelief(samplePrior(ctx.scale, 42, 4000, layoutSqm)),
+      summarizeBelief(samplePrior(ctx.scale, 42, { n: 4000, layoutSqm: layoutSqm })),
     );
   });
 
@@ -113,7 +112,7 @@ describe("engine invariants (synthetic areas)", () => {
   it("7. Risk(S) is never negative and does not rise when the shortlist grows", () => {
     const profile = syntheticProfile();
     const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, times);
-    const belief = samplePrior(ctx.scale, 5, 1000);
+    const belief = samplePrior(ctx.scale, 5, { n: 1000 });
     const util = buildUtilities(belief, ctx, profile, 5);
     const order = greedyShortlist(util, belief.weights, ctx.feasible, 10);
     let prev = Infinity;

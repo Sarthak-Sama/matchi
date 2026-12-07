@@ -27,7 +27,7 @@ import {
   ARCHETYPES,
   FEATURE_KEYS,
   PARAM_COUNT,
-  type Likelihood,
+  type BoundLikelihood,
   type LoggedEvidence,
 } from "./types.js";
 
@@ -37,16 +37,16 @@ const median = (xs: number[]): number => {
 };
 
 describe("samplePrior", () => {
-  it("is deterministic per seed and a pure rescale in scale (E08)", () => {
-    const a = samplePrior(100000, 1, 200);
-    const b = samplePrior(100000, 1, 200);
-    const c = samplePrior(200000, 1, 200);
+  it("is deterministic per seed and a pure rescale in scale", () => {
+    const a = samplePrior(100000, 1, { n: 200 });
+    const b = samplePrior(100000, 1, { n: 200 });
+    const c = samplePrior(200000, 1, { n: 200 });
     expect(Array.from(b.theta)).toEqual(Array.from(a.theta));
     expect(c.theta[C_T_INDEX]! / a.theta[C_T_INDEX]!).toBeCloseTo(2, 9);
   });
 
   it("puts the c_T median near scale / 133 times the archetype mix", () => {
-    const p = samplePrior(100000, 2, 4000);
+    const p = samplePrior(100000, 2, { n: 4000 });
     const c = Array.from({ length: p.n }, (_, i) => p.theta[i * PARAM_COUNT + C_T_INDEX]!);
     const m = median(c);
     expect(m).toBeGreaterThan(400);
@@ -54,7 +54,7 @@ describe("samplePrior", () => {
   });
 
   it("fixes signs: exposure negative, positives positive, bars either", () => {
-    const p = samplePrior(100000, 3, 2000);
+    const p = samplePrior(100000, 3, { n: 2000 });
     const col = (k: (typeof FEATURE_KEYS)[number]): number[] =>
       Array.from(
         { length: p.n },
@@ -66,9 +66,9 @@ describe("samplePrior", () => {
     expect(bars.some((x) => x > 0) && bars.some((x) => x < 0)).toBe(true);
   });
 
-  it("is deterministic per seed with a layout, and a 2LDK leans family (R7)", () => {
-    const a = samplePrior(100000, 9, 2000, 55);
-    const b = samplePrior(100000, 9, 2000, 55);
+  it("is deterministic per seed with a layout, and a 2LDK leans family", () => {
+    const a = samplePrior(100000, 9, { n: 2000, layoutSqm: 55 });
+    const b = samplePrior(100000, 9, { n: 2000, layoutSqm: 55 });
     expect(Array.from(b.theta)).toEqual(Array.from(a.theta));
     expect(Array.from(b.archetype)).toEqual(Array.from(a.archetype));
     const family = ARCHETYPES.indexOf("family");
@@ -79,7 +79,7 @@ describe("samplePrior", () => {
     // Given affluence a and appetite g, w / (a g) has the same law for every sample of
     // one archetype. Compare its empirical CDF with the CDF integrated from the
     // density at a = 1.7, g = 0.6 (a KS bound at p = 0.01).
-    const p = samplePrior(100000, 10, 20000);
+    const p = samplePrior(100000, 10, { n: 20000 });
     const k = ARCHETYPES.indexOf("young_professional");
     const j = FEATURE_OFFSET + FEATURE_KEYS.indexOf("dining");
     const [a, g] = [1.7, 0.6];
@@ -125,14 +125,14 @@ describe("samplePrior", () => {
   });
 
   it("starts with uniform weights", () => {
-    const p = samplePrior(100000, 4, 100);
+    const p = samplePrior(100000, 4, { n: 100 });
     expect(effectiveSampleSize(p.weights)).toBeCloseTo(100, 9);
   });
 });
 
 describe("replay", () => {
-  const prior = samplePrior(100000, 5, 300);
-  const halfOut: Likelihood = (_e, b, _u, _c, _p, out) => {
+  const prior = samplePrior(100000, 5, { n: 300 });
+  const halfOut: BoundLikelihood = (_e, b, out) => {
     for (let i = 0; i < b.n; i++) out[i] = i < b.n / 2 ? 1 : 0;
   };
   const item = (id: string): LoggedEvidence => ({
@@ -154,23 +154,23 @@ describe("replay", () => {
     expect(b.weights[prior.n - 1]! / b.weights[0]!).toBeCloseTo(0.05, 12);
   });
 
-  it("is independent of log order (E17: canonical id order)", () => {
+  it("is independent of log order: canonical id order", () => {
     const a = replay(prior, [item("a"), item("b")], halfOut);
     const b = replay(prior, [item("b"), item("a")], halfOut);
     expect(Array.from(b.weights)).toEqual(Array.from(a.weights));
   });
 
-  it("strength scales the exponent (R4: strong is 1.5)", () => {
+  it("strength scales the exponent: strong is 1.5", () => {
     const strong = replay(prior, [{ ...item("a"), strength: "strong" }], halfOut, 0.05);
     expect(strong.weights[prior.n - 1]! / strong.weights[0]!).toBeCloseTo(Math.pow(0.05, 1.5), 12);
   });
 });
 
-describe("rejuvenate (R1)", () => {
+describe("rejuvenate", () => {
   const areas = syntheticAreas(60);
   const profile = syntheticProfile();
   const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, syntheticTimes(areas));
-  const prior = samplePrior(ctx.scale, 8, 1000);
+  const prior = samplePrior(ctx.scale, 8, { n: 1000 });
   const util = noiseFreeUtilities(prior, ctx, profile);
   const log: LoggedEvidence[] = [
     {
@@ -224,7 +224,7 @@ describe("rejuvenate (R1)", () => {
 
 describe("summarizeBelief", () => {
   it("reports median and 10-90 range per parameter, shares for yen parameters only", () => {
-    const s = summarizeBelief(samplePrior(100000, 6, 1000));
+    const s = summarizeBelief(samplePrior(100000, 6, { n: 1000 }));
     expect(s.params).toHaveLength(PARAM_COUNT);
     for (const p of s.params) {
       expect(p.p10).toBeLessThanOrEqual(p.median);

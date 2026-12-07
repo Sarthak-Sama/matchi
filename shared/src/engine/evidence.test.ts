@@ -17,7 +17,7 @@ const areas = syntheticAreas(40);
 const times = syntheticTimes(areas);
 const profile = syntheticProfile();
 const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, times);
-const belief = samplePrior(ctx.scale, 8, 800);
+const belief = samplePrior(ctx.scale, 8, { n: 800 });
 const util = buildUtilities(belief, ctx, profile, 8);
 const id = (i: number): string => areas[i]!.locality_id;
 
@@ -66,7 +66,7 @@ describe("prefer_area", () => {
 });
 
 describe("pick_from_set", () => {
-  it("sums to 1 over the members and never underflows (E05)", () => {
+  it("sums to 1 over the members and never underflows", () => {
     const set = [id(1), id(2), id(3), id(4)];
     const total = new Float64Array(belief.n);
     for (const c of set)
@@ -139,7 +139,7 @@ describe("predictive and surprise", () => {
     expect(predictive(belief.weights, new Float64Array(belief.n).fill(1))).toBeCloseTo(1, 12);
     expect(predictive(belief.weights, new Float64Array(belief.n), 0.05)).toBeCloseTo(0.05, 12);
   });
-  it("thresholds follow E06, and R14 for magnitude and area reactions", () => {
+  it("thresholds by evidence kind, including magnitude and area reactions", () => {
     expect(surpriseThreshold({ type: "prefer_area", a: "x", b: "y", strength: "normal" })).toBe(
       0.15,
     );
@@ -191,7 +191,7 @@ describe("validateEvidence", () => {
   });
 });
 
-describe("R17 new evidence types move the belief the right way", () => {
+describe("new evidence types move the belief the right way", () => {
   const col = (k: (typeof FEATURE_KEYS)[number]): number =>
     FEATURE_OFFSET + FEATURE_KEYS.indexOf(k);
   const th = (i: number, p: number): number => belief.theta[i * PARAM_COUNT + p]!;

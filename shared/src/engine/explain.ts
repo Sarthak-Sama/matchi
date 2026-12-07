@@ -1,23 +1,25 @@
-// Breakdowns, whyNot, compare and relax (docs/plans/engine-spec.md,
-// "Explanations"). Computed from the same samples and utilities as the
-// recommendation. Does not import recommend.ts (recommend imports this file).
+// Breakdowns, whyNot, compare and relax, computed from the same samples and
+// utilities as the recommendation. Does not import recommend.ts (recommend
+// imports this file).
 import {
   C_T_INDEX,
   FEATURE_OFFSET,
   GAMMA_INDEX,
   LAMBDA_B_INDEX,
+  bestPerSample,
   distinguishingParam,
+  flaggedAreas,
+  maskOf,
+  topFeasible,
   weightedMoments,
 } from "./belief.js";
 import {
   FIRM_LIMIT_Z,
   anchorCaps,
   areaTerms,
-  buildAreaContext,
   dataGap,
-  firmBudgetMet,
-  firmCapMet,
   firmFailure,
+  firmMiss,
   travelNoiseSd,
 } from "./features.js";
 import {
@@ -35,18 +37,17 @@ import {
   type Profile,
   type RelaxOption,
   type UtilityMatrix,
+  type WhyNot,
 } from "./types.js";
 
-/** whyNot step 2: samples where x is best must carry at least this weight. */
+/** whyNot says an area wins for some people only when the samples where it is best carry at least this weight. */
 export const WINS_FOR_SOME_MIN_WEIGHT = 0.01;
 export const RELAX_BUDGET_STEPS = [0.05, 0.1, 0.2] as const;
 export const RELAX_CAP_STEPS = [5, 10, 15] as const;
-/** R13: how far the minimum-relaxation search looks: the budget up to this multiple, a cap up to this many more minutes. */
+/** How far the minimum-relaxation search looks: the budget up to this multiple, a cap up to this many more minutes. */
 export const RELAX_BUDGET_MAX_FACTOR = 3;
 export const RELAX_CAP_MAX_MINUTES = 60;
-/** The minimum relaxation must make this many areas feasible when no k is given (the default shortlist size). */
-export const RELAX_TARGET_K = 5;
-/** R13: a cheaper area is called dominated only when it beats the top pick with less than this posterior probability. */
+/** A cheaper area is called dominated only when it beats the top pick with less than this posterior probability. */
 export const DOMINATED_MAX_PWIN = 0.05;
 /** whyNot step 3: a weight change up to this factor is a plausible reading of the person; beyond it the rent gap is reported instead. */
 export const PLAUSIBLE_WEIGHT_FACTOR = 2;
@@ -57,7 +58,7 @@ function emptyFeatures(): Record<FeatureKey, number> {
   return Object.fromEntries(FEATURE_KEYS.map((k) => [k, 0])) as Record<FeatureKey, number>;
 }
 
-/** Each term of U at the weighted mean parameters (E23: means, not medians). Sums to total. */
+/** Each term of U at the weighted mean parameters (means, not medians). Sums to total. */
 export const breakdownAt: BreakdownAt = (areaIdx, belief, ctx, profile) => {
   const { mean } = weightedMoments(belief);
   const terms = areaTerms(ctx, profile);
@@ -142,157 +143,184 @@ function meanUtility(
 
 /** Feasible area with the highest expected noise-free U; -1 if none. */
 export function topPick(util: UtilityMatrix, belief: Belief, ctx: AreaContext): number {
-  const nA = util.nAreas;
-  const eu = new Float64Array(nA);
-  for (let i = 0; i < util.nSamples; i++) {
-    const w = belief.weights[i]!;
-    if (w === 0) continue;
-    for (let a = 0; a < nA; a++) eu[a] = eu[a]! + w * util.u[i * nA + a]!;
-  }
-  let best = -1;
-  for (let a = 0; a < nA; a++)
-    if (ctx.feasible[a] && Number.isFinite(eu[a]!) && (best < 0 || eu[a]! > eu[best]!)) best = a;
-  return best;
+  return topFeasible(util, belief.weights, ctx.feasible, 1)[0] ?? -1;
 }
 
 /**
  * Point gap rent - B; when the point estimate fits but P(rent <= B) is below
- * FIRM_LIMIT_CONFIDENCE (R6), rent minus the highest rent that would reach it.
+ * FIRM_LIMIT_CONFIDENCE, rent minus the highest rent that would reach it.
  */
 function budgetGap(rent: number, budget: number, sigma: number): number {
   if (rent > budget) return rent - budget;
   return rent - budget * Math.exp((sigma * sigma) / 2 - FIRM_LIMIT_Z * sigma);
 }
 
+/** Minutes over the cap; when the estimate fits but is too uncertain, the extra margin needed. */
+function minutesGap(minutes: number, cap: number, sd: number): number {
+  if (minutes > cap) return minutes - cap;
+  return minutes + FIRM_LIMIT_Z * sd - cap;
+}
+
+function failsLimit(
+  localityId: string,
+  limit: "uninhabited" | "null_rent" | "no_access" | "disconnected",
+): WhyNot {
+  return { kind: "fails_firm_limit", localityId, limit, by: 0, unit: "none" };
+}
+
+/** Why an infeasible area fails: missing data, or a firm limit it misses. Null when no reason is found. */
+function whyInfeasible(
+  localityId: string,
+  x: number,
+  ctx: AreaContext,
+  profile: Profile,
+): WhyNot | null {
+  const gap = dataGap(ctx.areas[x]!);
+  if (gap === "uninhabited") return failsLimit(localityId, "uninhabited");
+  if (gap === "nullRent" || !Number.isFinite(ctx.rent[x]!))
+    return failsLimit(localityId, "null_rent");
+  if (gap === "missingAccess") return failsLimit(localityId, "no_access");
+  if (ctx.minutes.some((row) => !Number.isFinite(row[x]!)))
+    return failsLimit(localityId, "disconnected");
+
+  const miss = firmMiss(ctx, profile, x);
+  if (miss === null) return null;
+  if (miss.limit === "budget") {
+    const by = budgetGap(miss.rent, miss.budget, miss.sigma);
+    return { kind: "fails_firm_limit", localityId, limit: "budget", by, unit: "yen" };
+  }
+  return {
+    kind: "fails_firm_limit",
+    localityId,
+    limit: "commute_cap",
+    by: minutesGap(miss.minutes, miss.cap, miss.sd),
+    unit: "minutes",
+    anchorId: profile.anchors[miss.anchorIndex]!.id,
+  };
+}
+
+/** Whether area x is the best feasible area for enough of the belief to say it wins for some people. */
+function winsForSome(
+  localityId: string,
+  x: number,
+  belief: Belief,
+  util: UtilityMatrix,
+  ctx: AreaContext,
+): WhyNot | null {
+  const winners = bestPerSample(util, flaggedAreas(ctx.feasible));
+  const d = distinguishingParam(belief, maskOf(winners, x));
+  if (d && d.weight >= WINS_FOR_SOME_MIN_WEIGHT) {
+    return { kind: "wins_for_some", localityId, weight: d.weight, param: d.param, ratio: d.ratio };
+  }
+  return null;
+}
+
 /**
- * The spec's four steps. The top pick is the feasible area with the highest
- * expected U (the first greedy pick). Step 3 skips the rent and penalty terms
- * (E13: no weight to grow); when the gap G <= 0 or no term favours x, returns
- * `dominated` with gapYen = G.
+ * The term whose weight would have to grow the least for x to match the top
+ * pick, as a factor on that weight. Rent and the penalty terms are skipped:
+ * there is no weight to grow.
+ */
+function cheapestWeightChange(
+  x: Breakdown,
+  top: Breakdown,
+  gap: number,
+): { term: BreakdownTerm; factor: number } | null {
+  const advantages: { term: BreakdownTerm; yen: number }[] = [
+    { term: "timeCost", yen: x.timeCost - top.timeCost },
+    ...FEATURE_KEYS.map((key) => ({ term: key, yen: x.features[key] - top.features[key] })),
+  ];
+  let best: { term: BreakdownTerm; factor: number } | null = null;
+  for (const { term, yen } of advantages) {
+    if (!(yen > 0)) continue;
+    const factor = 1 + gap / yen;
+    if (best === null || factor < best.factor) best = { term, factor };
+  }
+  return best;
+}
+
+/** What would have to change for x to beat the top pick; `dominated` when no plausible change does it. */
+function needsWeightChange(
+  localityId: string,
+  x: number,
+  top: number,
+  belief: Belief,
+  util: UtilityMatrix,
+  ctx: AreaContext,
+  profile: Profile,
+): WhyNot {
+  if (top < 0) return { kind: "dominated", localityId, gapYen: 0, pWin: 0 };
+  const pWin = pBeats(util, belief, x, top);
+  const bx = breakdownAt(x, belief, ctx, profile);
+  const bt = breakdownAt(top, belief, ctx, profile);
+  const gap = bt.total - bx.total;
+  const rentX = ctx.rent[x]!;
+  if (gap > 0) {
+    const change = cheapestWeightChange(bx, bt, gap);
+    // Past a plausible shift in what the person values, a rent `gap` lower is the plainer reason.
+    const plausible = change !== null && change.factor <= PLAUSIBLE_WEIGHT_FACTOR;
+    if (!plausible && gap < rentX) {
+      return {
+        kind: "needs_weight_change",
+        localityId,
+        term: "rent",
+        factor: 1 - gap / rentX,
+        gapYen: gap,
+        pWin,
+      };
+    }
+    if (change) {
+      return {
+        kind: "needs_weight_change",
+        localityId,
+        term: change.term,
+        factor: change.factor,
+        gapYen: gap,
+        pWin,
+      };
+    }
+  }
+  if (rentX < ctx.rent[top]! && pWin >= DOMINATED_MAX_PWIN) {
+    const gapYen = Math.max(0, gap);
+    return {
+      kind: "needs_weight_change",
+      localityId,
+      term: "rent",
+      factor: 1 - gapYen / rentX,
+      gapYen,
+      pWin,
+    };
+  }
+  return { kind: "dominated", localityId, gapYen: gap, pWin };
+}
+
+/**
+ * Why an area is not the top pick: a firm limit or missing data rules it out,
+ * it wins for part of the belief, or some weight would have to change.
  */
 export const explainWhyNot: ExplainWhyNot = (localityId, belief, util, ctx, profile) => {
   const x = ctx.index.get(localityId);
   if (x === undefined) return { kind: "unknown_area", localityId };
 
   if (!ctx.feasible[x]) {
-    const gap = dataGap(ctx.areas[x]!);
-    if (gap === "uninhabited")
-      return { kind: "fails_firm_limit", localityId, limit: "uninhabited", by: 0, unit: "none" };
-    if (gap === "nullRent" || !Number.isFinite(ctx.rent[x]!))
-      return { kind: "fails_firm_limit", localityId, limit: "null_rent", by: 0, unit: "none" };
-    if (gap === "missingAccess")
-      return { kind: "fails_firm_limit", localityId, limit: "no_access", by: 0, unit: "none" };
-    if (ctx.minutes.some((row) => !Number.isFinite(row[x]!)))
-      return { kind: "fails_firm_limit", localityId, limit: "disconnected", by: 0, unit: "none" };
-    const budget = profile.budget;
-    const rent = ctx.rent[x]!;
-    const sigma = ctx.sigmaRent[x]!;
-    if (budget?.firm && !firmBudgetMet(rent, budget.value, sigma)) {
-      return {
-        kind: "fails_firm_limit",
-        localityId,
-        limit: "budget",
-        by: budgetGap(rent, budget.value, sigma),
-        unit: "yen",
-      };
-    }
-    const caps = anchorCaps(profile);
-    for (let m = 0; m < caps.length; m++) {
-      const cap = caps[m];
-      const t = ctx.minutes[m]?.[x];
-      if (!cap?.firm || t === undefined) continue;
-      const sd = travelNoiseSd(ctx, x, t);
-      if (!firmCapMet(t, cap.value, sd)) {
-        const anchorId = profile.anchors[m]!.id;
-        const by = t > cap.value ? t - cap.value : t + FIRM_LIMIT_Z * sd - cap.value;
-        return {
-          kind: "fails_firm_limit",
-          localityId,
-          limit: "commute_cap",
-          by,
-          unit: "minutes",
-          anchorId,
-        };
-      }
-    }
+    const failure = whyInfeasible(localityId, x, ctx, profile);
+    if (failure) return failure;
   }
 
   const top = topPick(util, belief, ctx);
   if (top === x) return { kind: "is_top_pick", localityId };
 
-  // Step 2: samples under which x is the best feasible area.
-  const nA = util.nAreas;
-  const mask = new Uint8Array(util.nSamples);
-  for (let i = 0; i < util.nSamples; i++) {
-    let b = -1;
-    let m = -Infinity;
-    for (let a = 0; a < nA; a++) {
-      if (!ctx.feasible[a]) continue;
-      const v = util.u[i * nA + a]!;
-      if (v > m) {
-        m = v;
-        b = a;
-      }
-    }
-    mask[i] = b === x ? 1 : 0;
-  }
-  const d = distinguishingParam(belief, mask);
-  if (d && d.weight >= WINS_FOR_SOME_MIN_WEIGHT) {
-    return { kind: "wins_for_some", localityId, weight: d.weight, param: d.param, ratio: d.ratio };
-  }
-
-  // Step 3 at the mean parameters.
-  if (top < 0) return { kind: "dominated", localityId, gapYen: 0, pWin: 0 };
-  const pWin = pBeats(util, belief, x, top);
-  const bx = breakdownAt(x, belief, ctx, profile);
-  const bt = breakdownAt(top, belief, ctx, profile);
-  const G = bt.total - bx.total;
-  const rentX = ctx.rent[x]!;
-  if (G > 0) {
-    let best: { term: BreakdownTerm; factor: number } | null = null;
-    const consider = (term: BreakdownTerm, D: number): void => {
-      if (D > 0) {
-        const factor = 1 + G / D;
-        if (!best || factor < best.factor) best = { term, factor };
-      }
-    };
-    consider("timeCost", bx.timeCost - bt.timeCost);
-    for (const k of FEATURE_KEYS) consider(k, bx.features[k] - bt.features[k]);
-    const found = best as { term: BreakdownTerm; factor: number } | null;
-    // R13: past a plausible shift in what the person values, a rent G lower is the plainer reason.
-    const plausible = found !== null && found.factor <= PLAUSIBLE_WEIGHT_FACTOR;
-    if (!plausible && G < rentX)
-      return {
-        kind: "needs_weight_change",
-        localityId,
-        term: "rent",
-        factor: 1 - G / rentX,
-        gapYen: G,
-        pWin,
-      };
-    if (found)
-      return {
-        kind: "needs_weight_change",
-        localityId,
-        term: found.term,
-        factor: found.factor,
-        gapYen: G,
-        pWin,
-      };
-  }
-  if (rentX < ctx.rent[top]! && pWin >= DOMINATED_MAX_PWIN) {
-    const gap = Math.max(0, G);
-    return {
-      kind: "needs_weight_change",
-      localityId,
-      term: "rent",
-      factor: 1 - gap / rentX,
-      gapYen: gap,
-      pWin,
-    };
-  }
-  return { kind: "dominated", localityId, gapYen: G, pWin };
+  return (
+    winsForSome(localityId, x, belief, util, ctx) ??
+    needsWeightChange(localityId, x, top, belief, util, ctx, profile)
+  );
 };
+
+/** 1 when a beats b, 0.5 on a tie, else 0. */
+export function winShare(a: number, b: number): number {
+  if (a > b) return 1;
+  if (a === b) return 0.5;
+  return 0;
+}
 
 /** P(x beats y) under the belief: from util.noisy when it covers both, else from the noise-free util.u. */
 function pBeats(util: UtilityMatrix, belief: Belief, x: number, y: number): number {
@@ -305,7 +333,7 @@ function pBeats(util: UtilityMatrix, belief: Belief, x: number, y: number): numb
   for (let i = 0; i < util.nSamples; i++) {
     const a = noisy ? u[i * nC + cx]! : util.u[i * util.nAreas + x]!;
     const b = noisy ? u[i * nC + cy]! : util.u[i * util.nAreas + y]!;
-    p += belief.weights[i]! * (a > b ? 1 : a === b ? 0.5 : 0);
+    p += belief.weights[i]! * winShare(a, b);
   }
   return p;
 }
@@ -340,29 +368,19 @@ function withAnchorCap(profile: Profile, m: number, cap: Limit): Profile {
 }
 
 /**
- * Per limit that is set (E27: unset limits skipped; one commute_cap group per
- * capped anchor, E8): first the minimum relaxation that makes at least k
- * areas feasible (R13), then the fixed steps beyond it. Every option is tested
- * against one context of the current profile: rent and minutes do not depend
- * on the limits, only feasibility and the penalty terms do.
+ * Per limit that is set (one commute_cap group per capped anchor): first the
+ * minimum relaxation that makes at least k areas feasible, then the fixed
+ * steps beyond it. Every option is tested against one context of the current
+ * profile: rent and minutes do not depend on the limits, only feasibility and
+ * the penalty terms do.
  * areasGained = feasible count change; yenGained = rise of the best expected
  * U over the feasible set (exact, from the parameter moments), against the
  * best scorable area when nothing is feasible now; bestAfterYen = that best
  * after the step. The belief is kept as is. binding marks every step of the
  * limit (and anchor) with the largest yen gain at its first step (ties: more
- * areas gained, then the earlier limit). `seed` is unused: no noise enters relax.
+ * areas gained, then the earlier limit).
  */
-export const explainRelax: ExplainRelax = (
-  areas,
-  params,
-  profile,
-  anchorTimes,
-  belief,
-  _seed,
-  k = RELAX_TARGET_K,
-  held,
-) => {
-  const ctx = held ?? buildAreaContext(areas, params, profile, anchorTimes);
+export const explainRelax: ExplainRelax = (ctx, profile, belief, k) => {
   const { scorable } = areaTerms(ctx, profile);
   const { mean, gammaCt } = weightedMoments(belief);
   const evaluate = (p: Profile): { count: number; best: number; bestScorable: number } => {
@@ -370,7 +388,7 @@ export const explainRelax: ExplainRelax = (
     let count = 0;
     let best = -Infinity;
     let bestScorable = -Infinity;
-    for (let a = 0; a < areas.length; a++) {
+    for (let a = 0; a < ctx.areas.length; a++) {
       if (!scorable[a]) continue;
       if (eu[a]! > bestScorable) bestScorable = eu[a]!;
       if (firmFailure(ctx, p, a) !== null) continue;
@@ -444,7 +462,7 @@ export const explainRelax: ExplainRelax = (
 };
 
 /**
- * R13: the smallest firm budget (rounded up to 100 yen) under which at least k
+ * The smallest firm budget (rounded up to 100 yen) under which at least k
  * areas are feasible, other limits unchanged; null when the budget is soft,
  * already enough, or more than RELAX_BUDGET_MAX_FACTOR times away. Each area
  * passes from rent exp(z sigma - sigma^2 / 2), where P(rent <= B) reaches
@@ -472,7 +490,7 @@ function minimumBudget(
   return rounded <= budget.value * RELAX_BUDGET_MAX_FACTOR ? rounded : null;
 }
 
-/** R13: the smallest firm cap of anchor m (whole minutes) giving at least k feasible areas; as minimumBudget, within RELAX_CAP_MAX_MINUTES. */
+/** The smallest firm cap of anchor m (whole minutes) giving at least k feasible areas; as minimumBudget, within RELAX_CAP_MAX_MINUTES. */
 function minimumCap(
   ctx: AreaContext,
   profile: Profile,

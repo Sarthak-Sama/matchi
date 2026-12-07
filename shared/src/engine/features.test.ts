@@ -28,7 +28,7 @@ describe("saturate", () => {
     expect(saturate(8, 4)).toBeCloseTo(0.99, 12);
     expect(saturate(2, 4)).toBeLessThan(saturate(3, 4));
   });
-  it("never returns NaN (E20: h <= 0 is a step)", () => {
+  it("never returns NaN: h <= 0 is a step", () => {
     expect(saturate(1, 0)).toBe(1);
     expect(saturate(Number.NaN, 4)).toBe(0);
   });
@@ -62,7 +62,7 @@ describe("modelledRent", () => {
   const base = syntheticAreas(1)[0]!;
   // The 24 m2 layout (1K) carries its fitted layout factor.
   const k = rentSizeFactor(24);
-  it("is r * m * A + f with m clamped to the fallback [0.85, 1.15] (D7)", () => {
+  it("is r * m * A + f with m clamped to the fallback [0.85, 1.15]", () => {
     const a: AreaFeatures = {
       ...base,
       rent_per_sqm_yen: 3000,
@@ -82,7 +82,7 @@ describe("modelledRent", () => {
       6,
     );
   });
-  it("D9: shrinks m to exactly 1 at 1,500 m or more and with the fallback flag", () => {
+  it("shrinks m to exactly 1 at 1,500 m or more and with the fallback flag", () => {
     const rich: AreaFeatures = {
       ...base,
       rent_per_sqm_yen: 3000,
@@ -108,7 +108,7 @@ describe("modelledRent", () => {
       modelledRent({ ...rich, land_value_nearest_m: 900 }, 1e6, 24, SYNTHETIC_PARAMS),
     ).toBeCloseTo(3000 * 1.075 * 24 * k + 5000, 6);
   });
-  it("uses m = 1 for a null land value and NaN for null rent inputs (E04)", () => {
+  it("uses m = 1 for a null land value and NaN for null rent inputs", () => {
     const a: AreaFeatures = {
       ...base,
       rent_per_sqm_yen: 3000,
@@ -130,7 +130,7 @@ describe("buildAreaContext", () => {
   const areas = syntheticAreas(30);
   const times = syntheticTimes(areas);
 
-  it("excludes null rent and access inputs once, under the first reason (E04), and imputes null lifestyle columns (R9)", () => {
+  it("excludes null rent and access inputs once, under the first reason, and imputes null lifestyle columns", () => {
     const broken = areas.map((a) => ({ ...a }));
     broken[0] = { ...broken[0]!, rent_per_sqm_yen: null, line_count: null };
     broken[1] = { ...broken[1]!, residential_zoning_share: null, bar_count: null };
@@ -184,7 +184,7 @@ describe("buildAreaContext", () => {
     expect(total).toBe(areas.length);
   });
 
-  it("R6: a firm budget keeps P(rent <= B) >= 0.8 and drops below it, even when the point rent fits", () => {
+  it("a firm budget keeps P(rent <= B) >= 0.8 and drops below it, even when the point rent fits", () => {
     const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, syntheticProfile(), times);
     const a = ctx.feasible.findIndex((f) => f === 1);
     const R = ctx.rent[a]!;
@@ -217,7 +217,7 @@ describe("buildAreaContext", () => {
     expect(noBudget.scale).toBeLessThan(150000);
   });
 
-  it("R9: a longer walk to the station lowers U for every prior sample, all else equal", () => {
+  it("a longer walk to the station lowers U for every prior sample, all else equal", () => {
     const pair = [
       areas[0]!,
       {
@@ -228,7 +228,7 @@ describe("buildAreaContext", () => {
     ];
     const t = { work: [10, 10] };
     const ctx = buildAreaContext(pair, SYNTHETIC_PARAMS, syntheticProfile(), t);
-    const util = noiseFreeUtilities(samplePrior(ctx.scale, 1, 500), ctx, syntheticProfile());
+    const util = noiseFreeUtilities(samplePrior(ctx.scale, 1, { n: 500 }), ctx, syntheticProfile());
     for (let i = 0; i < util.nSamples; i++) expect(util.u[i * 2 + 1]!).toBeLessThan(util.u[i * 2]!);
   });
 

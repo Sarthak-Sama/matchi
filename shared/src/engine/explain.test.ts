@@ -35,7 +35,7 @@ describe("whyNot", () => {
         expect(w.limit).toBe("budget");
         expect(w.by).toBeGreaterThan(0);
       }
-      // A weight must grow (factor > 1); a rent must fall to that share of itself (R13: factor < 1).
+      // A weight must grow (factor > 1); a rent must fall to that share of itself.
       if (w.kind === "needs_weight_change")
         expect(w.term === "rent" ? w.factor < 1 : w.factor > 1).toBe(true);
     }
@@ -92,7 +92,7 @@ describe("relax", () => {
   });
 });
 
-describe("R13 minimum relaxation and whyNot", () => {
+describe("minimum relaxation and whyNot", () => {
   it("a ¥30k firm budget gets the minimum budget that feasibly fits k areas; a cheaper area that can win is not dominated", () => {
     const profile = syntheticProfile({ budget: { value: 30000, firm: true } });
     const e = engine(profile);

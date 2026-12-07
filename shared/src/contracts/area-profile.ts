@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { CATCHMENT_RADIUS_M, WALK_DETOUR_FACTOR, WALK_SPEED_M_PER_MIN } from "../config/scoring.js";
 
-// Counts are over places reachable along streets within this distance (D13).
+// Counts are over places reachable along streets within this distance.
 const WALK_CATCHMENT_M = CATCHMENT_RADIUS_M * WALK_DETOUR_FACTOR;
 import type { AreaFeatures } from "../engine/types.js";
 
@@ -51,7 +51,7 @@ export const areaProfileSchema = z.object({
     shareSince2001: z.number().min(0).max(1).optional(),
   }),
   /**
-   * Added by the API from the line_crowding and station_last_train tables (R9); absent when neither is known.
+   * Added by the API from the line_crowding and station_last_train tables; absent when neither is known.
    * Names are Japanese as published.
    */
   transit: z

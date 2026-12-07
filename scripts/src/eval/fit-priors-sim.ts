@@ -56,7 +56,7 @@ const arg = (name: string, argv: readonly string[]): string | undefined => {
 /** People drawn from the engine's prior model under `priors`, for a layout. */
 function usersFrom(priors: FittedPriors, layoutSqm: number, n: number) {
   return (scale: number, seed: number): HiddenUser[] => {
-    const b = samplePrior(scale, seed, n, layoutSqm, priors);
+    const b = samplePrior(scale, seed, { n, layoutSqm, fitted: priors });
     return Array.from({ length: n }, (_, i) => ({
       archetype: ARCHETYPES[b.archetype[i]!]!,
       incomeYen: 0,

@@ -1,9 +1,6 @@
-// R15: the parts of the prior that can be fitted from labelled sessions.
-// Absent, the engine uses the hand-set values in belief.ts and behaves exactly
-// as before; present, they replace the archetype mix per layout class and move
-// the mean of three latent scales (log-medians of affluence, appetite and the
-// time-value residual). Pure data and validation; the fit itself lives in
-// scripts/src/fit-priors.
+// The parts of the prior that can be fitted from labelled sessions: the archetype
+// mix per layout class and the log-medians of three latent scales. The fit
+// itself lives in scripts/src/fit-priors.
 import { z } from "zod";
 
 import { ARCHETYPES } from "./types.js";
@@ -14,8 +11,12 @@ export type LayoutClass = (typeof LAYOUT_CLASSES)[number];
 const ONE_ROOM_MAX_SQM = 25;
 const MID_MAX_SQM = 40;
 
-export function layoutClassOf(layoutSqm: number): LayoutClass {
-  return layoutSqm <= ONE_ROOM_MAX_SQM ? "one_room" : layoutSqm <= MID_MAX_SQM ? "mid" : "large";
+/** The class of a layout size; null (a uniform archetype mix) when the layout is unknown. */
+export function layoutClassOf(layoutSqm: number | undefined): LayoutClass | null {
+  if (layoutSqm === undefined || !Number.isFinite(layoutSqm)) return null;
+  if (layoutSqm <= ONE_ROOM_MAX_SQM) return "one_room";
+  if (layoutSqm <= MID_MAX_SQM) return "mid";
+  return "large";
 }
 
 /** A fitted shift stays within e^+-1 (a factor of 2.7) of the hand-set median, whatever the data say. */
@@ -61,3 +62,24 @@ export function usableFittedPriors(raw: unknown): FittedPriors | null {
   const parsed = FittedPriorsSchema.safeParse(raw);
   return parsed.success && parsed.data.fitted ? parsed.data : null;
 }
+
+/** Archetype probabilities per layout class, in ARCHETYPES order (hand-set: who rents what size). */
+export const ARCHETYPE_PRIOR_BY_LAYOUT: Readonly<Record<LayoutClass, readonly number[]>> = {
+  one_room: [0.35, 0.4, 0.05, 0.02, 0.18],
+  mid: [0.1, 0.3, 0.3, 0.1, 0.2],
+  large: [0.03, 0.1, 0.3, 0.42, 0.15],
+};
+
+/** The hand-set priors in the shape of a fitted file: what the fit shrinks toward, and what a fit below its sample gate reports. */
+export const HAND_SET_PRIORS: FittedPriors = {
+  kind: "matchi-fitted-priors",
+  version: "hand-set",
+  fitted: false,
+  sessions: 0,
+  mix: {
+    one_room: [...ARCHETYPE_PRIOR_BY_LAYOUT.one_room],
+    mid: [...ARCHETYPE_PRIOR_BY_LAYOUT.mid],
+    large: [...ARCHETYPE_PRIOR_BY_LAYOUT.large],
+  },
+  scaleShift: { affluence: 0, appetite: 0, timeValue: 0 },
+};

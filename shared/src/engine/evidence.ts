@@ -1,7 +1,15 @@
-// Evidence likelihoods, predictive probability and surprise
-// (docs/plans/engine-spec.md, "Evidence"). E01: every likelihood reads the
-// noise-free util.u. Pure and deterministic.
-import { FEATURE_OFFSET, C_T_DIVISOR, C_T_INDEX, LAMBDA_B_INDEX } from "./belief.js";
+// Evidence likelihoods, predictive probability and surprise. Every likelihood
+// reads the noise-free util.u.
+import {
+  C_T_DIVISOR,
+  C_T_INDEX,
+  FEATURE_OFFSET,
+  LAMBDA_B_INDEX,
+  clamp01,
+  isScorable,
+  itemLogLikelihoods,
+  weightsFromLogLikelihood,
+} from "./belief.js";
 import { monthlyHours } from "./features.js";
 import {
   ARCHETYPES,
@@ -11,10 +19,12 @@ import {
   SOURCE_EPSILON,
   type AreaContext,
   type Belief,
+  type BoundLikelihood,
   type EngineError,
   type Evidence,
   type FeatureKey,
   type Likelihood,
+  type LoggedEvidence,
   type Predictive,
   type Profile,
   type SurpriseThreshold,
@@ -33,20 +43,20 @@ export const MAGNITUDE_LOG_SD = 0.6;
 /** Surprise threshold for two-outcome items. */
 export const SURPRISE_TWO_OUTCOME = 0.15;
 /**
- * R14: like_area / dislike_area are surprising when E[q^2] (like) or
+ * like_area / dislike_area are surprising when E[q^2] (like) or
  * E[(1 - q)^2] (dislike) is below this. A uniform percentile q gives 1/3, so
  * 0.1 means the belief puts the area well into the bottom (like) or top
  * (dislike) of its ranking: a q of about 0.3 or less (0.7 or more for dislike).
  */
 export const SURPRISE_AREA_REACTION = 0.1;
 /**
- * R14: magnitude is surprising when the kernel's predictive is below this
+ * Magnitude is surprising when the kernel's predictive is below this
  * share of its maximum (1): the stated tier sits more than about 2.1 kernel
  * sds (MAGNITUDE_LOG_SD in log space, so a factor of about 3.5) from where the
  * belief has the weight.
  */
 export const SURPRISE_MAGNITUDE = 0.1;
-/** no_preference: |w| centred at this share of the budget, well below the 'low' tier (R17). */
+/** no_preference: |w| centred at this share of the budget, well below the 'low' tier. */
 export const NO_PREFERENCE_SHARE = 0.005;
 /** household kids: likelihood of the archetypes the statement points away from. */
 export const HOUSEHOLD_KIDS_OTHER = 0.25;
@@ -57,7 +67,7 @@ const sigmoid = (z: number): number =>
 
 const featureParam = (key: FeatureKey): number => FEATURE_OFFSET + FEATURE_KEYS.indexOf(key);
 
-/** Trips per week a time_tradeoff item refers to: its own, else the main anchor's (E10). */
+/** Trips per week a time_tradeoff item refers to: its own, else the main anchor's. */
 export function tradeoffTrips(
   e: Extract<Evidence, { type: "time_tradeoff" }>,
   profile: Profile,
@@ -89,7 +99,7 @@ export function evidenceAreas(e: Evidence): string[] {
 /**
  * Checks an item against the current context before it is applied. Unknown
  * area -> unknown_area. An area with no utility (null inputs, disconnected)
- * -> invalid_evidence (E11). time_tradeoff with no trips -> profile_incomplete.
+ * -> invalid_evidence. time_tradeoff with no trips -> profile_incomplete.
  * `util` is optional: without it only id membership is checked.
  */
 export function validateEvidence(
@@ -101,7 +111,7 @@ export function validateEvidence(
   for (const id of evidenceAreas(e)) {
     const a = ctx.index.get(id);
     if (a === undefined) return { code: "unknown_area", message: `No area with id ${id}` };
-    if (util && util.nSamples > 0 && !Number.isFinite(util.u[a]!)) {
+    if (util && !isScorable(util, a)) {
       return {
         code: "invalid_evidence",
         message: `Area ${id} has missing data or is unreachable, so it cannot be scored`,
@@ -149,7 +159,7 @@ export function validateEvidence(
   return null;
 }
 
-/** log of the softmax probability of `pick` among `members` (E05: log-sum-exp). */
+/** log of the softmax probability of `pick` among `members` (log-sum-exp). */
 function logChoice(
   u: Float32Array,
   row: number,
@@ -174,7 +184,7 @@ function scorableIndices(ids: readonly string[], ctx: AreaContext, util: Utility
   for (const id of ids) {
     const a = ctx.index.get(id);
     if (a === undefined || seen.has(a)) continue;
-    if (util.nSamples > 0 && !Number.isFinite(util.u[a]!)) continue;
+    if (!isScorable(util, a)) continue;
     seen.add(a);
     out.push(a);
   }
@@ -183,7 +193,7 @@ function scorableIndices(ids: readonly string[], ctx: AreaContext, util: Utility
 
 /**
  * q(x)^2 or (1 - q(x))^2 per sample. q is the percentile rank of
- * V(x) = U(x) + R(x) + lambda_B [R(x) - B]+ (E11) among all areas with a
+ * V(x) = U(x) + R(x) + lambda_B [R(x) - B]+ among all areas with a
  * utility, ignoring firm limits; q = (below + ties/2 + 0.5) / m.
  */
 function likeArea(
@@ -198,7 +208,7 @@ function likeArea(
   const nA = util.nAreas;
   const B = profile.budget?.value;
   const list: number[] = [];
-  for (let a = 0; a < nA; a++) if (util.nSamples > 0 && Number.isFinite(util.u[a]!)) list.push(a);
+  for (let a = 0; a < nA; a++) if (isScorable(util, a)) list.push(a);
   const m = list.length;
   // Members packed, so the per-sample scan reads them in order; x itself is skipped by splitting the range.
   const members = Int32Array.from(list);
@@ -234,7 +244,7 @@ function likeArea(
 function magnitudeKernel(belief: Belief, param: number, share: number, out: Float64Array): void {
   const B = belief.scale;
   const target = Math.log(B * share);
-  const floor = 1e-9 * B; // E22: ln|w| at w = 0
+  const floor = 1e-9 * B; // ln|w| at w = 0
   const denom = 2 * MAGNITUDE_LOG_SD * MAGNITUDE_LOG_SD;
   for (let i = 0; i < belief.n; i++) {
     const d = Math.log(Math.max(Math.abs(belief.theta[i * PARAM_COUNT + param]!), floor)) - target;
@@ -343,7 +353,7 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
     case "time_tradeoff": {
       const trips = tradeoffTrips(e, profile);
       const hours = trips === null ? 0 : monthlyHours(e.minutes, trips);
-      if (!(hours > 0) || !(e.yen > 0)) return void out.fill(1); // E10
+      if (!(hours > 0) || !(e.yen > 0)) return void out.fill(1);
       const cStar = e.yen / hours;
       const sign = e.accept ? 1 : -1;
       for (let i = 0; i < n; i++)
@@ -354,34 +364,27 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
     case "dislike_area":
     case "viewed_area": {
       const x = ctx.index.get(e.area);
-      if (x === undefined || util.nSamples === 0 || !Number.isFinite(util.u[x]!))
-        return void out.fill(1);
+      if (x === undefined || !isScorable(util, x)) return void out.fill(1);
       likeArea(x, e.type !== "dislike_area", belief, util, ctx, profile, out);
       return;
     }
   }
 };
 
-/**
- * Binds a likelihood to one util/ctx/profile, for replay (whose signature
- * carries only prior, log and likelihood). The bound function ignores the
- * util/ctx/profile arguments it is called with.
- */
+/** Binds a likelihood to one util, context and profile, which is what replay needs. */
 export function bindLikelihood(
   util: UtilityMatrix,
   ctx: AreaContext,
   profile: Profile,
-): Likelihood {
-  return (e, belief, _u, _c, _p, out) => likelihood(e, belief, util, ctx, profile, out);
+): BoundLikelihood {
+  return (e, belief, out) => likelihood(e, belief, util, ctx, profile, out);
 }
 
-/** p_e = sum_i pi_i ((1 - eps) L_i + eps). Strength alpha is not applied (spec). Pass the item's epsilon (itemEpsilon). */
+/** p_e = sum_i pi_i ((1 - eps) L_i + eps). Strength alpha is not applied. Pass the item's epsilon (itemEpsilon). */
 export const predictive: Predictive = (weights, likelihoods, epsilon = SOURCE_EPSILON.text) => {
   let p = 0;
   for (let i = 0; i < weights.length; i++) {
-    const l = likelihoods[i]!;
-    const c = l > 1 ? 1 : l > 0 ? l : 0;
-    p += weights[i]! * ((1 - epsilon) * c + epsilon);
+    p += weights[i]! * ((1 - epsilon) * clamp01(likelihoods[i]!) + epsilon);
   }
   return p;
 };
@@ -389,9 +392,9 @@ export const predictive: Predictive = (weights, likelihoods, epsilon = SOURCE_EP
 const factorial = (n: number): number => (n <= 1 ? 1 : n * factorial(n - 1));
 
 /**
- * E06: 0.15 for two-outcome items, half of chance for a pick among n
+ * 0.15 for two-outcome items, half of chance for a pick among n
  * (0.5 / n), and half of (n - 1) / n for a reject among n. A full ranking of
- * n has chance 1/n!, so half of that. R14: like_area, dislike_area and
+ * n has chance 1/n!, so half of that. like_area, dislike_area and
  * magnitude are not outcome probabilities, so they get their own scales
  * (SURPRISE_AREA_REACTION, SURPRISE_MAGNITUDE). no_preference and the
  * implicit viewed_area stay exempt (threshold 0, never surprising).
@@ -418,3 +421,64 @@ export const surpriseThreshold: SurpriseThreshold = (e) => {
       return SURPRISE_TWO_OUTCOME;
   }
 };
+
+/** A conflict must raise the item's predictive by at least this share of it to be named (noise in the replay is not a conflict). */
+const MIN_CONFLICT_GAIN = 0.1;
+
+/**
+ * The earlier item whose removal most raises the surprising item's predictive
+ * `p` (given its likelihood row `L`). Under the correlated prior one item alone
+ * may not explain it: an absolute "quiet is essential" also lifts affluence
+ * and appetite, and a second statement in the same direction keeps the belief
+ * where it was when the first is dropped. So pairs are scored too, and the
+ * best pair names the member whose own removal gains more.
+ */
+export function findConflict(
+  prior: Belief,
+  others: readonly LoggedEvidence[],
+  priorLikelihood: BoundLikelihood,
+  L: Float64Array,
+  p: number,
+): string | undefined {
+  const rows = itemLogLikelihoods(prior, others, priorLikelihood);
+  const total = new Float64Array(prior.n);
+  for (const row of rows) for (let i = 0; i < prior.n; i++) total[i] = total[i]! + row[i]!;
+  const gainWithout = (drop: readonly number[]): number => {
+    const logLik = total.slice();
+    for (const d of drop) for (let i = 0; i < prior.n; i++) logLik[i] = logLik[i]! - rows[d]![i]!;
+    return predictive(weightsFromLogLikelihood(prior, logLik), L, 0) - p;
+  };
+  const single = rows.map((_, o) => gainWithout([o]));
+  let best = -1;
+  let bestGain = MIN_CONFLICT_GAIN * p;
+  for (let o = 0; o < single.length; o++) {
+    if (single[o]! > bestGain) {
+      best = o;
+      bestGain = single[o]!;
+    }
+  }
+  for (let x = 0; x < rows.length; x++) {
+    for (let y = x + 1; y < rows.length; y++) {
+      const gain = gainWithout([x, y]);
+      if (gain > bestGain) {
+        best = single[x]! >= single[y]! ? x : y;
+        bestGain = gain;
+      }
+    }
+  }
+  return best >= 0 ? others[best]!.id : undefined;
+}
+
+/**
+ * Whether a conflict is put to the person (clarify_conflict). Not when either
+ * item is weak: weakening is how a resolution is recorded, so a resolved pair
+ * is never asked about again, including after a restore.
+ */
+export function pendingWorthy(
+  item: LoggedEvidence,
+  others: readonly LoggedEvidence[],
+  conflictsWith: string,
+): boolean {
+  const other = others.find((x) => x.id === conflictsWith);
+  return item.strength !== "weak" && other !== undefined && other.strength !== "weak";
+}

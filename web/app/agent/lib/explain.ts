@@ -17,7 +17,6 @@ export function describeWhyNot(w: WhyNot, names: NameOf): string {
         budget: `it is over your firm budget${by}`,
         commute_cap: `it is over your firm commute cap${by}`,
         null_rent: "there is no rent data for it",
-        null_lifestyle: "its lifestyle data is incomplete",
         no_access: "its access data is missing",
         disconnected: "it cannot be reached from your anchor",
         uninhabited: "almost nobody lives there",
