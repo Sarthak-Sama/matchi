@@ -23,17 +23,14 @@ import type { StepResult } from "./types.js";
 
 const LOCALITY_STATION_FALLBACK_RADIUS_M = 2500;
 
-// Only about 1 in 9 eateries carries opening hours, so the raw late-night
-// count mostly measures tagging. The count is estimated instead: the late-night
-// share among venues that have hours, times all venues. It is left null for R9
-// to impute when too few venues carry hours to estimate a share.
+// Only about 1 in 9 eateries carries opening hours, so the late-night count is estimated from the
+// share among venues that have hours; it stays null when too few venues carry hours.
 const MIN_LATE_NIGHT_COVERAGE = 0.05;
 const MIN_LATE_NIGHT_TAGGED_VENUES = 5;
 
 type WardRentStat = RentStatRow & { ward_code: string; market_factor: number };
 
-// Nearest stations per locality sample point. The fallback pass only fills
-// localities that the normal pass left without any station.
+// The fallback pass only fills localities that the normal pass left without any station.
 function sampleStationsSql(onlyUnserved: boolean): string {
   return `INSERT INTO locality_sample_stations
         (locality_id, sample_number, station_group_id, walk_distance_m, walk_minutes, station_rank)
@@ -90,10 +87,7 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
           WHERE za.is_residential AND ST_Intersects(za.geom, l.geom)
         ) z ON true
       ), areas AS (
-        -- e-Stat localities and residential intersections can be
-        -- MultiPolygons. ST_GeneratePoints generates N points per polygon
-        -- component, so sample the largest component to guarantee exactly
-        -- nine representative points instead of 9*N rows.
+        -- ST_GeneratePoints makes N points per polygon component, so a MultiPolygon would give 9*N rows.
         SELECT ra.locality_id, ra.used_residential_zoning, component.geom AS sample_geom
         FROM raw_areas ra
         CROSS JOIN LATERAL (
@@ -124,8 +118,7 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
       LOCALITY_STATION_RADIUS_M,
       LOCALITY_STATION_LIMIT,
     ]);
-    // Localities with no station in range are kept, with honest long walks.
-    // derive/access gives them access_confidence 'low' (walk beyond the first radius).
+    // Localities with no station in range are kept, with long walks that derive/access marks as low confidence.
     await client.query(sampleStationsSql(true), [
       WALK_DETOUR_FACTOR,
       WALK_SPEED_M_PER_MIN,
@@ -133,14 +126,7 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
       LOCALITY_STATION_LIMIT,
     ]);
 
-    // D13: walking-network catchments for the amenity counts. Samples are
-    // rebuilt above in this transaction, so the network step runs here.
-    const walk = await runWalkCatchments(client);
-    console.log(
-      `derive/localities: walk catchments ${walk.method}: ${String(walk.networkSamples)}/${String(walk.samples)} samples, ` +
-        `${String(walk.poiLinks)} poi links, graph ${String(walk.graphNodes)} nodes / ${String(walk.graphEdges)} edges, ` +
-        `${String(walk.skippedPois)} pois >100 m from a street`,
-    );
+    await runWalkCatchments(client);
 
     const { rowCount } = await client.query(
       `WITH sample_catchments AS MATERIALIZED (
@@ -256,7 +242,7 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
           percentile_cont(0.5) WITHIN GROUP (ORDER BY road_rail_share) AS road_rail_share,
           percentile_cont(0.5) WITHIN GROUP (ORDER BY nightlife) AS nightlife
         FROM per_sample GROUP BY locality_id
-      ), gated AS (
+      ), late_night_reliable AS (
         SELECT m.*, COALESCE(
           m.late_night IS NOT NULL AND m.late_night_coverage >= $17::double precision,
           false) AS enough_hours
@@ -301,7 +287,7 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
         round(daycare)::integer, round(school_primary)::integer, round(school_secondary)::integer,
         round(hospital)::integer, round(library)::integer, round(gym)::integer,
         late_night_coverage, me.catchment_method, sv.dates, now()
-      FROM gated JOIN methods me USING (locality_id) CROSS JOIN source_vintage sv
+      FROM late_night_reliable JOIN methods me USING (locality_id) CROSS JOIN source_vintage sv
       ON CONFLICT (locality_id) DO UPDATE SET
         supermarket_count = EXCLUDED.supermarket_count, restaurant_count = EXCLUDED.restaurant_count,
         cafe_count = EXCLUDED.cafe_count, convenience_count = EXCLUDED.convenience_count,

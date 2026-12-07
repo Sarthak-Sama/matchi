@@ -1,91 +1,86 @@
-// Downloads the GSI 5 m elevation tiles (標高タイル dem5a_png, zoom 15) that cover
-// the locality polygons into data/raw/gsi-dem/ (git-ignored), for `pnpm import:terrain`.
-//
-//   DATABASE_URL=... pnpm fetch:dem
-//
-// A tile already on disk is not requested again. A tile GSI does not serve (sea,
-// outside the 5 m survey) is recorded as an empty file so it is not asked for again.
+// Downloads the GSI 5 m elevation tiles (zoom 15) that cover the locality polygons into
+// data/raw/gsi-dem/, for `pnpm import:terrain`. A tile GSI does not serve (sea, outside the
+// survey) is recorded as an empty file so it is not asked for again.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { createPool } from "./lib/db.js";
-import { DEM_ZOOM, lonLatToPixel, tileUrl, TILE_SIZE } from "./terrain/dem.js";
+import type { Pool } from "pg";
 
-export const DEM_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../data/raw/gsi-dem");
+import { runIfMain } from "./lib/cli.js";
+import { withPool } from "./lib/db.js";
+import { fetchWithRetry, mapWithConcurrency } from "./lib/http.js";
+import { demTilePath, lonLatToPixel, tileUrl, TILE_SIZE } from "./terrain/dem.js";
+
 const CONCURRENCY = 6;
+const DOWNLOAD_ATTEMPTS = 4;
+const RETRY_GAP_MS = 1000;
 // Slope reads neighbours a few pixels away, so each polygon's tile range is padded.
 const PAD_PX = 8;
 
-export function demTilePath(x: number, y: number): string {
-  return path.join(DEM_DIR, String(DEM_ZOOM), String(x), `${String(y)}.png`);
+interface Tile {
+  readonly x: number;
+  readonly y: number;
 }
 
-/** Tiles (as "x/y") that a bbox of lon/lat degrees touches, padded by PAD_PX. */
-export function tilesForBbox(west: number, south: number, east: number, north: number): [number, number][] {
-  const a = lonLatToPixel(west, north);
-  const b = lonLatToPixel(east, south);
-  const x0 = Math.floor((a.x - PAD_PX) / TILE_SIZE);
-  const x1 = Math.floor((b.x + PAD_PX) / TILE_SIZE);
-  const y0 = Math.floor((a.y - PAD_PX) / TILE_SIZE);
-  const y1 = Math.floor((b.y + PAD_PX) / TILE_SIZE);
-  const out: [number, number][] = [];
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push([x, y]);
-  return out;
+/** Tiles that a bbox of lon/lat degrees touches, padded by PAD_PX. */
+export function tilesForBbox(west: number, south: number, east: number, north: number): Tile[] {
+  const topLeft = lonLatToPixel(west, north);
+  const bottomRight = lonLatToPixel(east, south);
+  const firstX = Math.floor((topLeft.x - PAD_PX) / TILE_SIZE);
+  const lastX = Math.floor((bottomRight.x + PAD_PX) / TILE_SIZE);
+  const firstY = Math.floor((topLeft.y - PAD_PX) / TILE_SIZE);
+  const lastY = Math.floor((bottomRight.y + PAD_PX) / TILE_SIZE);
+  const tiles: Tile[] = [];
+  for (let x = firstX; x <= lastX; x++) {
+    for (let y = firstY; y <= lastY; y++) tiles.push({ x, y });
+  }
+  return tiles;
 }
 
-async function download(x: number, y: number): Promise<"ok" | "missing"> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const res = await fetch(tileUrl(x, y));
-      await mkdir(path.dirname(demTilePath(x, y)), { recursive: true });
-      if (res.status === 404) {
-        await writeFile(demTilePath(x, y), new Uint8Array());
-        return "missing";
-      }
-      if (!res.ok) throw new Error(`HTTP ${String(res.status)}`);
-      await writeFile(demTilePath(x, y), new Uint8Array(await res.arrayBuffer()));
-      return "ok";
-    } catch (err) {
-      if (attempt >= 4) throw err;
-      await new Promise((r) => setTimeout(r, 1000 * attempt));
+/** Downloads one tile and returns false when GSI does not serve it. */
+async function download({ x, y }: Tile): Promise<boolean> {
+  const file = demTilePath(x, y);
+  const bytes = await fetchWithRetry(tileUrl(x, y), {
+    attempts: DOWNLOAD_ATTEMPTS,
+    gapMs: RETRY_GAP_MS,
+  });
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, bytes ?? new Uint8Array());
+  return bytes !== null;
+}
+
+async function neededTiles(pool: Pool): Promise<Map<string, Tile>> {
+  const { rows } = await pool.query<{ w: number; s: number; e: number; n: number }>(
+    `SELECT ST_XMin(geom) AS w, ST_YMin(geom) AS s, ST_XMax(geom) AS e, ST_YMax(geom) AS n FROM localities`,
+  );
+  const needed = new Map<string, Tile>();
+  for (const row of rows) {
+    for (const tile of tilesForBbox(row.w, row.s, row.e, row.n)) {
+      needed.set(`${String(tile.x)}/${String(tile.y)}`, tile);
     }
   }
+  return needed;
 }
 
 async function main(): Promise<void> {
-  const pool = createPool();
-  try {
-    const { rows } = await pool.query<{ w: number; s: number; e: number; n: number }>(
-      `SELECT ST_XMin(geom) AS w, ST_YMin(geom) AS s, ST_XMax(geom) AS e, ST_YMax(geom) AS n FROM localities`,
-    );
-    const wanted = new Map<string, [number, number]>();
-    for (const r of rows) for (const t of tilesForBbox(r.w, r.s, r.e, r.n)) wanted.set(`${String(t[0])}/${String(t[1])}`, t);
-    const todo = [...wanted.values()].filter(([x, y]) => !existsSync(demTilePath(x, y)));
-    console.log(`fetch:dem — ${String(wanted.size)} tiles needed, ${String(todo.length)} to download`);
-    let ok = 0;
-    let missing = 0;
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      for (;;) {
-        const t = todo[next++];
-        if (t === undefined) return;
-        if ((await download(t[0], t[1])) === "ok") ok++;
-        else missing++;
-        if ((ok + missing) % 200 === 0) console.log(`fetch:dem — ${String(ok + missing)} / ${String(todo.length)}`);
-      }
-    };
-    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-    console.log(`fetch:dem — done: ${String(ok)} downloaded, ${String(missing)} not served by GSI`);
-  } finally {
-    await pool.end();
-  }
+  const needed = await withPool(neededTiles);
+  const todo = [...needed.values()].filter((tile) => !existsSync(demTilePath(tile.x, tile.y)));
+  console.log(
+    `fetch:dem — ${String(needed.size)} tiles needed, ${String(todo.length)} to download`,
+  );
+
+  let downloaded = 0;
+  let notServed = 0;
+  await mapWithConcurrency(todo, CONCURRENCY, async (tile) => {
+    if (await download(tile)) downloaded++;
+    else notServed++;
+    const done = downloaded + notServed;
+    if (done % 200 === 0) console.log(`fetch:dem — ${String(done)} / ${String(todo.length)}`);
+  });
+  console.log(
+    `fetch:dem — done: ${String(downloaded)} downloaded, ${String(notServed)} not served by GSI`,
+  );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, main);

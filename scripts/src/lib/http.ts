@@ -42,7 +42,7 @@ export interface RetryOptions {
   readonly onFailure?: (err: unknown, attempt: number) => void;
 }
 
-/** Runs `task` until it succeeds or `attempts` is used up, waiting gapMs longer after each failure. */
+/** Runs `task` until it succeeds or `attempts` is used up, waiting gapMs longer after each failure. `onFailure` sees every failure. */
 export async function retrying<T>(
   task: () => Promise<T>,
   { attempts, gapMs, onFailure }: RetryOptions,
@@ -51,8 +51,8 @@ export async function retrying<T>(
     try {
       return await task();
     } catch (err) {
-      if (attempt >= attempts) throw err;
       onFailure?.(err, attempt);
+      if (attempt >= attempts) throw err;
       await sleep(gapMs * attempt);
     }
   }

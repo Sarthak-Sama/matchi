@@ -1,12 +1,7 @@
+import { haversineMeters } from "@tokyo/shared";
 import { describe, expect, it } from "vitest";
 
-import {
-  BoundedDijkstra,
-  haversineM,
-  snapPois,
-  walkCatchment,
-  WalkGraphBuilder,
-} from "./graph.js";
+import { BoundedDijkstra, snapPois, walkCatchment, WalkGraphBuilder } from "./graph.js";
 
 // Local metres to degrees around central Tokyo.
 const LAT0 = 35.68;
@@ -17,8 +12,7 @@ const lon = (eastM: number) => LON0 + eastM / (111_195 * Math.cos((LAT0 * Math.P
 function way(points: readonly (readonly [number, number])[], ids: readonly number[]) {
   return {
     nodes: ids,
-    lat: points.map(([, n]) => lat(n)),
-    lon: points.map(([e]) => lon(e)),
+    points: points.map(([east, north]) => ({ lat: lat(north), lon: lon(east) })),
   };
 }
 
@@ -40,8 +34,8 @@ describe("walkCatchment", () => {
 
   function catchmentFrom(ways: ReturnType<typeof way>[]) {
     const builder = new WalkGraphBuilder();
-    ways.forEach((w, i) => builder.addWay(i + 1, w));
-    const g = builder.build({ minComponentNodes: 1 });
+    ways.forEach((w, i) => builder.addWay(i + 1, w.nodes, w.points));
+    const g = builder.build(1);
     const pois = [
       { id: 10, lon: lon(0), lat: lat(20) }, // by home
       { id: 11, lon: lon(300), lat: lat(10) }, // across the river
@@ -51,7 +45,7 @@ describe("walkCatchment", () => {
   }
 
   it("does not reach a place 300 m away in a line but 1.2 km by the network", () => {
-    expect(haversineM(lat(0), lon(0), lat(0), lon(300))).toBeCloseTo(300, 0);
+    expect(haversineMeters(lat(0), lon(0), lat(0), lon(300))).toBeCloseTo(300, 0);
     expect(catchmentFrom(river)).toEqual([10]);
   });
 

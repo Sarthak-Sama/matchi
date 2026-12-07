@@ -1,15 +1,22 @@
-// A walking graph and bounded shortest-path catchments (finding D13). Straight
-// 800 m circles overcount across rivers, rail lines and expressways, because a
-// person cannot walk through them. Here an amenity counts only when it can be
-// reached by walking at most the same 800 m along streets.
+// A walking graph and bounded shortest-path catchments. Straight circles overcount across rivers,
+// rail lines and expressways, because a person cannot walk through them.
+import path from "node:path";
 
-const EARTH_RADIUS_M = 6_371_008.8;
+import { haversineMeters } from "@tokyo/shared";
+
+import { DATA_DIR } from "../data-catalog.js";
+
+export const WALK_DIR = path.join(DATA_DIR, "raw", "osm-walk");
+
 const M_PER_DEG_LAT = 111_195;
+const GRID_CELL_M = 100;
+const DEFAULT_LAT = 35.68;
+// Components smaller than this (parking lots, private loops) are never snapped to.
+const MIN_SNAP_COMPONENT_NODES = 100;
 
-export interface WalkWay {
-  readonly nodes: readonly number[];
-  readonly lat: readonly number[];
-  readonly lon: readonly number[];
+export interface WalkPoint {
+  readonly lat: number;
+  readonly lon: number;
 }
 
 export interface WalkGraph {
@@ -21,30 +28,98 @@ export interface WalkGraph {
   readonly offsets: Int32Array;
   readonly adj: Int32Array;
   readonly weights: Float32Array;
-  /** Nodes that snapping may use: those in a component of at least minComponentNodes. */
+  /** Nodes that snapping may use: those in a component of at least MIN_SNAP_COMPONENT_NODES. */
   readonly usable: Uint8Array;
   readonly grid: Map<number, number[]>;
   readonly cosLat: number;
 }
 
-export function haversineM(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const rad = Math.PI / 180;
-  const dLat = (lat2 - lat1) * rad;
-  const dLon = (lon2 - lon1) * rad;
-  const a =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
+interface Csr {
+  readonly offsets: Int32Array;
+  readonly adj: Int32Array;
+  readonly weights: Float32Array;
 }
-
-const GRID_CELL_M = 100;
 
 function cellKey(ix: number, iy: number): number {
   return ix * 1_000_003 + iy;
 }
 
-export interface BuildOptions {
-  /** Components smaller than this are never snapped to (parking lots, private loops). */
-  readonly minComponentNodes?: number;
+function buildCsr(
+  nodeCount: number,
+  from: readonly number[],
+  to: readonly number[],
+  length: readonly number[],
+): Csr {
+  const edgeCount = from.length;
+  const offsets = new Int32Array(nodeCount + 1);
+  for (let e = 0; e < edgeCount; e++) {
+    offsets[from[e]! + 1]!++;
+    offsets[to[e]! + 1]!++;
+  }
+  for (let i = 0; i < nodeCount; i++) offsets[i + 1]! += offsets[i]!;
+
+  const next = offsets.slice(0, nodeCount);
+  const adj = new Int32Array(2 * edgeCount);
+  const weights = new Float32Array(2 * edgeCount);
+  for (let e = 0; e < edgeCount; e++) {
+    const a = from[e]!;
+    const b = to[e]!;
+    adj[next[a]!] = b;
+    weights[next[a]!++] = length[e]!;
+    adj[next[b]!] = a;
+    weights[next[b]!++] = length[e]!;
+  }
+  return { offsets, adj, weights };
+}
+
+/** Connected components by iterative flood fill: the component of each node and each component's size. */
+function labelComponents(
+  nodeCount: number,
+  { offsets, adj }: Csr,
+): { component: Int32Array; sizes: number[] } {
+  const component = new Int32Array(nodeCount).fill(-1);
+  const sizes: number[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < nodeCount; start++) {
+    if (component[start]! >= 0) continue;
+    const id = sizes.length;
+    let size = 0;
+    component[start] = id;
+    stack.push(start);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      size++;
+      for (let k = offsets[u]!; k < offsets[u + 1]!; k++) {
+        const v = adj[k]!;
+        if (component[v]! < 0) {
+          component[v] = id;
+          stack.push(v);
+        }
+      }
+    }
+    sizes.push(size);
+  }
+  return { component, sizes };
+}
+
+function buildSnapGrid(
+  lat: Float64Array,
+  lon: Float64Array,
+  usable: Uint8Array,
+  cosLat: number,
+): Map<number, number[]> {
+  const grid = new Map<number, number[]>();
+  for (let i = 0; i < lat.length; i++) {
+    if (!usable[i]) continue;
+    const key = cellKey(
+      Math.floor((lon[i]! * cosLat * M_PER_DEG_LAT) / GRID_CELL_M),
+      Math.floor((lat[i]! * M_PER_DEG_LAT) / GRID_CELL_M),
+    );
+    const cell = grid.get(key);
+    if (cell) cell.push(i);
+    else grid.set(key, [i]);
+  }
+  return grid;
 }
 
 /** Streaming builder: add tiles of ways one at a time, so no more than one tile is held as JSON. */
@@ -55,17 +130,16 @@ export class WalkGraphBuilder {
   private readonly lons: number[] = [];
   private readonly from: number[] = [];
   private readonly to: number[] = [];
-  private readonly len: number[] = [];
+  private readonly length: number[] = [];
 
-  addWay(wayId: number, way: WalkWay): void {
+  /** `points[i]` is the position of `nodes[i]`; a null point (outside the query area) breaks the way there. */
+  addWay(wayId: number, nodes: readonly number[], points: readonly (WalkPoint | null)[]): void {
     if (this.seenWays.has(wayId)) return;
     this.seenWays.add(wayId);
     let prev = -1;
-    for (let i = 0; i < way.nodes.length; i++) {
-      const osmId = way.nodes[i];
-      const lat = way.lat[i];
-      const lon = way.lon[i];
-      if (osmId === undefined || lat === undefined || lon === undefined || Number.isNaN(lat)) {
+    for (const [i, osmId] of nodes.entries()) {
+      const point = points[i];
+      if (!point) {
         prev = -1;
         continue;
       }
@@ -73,85 +147,34 @@ export class WalkGraphBuilder {
       if (idx === undefined) {
         idx = this.lats.length;
         this.ids.set(osmId, idx);
-        this.lats.push(lat);
-        this.lons.push(lon);
+        this.lats.push(point.lat);
+        this.lons.push(point.lon);
       }
       if (prev >= 0 && prev !== idx) {
-        const d = haversineM(this.lats[prev]!, this.lons[prev]!, lat, lon);
         this.from.push(prev);
         this.to.push(idx);
-        this.len.push(d);
+        this.length.push(haversineMeters(this.lats[prev]!, this.lons[prev]!, point.lat, point.lon));
       }
       prev = idx;
     }
   }
 
-  build(options: BuildOptions = {}): WalkGraph {
-    const minComponent = options.minComponentNodes ?? 100;
-    const n = this.lats.length;
-    const m = this.from.length;
-    const degree = new Int32Array(n + 1);
-    for (let e = 0; e < m; e++) {
-      degree[this.from[e]! + 1]!++;
-      degree[this.to[e]! + 1]!++;
-    }
-    for (let i = 0; i < n; i++) degree[i + 1]! += degree[i]!;
-    const offsets = degree;
-    const fill = offsets.slice(0, n);
-    const adj = new Int32Array(2 * m);
-    const weights = new Float32Array(2 * m);
-    for (let e = 0; e < m; e++) {
-      const a = this.from[e]!;
-      const b = this.to[e]!;
-      const w = this.len[e]!;
-      adj[fill[a]!] = b;
-      weights[fill[a]!++] = w;
-      adj[fill[b]!] = a;
-      weights[fill[b]!++] = w;
-    }
+  build(minComponentNodes = MIN_SNAP_COMPONENT_NODES): WalkGraph {
+    const nodeCount = this.lats.length;
+    const csr = buildCsr(nodeCount, this.from, this.to, this.length);
     const lat = Float64Array.from(this.lats);
     const lon = Float64Array.from(this.lons);
 
-    // Connected components by iterative flood fill.
-    const component = new Int32Array(n).fill(-1);
-    const sizes: number[] = [];
-    const stack: number[] = [];
-    for (let s = 0; s < n; s++) {
-      if (component[s]! >= 0) continue;
-      const id = sizes.length;
-      let size = 0;
-      component[s] = id;
-      stack.push(s);
-      while (stack.length > 0) {
-        const u = stack.pop()!;
-        size++;
-        for (let k = offsets[u]!; k < offsets[u + 1]!; k++) {
-          const v = adj[k]!;
-          if (component[v]! < 0) {
-            component[v] = id;
-            stack.push(v);
-          }
-        }
-      }
-      sizes.push(size);
+    const { component, sizes } = labelComponents(nodeCount, csr);
+    const usable = new Uint8Array(nodeCount);
+    for (let i = 0; i < nodeCount; i++) {
+      usable[i] = sizes[component[i]!]! >= minComponentNodes ? 1 : 0;
     }
-    const usable = new Uint8Array(n);
-    for (let i = 0; i < n; i++) usable[i] = sizes[component[i]!]! >= minComponent ? 1 : 0;
 
-    const meanLat = n > 0 ? lat.reduce((a, b) => a + b, 0) / n : 35.68;
+    const meanLat = nodeCount > 0 ? lat.reduce((a, b) => a + b, 0) / nodeCount : DEFAULT_LAT;
     const cosLat = Math.cos((meanLat * Math.PI) / 180);
-    const grid = new Map<number, number[]>();
-    for (let i = 0; i < n; i++) {
-      if (!usable[i]) continue;
-      const key = cellKey(
-        Math.floor((lon[i]! * cosLat * M_PER_DEG_LAT) / GRID_CELL_M),
-        Math.floor((lat[i]! * M_PER_DEG_LAT) / GRID_CELL_M),
-      );
-      const cell = grid.get(key);
-      if (cell) cell.push(i);
-      else grid.set(key, [i]);
-    }
-    return { nodeCount: n, edgeCount: m, lat, lon, offsets, adj, weights, usable, grid, cosLat };
+    const grid = buildSnapGrid(lat, lon, usable, cosLat);
+    return { nodeCount, edgeCount: this.from.length, lat, lon, ...csr, usable, grid, cosLat };
   }
 }
 
@@ -161,12 +184,7 @@ export interface Snap {
 }
 
 /** Nearest usable node within maxM, or null. */
-export function snapToNode(
-  g: WalkGraph,
-  lon: number,
-  lat: number,
-  maxM: number,
-): Snap | null {
+export function snapToNode(g: WalkGraph, lon: number, lat: number, maxM: number): Snap | null {
   const cx = Math.floor((lon * g.cosLat * M_PER_DEG_LAT) / GRID_CELL_M);
   const cy = Math.floor((lat * M_PER_DEG_LAT) / GRID_CELL_M);
   const rings = Math.ceil(maxM / GRID_CELL_M);
@@ -177,7 +195,7 @@ export function snapToNode(
       const cell = g.grid.get(cellKey(ix, iy));
       if (!cell) continue;
       for (const node of cell) {
-        const d = haversineM(lat, lon, g.lat[node]!, g.lon[node]!);
+        const d = haversineMeters(lat, lon, g.lat[node]!, g.lon[node]!);
         if (d < bestD) {
           bestD = d;
           best = node;
@@ -209,6 +227,7 @@ class MinHeap {
     this.keys[i] = key;
     this.vals[i] = val;
   }
+  // Writes the minimum into `out` so the Dijkstra loop does not allocate per pop.
   popInto(out: { key: number; val: number }): void {
     out.key = this.keys[0]!;
     out.val = this.vals[0]!;
@@ -266,7 +285,7 @@ export class BoundedDijkstra {
   }
 }
 
-export interface Poi {
+export interface PoiPoint {
   readonly id: number;
   readonly lon: number;
   readonly lat: number;
@@ -281,7 +300,7 @@ export interface SnappedPois {
   readonly skipped: number;
 }
 
-export function snapPois(g: WalkGraph, pois: readonly Poi[], maxSnapM: number): SnappedPois {
+export function snapPois(g: WalkGraph, pois: readonly PoiPoint[], maxSnapM: number): SnappedPois {
   const nodeOf = new Int32Array(pois.length).fill(-1);
   const snapOf = new Float32Array(pois.length);
   const counts = new Int32Array(g.nodeCount + 1);
@@ -340,7 +359,7 @@ export interface OverpassWayElement {
   readonly type: string;
   readonly id: number;
   readonly nodes?: readonly number[];
-  readonly geometry?: readonly ({ lat: number; lon: number } | null)[];
+  readonly geometry?: readonly (WalkPoint | null)[];
 }
 
 export function addOverpassElements(
@@ -350,17 +369,6 @@ export function addOverpassElements(
   for (const el of elements) {
     if (el.type !== "way" || !el.nodes || !el.geometry) continue;
     if (el.nodes.length !== el.geometry.length) continue;
-    const lat: number[] = [];
-    const lon: number[] = [];
-    for (const pt of el.geometry) {
-      lat.push(pt?.lat ?? Number.NaN);
-      lon.push(pt?.lon ?? Number.NaN);
-    }
-    // A null point (outside the query area) is NaN and breaks the line there.
-    builder.addWay(el.id, {
-      nodes: el.nodes,
-      lat,
-      lon,
-    });
+    builder.addWay(el.id, el.nodes, el.geometry);
   }
 }
