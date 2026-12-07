@@ -1,4 +1,4 @@
-// Builds data/raw/last-train/last-trains.csv for `pnpm import:last-train`: the
+// Builds data/last-trains.csv (committed; raw pages stay in data/raw/last-train) for `pnpm import:last-train`: the
 // last weekday departure per station, line and direction, from the operators'
 // own public timetables. No ODPT token is used.
 //
@@ -349,9 +349,9 @@ async function main(): Promise<void> {
     rows.push(...(await fetchPrivateRailways(await allStationNames())));
   }
   const fetchedOn = new Date().toISOString().slice(0, 10);
-  await writeFile(path.join(OUT_DIR, "last-trains.csv"), toCsv(rows, fetchedOn));
+  await writeFile(path.resolve(OUT_DIR, "..", "..", "last-trains.csv"), toCsv(rows, fetchedOn));
   console.log(
-    `fetch:last-train — wrote ${String(rows.length)} rows to data/raw/last-train/last-trains.csv`,
+    `fetch:last-train — wrote ${String(rows.length)} rows to data/last-trains.csv`,
   );
 }
 

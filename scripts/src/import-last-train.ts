@@ -1,7 +1,7 @@
-// Fills station_last_train (migration 0037) from data/raw/last-train/last-trains.csv,
+// Fills station_last_train (migration 0037) from data/last-trains.csv (committed),
 // which `pnpm fetch:last-train` writes.
 //
-//   pnpm import:last-train [--file data/raw/last-train/last-trains.csv]
+//   pnpm import:last-train [--file data/last-trains.csv]
 //
 // A row is attached to the station group with the same Japanese name (the groups
 // merge stations within 300 m, so 新宿 is one group for JR, Metro and Toei). A row whose
@@ -17,7 +17,7 @@ import { parseCsvRecords } from "./lib/csv.js";
 import type { ImportResult } from "./lib/import-run.js";
 import { expectColumns } from "./lib/validate.js";
 
-const DEFAULT_FILE = "data/raw/last-train/last-trains.csv";
+const DEFAULT_FILE = "data/last-trains.csv";
 const REQUIRED = [
   "operator_ja",
   "station_ja",
