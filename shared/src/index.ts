@@ -4,6 +4,7 @@ export * from "./contracts/index.js";
 export * from "./domain/geo.js";
 export * from "./domain/rent.js";
 export * from "./domain/stats.js";
+export * from "./domain/text-key.js";
 export * from "./domain/transit/graph.js";
 export * from "./domain/transit/dijkstra.js";
 export * from "./config/access.js";

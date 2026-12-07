@@ -1,6 +1,6 @@
 // The nine agent tools: zod-validated input, compact rounded JSON out, and
 // typed error results instead of exceptions (docs/plans/agent-harness-plan.md, "Tools").
-import { AnchorSchema, areaProfileOf, FeatureKeySchema, LimitSchema, ModelEvidenceSchema, ProfileSchema } from "@tokyo/shared";
+import { AnchorSchema, aliasKey, areaProfileOf, FeatureKeySchema, LimitSchema, ModelEvidenceSchema, ProfileSchema, romanizedKey } from "@tokyo/shared";
 import type {
   Anchor,
   AreaFeatures,
@@ -24,7 +24,6 @@ import { z } from "zod";
 import type { DbPool } from "../db.js";
 import {
   escapeLikeWildcards,
-  romanizedKey,
   similarityScoreSql,
   STATION_GROUP_MATCH_COLUMNS,
   textMatchSql,
@@ -577,15 +576,8 @@ function searchAreas(areas: readonly AreaFeatures[], query: string): AreaFeature
   return scored.slice(0, LOOKUP_LIMIT).map((s) => s.area);
 }
 
-/**
- * The key of public.locality_aliases.alias_key. Same rule as aliasKey() in scripts/src/import-locality-aliases.ts
- * (copied: the API cannot import from scripts): romanizedKey for Latin text, else NFKC-lowercased letters and digits.
- */
-const aliasKeyOf = (alias: string): string =>
-  romanizedKey(alias) || alias.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-
 function areasByAlias(ctx: ToolContext, query: string): { area: AreaFeatures; alias: string }[] {
-  const key = aliasKeyOf(query);
+  const key = aliasKey(query);
   if (key === "") return [];
   const found = new Map<string, { area: AreaFeatures; alias: string }>();
   for (const row of ctx.features.aliases ?? []) {

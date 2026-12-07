@@ -3,7 +3,7 @@
 // name; rows that match no locality are reported and skipped.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { aliasKey } from "@tokyo/shared";
 import type { PoolClient } from "pg";
 
 import { DATA_DIR } from "./data-catalog.js";
@@ -14,29 +14,6 @@ import type { ImportResult } from "./lib/import-run.js";
 const SOURCE = "curated";
 const DEFAULT_CSV_PATH = path.join(DATA_DIR, "locality-aliases.csv");
 
-type KeyFn = (name: string) => string;
-
-// romanizedKey lives in the API (api/src/routes/lib/text-ranking.ts) and is the
-// key the agent matches user text with, so it is loaded from there rather than
-// copied; a static import would fall outside this package's rootDir.
-async function loadRomanizedKey(): Promise<KeyFn> {
-  const file = fileURLToPath(new URL("../../api/src/routes/lib/text-ranking.ts", import.meta.url));
-  const mod = (await import(/* @vite-ignore */ file)) as { romanizedKey: KeyFn };
-  return mod.romanizedKey;
-}
-
-// Latin names use romanizedKey. It strips everything that is not a-z or 0-9, so
-// Japanese names (which it would empty) fall back to their NFKC form.
-export function aliasKey(alias: string, romanizedKey: KeyFn): string {
-  return (
-    romanizedKey(alias) ||
-    alias
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, "")
-  );
-}
-
 export interface ImportAliasesArgs {
   readonly csvPath: string;
 }
@@ -45,7 +22,6 @@ export async function runAliasImport(
   client: PoolClient,
   args: ImportAliasesArgs,
 ): Promise<ImportResult> {
-  const romanizedKey = await loadRomanizedKey();
   const records = parseCsvRecords(await readFile(args.csvPath, "utf8"));
   const { rows } = await client.query<{ locality_id: string; ward_code: string; name_ja: string }>(
     "SELECT locality_id, ward_code, name_ja FROM localities",
@@ -58,7 +34,7 @@ export async function runAliasImport(
     const alias = record["alias"] ?? "";
     const label = `${alias} -> ${record["ward_code"] ?? ""} ${record["name_ja"] ?? ""}`;
     const localityId = idByName.get(`${record["ward_code"] ?? ""}\u0000${record["name_ja"] ?? ""}`);
-    const key = aliasKey(alias, romanizedKey);
+    const key = aliasKey(alias);
     if (!alias || !key || localityId === undefined) unmatched.push(label);
     else found.push({ alias, key, localityId });
   }

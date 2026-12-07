@@ -1,9 +1,9 @@
+import { romanizedKey } from "@tokyo/shared";
 import { Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
   escapeLikeWildcards,
-  romanizedKey,
   romanizedKeySql,
   similarityScoreSql,
   STATION_GROUP_MATCH_COLUMNS,
@@ -115,12 +115,6 @@ const ROMAJI_VARIANTS: readonly [string, string][] = [
   ["下北沢", ""],
 ];
 
-describe("romanizedKey", () => {
-  it.each(ROMAJI_VARIANTS)("keys %s as %s", (name, key) => {
-    expect(romanizedKey(name)).toBe(key);
-  });
-});
-
 const databaseUrl = process.env["DATABASE_URL"];
 
 describe.runIf(Boolean(databaseUrl))("romanizedKeySql (integration)", () => {
@@ -129,10 +123,13 @@ describe.runIf(Boolean(databaseUrl))("romanizedKeySql (integration)", () => {
 
   it("gives the same key as romanizedKey for the same names", async () => {
     const selects = ROMAJI_VARIANTS.map(
-      ([name], idx) => `SELECT ${String(idx)} AS idx, ${romanizedKeySql(`'${name.replace(/'/g, "''")}'::text`)} AS key`,
+      ([name], idx) =>
+        `SELECT ${String(idx)} AS idx, ${romanizedKeySql(`'${name.replace(/'/g, "''")}'::text`)} AS key`,
     );
     const result = await pool.query<{ key: string }>(`${selects.join(" UNION ALL ")} ORDER BY idx`);
-    expect(result.rows.map((r) => r.key)).toEqual(ROMAJI_VARIANTS.map(([name]) => romanizedKey(name)));
+    expect(result.rows.map((r) => r.key)).toEqual(
+      ROMAJI_VARIANTS.map(([name]) => romanizedKey(name)),
+    );
   });
 });
 
@@ -140,7 +137,9 @@ describe("romanized column SQL", () => {
   it("is applied to romanized columns only, in both the match and the score", () => {
     const columns = { text: ["sg.name_en", "sg.name_ja"], romanized: ["sg.name_en"] };
     const match = textMatchSql(columns, "$1");
-    expect(match).toContain(`${romanizedKeySql("sg.name_en")} LIKE '%' || ${romanizedKeySql("$1")} || '%'`);
+    expect(match).toContain(
+      `${romanizedKeySql("sg.name_en")} LIKE '%' || ${romanizedKeySql("$1")} || '%'`,
+    );
     expect(match).toContain(`${romanizedKeySql("$1")} <> ''`);
     expect(match).not.toContain(romanizedKeySql("sg.name_ja"));
     expect(similarityScoreSql(columns, "$1")).not.toContain(romanizedKeySql("sg.name_ja"));

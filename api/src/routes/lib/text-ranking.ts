@@ -5,23 +5,7 @@ export function escapeLikeWildcards(query: string): string {
 const ACCENTED_VOWELS = "āáàâäīíìîïūúùûüēéèêëōóòôö";
 const PLAIN_VOWELS = "aaaaaiiiiiuuuuueeeeeooooo";
 
-/**
- * Search key for romanized names, so "Shimo-Kitazawa", "shimo kitazawa" and "Shimokitazawa" (or "Ōimachi" and
- * "Oimachi") compare equal. Long vowels are folded too ("Kouenji" = "Koenji"); that can merge a genuine "ou"
- * across a morpheme boundary, which is harmless because the key is only ever matched against, never displayed.
- * `romanizedKeySql` must stay in step with this function.
- */
-export function romanizedKey(name: string): string {
-  return name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[^a-z0-9]/g, "")
-    .replace(/ou|oo/g, "o")
-    .replace(/uu/g, "u");
-}
-
-/** The same key as `romanizedKey`, computed in SQL (no `unaccent` extension: translate() covers the vowels romaji uses). */
+/** The same key as `romanizedKey` in @tokyo/shared, computed in SQL (no `unaccent` extension: translate() covers the vowels romaji uses). */
 export function romanizedKeySql(expression: string): string {
   return (
     `regexp_replace(regexp_replace(regexp_replace(` +
