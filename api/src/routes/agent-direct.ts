@@ -2,6 +2,7 @@ import { EvidenceSchema, ProfileSchema, StrengthSchema } from "@tokyo/shared";
 import type {
   AgentStateView,
   Engine,
+  Evidence,
   LoggedEvidence,
   ObserveResult,
   Recommendation,
@@ -11,7 +12,8 @@ import { z } from "zod";
 
 import { ApiError } from "../application.js";
 import { applyProfile } from "../agent/profile.js";
-import type { AgentRuntime, AgentSession, Lease, SessionStore } from "../agent/session.js";
+import type { AgentRuntime } from "../agent/runtime.js";
+import type { AgentSession, Lease, SessionStore } from "../agent/session.js";
 import { SessionConflictError } from "../agent/session.js";
 import { checkAndCount } from "../agent/usage.js";
 import type { UsageKind } from "../agent/usage.js";
@@ -50,16 +52,25 @@ async function requireSession(sessions: SessionStore, id: string): Promise<Agent
   return session;
 }
 
-function findEvidence(session: AgentSession, evidenceId: string): LoggedEvidence {
+function findEvidence(session: AgentSession, evidenceId: string): Evidence {
   const item = session.engine.snapshot().evidence.find((e) => e.id === evidenceId);
-  if (item === undefined) throw new ApiError(404, "EVIDENCE_NOT_FOUND", `Unknown evidence "${evidenceId}" in this session`);
-  return item as LoggedEvidence;
+  if (item === undefined)
+    throw new ApiError(
+      404,
+      "EVIDENCE_NOT_FOUND",
+      `Unknown evidence "${evidenceId}" in this session`,
+    );
+  return item;
 }
 
 const BUSY_MESSAGE = "Another request is using this session; try again in a moment.";
 
 /** Takes the session's lease, or throws 404 for an unknown session and 409 SESSION_BUSY for a busy one. */
-export async function acquireLease(sessions: SessionStore, id: string, ttlMs: number): Promise<Lease> {
+export async function acquireLease(
+  sessions: SessionStore,
+  id: string,
+  ttlMs: number,
+): Promise<Lease> {
   const lease = await sessions.acquire(id, ttlMs);
   if (lease !== null) return lease;
   // acquire answers null for both cases; only a missing session is a 404.
@@ -145,13 +156,18 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
   };
 
   /** Runs a read-modify-write on one session under its lease. */
-  const withLease = async <T>(sessionId: string, run: (runtime: AgentRuntime) => Promise<T>, log: FastifyBaseLogger): Promise<T> => {
+  const withLease = async <T>(
+    sessionId: string,
+    run: (runtime: AgentRuntime) => Promise<T>,
+    log: FastifyBaseLogger,
+  ): Promise<T> => {
     const runtime = await deps.getRuntime();
     const lease = await acquireLease(runtime.sessions, sessionId, DIRECT_LEASE_TTL_MS);
     try {
       return await run(runtime);
     } catch (err) {
-      if (err instanceof SessionConflictError) throw new ApiError(409, "SESSION_BUSY", BUSY_MESSAGE);
+      if (err instanceof SessionConflictError)
+        throw new ApiError(409, "SESSION_BUSY", BUSY_MESSAGE);
       throw err;
     } finally {
       await releaseLease(runtime.sessions, sessionId, lease, log);
@@ -162,7 +178,8 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
     const { fromId } = parseOrThrow(CreateSessionBodySchema, request.body ?? {});
     await enforceDailyLimit(deps.pool, request.ip, "session");
     const { sessions } = await deps.getRuntime();
-    const session = fromId === undefined ? await sessions.create() : await forkSession(sessions, fromId);
+    const session =
+      fromId === undefined ? await sessions.create() : await forkSession(sessions, fromId);
     reply.status(200).send({ sessionId: session.id, view: buildView(session.engine) });
   });
 
@@ -173,74 +190,99 @@ export function registerAgentDirectRoute(app: FastifyInstance, deps: AgentDirect
 
   app.put("/v1/agent/session/:id/profile", async (request, reply) => {
     const { id } = parseOrThrow(SessionParamsSchema, request.params);
-    const payload = await withLease(id, async (runtime) => {
-      const session = await requireSession(runtime.sessions, id);
-      const profile = parseOrThrow(ProfileSchema, request.body);
+    const payload = await withLease(
+      id,
+      async (runtime) => {
+        const session = await requireSession(runtime.sessions, id);
+        const profile = parseOrThrow(ProfileSchema, request.body);
 
-      const result = await applyProfile(session, profile, runtime.computeAnchorTimes, runtime.features.areas);
-      await runtime.sessions.save(session);
-      return { result, view: buildView(session.engine) };
-    }, request.log);
+        const result = await applyProfile(
+          session,
+          profile,
+          runtime.computeAnchorTimes,
+          runtime.features.areas,
+        );
+        await runtime.sessions.save(session);
+        return { result, view: buildView(session.engine) };
+      },
+      request.log,
+    );
     reply.status(200).send(payload);
   });
 
   app.post("/v1/agent/session/:id/evidence", async (request, reply) => {
     const { id } = parseOrThrow(SessionParamsSchema, request.params);
-    const payload = await withLease(id, async (runtime) => {
-      const session = await requireSession(runtime.sessions, id);
-      const { items } = parseOrThrow(EvidenceBodySchema, request.body);
-      // Direct routes carry the person's taps by default (R4); the page may also send its own implicit
-      // tracking (viewed_area) or replay text-sourced items. The engine's validateEvidence is the guard.
-      const results: ObserveResult[] = items.map((item) =>
-        session.engine.observe({ ...item, source: item.source ?? "tap" }),
-      );
-      await runtime.sessions.save(session);
-      return { results, view: buildView(session.engine) };
-    }, request.log);
+    const payload = await withLease(
+      id,
+      async (runtime) => {
+        const session = await requireSession(runtime.sessions, id);
+        const { items } = parseOrThrow(EvidenceBodySchema, request.body);
+        // Items default to the person's taps; the page may also send implicit tracking (viewed_area) or
+        // replay text-sourced items. The engine's validateEvidence is the guard.
+        const results: ObserveResult[] = items.map((item) =>
+          session.engine.observe({ ...item, source: item.source ?? "tap" }),
+        );
+        await runtime.sessions.save(session);
+        return { results, view: buildView(session.engine) };
+      },
+      request.log,
+    );
     reply.status(200).send(payload);
   });
 
   app.delete("/v1/agent/evidence/:id", async (request, reply) => {
     const { id } = parseOrThrow(EvidenceParamsSchema, request.params);
     const { sessionId } = parseOrThrow(EvidenceQuerySchema, request.query);
-    const payload = await withLease(sessionId, async ({ sessions }) => {
-      const session = await requireSession(sessions, sessionId);
-      if (!session.engine.snapshot().evidence.some((e) => e.id === id)) {
-        throw new ApiError(404, "EVIDENCE_NOT_FOUND", `Unknown evidence "${id}" in this session`);
-      }
-      session.engine.removeEvidence(id);
-      await sessions.save(session);
-      return { view: buildView(session.engine) };
-    }, request.log);
+    const payload = await withLease(
+      sessionId,
+      async ({ sessions }) => {
+        const session = await requireSession(sessions, sessionId);
+        if (!session.engine.snapshot().evidence.some((e) => e.id === id)) {
+          throw new ApiError(404, "EVIDENCE_NOT_FOUND", `Unknown evidence "${id}" in this session`);
+        }
+        session.engine.removeEvidence(id);
+        await sessions.save(session);
+        return { view: buildView(session.engine) };
+      },
+      request.log,
+    );
     reply.status(200).send(payload);
   });
 
-  // UX11: the same id is an edit, so the item keeps its place in the log and its source.
+  // The same id is an edit, so the item keeps its place in the log and its source.
   app.put("/v1/agent/session/:id/evidence/:evidenceId", async (request, reply) => {
     const { id, evidenceId } = parseOrThrow(EditEvidenceParamsSchema, request.params);
     const { strength } = parseOrThrow(EditEvidenceBodySchema, request.body);
-    const payload = await withLease(id, async ({ sessions }) => {
-      const session = await requireSession(sessions, id);
-      const item = findEvidence(session, evidenceId);
-      const result = session.engine.observe({ ...item, strength });
-      await sessions.save(session);
-      return { result, view: buildView(session.engine) };
-    }, request.log);
+    const payload = await withLease(
+      id,
+      async ({ sessions }) => {
+        const session = await requireSession(sessions, id);
+        const item = findEvidence(session, evidenceId);
+        const result = session.engine.observe({ ...item, strength });
+        await sessions.save(session);
+        return { result, view: buildView(session.engine) };
+      },
+      request.log,
+    );
     reply.status(200).send(payload);
   });
 
-  // R14: the person says which of two conflicting statements holds; the other is removed.
+  // The person says which of two conflicting statements holds; the other is removed.
   app.post("/v1/agent/session/:id/resolve-conflict", async (request, reply) => {
     const { id } = parseOrThrow(SessionParamsSchema, request.params);
     const { keepId, dropId } = parseOrThrow(ResolveConflictBodySchema, request.body);
-    const payload = await withLease(id, async ({ sessions }) => {
-      const session = await requireSession(sessions, id);
-      findEvidence(session, keepId);
-      findEvidence(session, dropId);
-      session.engine.removeEvidence(dropId);
-      await sessions.save(session);
-      return { view: buildView(session.engine) };
-    }, request.log);
+    const payload = await withLease(
+      id,
+      async ({ sessions }) => {
+        const session = await requireSession(sessions, id);
+        findEvidence(session, keepId);
+        findEvidence(session, dropId);
+        session.engine.removeEvidence(dropId);
+        await sessions.save(session);
+        return { view: buildView(session.engine) };
+      },
+      request.log,
+    );
     reply.status(200).send(payload);
   });
 

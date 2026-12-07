@@ -14,7 +14,8 @@ import { ApiError, buildApp } from "../application.js";
 import { createScriptedModel } from "../agent/model-client.js";
 import type { ModelClient, ScriptedStep } from "../agent/model-client.js";
 import { MemorySessionStore } from "../agent/session.js";
-import type { AgentRuntime, AgentSession } from "../agent/session.js";
+import type { AgentRuntime } from "../agent/runtime.js";
+import type { AgentSession } from "../agent/session.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
 import { registerAgentRoute } from "./agent.js";
 
@@ -338,6 +339,7 @@ describe("POST /v1/agent/turn", () => {
     const sessions = new MemorySessionStore(stubEngine, {
       areas: [],
       params: { rentElasticity: 0.356, layoutAreaSqm: {} },
+      release: null,
     });
     const { id } = await sessions.create();
     let modelCalled!: () => void;
