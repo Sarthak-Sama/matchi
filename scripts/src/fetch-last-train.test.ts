@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  lastDeparture,
-  parseJrListLinks,
-  parseJrTimetableTimes,
-  toeiRows,
-} from "./fetch-last-train.js";
+import { parseJrListLinks, parseJrTimetableTimes, toeiRows } from "./fetch-last-train.js";
+import { lastDeparture } from "./last-train/common.js";
 
 describe("lastDeparture", () => {
   it("treats 00:00 to 03:59 as after midnight, so 00:31 is later than 23:58", () => {
