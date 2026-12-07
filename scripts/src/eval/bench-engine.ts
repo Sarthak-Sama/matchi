@@ -1,10 +1,10 @@
-// Times the engine on the LOCAL real data: setProfile, observe like_area as the
-// log grows to 8 items, recommend, relax and whyNot. Used to measure per-turn
-// cost (R11) before and after engine changes.
+// Times the engine on the LOCAL real data: setProfile, observe like_area as the log grows to 8 items,
+// recommend, relax and whyNot.
 //   DATABASE_URL=postgresql://tokyo:tokyo@localhost:5432/tokyo pnpm tsx scripts/src/eval/bench-engine.ts
-import { createEngine, DEFAULTS } from '@tokyo/shared';
+import { createEngine, DEFAULTS } from "@tokyo/shared";
 
-import { DEFAULT_ANCHOR_STATIONS, realDataset } from './simulate.js';
+import { runIfMain } from "../lib/cli.js";
+import { DEFAULT_ANCHOR_STATIONS, realDataset } from "./simulate/dataset.js";
 
 const ms = (start: bigint): number => Number(process.hrtime.bigint() - start) / 1e6;
 
@@ -18,12 +18,21 @@ async function main(): Promise<void> {
   const data = await realDataset(DEFAULT_ANCHOR_STATIONS.slice(0, 1));
   try {
     const engine = createEngine(data.areas, data.params, 12345);
-    const set = time(() => engine.setProfile({ ...data.profile, budget: { value: 90000, firm: true } }, data.scenarios[0]!.anchorTimes));
+    const set = time(() =>
+      engine.setProfile(
+        { ...data.profile, budget: { value: 90000, firm: true } },
+        data.scenarios[0]!.anchorTimes,
+      ),
+    );
     const first = engine.recommend(DEFAULTS.shortlistSize);
     const ids = data.areas.filter((_, i) => i % 97 === 0).map((a) => a.locality_id);
     const observeMs: number[] = [];
     for (const id of ids.slice(0, 8)) {
-      observeMs.push(time(() => engine.observe({ type: 'like_area', area: id, strength: 'normal', source: 'tap' })).ms);
+      observeMs.push(
+        time(() =>
+          engine.observe({ type: "like_area", area: id, strength: "normal", source: "tap" }),
+        ).ms,
+      );
     }
     const rec = time(() => engine.recommend(DEFAULTS.shortlistSize));
     const relax = time(() => engine.relax());
@@ -48,4 +57,4 @@ async function main(): Promise<void> {
   }
 }
 
-void main();
+runIfMain(import.meta.url, main);
