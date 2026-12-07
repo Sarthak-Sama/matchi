@@ -49,20 +49,29 @@ function syntheticAreas(n: number): AreaFeatures[] {
 
 const params: ModelParams = {
   rentElasticity: 0.356,
-  layoutAreaSqm: { "1R": 21, "1K": 24, "1DK": 30, "1LDK": 38, "2K_2DK": 43, "2LDK": 55, "3LDK": 70 },
+  layoutAreaSqm: {
+    "1R": 21,
+    "1K": 24,
+    "1DK": 30,
+    "1LDK": 38,
+    "2K_2DK": 43,
+    "2LDK": 55,
+    "3LDK": 70,
+  },
 };
 
 describe.skipIf(!isLocal)("PgSessionStore against the local database", () => {
   const pool = new Pool({ connectionString: url, max: 2 });
   const created: string[] = [];
   afterAll(async () => {
-    if (created.length > 0) await pool.query("DELETE FROM public.agent_sessions WHERE id = ANY($1::uuid[])", [created]);
+    if (created.length > 0)
+      await pool.query("DELETE FROM public.agent_sessions WHERE id = ANY($1::uuid[])", [created]);
     await pool.end();
   });
 
   it("a session saved by one store loads identically in a fresh store", async () => {
     const areas = syntheticAreas(30);
-    const features = { areas, params };
+    const features = { areas, params, release: null };
     const writer = new PgSessionStore(pool, createEngine, features);
     const session = await writer.create();
     created.push(session.id);
@@ -79,10 +88,23 @@ describe.skipIf(!isLocal)("PgSessionStore against the local database", () => {
       },
       session.anchorTimes,
     );
-    const liked = session.engine.observe({ type: "like_area", area: "syn-003", strength: "normal", quote: "I like it" });
-    const picked = session.engine.observe({ type: "pick_from_set", chosen: "syn-001", set: ["syn-001", "syn-002", "syn-004"], strength: "normal" });
+    const liked = session.engine.observe({
+      type: "like_area",
+      area: "syn-003",
+      strength: "normal",
+      quote: "I like it",
+    });
+    const picked = session.engine.observe({
+      type: "pick_from_set",
+      chosen: "syn-001",
+      set: ["syn-001", "syn-002", "syn-004"],
+      strength: "normal",
+    });
     expect(liked.ok && picked.ok).toBe(true);
-    session.turns.push({ role: "user", content: "Office in Shibuya, 100k" }, { role: "assistant", content: "Noted." });
+    session.turns.push(
+      { role: "user", content: "Office in Shibuya, 100k" },
+      { role: "assistant", content: "Noted." },
+    );
     await writer.save(session);
 
     const reader = new PgSessionStore(pool, createEngine, features);
@@ -97,7 +119,11 @@ describe.skipIf(!isLocal)("PgSessionStore against the local database", () => {
   });
 
   it("leases a session to one holder and rejects a save from a stale version", async () => {
-    const store = new PgSessionStore(pool, createEngine, { areas: syntheticAreas(3), params });
+    const store = new PgSessionStore(pool, createEngine, {
+      areas: syntheticAreas(3),
+      params,
+      release: null,
+    });
     const session = await store.create();
     created.push(session.id);
 
@@ -116,7 +142,11 @@ describe.skipIf(!isLocal)("PgSessionStore against the local database", () => {
   });
 
   it("returns undefined for an unknown or malformed id", async () => {
-    const store = new PgSessionStore(pool, createEngine, { areas: syntheticAreas(3), params });
+    const store = new PgSessionStore(pool, createEngine, {
+      areas: syntheticAreas(3),
+      params,
+      release: null,
+    });
     expect(await store.get("00000000-0000-4000-8000-000000000000")).toBeUndefined();
     expect(await store.get("not-a-uuid")).toBeUndefined();
   });

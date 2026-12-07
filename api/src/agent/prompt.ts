@@ -1,7 +1,6 @@
-// System prompt and the per-turn state summary (agent-harness-plan.md,
-// "System prompt, in substance" and "Context and memory").
 import { FEATURE_KEYS } from "@tokyo/shared";
 import type { AgentStateView, LoggedEvidence } from "@tokyo/shared";
+import { evidenceSubject } from "./evidence-subject.js";
 import type { ChatMessage } from "./model-client.js";
 
 const EVIDENCE_TYPES_FOR_PROMPT = [
@@ -58,19 +57,15 @@ Features: ${FEATURES_FOR_PROMPT}. station_walk is the walk to the station for ev
 export interface PromptInput {
   view: AgentStateView;
   questionsAsked: number;
-  /** agent.area_features column -> comment. */
   columnComments: Readonly<Record<string, string>>;
 }
 
 export interface ContextInput extends PromptInput {
-  /** Stored turns, oldest first, without the current message. */
   turns: readonly { role: "user" | "assistant"; content: string }[];
   message: string;
-  /** The column reference is sent only when the model can call query_areas. */
   queryAreasEnabled: boolean;
 }
 
-/** Turns of history sent verbatim; older user messages become a digest. */
 export const CONTEXT_TURNS = 8;
 const EVIDENCE_QUOTE_CHARS = 120;
 const MAX_EVIDENCE_ITEMS = 20;
@@ -81,37 +76,25 @@ const truncate = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 const untrusted = (value: unknown) => ({ untrusted_text: value });
 
-/** What the item is about: everything except its id, wording, strength and server stamps. */
-function subjectOf(item: LoggedEvidence): Record<string, unknown> {
-  const subject: Record<string, unknown> = { ...item };
-  for (const field of ["id", "strength", "quote", "source", "answersQuestion"]) delete subject[field];
-  return subject;
-}
-
-/**
- * Repeats collapse into one item with a count, keyed on type, feature or area,
- * and sign or tier. Newest first, capped. viewed_area is the page's own
- * tracking and stays out.
- */
+/** Repeats collapse into one item with a count. Newest first, capped. viewed_area is the page's own tracking and stays out. */
 function summariseEvidence(evidence: readonly LoggedEvidence[]) {
   const groups = new Map<string, { item: LoggedEvidence; count: number }>();
   for (const item of [...evidence].reverse()) {
     if (item.type === "viewed_area") continue;
-    const key = JSON.stringify(subjectOf(item));
+    const key = JSON.stringify(evidenceSubject(item));
     const group = groups.get(key);
     if (group) group.count += 1;
     else groups.set(key, { item, count: 1 });
   }
   return [...groups.values()].slice(0, MAX_EVIDENCE_ITEMS).map(({ item, count }) => ({
     id: item.id,
-    ...subjectOf(item),
+    ...evidenceSubject(item),
     strength: item.strength,
     count,
     quote: item.quote === undefined ? null : untrusted(truncate(item.quote, EVIDENCE_QUOTE_CHARS)),
   }));
 }
 
-/** Compact JSON state summary, rebuilt every turn. Names are data, so they sit in untrusted_text. */
 export function buildStateSummary(view: AgentStateView, questionsAsked: number): string {
   const p = view.profile;
   const ranged = view.belief.params
@@ -172,10 +155,11 @@ function columnReference(columnComments: Readonly<Record<string, string>>): stri
   const comments = Object.entries(columnComments)
     .map(([column, comment]) => `- ${column}: ${comment}`)
     .join("\n");
-  return comments === "" ? "" : `Reference, columns of agent.area_features (for query_areas):\n${comments}`;
+  return comments === ""
+    ? ""
+    : `Reference, columns of agent.area_features (for query_areas):\n${comments}`;
 }
 
-/** User messages that fell out of the window, as one deterministic digest; null when there are none. */
 function digestMessage(dropped: ContextInput["turns"]): ChatMessage | null {
   const said = dropped
     .filter((t) => t.role === "user")
@@ -188,10 +172,7 @@ function digestMessage(dropped: ContextInput["turns"]): ChatMessage | null {
   };
 }
 
-/**
- * Messages for one model call: static rules first (so the prefix caches), the
- * history, then the per-turn state as a data message, then the person's message.
- */
+/** Static rules come first so the prefix caches; the per-turn state follows the history. */
 export function buildContextMessages(input: ContextInput): ChatMessage[] {
   const window = CONTEXT_TURNS * 2;
   const digest = digestMessage(input.turns.slice(0, Math.max(0, input.turns.length - window)));
@@ -206,9 +187,13 @@ export function buildContextMessages(input: ContextInput): ChatMessage[] {
   ];
 }
 
-/** The single-system-message layout from before buildContextMessages; kept until the loop switches. */
+/** The prompt as one string; scripts/src/eval/personas/run-info.ts hashes it to fingerprint a run. */
 export function buildSystemPrompt(input: PromptInput): string {
-  return [SYSTEM_PROMPT, columnReference(input.columnComments), stateMessage(input.view, input.questionsAsked)]
+  return [
+    SYSTEM_PROMPT,
+    columnReference(input.columnComments),
+    stateMessage(input.view, input.questionsAsked),
+  ]
     .filter((s) => s !== "")
     .join("\n\n");
 }

@@ -12,7 +12,7 @@ const slug = (text: string): string =>
     .slice(0, 40);
 
 /**
- * H15: anchor ids come from the label (else the station id), so reordering the list keeps them.
+ * Anchor ids come from the label (else the station id), so reordering the list keeps them.
  * Ids given are kept; `taken` holds ids already in use, and a collision gets a `_2`, `_3` suffix.
  */
 export function assignAnchorIds<T extends { id?: string; label: string; stationId?: string }>(

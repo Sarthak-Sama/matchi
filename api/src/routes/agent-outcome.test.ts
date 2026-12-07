@@ -8,7 +8,16 @@ import { MemorySessionStore } from "../agent/session.js";
 import { registerAgentOutcomeRoute, scrubEvidence, scrubProfile } from "./agent-outcome.js";
 
 const profile = {
-  anchors: [{ id: "work", label: "My office in Shibuya", stationId: "s1", point: { lat: 35.1, lon: 139.1 }, tripsPerWeek: 5, period: "peak" }],
+  anchors: [
+    {
+      id: "work",
+      label: "My office in Shibuya",
+      stationId: "s1",
+      point: { lat: 35.1, lon: 139.1 },
+      tripsPerWeek: 5,
+      period: "peak",
+    },
+  ],
   enoughMultipliers: {},
 } as unknown as Profile;
 const features = {
@@ -18,35 +27,80 @@ const features = {
   sources: {},
   aliases: [],
   release: "rel-1",
-  areaIndex: new Map([["a", 0], ["b", 1]]),
+  schemaVersion: null,
+  areaIndex: new Map([
+    ["a", 0],
+    ["b", 1],
+  ]),
 } as FeatureStore;
 
 function build() {
   const engine = {
-    snapshot: () => ({ profile, evidence: [{ id: "e1", type: "like_area", area: "a", strength: "normal", quote: "I hate crowds, call me on 090-0000" }], seed: 7, questionsAsked: 0 }),
+    snapshot: () => ({
+      profile,
+      evidence: [
+        {
+          id: "e1",
+          type: "like_area",
+          area: "a",
+          strength: "normal",
+          quote: "I hate crowds, call me on 090-0000",
+        },
+      ],
+      seed: 7,
+      questionsAsked: 0,
+    }),
     recommend: () => ({ shortlist: [{ localityId: "a" }, { localityId: "b" }] }),
   } as unknown as Engine;
   const sessions = new MemorySessionStore(() => engine, features);
-  const query = vi.fn<(sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }>>(async () => ({ rows: [] }));
+  const query = vi.fn<(sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }>>(
+    async () => ({ rows: [] }),
+  );
   const app = Fastify();
   app.setErrorHandler((err: Error, _req, reply) => {
     const e = err instanceof ApiError ? err : null;
-    void reply.status(e?.statusCode ?? 500).send({ error: { code: e?.code ?? "INTERNAL_ERROR", message: err.message } });
+    void reply
+      .status(e?.statusCode ?? 500)
+      .send({ error: { code: e?.code ?? "INTERNAL_ERROR", message: err.message } });
   });
-  registerAgentOutcomeRoute(app, { getRuntime: async () => ({ features, sessions, computeAnchorTimes: vi.fn() }), pool: { query } });
+  registerAgentOutcomeRoute(app, {
+    getRuntime: async () => ({
+      features,
+      sessions,
+      computeAnchorTimes: vi.fn(),
+      computeRouteFacts: vi.fn(),
+    }),
+    pool: { query },
+  });
   return { app, sessions, query };
 }
 
-describe("session outcome (R15)", () => {
+describe("session outcome", () => {
   it("scrubs free text and locations before anything is stored", () => {
-    expect(scrubProfile(profile).anchors[0]).toEqual({ id: "work", label: "", stationId: "s1", tripsPerWeek: 5, period: "peak" });
-    expect(JSON.stringify(scrubEvidence([{ id: "e1", type: "like_area", area: "a", strength: "normal", quote: "secret words" }]))).not.toContain("secret");
+    expect(scrubProfile(profile).anchors[0]).toEqual({
+      id: "work",
+      label: "",
+      stationId: "s1",
+      tripsPerWeek: 5,
+      period: "peak",
+    });
+    expect(
+      JSON.stringify(
+        scrubEvidence([
+          { id: "e1", type: "like_area", area: "a", strength: "normal", quote: "secret words" },
+        ]),
+      ),
+    ).not.toContain("secret");
   });
 
   it("stores the structured outcome only with consent, and removes it when consent is withdrawn", async () => {
     const { app, sessions, query } = build();
     const id = (await sessions.create()).id;
-    const stored = await app.inject({ method: "PUT", url: `/v1/agent/session/${id}/outcome`, payload: { consent: true, finalPick: "a" } });
+    const stored = await app.inject({
+      method: "PUT",
+      url: `/v1/agent/session/${id}/outcome`,
+      payload: { consent: true, finalPick: "a" },
+    });
     expect(stored.json()).toEqual({ stored: true });
     const params = query.mock.calls[0]![1]!;
     expect(String(query.mock.calls[0]![0])).toContain("INSERT INTO public.session_outcomes");
@@ -54,7 +108,11 @@ describe("session outcome (R15)", () => {
     expect(JSON.stringify(params)).not.toContain("hate crowds");
     expect(JSON.stringify(params)).not.toContain("Shibuya office");
 
-    const withdrawn = await app.inject({ method: "PUT", url: `/v1/agent/session/${id}/outcome`, payload: { consent: false } });
+    const withdrawn = await app.inject({
+      method: "PUT",
+      url: `/v1/agent/session/${id}/outcome`,
+      payload: { consent: false },
+    });
     expect(withdrawn.json()).toEqual({ stored: false });
     expect(String(query.mock.calls[1]![0])).toContain("DELETE FROM public.session_outcomes");
     expect(query).toHaveBeenCalledTimes(2);
@@ -62,8 +120,24 @@ describe("session outcome (R15)", () => {
 
   it("refuses an unknown session and an unknown final pick", async () => {
     const { app, sessions } = build();
-    expect((await app.inject({ method: "PUT", url: "/v1/agent/session/nope/outcome", payload: { consent: true } })).statusCode).toBe(404);
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: "/v1/agent/session/nope/outcome",
+          payload: { consent: true },
+        })
+      ).statusCode,
+    ).toBe(404);
     const id = (await sessions.create()).id;
-    expect((await app.inject({ method: "PUT", url: `/v1/agent/session/${id}/outcome`, payload: { consent: true, finalPick: "zzz" } })).statusCode).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: `/v1/agent/session/${id}/outcome`,
+          payload: { consent: true, finalPick: "zzz" },
+        })
+      ).statusCode,
+    ).toBe(400);
   });
 });

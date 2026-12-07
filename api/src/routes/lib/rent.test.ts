@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildRentModel, recomputeLocalityRent } from "./rent.js";
 
-describe("R18: /find and the agent engine give the same rent", () => {
+describe("/find and the agent engine give the same rent", () => {
   it("the median rent equals the engine's modelledRent to the yen, for every layout and land-value case", () => {
     const params = {
       ...SYNTHETIC_PARAMS,

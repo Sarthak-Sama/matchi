@@ -10,14 +10,6 @@ import {
   loadLatestDataRelease,
   loadLatestImportRuns,
 } from "./lib/data-vintages.js";
-import type { DataReleaseInfo, FeatureSourceInfo } from "./lib/data-vintages.js";
-
-// The shared schema does not list these yet, and its parser drops unknown keys, so the dev shape check still holds.
-type DataStatusBody = DataStatus & {
-  release: DataReleaseInfo | null;
-  stale: boolean;
-  featureSources: FeatureSourceInfo[];
-};
 
 export function registerDataStatusRoute(app: FastifyInstance, deps: AppDeps): void {
   app.get("/v1/data-status", async (request, reply) => {
@@ -27,7 +19,7 @@ export function registerDataStatusRoute(app: FastifyInstance, deps: AppDeps): vo
       loadFeatureSources(deps.pool),
     ]);
 
-    const body: DataStatusBody = {
+    const body: DataStatus = {
       sources: runs.map((run) => ({
         source: run.source,
         status: run.status,

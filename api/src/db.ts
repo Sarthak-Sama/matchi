@@ -51,3 +51,26 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   }
   return result;
 }
+
+export async function rowsOf<Row>(pool: DbPool, sql: string, params?: unknown[]): Promise<Row[]> {
+  const result = (await (params === undefined ? pool.query(sql) : pool.query(sql, params))) as {
+    rows: Row[];
+  };
+  return result.rows;
+}
+
+const UNDEFINED_TABLE = "42P01";
+
+/** Like rowsOf, but a table that a later migration adds reads as empty on an older database. */
+export async function rowsOrEmptyIfMissing<Row>(
+  pool: DbPool,
+  sql: string,
+  params?: unknown[],
+): Promise<Row[]> {
+  try {
+    return await rowsOf<Row>(pool, sql, params);
+  } catch (error) {
+    if ((error as { code?: string }).code === UNDEFINED_TABLE) return [];
+    throw error;
+  }
+}

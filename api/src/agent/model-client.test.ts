@@ -7,7 +7,8 @@ const sse = (...chunks: unknown[]): ReadableStream<Uint8Array> =>
   new ReadableStream({
     start(controller) {
       const encoder = new TextEncoder();
-      for (const chunk of chunks) controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+      for (const chunk of chunks)
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
       controller.close();
     },
   });
@@ -24,14 +25,22 @@ describe("model client", () => {
       calls += 1;
       return calls === 1
         ? { ok: false, status: 503, body: null, headers: { get: () => "0.01" } }
-        : { ok: true, status: 200, body: reply("hello", "stop") };
+        : { ok: true, status: 200, body: reply("hello", "stop"), headers: { get: () => null } };
     });
-    await expect(model.complete(request)).resolves.toMatchObject({ text: "hello", finishReason: "stop" });
+    await expect(model.complete(request)).resolves.toMatchObject({
+      text: "hello",
+      finishReason: "stop",
+    });
     expect(calls).toBe(2);
   });
 
   it("throws ModelTruncatedError on a length finish", async () => {
-    const model = clientFor(async () => ({ ok: true, status: 200, body: reply("cut off mid", "length") }));
+    const model = clientFor(async () => ({
+      ok: true,
+      status: 200,
+      body: reply("cut off mid", "length"),
+      headers: { get: () => null },
+    }));
     await expect(model.complete(request)).rejects.toBeInstanceOf(ModelTruncatedError);
   });
 });

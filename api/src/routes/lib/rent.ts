@@ -1,9 +1,4 @@
-import type {
-  Confidence,
-  LayoutId,
-  ModelParams,
-  RentEstimateResult,
-} from "@tokyo/shared";
+import type { LayoutId, ModelParams, RentEstimateResult } from "@tokyo/shared";
 import {
   estimateRent,
   LAYOUTS,
@@ -13,7 +8,7 @@ import {
   wardMedianLandValues,
 } from "@tokyo/shared";
 
-import { toModelParams } from "../../agent/feature-store.js";
+import { loadModelParams } from "../../agent/feature-store.js";
 import type { DbPool } from "../../db.js";
 
 export interface StoredRentInputs {
@@ -55,36 +50,40 @@ export function readStoredRentInputs(row: StoredRentInputRow): StoredRentInputs 
   };
 }
 
+interface RentStats {
+  readonly rentPerSqmYen: number;
+  readonly managementFeeYen: number;
+  readonly landPricePointCount: number;
+  readonly rentSource: string;
+  readonly rentSourcePeriod: string;
+}
+
+function rentRequest(stats: RentStats, layout: LayoutId, currentYear: number) {
+  return {
+    layout,
+    wardRentPerSqmYen: stats.rentPerSqmYen,
+    managementFeeYen: stats.managementFeeYen,
+    landPricePointCount: stats.landPricePointCount,
+    source: stats.rentSource,
+    sourcePeriod: stats.rentSourcePeriod,
+    baseConfidence: rentStatBaseConfidence(stats.rentSource, stats.rentSourcePeriod, currentYear),
+    currentYear,
+  };
+}
+
 export function recomputeRentForLayout(
   inputs: StoredRentInputs,
   layout: LayoutId,
   currentYear: number,
 ): RentEstimateResult {
-  const baseConfidence: Confidence = rentStatBaseConfidence(
-    inputs.rentSource,
-    inputs.rentSourcePeriod,
-    currentYear,
-  );
-
   return estimateRent({
-    layout,
-    wardRentPerSqmYen: inputs.rentPerSqmYen,
-    managementFeeYen: inputs.managementFeeYen,
+    ...rentRequest(inputs, layout, currentYear),
     landPriceMultiplier: inputs.landPriceMultiplier,
-    landPricePointCount: inputs.landPricePointCount,
     landPriceUsedFallback: inputs.landPriceUsedFallback,
-    source: inputs.rentSource,
-    sourcePeriod: inputs.rentSourcePeriod,
-    baseConfidence,
-    currentYear,
   });
 }
 
-/**
- * The rent inputs of a locality, as the agent engine reads them: the IDW land
- * value, its distance to the nearest price point and the fallback flag, in
- * place of a stored multiplier (R18). Same columns as agent.area_features.
- */
+/** The land value and its distance, as the agent engine reads them, in place of a stored multiplier. */
 export interface LocalityRentInputs {
   readonly rentPerSqmYen: number;
   readonly managementFeeYen: number;
@@ -123,23 +122,15 @@ export function readLocalityRentInputs(row: LocalityRentInputRow): LocalityRentI
   };
 }
 
-/** What /find needs of the engine's calibration: elasticity and clamp (agent.model_params). The size factor is a code constant (LAYOUT_RENT_FACTOR). */
 export type RentModelParams = Pick<ModelParams, "rentElasticity" | "rentClamp">;
 
 export interface RentModel {
   readonly params: RentModelParams;
-  /** ward_code -> median IDW land value over the ward's localities, as the engine computes it. */
   readonly wardMedianLandValues: ReadonlyMap<string, number>;
 }
 
-const MODEL_PARAMS_SQL = `SELECT key, value FROM agent.model_params`;
-
-/** Elasticity and clamp the engine uses, read from the same table. */
 export async function loadRentModelParams(pool: DbPool): Promise<RentModelParams> {
-  const paramResult = (await pool.query(MODEL_PARAMS_SQL)) as {
-    rows: { key: string; value: number }[];
-  };
-  const { rentElasticity, rentClamp } = toModelParams(paramResult.rows);
+  const { rentElasticity, rentClamp } = await loadModelParams(pool);
   return { rentElasticity, rentClamp };
 }
 
@@ -160,10 +151,6 @@ export function buildRentModel(
   return { params, wardMedianLandValues: medians };
 }
 
-/**
- * /find's rent for a locality and layout: the engine's land multiplier, size
- * factor and formula (shared helpers), so both give the same median yen.
- */
 export function recomputeLocalityRent(
   inputs: LocalityRentInputs,
   wardCode: string,
@@ -171,11 +158,6 @@ export function recomputeLocalityRent(
   currentYear: number,
   model: RentModel,
 ): RentEstimateResult {
-  const baseConfidence: Confidence = rentStatBaseConfidence(
-    inputs.rentSource,
-    inputs.rentSourcePeriod,
-    currentYear,
-  );
   const landPriceMultiplier = localLandMultiplier(
     {
       landValueYenPerSqm: inputs.landValueYenPerSqm,
@@ -187,16 +169,9 @@ export function recomputeLocalityRent(
   );
 
   return estimateRent({
-    layout,
-    wardRentPerSqmYen: inputs.rentPerSqmYen,
-    managementFeeYen: inputs.managementFeeYen,
+    ...rentRequest(inputs, layout, currentYear),
     landPriceMultiplier,
-    landPricePointCount: inputs.landPricePointCount,
     landPriceUsedFallback: inputs.landPriceUsedFallback === true,
-    source: inputs.rentSource,
-    sourcePeriod: inputs.rentSourcePeriod,
-    baseConfidence,
-    currentYear,
     sizeFactor: rentSizeFactor(LAYOUTS[layout].midSqm),
   });
 }

@@ -9,7 +9,8 @@ import { ZodError } from "zod";
 
 import { createEngine } from "@tokyo/shared";
 
-import { SessionOutdatedError, createAgentRuntimeGetter } from "./agent/session.js";
+import { createAgentRuntimeGetter } from "./agent/runtime.js";
+import { SessionOutdatedError } from "./agent/session.js";
 import type { Config } from "./config.js";
 import { createPool } from "./db.js";
 import type { DbPool } from "./db.js";
@@ -127,7 +128,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
 
     if (err instanceof SessionOutdatedError) {
-      reply.status(410).send({ error: { code: "SESSION_OUTDATED", message: err.message, details: { reset: err.reset } } });
+      reply
+        .status(410)
+        .send({
+          error: { code: "SESSION_OUTDATED", message: err.message, details: { reset: err.reset } },
+        });
       return;
     }
 
@@ -147,7 +152,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerDataStatusRoute(instance, deps);
     const getAgentRuntime = createAgentRuntimeGetter(deps, createEngine, {
       log: app.log,
-      ...(deps.graphMs !== undefined && { graphMs: deps.graphMs }),
+      graphMs: deps.graphMs,
     });
     registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentOutcomeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
