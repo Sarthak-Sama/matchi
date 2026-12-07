@@ -1,6 +1,3 @@
-// A rubric judge for replies: 1-5 per criterion, reported next to the checks, not as pass/fail.
-// --calibrate compares it with labelled replies (judge-labels.example.jsonl shows the format) as Cohen's kappa.
-// The reference label files hold model labels written by Claude Sonnet against this rubric, not human labels.
 import { readFileSync } from "node:fs";
 
 import { inChunks } from "../../lib/chunks.js";
@@ -11,7 +8,6 @@ export const CRITERIA = ["faithful", "answers", "one_question", "no_jargon"] as 
 export type Criterion = (typeof CRITERIA)[number];
 export type JudgeScores = Record<Criterion, number>;
 
-/** What the judge needs of a model: the API's ModelClient, narrowed. */
 export interface JudgeModel {
   complete(request: {
     messages: { role: "system" | "user"; content: string }[];
@@ -21,23 +17,18 @@ export interface JudgeModel {
 
 export interface JudgeInput {
   userMessage: string;
-  /** What the tools returned this turn: the only source of figures the reply may use. */
   toolResults: unknown[];
   reply: string;
 }
 
-/** Scores of 4 or more count as good when judge and human are compared. */
 const GOOD_SCORE = 4;
 const MAX_TOOL_CHARS = 10_000;
 const JUDGE_TIMEOUT_MS = 90_000;
-/** Judge calls in flight at once while calibrating. */
 const CALIBRATION_CONCURRENCY = 8;
 /** The API client's default cap of 1,500 tokens is spent on thinking by a reasoning judge, which then returns nothing. */
 const JUDGE_MAX_TOKENS = 8_000;
-/** Scores of one reply moved by up to 4 points between runs at the provider's default temperature. */
 const JUDGE_TEMPERATURE = 0;
 
-/** Fields the rubric never needs: ids, coordinates, per-feature breakdowns and labels. */
 const DROPPED_KEYS = new Set([
   "breakdown",
   "vs_median",
@@ -57,7 +48,6 @@ const DROPPED_KEYS = new Set([
   "unit",
 ]);
 
-/** The tool results without the fields in DROPPED_KEYS and without the "*_label" texts, so the figures a reply may use fit the cut-off. */
 export function compactToolResults(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(compactToolResults);
   if (value === null || typeof value !== "object") return value;
@@ -100,7 +90,6 @@ export function buildJudgeMessages(
 const isScore = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 5;
 
-/** The scores in a judge answer, which may sit in a code fence or after a sentence; null if any criterion is missing or off the scale. */
 export function parseJudgeResponse(text: string): JudgeScores | null {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
@@ -129,7 +118,6 @@ export async function judgeReply(
   return parseJudgeResponse(text);
 }
 
-/** Scores a reply; a call that fails is reported and gives null, like one the judge could not score. */
 export async function tryJudgeReply(
   model: JudgeModel,
   input: JudgeInput,
@@ -142,7 +130,6 @@ export async function tryJudgeReply(
   }
 }
 
-/** JUDGE_MODEL, JUDGE_API_KEY and JUDGE_BASE_URL, each falling back to the AGENT_ one. Null when no key or model is set. */
 export async function createJudgeModel(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<JudgeModel | null> {
@@ -169,7 +156,6 @@ export async function createJudgeModel(
   });
 }
 
-/** Mean score per criterion over the scored replies. */
 export function meanScores(all: readonly JudgeScores[]): JudgeScores | null {
   if (all.length === 0) return null;
   return Object.fromEntries(
@@ -182,7 +168,6 @@ export const formatScores = (s: JudgeScores): string =>
 
 export interface LabelledReply extends JudgeInput {
   labels: JudgeScores;
-  /** "kind: what was planted" on the challenge set (judge-labels.challenge.jsonl); absent on a clean reply. */
   defect?: string;
 }
 
@@ -208,7 +193,6 @@ export function parseLabels(jsonl: string): LabelledReply[] {
     });
 }
 
-/** Kappa per criterion on good (score of 4 or more) versus not good; null where it is undefined. */
 export function agreement(
   human: readonly JudgeScores[],
   judged: readonly JudgeScores[],
@@ -220,7 +204,6 @@ export function agreement(
   ) as Record<Criterion, number | null>;
 }
 
-/** Per defect kind (the text before the first colon), how many planted replies the judge scored below GOOD_SCORE on a criterion the label also marks as not good; plus clean replies it wrongly marked down on any criterion. */
 export function detectionByDefect(
   rows: readonly { defect?: string; human: JudgeScores; judged: JudgeScores }[],
 ): {

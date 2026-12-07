@@ -1,5 +1,4 @@
-// A walking graph and bounded shortest-path catchments. Straight circles overcount across rivers,
-// rail lines and expressways, because a person cannot walk through them.
+// Straight circles overcount across rivers, rail lines and expressways.
 import path from "node:path";
 
 import { haversineMeters } from "@tokyo/shared";
@@ -28,7 +27,6 @@ export interface WalkGraph {
   readonly offsets: Int32Array;
   readonly adj: Int32Array;
   readonly weights: Float32Array;
-  /** Nodes that snapping may use: those in a component of at least MIN_SNAP_COMPONENT_NODES. */
   readonly usable: Uint8Array;
   readonly grid: Map<number, number[]>;
   readonly cosLat: number;
@@ -72,7 +70,6 @@ function buildCsr(
   return { offsets, adj, weights };
 }
 
-/** Connected components by iterative flood fill: the component of each node and each component's size. */
 function labelComponents(
   nodeCount: number,
   { offsets, adj }: Csr,
@@ -122,7 +119,6 @@ function buildSnapGrid(
   return grid;
 }
 
-/** Streaming builder: add tiles of ways one at a time, so no more than one tile is held as JSON. */
 export class WalkGraphBuilder {
   private readonly ids = new Map<number, number>();
   private readonly seenWays = new Set<number>();
@@ -132,7 +128,6 @@ export class WalkGraphBuilder {
   private readonly to: number[] = [];
   private readonly length: number[] = [];
 
-  /** `points[i]` is the position of `nodes[i]`; a null point (outside the query area) breaks the way there. */
   addWay(wayId: number, nodes: readonly number[], points: readonly (WalkPoint | null)[]): void {
     if (this.seenWays.has(wayId)) return;
     this.seenWays.add(wayId);
@@ -183,7 +178,6 @@ export interface Snap {
   readonly distM: number;
 }
 
-/** Nearest usable node within maxM, or null. */
 export function snapToNode(g: WalkGraph, lon: number, lat: number, maxM: number): Snap | null {
   const cx = Math.floor((lon * g.cosLat * M_PER_DEG_LAT) / GRID_CELL_M);
   const cy = Math.floor((lat * M_PER_DEG_LAT) / GRID_CELL_M);
@@ -206,7 +200,6 @@ export function snapToNode(g: WalkGraph, lon: number, lat: number, maxM: number)
   return best >= 0 && bestD <= maxM ? { node: best, distM: bestD } : null;
 }
 
-/** A binary min-heap of (distance, node) pairs held in parallel arrays. */
 class MinHeap {
   private keys: number[] = [];
   private vals: number[] = [];
@@ -250,7 +243,6 @@ class MinHeap {
   }
 }
 
-/** Reusable Dijkstra workspace: resets only the nodes it touched. */
 export class BoundedDijkstra {
   private readonly dist: Float64Array;
   private touched: number[] = [];
@@ -258,7 +250,6 @@ export class BoundedDijkstra {
     this.dist = new Float64Array(g.nodeCount).fill(Infinity);
   }
 
-  /** Calls visit(node, distance) for every node within maxM of start along the graph. */
   run(start: number, maxM: number, visit: (node: number, distM: number) => void): void {
     for (const t of this.touched) this.dist[t] = Infinity;
     this.touched = [start];
@@ -291,7 +282,6 @@ export interface PoiPoint {
   readonly lat: number;
 }
 
-/** POIs snapped to graph nodes: nodes' POI lists in CSR form. Unsnappable POIs are dropped. */
 export interface SnappedPois {
   readonly offsets: Int32Array;
   readonly poiIds: Float64Array;
@@ -328,11 +318,6 @@ export function snapPois(g: WalkGraph, pois: readonly PoiPoint[], maxSnapM: numb
   return { offsets: counts, poiIds, snapM, snapped, skipped: pois.length - snapped };
 }
 
-/**
- * Ids of the POIs reachable on foot from a point within radiusM in total: the
- * walk from the point to its street node, along streets, and from the street to
- * the POI all count.
- */
 export function walkCatchment(
   g: WalkGraph,
   dijkstra: BoundedDijkstra,

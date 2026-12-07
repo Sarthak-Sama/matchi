@@ -1,6 +1,4 @@
-// Loads dwellings by period built per ward into ward_building_age from the 2023
-// 住宅・土地統計調査 (e-Stat table 0004021711). The survey publishes no town-level table, so
-// building age is a ward figure. The first run needs ESTAT_APP_ID; the response is cached.
+// The survey publishes no town-level table, so building age is a ward figure.
 import path from "node:path";
 
 import type { PoolClient } from "pg";
@@ -24,7 +22,6 @@ const RAW_FILE = path.join(DATA_DIR, "raw", "estat", "jutaku-2023-0004021711.jso
 const TOTAL_CODE = "00";
 const SURVEY_DATE_AS_YEAR = 2023.75;
 
-/** Survey period codes (cat01) in order, with the years each covers (start inclusive, end exclusive). */
 export const PERIODS = [
   { code: "01", start: 1940, end: 1971 },
   { code: "02", start: 1971, end: 1981 },
@@ -58,7 +55,6 @@ function dwellingsWhere(counts: readonly number[], matches: (period: Period) => 
   return dwellings;
 }
 
-/** Shares and the interpolated median year from dwellings per period (same order as PERIODS). */
 export function summariseBuildingAge(
   wardCode: string,
   total: number,

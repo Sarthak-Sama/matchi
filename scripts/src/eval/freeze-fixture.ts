@@ -1,7 +1,3 @@
-// Freezes a small, real extract of the LOCAL database for the engine's golden test
-// (shared/src/engine/golden.test.ts): 80 localities sampled deterministically across wards, the model
-// params the engine reads, and one-way minutes from two central anchors.
-// Re-freezing changes the golden expectations: review them before committing.
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -16,10 +12,8 @@ const OUT = fileURLToPath(
 );
 const SAMPLE = 80;
 const SEED = 20260117;
-/** Ids of the two anchors in the fixture's `times`. */
 const ANCHOR_IDS = ["shinjuku", "tokyo"] as const;
 
-/** Rounds floats to keep the file small: 5 decimals for coordinates, 4 for shares, 1 once a value passes 100. */
 function round(value: unknown, key = ""): unknown {
   if (typeof value === "number") {
     if (Number.isInteger(value)) return value;
@@ -32,7 +26,6 @@ function round(value: unknown, key = ""): unknown {
   return value;
 }
 
-/** Round-robin over wards (seeded shuffle inside each), so every ward is represented before any is repeated. */
 function sampleAcrossWards(
   candidates: readonly number[],
   areas: readonly AreaFeatures[],

@@ -23,14 +23,12 @@ import type { StepResult } from "./types.js";
 
 const LOCALITY_STATION_FALLBACK_RADIUS_M = 2500;
 
-// Only about 1 in 9 eateries carries opening hours, so the late-night count is estimated from the
-// share among venues that have hours; it stays null when too few venues carry hours.
+// Only about 1 in 9 eateries carries opening hours, so the late-night count is estimated from the venues that have them; null when too few do.
 const MIN_LATE_NIGHT_COVERAGE = 0.05;
 const MIN_LATE_NIGHT_TAGGED_VENUES = 5;
 
 type WardRentStat = RentStatRow & { ward_code: string; market_factor: number };
 
-// The fallback pass only fills localities that the normal pass left without any station.
 function sampleStationsSql(onlyUnserved: boolean): string {
   return `INSERT INTO locality_sample_stations
         (locality_id, sample_number, station_group_id, walk_distance_m, walk_minutes, station_rank)
@@ -118,7 +116,6 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepResult> {
       LOCALITY_STATION_RADIUS_M,
       LOCALITY_STATION_LIMIT,
     ]);
-    // Localities with no station in range are kept, with long walks that derive/access marks as low confidence.
     await client.query(sampleStationsSql(true), [
       WALK_DETOUR_FACTOR,
       WALK_SPEED_M_PER_MIN,

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import { decodeDemTile, hornSlopePct, TILE_SIZE } from "./dem.js";
 
-/** A 256 px RGB PNG whose elevation (0.01 m units) is `value(x, y)`; filter 0 on every row. */
 function demPng(value: (x: number, y: number) => number): Uint8Array {
   const raw = Buffer.alloc((TILE_SIZE * 3 + 1) * TILE_SIZE);
   for (let y = 0; y < TILE_SIZE; y++) {

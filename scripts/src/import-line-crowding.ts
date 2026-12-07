@@ -1,7 +1,4 @@
-// Fills line_crowding from data/line-crowding.csv: MLIT's 都市鉄道の混雑率調査 (fiscal 2025,
-// https://www.mlit.go.jp/report/press/content/002015142.pdf), typed by hand from the PDF. A row whose
-// rail line is not in rail_lines is reported and stored without a line, never guessed.
-// The rate belongs to one section of the line, not to every station.
+// Typed by hand from the PDF. A row whose rail line is not in rail_lines is stored without a line, never guessed; the rate belongs to one section of the line.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 

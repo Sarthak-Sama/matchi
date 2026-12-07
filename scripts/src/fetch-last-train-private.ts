@@ -1,10 +1,4 @@
-// Last weekday departures from private railways, read from the operators' own timetable pages or
-// the timetable service they link to. Same semantics as fetch-last-train.ts.
-//
-// Not covered: Tokyo Metro (Akamai denies non-browser clients, robots.txt included), Tobu (its
-// station pages link only to NAVITIME's public site, which answers 403 to scripts), Keisei and
-// Keikyu (their ekitan timetables disallow ClaudeBot in robots.txt) and Tokyo Monorail (a Nuxt app
-// that needs more than a plain request). Nothing is guessed.
+// Not covered, nothing is guessed: Tokyo Metro (Akamai denies non-browser clients), Tobu (links only to NAVITIME, 403 to scripts), Keisei and Keikyu (ekitan disallows ClaudeBot) and Tokyo Monorail (a Nuxt app).
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -33,7 +27,6 @@ const TOKYU_LIST = "https://www.tokyu.co.jp/railway/timetable/";
 const YKM_MASTER = "https://ykm.jcld.jp/YKM_DATA/Route/PRD/master";
 const RINKAI_ORIGIN = "https://www.twr.co.jp";
 
-// Hakone Tozan and the other lines outside Tokyo are left out.
 const ODAKYU_LINES: Record<string, string> = {
   "00000686": "小田原線",
   "00000685": "江ノ島線",
@@ -75,11 +68,7 @@ interface KeioTimetable {
   }[];
 }
 
-/**
- * "HH:MM" of every weekday departure on a Keio timetable JSON. The flag
- * `is_departure` only marks trains that start at the station (through trains
- * from another operator or station are false), so it is not a filter.
- */
+/** `is_departure` only marks trains that start at the station (through trains are false), so it is not a filter. */
 export function parseKeioTimes(json: string): string[] {
   const d = parseJson<KeioTimetable>(json, "Keio timetable");
   const times: string[] = [];
@@ -169,10 +158,6 @@ export function parseYurikamomeStations(json: string): { id: string; stationJa: 
   return stations.map((s) => ({ id: s.ID, stationJa: s.N }));
 }
 
-/**
- * Weekday departures per direction (D: 0 toward 新橋, 1 toward 豊洲) of a Yurikamome
- * diagrams/{station}.json. T is "HMM" or "HHMM" and hour 24 means after midnight; S "0" is weekday.
- */
 export function parseYurikamomeTimes(json: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const e of parseJson<{ S: string; D: string; T: string }[]>(json, "Yurikamome diagram")) {
@@ -297,11 +282,7 @@ function isRowPair(rows: OcrRow[] | undefined): rows is [OcrRow, OcrRow] {
   return rows?.length === 2;
 }
 
-/**
- * The last weekday departure from the OCR of the last two hour rows (23 and 0) of a Tokyu PDF.
- * A time is accepted only when both readings agree on it, and a row with ink but no
- * recognised minute is a failed read, not an empty row. Null otherwise.
- */
+/** A time is accepted only when both OCR readings agree; a row with ink but no recognised minute is a failed read, not an empty row. */
 export function tokyuLastFromOcr(json: string): string | null {
   const { rows } = parseJson<{ rows?: OcrRow[] }>(json, "Tokyu OCR");
   if (!isRowPair(rows)) return null;
@@ -441,7 +422,6 @@ function buildOcrBinary(dir: string): string {
   return binary;
 }
 
-/** The OCR JSON of a station timetable PDF, cached next to it. Null when the PDF is not served. */
 async function ocrTokyuPdf(url: string, dir: string, binary: string): Promise<string | null> {
   const base = path.basename(url, ".pdf");
   const ocrFile = path.join(dir, `${base}.ocr.json`);
@@ -474,11 +454,6 @@ async function ocrTokyuPdf(url: string, dir: string, binary: string): Promise<st
   return json;
 }
 
-/**
- * Tokyu publishes station timetables as PDFs of drawn numbers with no text layer, so they are read
- * with Apple's Vision text recognition (tokyu-timetable-ocr.swift). That needs macOS, swiftc and
- * pdftoppm; elsewhere the Tokyu stations have no last train.
- */
 async function fetchTokyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const rows: LastTrainRow[] = [];
   if (process.platform !== "darwin" || !hasTool("swiftc") || !hasTool("pdftoppm")) {
@@ -595,7 +570,6 @@ async function fetchRinkai(wanted: ReadonlySet<string>): Promise<LastTrainRow[]>
   return rows;
 }
 
-/** Fetchers run one after another so requests to the operators stay one at a time. */
 export async function fetchPrivateRailways(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const rows: LastTrainRow[] = [];
   for (const [name, fetcher] of [

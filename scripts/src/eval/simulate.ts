@@ -1,8 +1,3 @@
-// Simulated users: does asking questions beat the fixed form, and does the engine know how sure it is?
-// The hidden people come from a model the engine does not use (simulate/users.ts). Each one fills the
-// fixed form, scored by the API's own scoring, and is interviewed by the engine. After 0..N answers the
-// true regret in yen per month is recorded, and every recommendation is judged for calibration.
-// No model and no network; real data needs the LOCAL database only.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,7 +43,6 @@ const DEFAULT_SEED = 20260117;
 const SHORTLIST_K = 5;
 const BASELINE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "baseline.json");
 
-/** The gate: mean regret at the last question may rise 10% over the baseline, and ECE by 0.03 (3 points of calibration, absolute). */
 const GATE = { regretFactor: 1.1, eceTolerance: 0.03 } as const;
 
 export type MakeUsers = (scale: number, seed: number) => HiddenUser[];
@@ -61,44 +55,32 @@ export interface SimulationInput {
   people?: number;
   questions?: number;
   seed?: number;
-  /** Ignore the engine's stop rule and ask until `questions` (or until it has no question left). */
   noStop?: boolean;
-  /** The hidden people, when they should come from somewhere other than generateUsers (given the engine's scale and the hidden seed). */
   makeUsers?: MakeUsers;
-  /** Called with what a finished interview left behind, to build labelled sessions. */
   collect?: (session: SimulatedSession) => void;
 }
 
-/** What one simulated person leaves behind: the evidence log, the last shortlist and the area they choose from it. */
 export interface SimulatedSession {
   person: number;
   evidence: Evidence[];
   shortlist: string[];
-  /** Chosen by the hidden person among the shortlist (probit choice), from a stream the interview does not use. */
   finalPick: string;
 }
 
 export interface RegretRow {
   questions: number;
-  /** People with a defined regret at this step. */
   n: number;
   medianYen: number;
   p90Yen: number;
   meanYen: number;
 }
 
-/** What one run (one seed, one anchor) measured, per person. */
 export interface RunSample {
-  /** Agent regret by number of questions answered: [q][person]. */
   agentRegret: number[][];
-  /** The form's regret for the same people. */
   formRegret: number[];
-  /** The engine's informationShare of the recommendation by number of questions answered: [q][person]. */
   informationShare: number[][];
   calibration: CalibrationSample[];
-  /** Questions the engine asked each person. */
   questionsAsked: number[];
-  /** How each interview ended: the engine's stop reason at the last recommendation. */
   stopReasons: Record<string, number>;
 }
 
@@ -110,11 +92,8 @@ export interface SimulationResult extends RunSample {
   areas: number;
   feasibleAreas: number;
   scaleYen: number;
-  /** People excluded because no feasible area exists for them or the form had nothing to show (should be 0). */
   skippedPeople: number;
-  /** Times a person's interview ended early (the engine had no question left) and kept their last regret. */
   carriedForward: number;
-  /** Observations the engine rejected (should be 0). */
   observeErrors: number;
 }
 
@@ -128,14 +107,12 @@ export function summarise(regretByStep: readonly (readonly number[])[]): RegretR
   }));
 }
 
-/** Hours of travel a month that `minutes` one way saves at `tripsPerWeek` round trips (the engine's own formula). */
 const monthlyHours = (minutes: number, tripsPerWeek: number): number =>
   (52 / 12) * tripsPerWeek * ((2 * minutes) / 60);
 
 interface InterviewEnv {
   ctx: AreaContext;
   profile: Profile;
-  /** The person's true value of each area, by area index. */
   value: (a: number) => number;
   user: HiddenUser;
   rng: Rng;
@@ -144,11 +121,9 @@ interface InterviewEnv {
 
 interface Answer {
   evidence: Evidence;
-  /** Id of the logged item this answer replaces. */
   retracts?: string;
 }
 
-/** How far a logged answer is from the hidden truth, in yen; 0 for evidence that names no areas. */
 function disagreement(e: Evidence, worth: (id: string) => number): number {
   switch (e.type) {
     case "pick_from_set":
@@ -160,7 +135,6 @@ function disagreement(e: Evidence, worth: (id: string) => number): number {
   }
 }
 
-/** The hidden person's answer to the question the engine asked; null when it is not one a person answers (profile facts). */
 function answerQuestion(q: NextQuestion, env: InterviewEnv): Answer | null {
   const { ctx, value, rng } = env;
   const worth = (id: string): number => value(ctx.index.get(id)!);
@@ -204,7 +178,6 @@ export function runSimulation(scoring: FormScoring, input: SimulationInput): Sim
   const seed = input.seed ?? DEFAULT_SEED;
   const areas = [...input.areas];
 
-  // The engine under test and the hidden people use different seeds, and different models.
   const engine = createEngine(areas, input.params, seed);
   const pr = engine.setProfile(input.profile, input.anchorTimes);
   const profile = engine.snapshot().profile;
@@ -214,7 +187,6 @@ export function runSimulation(scoring: FormScoring, input: SimulationInput): Sim
     ? input.makeUsers(ctx.scale, hiddenSeed)
     : generateUsers(people, hiddenSeed);
   const pickRng = createRng((seed ^ 0x9e3779b1) >>> 0);
-  // Each person lives in one draw of the rent and travel-time errors the engine models, so "truly best" means best in their own world.
   const feasibleIdx = Array.from(ctx.feasible.keys()).filter((a) => ctx.feasible[a]);
   const truth = noisyUtilities(asBelief(users, ctx.scale), ctx, profile, hiddenSeed, feasibleIdx);
   const column = new Map(feasibleIdx.map((a, c) => [a, c]));
@@ -252,7 +224,6 @@ export function runSimulation(scoring: FormScoring, input: SimulationInput): Sim
       continue;
     }
 
-    // The same engine object is reused, so it keeps its feasible set and utility matrix.
     for (const e of engine.snapshot().evidence) if (e.id) engine.removeEvidence(e.id);
 
     const env: InterviewEnv = {
@@ -336,12 +307,10 @@ export function runSimulation(scoring: FormScoring, input: SimulationInput): Sim
   };
 }
 
-/** One row of the agent-vs-form table: mean regret with bootstrap 95% intervals, and the paired gap (form minus agent). */
 export interface ComparisonRow {
   questions: number;
   agent: { meanYen: number; ci: Interval };
   form: { meanYen: number; ci: Interval };
-  /** Positive when the agent has less regret than the form. */
   gap: { meanYen: number; ci: Interval };
 }
 
@@ -439,13 +408,11 @@ function formatCalibration(cal: Calibration): string {
   return lines.join("\n");
 }
 
-/** What a sim result needs in order to be compared with another one. */
 export interface SimInfo {
   gitSha: string;
   dataRelease: string;
   timestamp: string;
   data: Dataset["label"];
-  /** True when the engine's stop rule was ignored (--no-stop). */
   forced: boolean;
 }
 
@@ -461,15 +428,11 @@ function collectSimInfo(data: Dataset["label"], forced: boolean): SimInfo {
 
 export interface Baseline {
   kind: "matchi-eval-baseline";
-  /** The CI run: synthetic fixtures. Real-data numbers are reported, never gated. */
   data: "synthetic";
   config: { people: number; seeds: number; questions: number; seed: number };
-  /** Mean regret of the agent after the last question, yen per month. */
   meanRegretAtLastQuestionYen: number;
-  /** Expected calibration error of pBest. */
   ece: number;
   formMeanRegretYen: number;
-  /** What the baseline was recorded from. */
   info?: SimInfo;
   gate: { regretFactor: number; eceTolerance: number; note: string };
 }

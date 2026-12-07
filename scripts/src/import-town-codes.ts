@@ -1,5 +1,3 @@
-// Fills locality_town_codes from the boundary file: each polygon's KEY_CODE is cut to its 9-digit
-// town part and mapped to the locality it was grouped into. Run it after import:localities.
 import type { PoolClient } from "pg";
 
 import {
@@ -19,7 +17,6 @@ const VINTAGE = "2020";
 
 export interface TownCodeMap {
   readonly map: Map<string, string>;
-  /** Codes whose polygons belong to two localities (for example 多摩川河川敷 upstream and downstream); left out. */
   readonly ambiguous: string[];
 }
 

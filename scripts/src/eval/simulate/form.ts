@@ -1,7 +1,3 @@
-// The fixed form (/v1/optimize) filled in by a hidden person, and scored by the
-// API's own scoring code. The form asks for importance levels on up to five of
-// eight lifestyle axes; a person's level for an axis comes from where the
-// weight they put on it sits among everyone's weights.
 import {
   FEATURE_KEYS,
   LIFESTYLE_AXIS_IDS,
@@ -23,7 +19,6 @@ import type { HiddenUser } from "./users.js";
 
 type Importance = OptimizationRequest["preferences"][LifestyleAxisId];
 
-/** Engine features behind each form axis; quietness adds up calm and (the nuisance) exposure. */
 const AXIS_FEATURES: Record<LifestyleAxisId, readonly FeatureKey[]> = {
   supermarkets: ["supermarkets"],
   restaurants: ["dining"],
@@ -35,7 +30,6 @@ const AXIS_FEATURES: Record<LifestyleAxisId, readonly FeatureKey[]> = {
   health: ["health"],
 };
 
-/** Importance level by the weight's quantile among all people's axis weights: below the median low, then medium, high, and the top 10% essential. */
 const LEVEL_QUANTILES: readonly [number, Exclude<Importance, undefined>][] = [
   [0.5, "low"],
   [0.75, "medium"],
@@ -44,7 +38,6 @@ const LEVEL_QUANTILES: readonly [number, Exclude<Importance, undefined>][] = [
 
 type AxisShares = Record<LifestyleAxisId, number>;
 
-/** Each axis's share of the person's total feature weight. */
 function axisShares(user: HiddenUser): AxisShares {
   const magnitude = (key: FeatureKey): number =>
     Math.abs(user.theta[1 + FEATURE_KEYS.indexOf(key)]!);
@@ -56,7 +49,6 @@ function axisShares(user: HiddenUser): AxisShares {
 }
 
 export interface FormFiller {
-  /** The form's preferences for one hidden person. */
   preferences(user: HiddenUser): OptimizationRequest["preferences"];
 }
 
@@ -80,7 +72,6 @@ export function createFormFiller(users: readonly HiddenUser[]): FormFiller {
 
 const cap100 = (x: number): number => Math.min(100, Math.max(0, x));
 
-/** The form's 0-100 lifestyle scores, derived from the same counts as the engine's features (area_features has no norm columns). */
 function lifestyleOf(area: AreaFeatures): FormCandidate["lifestyle"] {
   const t = LIFESTYLE_SUFFICIENCY_TARGETS;
   const against = (count: number, target: number): number => cap100((100 * count) / target);
@@ -111,7 +102,6 @@ function lifestyleOf(area: AreaFeatures): FormCandidate["lifestyle"] {
   };
 }
 
-/** One form candidate per feasible area, with the engine's modelled rent and the main anchor's minutes. */
 export function formCandidates(ctx: AreaContext, layout: string): FormCandidate[] {
   const candidates: FormCandidate[] = [];
   ctx.areas.forEach((area, a) => {
@@ -132,7 +122,6 @@ export function formCandidates(ctx: AreaContext, layout: string): FormCandidate[
   return candidates;
 }
 
-/** The form's top pick among the candidates that pass its hard filters; null when none do. */
 export function formTopPick(
   scoring: FormScoring,
   candidates: readonly FormCandidate[],

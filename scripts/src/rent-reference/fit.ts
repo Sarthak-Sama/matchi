@@ -1,14 +1,9 @@
-// Pure fitting helpers for the rent calibration: a ward level factor f_w and a
-// per-layout factor k_l such that  reference(w, l) ~ f_w * k_l * base(w, l),
-// where base(w, l) = survey rent per m2 * median land multiplier * layout area.
-// Fitted in log space by alternating medians (robust to one odd ward or layout).
 import { median } from "@tokyo/shared";
 import type { LayoutId } from "@tokyo/shared";
 
 export interface RatioCell {
   readonly ward: string;
   readonly layout: LayoutId;
-  /** reference asking rent / base(w, l), no size or market factor applied. */
   readonly ratio: number;
 }
 
@@ -41,7 +36,6 @@ export function fitTwoWay(cells: readonly RatioCell[], iterations = 50): TwoWayF
   };
 }
 
-/** Ward factor given fixed layout factors: median over the ward's layouts of ratio / k. */
 export function wardFactorGiven(
   cells: readonly RatioCell[],
   layoutFactor: ReadonlyMap<LayoutId, number>,

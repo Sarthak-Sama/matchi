@@ -1,10 +1,9 @@
-// Minimal PNG reader for GSI elevation tiles (8-bit RGB or RGBA, not interlaced); avoids an image dependency.
+// Avoids an image dependency; reads only 8-bit RGB or RGBA, not interlaced.
 import { inflateSync } from "node:zlib";
 
 export interface DecodedPng {
   readonly width: number;
   readonly height: number;
-  /** Bytes per pixel in `data` (3 for RGB, 4 for RGBA). */
   readonly channels: number;
   readonly data: Uint8Array;
 }

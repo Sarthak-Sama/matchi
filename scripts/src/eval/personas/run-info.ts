@@ -1,10 +1,8 @@
-// What a persona run needs to be comparable with another one: the target it ran against and the build behind it.
 import { importApiModule } from "../api-modules.js";
 import { dataRelease, gitSha, sha1 } from "../run-stamp.js";
 
 export type Target = "local" | "remote" | "prod";
 
-/** Hosts that are production whatever the environment says. AGENT_PROD_URL adds the production API's URL. */
 const KNOWN_PROD_HOSTS: readonly string[] = ["matchi-web-ten.vercel.app"];
 const LOCAL_HOSTS: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -46,7 +44,6 @@ export interface RunInfo {
   model: string;
   /** Null: the API sends no temperature, so the provider's default applies. */
   temperature: number | null;
-  /** sha1 of the system prompt the checked-out code builds with an empty state. */
   promptHash: string;
   gitSha: string;
   dataRelease: string;

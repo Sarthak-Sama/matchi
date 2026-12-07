@@ -92,17 +92,12 @@ function clampFactor(factor: number): number {
   return Math.min(MARKET_FACTOR_MAX, Math.max(MARKET_FACTOR_MIN, factor));
 }
 
-/** Modelled monthly rent split the way the engine builds it: the factor scales `perSqmPart` only, never the fee. */
 export interface ModelledRent {
   readonly perSqmPart: number;
   readonly feeYen: number;
 }
 
-/**
- * Per ward: median(reference / perSqmPart) over its references, clamped. The reference excludes
- * the management fee (as listing portals show it) and the engine adds the fee on top, so the fee
- * is not part of the ratio. Wards without references get the median of the fitted wards' factors.
- */
+/** The reference excludes the management fee (as listing portals show it) and the engine adds it on top, so the fee is not part of the ratio. */
 export function fitMarketFactors(
   references: readonly RentReference[],
   modelledRent: (wardCode: string, layout: LayoutId) => ModelledRent,
@@ -131,11 +126,7 @@ interface WardRentStat extends RentStatRow {
   readonly ward_code: string;
 }
 
-/**
- * Modelled ward rent for a layout as the engine computes it, before the land-value multiplier and
- * the market factor. The layout size factor is part of it: leaving it out would make the fitted
- * market factor absorb the layout premium the engine adds again.
- */
+/** The layout size factor is part of it: leaving it out would make the fitted market factor absorb the layout premium the engine adds again. */
 async function loadModelledRent(
   client: PoolClient,
 ): Promise<(wardCode: string, layout: LayoutId) => ModelledRent> {

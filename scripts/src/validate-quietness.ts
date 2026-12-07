@@ -1,7 +1,3 @@
-// Checks the quietness features against hand-made labels: Spearman rho of each feature against
-// them, exiting 1 when the blended quietness_raw falls below MIN_RHO.
-//   pnpm validate:quietness --labels data/quiet-labels.csv
-// The labels CSV has `label` (1 = loud, 5 = quiet) and either `locality_id` or `name_ja` + `ward_code`.
 import { readFile } from "node:fs/promises";
 
 import { wardNameKey } from "./import-localities.js";
@@ -11,7 +7,6 @@ import { withPool } from "./lib/db.js";
 
 export const MIN_RHO = 0.4;
 
-// Noise measures rise as an area gets louder, so they are negated to point the same way as the label.
 const FEATURES = [
   { column: "residential_zoning_share", sign: 1 },
   { column: "road_rail_exposure_share", sign: -1 },
@@ -40,7 +35,6 @@ function ranks(values: readonly number[]): number[] {
   while (start < order.length) {
     let end = start;
     while (end + 1 < order.length && order[end + 1]?.v === order[start]?.v) end++;
-    // Ties share the mean of the positions they span.
     const mean = (start + end) / 2 + 1;
     for (let k = start; k <= end; k++) out[order[k]?.i ?? 0] = mean;
     start = end + 1;

@@ -52,14 +52,14 @@ describe("Keio (NAVITIME JSON)", () => {
             {
               minutes: [
                 { time: "2026-12-07T23:58:00+09:00", is_departure: true },
-                { time: "2026-12-08T00:30:00+09:00", is_departure: false }, // a through train, still a departure
+                { time: "2026-12-08T00:30:00+09:00", is_departure: false },
               ],
             },
           ],
         },
       ],
     });
-    expect(parseKeioTimes(mixed)).toEqual(["23:58", "00:30"]); // the holiday table is left out
+    expect(parseKeioTimes(mixed)).toEqual(["23:58", "00:30"]);
   });
 });
 
@@ -75,7 +75,7 @@ describe("Odakyu (NAVITIME HTML)", () => {
     expect(page.stationJa).toBe("下北沢");
     expect(page.directionJa).toBe("上り（新宿・千代田線方面）");
     expect(lastDeparture(page.times)).toBe("00:38");
-    expect(page.times).not.toContain("00:50"); // Saturday-only block in the fixture
+    expect(page.times).not.toContain("00:50");
   });
 });
 
@@ -122,8 +122,8 @@ describe("Tokyu (PDF list and OCR of the last rows)", () => {
     const doc = (night: ReturnType<typeof row>) =>
       JSON.stringify({ rows: [row([40, 52], [40, 52], 900), night] });
     expect(tokyuLastFromOcr(doc(row([], [], 0)))).toBe("23:52");
-    expect(tokyuLastFromOcr(doc(row([], [], 800)))).toBeNull(); // ink but nothing read
-    expect(tokyuLastFromOcr(doc(row([2, 27], [2, 21], 800)))).toBeNull(); // readings disagree
+    expect(tokyuLastFromOcr(doc(row([], [], 800)))).toBeNull();
+    expect(tokyuLastFromOcr(doc(row([2, 27], [2, 21], 800)))).toBeNull();
     expect(tokyuLastFromOcr(JSON.stringify({ error: "layout" }))).toBeNull();
   });
 });
@@ -137,7 +137,7 @@ describe("Yurikamome (JSON of its station pages)", () => {
     const byDirection = parseYurikamomeTimes(fixture("yurikamome-diagram.json"));
     const times = byDirection.get("1") ?? [];
     expect(times).toContain("00:20");
-    expect(times).not.toContain("01:00"); // the holiday-only entry (S = 1) is left out
+    expect(times).not.toContain("01:00");
     expect(lastDeparture(times)).toBe("00:20");
   });
 });
@@ -146,8 +146,8 @@ describe("Tsukuba Express (NAVITIME train timetable JSON)", () => {
   it("reads departure rows only, and the after-midnight times that carry no leading zero", () => {
     const stops = parseTxStops(fixture("tx-timetable.json"));
     expect(lastDeparture(stops.get("秋葉原") ?? [])).toBe("00:07");
-    expect(stops.get("八潮")).toEqual(["00:04", "00:16", "00:26"]); // the 着 row is skipped
-    expect(stops.has("つくば")).toBe(false); // the terminus only has an arrival row
+    expect(stops.get("八潮")).toEqual(["00:04", "00:16", "00:26"]);
+    expect(stops.has("つくば")).toBe(false);
   });
 });
 

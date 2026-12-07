@@ -6,7 +6,7 @@ import type { Pool } from "pg";
 export const repoPath = (relative: string): string =>
   fileURLToPath(new URL(`../../../${relative}`, import.meta.url));
 
-/** Loads a module of the API by file path: scripts must not depend on api, and a static import would leave this package's rootDir. */
+/** Scripts must not depend on api; a static import would leave this package's rootDir. */
 export function importApiModule<Module>(file: string): Promise<Module> {
   return import(/* @vite-ignore */ repoPath(`api/src/${file}`)) as Promise<Module>;
 }

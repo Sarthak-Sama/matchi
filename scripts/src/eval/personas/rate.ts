@@ -1,7 +1,3 @@
-// A small local page for rating persona replies by hand, for `--calibrate`. `pnpm judge:rate` serves it on 127.0.0.1 only.
-// It shows about 50 replies (planted-defect, perturbed and clean ones, mixed and shuffled) with the person's message,
-// the tool results the judge sees and the reply. Planted labels and judge scores are never sent to the page.
-// Ratings are saved after every item to judge-labels.human.jsonl; run it again to carry on where you stopped.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -24,7 +20,6 @@ const contextKey = (r: LabelledReply): string => JSON.stringify([r.userMessage, 
 const itemKey = (r: { userMessage: string; reply: string }): string =>
   JSON.stringify([r.userMessage, r.reply]);
 
-/** Seeded, so a restart shows the same order and ratings can resume. */
 function shuffle<T>(items: readonly T[], seed: number): T[] {
   const rng = createRng(seed);
   const out = [...items];
@@ -35,7 +30,6 @@ function shuffle<T>(items: readonly T[], seed: number): T[] {
   return out;
 }
 
-/** About 50 replies with distinct contexts: every planted one, some perturbed, the reference replies with a low label, then clean ones. */
 function pickItems(
   challenge: readonly LabelledReply[],
   perturbed: readonly LabelledReply[],
@@ -98,7 +92,6 @@ interface LookupFacts extends NamedArea {
   daily_life?: object;
 }
 
-/** The fields of the tool results (api/src/agent/tools.ts) that the page shows as facts. */
 interface ToolResultFacts {
   profile?: ProfileFacts;
   shortlist?: ShortlistFacts[];
@@ -174,7 +167,6 @@ function digestOne(result: ToolResultFacts): string[] {
   return lines;
 }
 
-/** Readable facts from the tool results: shortlist rows, counts, exclusions, relaxations and the stored profile. The page also offers the raw JSON. */
 function digestToolResults(results: readonly unknown[]): string[] {
   return results.flatMap((result) =>
     result !== null && typeof result === "object" ? digestOne(result as ToolResultFacts) : [],

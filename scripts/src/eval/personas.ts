@@ -1,14 +1,3 @@
-// Scripted personas: does the whole agent behave? (docs/plans/agent-harness-plan.md, "Evaluation", "Scripted personas".)
-// Replays each persona --repeat times against a RUNNING API (POST /v1/agent/session, then /v1/agent/turn as an event stream)
-// and applies the checks of personas/checks.ts to every transcript. It needs a live model behind the API, so it is not run in CI.
-//
-//   pnpm eval:personas [--repeat 5] [--base-url URL] [--persona id] [--out path] [--allow-prod]
-//     [--max-p95-ms 30000] [--max-tokens-per-turn 35000] [--diff] [--write-baseline] [--judge]
-//   pnpm eval:personas --calibrate labels.jsonl   judge vs labelled replies as Cohen's kappa; runs no personas
-// Base URL: --base-url, else AGENT_BASE_URL, else http://localhost:4000. Production needs --allow-prod (personas/run-info.ts).
-// DATABASE_URL (the database behind the API under test) lets the run read the server's turn records; without it the
-// markup-leak check and the token budget are n/a. AGENT_MODEL names the model in the run summary.
-// Output: a timestamped file in scripts/src/eval/out/ and one summary line appended to history.jsonl.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,7 +48,7 @@ import { wilsonInterval, type Interval } from "./stats.js";
 
 const DEFAULT_BASE_URL = "http://localhost:4000";
 const DEFAULT_REPEAT = 5;
-/** A turn request (headers and the whole stream) that outlasts this is abandoned; the API's own turn deadline is 60 s. */
+/** Abandon a turn that outlasts the API's own 60 s turn deadline. */
 const TURN_TIMEOUT_MS = 90_000;
 
 export function runChecks(t: Transcript, persona: Persona): CheckResult[] {
@@ -74,13 +63,11 @@ export interface ExpectedScore {
   total: number;
 }
 
-/** The heuristic checks, scored apart from the pass/fail verdict; n/a checks are not counted. */
 export function expectedScore(results: readonly CheckResult[]): ExpectedScore {
   const scored = results.filter((r) => r.severity === "expected" && r.status !== "n/a");
   return { passed: scored.filter((r) => r.status === "pass").length, total: scored.length };
 }
 
-/** Parses a text/event-stream body into AgentStreamEvents; frames that do not validate go to `invalid`. */
 export function parseSse(body: string): { events: AgentStreamEvent[]; invalid: string[] } {
   const events: AgentStreamEvent[] = [];
   const invalid: string[] = [];
@@ -108,7 +95,6 @@ const RATE_LIMIT_BACKOFF_MS = 15_000;
 export const MAX_RATE_LIMIT_WAIT_MS = 60_000;
 export const MAX_RATE_LIMIT_RETRIES = 3;
 
-/** Seconds in Retry-After, else a bounded backoff that grows with each attempt (attempt 0 is the first retry). */
 export function rateLimitWaitMs(retryAfter: string | null, attempt: number): number {
   const seconds = retryAfter === null || retryAfter.trim() === "" ? NaN : Number(retryAfter);
   const wanted =
@@ -120,10 +106,7 @@ export function rateLimitWaitMs(retryAfter: string | null, attempt: number): num
 
 const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/**
- * POSTs a turn, waiting and retrying when the per-minute limiter answers 429, so a fast eval does not measure its own burst.
- * A 429 that outlasts the retries is returned as is and fails "stream completes". DAILY_LIMIT is not retried: it will not clear in a minute.
- */
+/** A 429 is retried so a fast eval does not measure its own burst; DAILY_LIMIT is not retried because it will not clear in a minute. */
 export async function postTurn(
   fetchImpl: typeof fetch,
   url: string,
@@ -222,14 +205,12 @@ export interface PersonaRun {
   expected: ExpectedScore;
   checks: CheckResult[];
   transcript: Transcript;
-  /** Rubric scores of each reply, when --judge was given and the judge answered. */
   judge?: JudgeScores[];
 }
 export interface PersonaSummary {
   persona: string;
   runs: number;
   passes: number;
-  /** Wilson 95% interval on passes / runs. */
   interval: Interval;
   expectedPassed: number;
   expectedTotal: number;
@@ -251,7 +232,6 @@ const percent = (x: number): string => `${Math.round(x * 100)}%`;
 const formatSummary = (s: PersonaSummary): string =>
   `${s.persona}: ${s.passes}/${s.runs} passed (${percent(s.passes / s.runs)}), 95% interval ${percent(s.interval.low)} to ${percent(s.interval.high)}; expected checks ${s.expectedPassed}/${s.expectedTotal}`;
 
-/** Reads the session's server-side turn records into the transcript's probes; a failed read is recorded, not thrown. */
 async function attachTurnRecords(transcript: Transcript, pool: Pool | null): Promise<void> {
   if (pool === null || transcript.sessionId === null) return;
   try {
@@ -320,7 +300,6 @@ function perfOf(runs: readonly PersonaRun[]): PerfSummary {
   return summarisePerf(clientMs, records);
 }
 
-/** One score set per reply; a turn the judge could not score is skipped. */
 async function judgeRun(model: JudgeModel, transcript: Transcript): Promise<JudgeScores[]> {
   const repliedTurns = transcript.turns.filter((turn) => replyText(turn) !== "");
   const scored = await Promise.all(

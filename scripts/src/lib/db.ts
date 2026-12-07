@@ -21,7 +21,6 @@ export async function withPool<T>(fn: (pool: Pool) => Promise<T>): Promise<T> {
   }
 }
 
-/** Refuses anything that is not a local Postgres. The URL is never printed. */
 export function assertLocalDatabaseUrl(url: string | undefined): string {
   if (!url) {
     throw new Error(

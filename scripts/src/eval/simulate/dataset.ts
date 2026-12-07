@@ -10,7 +10,6 @@ import type { AnchorTimes, AreaFeatures, ModelParams, Profile } from "@tokyo/sha
 import { assertLocalDatabaseUrl, createPool } from "../../lib/db.js";
 import { importApiModule, loadLocalFeatureStore } from "../api-modules.js";
 
-/** Shinjuku, Tokyo and Shibuya station groups in the local database (central interchanges). */
 export const DEFAULT_ANCHOR_STATIONS = [
   "mlit-新宿-35.690-139.700",
   "mlit-東京-35.681-139.767",
@@ -34,13 +33,6 @@ export interface Dataset {
 
 const SYNTHETIC_ANCHORS = 3;
 
-/**
- * The raw synthetic fixtures have one area that is best for about 94% of hidden
- * people (checked: 187 of 200), so regret is trivially near zero. For the
- * no-DB run we therefore impose an urban/quiet trade-off on top of the fixtures:
- * each area gets a seeded "urbanity" z in [0, 1]; rent, shops, bars and road
- * exposure rise with z, residential calm and green space fall with z.
- */
 export function withUrbanTradeoff(areas: readonly AreaFeatures[], seed = 5): AreaFeatures[] {
   const rng = createRng(seed);
   return areas.map((a) => {
@@ -65,7 +57,6 @@ export function withUrbanTradeoff(areas: readonly AreaFeatures[], seed = 5): Are
 
 export function syntheticDataset(): Dataset {
   const areas = withUrbanTradeoff(syntheticAreas(150));
-  // The fixtures pin the evidence noise shares; leaving them out makes the engine use its own fallbacks, which is what CI should measure.
   const params: ModelParams = { ...SYNTHETIC_PARAMS, betaShare: undefined, tauShare: undefined };
   return {
     label: "synthetic",
@@ -94,7 +85,6 @@ const anchorAt = (stationId: string): Profile["anchors"][number] => ({
   period: "peak",
 });
 
-/** The local database only: the URL is checked before anything connects. */
 export async function realDataset(anchorStations: readonly string[]): Promise<Dataset> {
   assertLocalDatabaseUrl(process.env["DATABASE_URL"]);
   const pool = createPool();
@@ -123,7 +113,6 @@ export async function realDataset(anchorStations: readonly string[]): Promise<Da
     profile: {
       anchors: [anchorAt(anchorStations[0]!)],
       layout: "1K",
-      // About 95% of areas' 1K rents fall under it.
       budget: { value: 180000, firm: false },
       commuteCap: { value: 60, firm: true },
       enoughMultipliers: {},

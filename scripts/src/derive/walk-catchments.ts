@@ -16,7 +16,6 @@ import {
 } from "../walk-network/graph.js";
 import type { OverpassWayElement, WalkGraph } from "../walk-network/graph.js";
 
-// A POI or sample point further than this from any street is not counted.
 export const MAX_SNAP_M = 100;
 const SAMPLES_PER_INSERT = 500;
 
@@ -42,11 +41,6 @@ export async function loadWalkGraph(dir: string = WALK_DIR): Promise<WalkGraph |
   return builder.build();
 }
 
-/**
- * For every locality sample point, stores the ids of the POIs reachable within the catchment
- * radius along pedestrian streets. The amenity query in derive/localities reads them, and falls
- * back to a straight circle for samples the network cannot serve.
- */
 export async function runWalkCatchments(client: PoolClient): Promise<void> {
   await client.query("DELETE FROM locality_sample_walk");
   const graph = await loadWalkGraph();
@@ -80,7 +74,6 @@ export async function runWalkCatchments(client: PoolClient): Promise<void> {
     if (ids) served.push({ locality: s.locality_id, sample: s.sample_number, ids });
   }
 
-  // The link rows reference these marks, so they go in first.
   await client.query(
     `INSERT INTO locality_sample_walk (locality_id, sample_number)
      SELECT * FROM unnest($1::text[], $2::smallint[])`,

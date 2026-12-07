@@ -1,6 +1,3 @@
-// Times the engine on the LOCAL real data: setProfile, observe like_area as the log grows to 8 items,
-// recommend, relax and whyNot.
-//   DATABASE_URL=postgresql://tokyo:tokyo@localhost:5432/tokyo pnpm tsx scripts/src/eval/bench-engine.ts
 import { createEngine, DEFAULTS } from "@tokyo/shared";
 
 import { runIfMain } from "../lib/cli.js";

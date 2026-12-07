@@ -1,6 +1,4 @@
-// Downloads the pedestrian street network of the 23 wards from Overpass into data/raw/osm-walk/.
-// The area is split into tiles because one request for every street of Tokyo times out on the
-// public instance. A tile whose file exists is not requested again.
+// One Overpass request for every street of Tokyo times out on the public instance, so the area is split into tiles.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -12,7 +10,6 @@ import { retrying, sleep } from "../lib/http.js";
 import { downloadOverpass } from "../import-osm/download.js";
 import { WALK_DIR } from "./graph.js";
 
-// A sample near the ward border still needs the streets beyond it.
 const MARGIN_DEG = 0.012;
 const TILE_ROWS = 3;
 const TILE_COLS = 4;
@@ -20,7 +17,6 @@ const DOWNLOAD_ATTEMPTS = 5;
 const RETRY_GAP_MS = 30_000;
 const PAUSE_BETWEEN_TILES_MS = 5_000;
 
-// Trunk roads stay: in Tokyo they carry pavements, and the expressways are tagged motorway.
 const WALKABLE_HIGHWAY =
   "^(primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|trunk|trunk_link|" +
   "unclassified|residential|living_street|service|pedestrian|footway|path|steps|track|corridor)$";

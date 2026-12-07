@@ -27,7 +27,6 @@ const FIT_BLOCKS = 40;
 export const fitBlocks = (samples = FIT_SAMPLES): ProposalStats[] =>
   Array.from({ length: FIT_BLOCKS }, (_, block) => proposalStats(samples, FIT_SEED + block));
 
-/** Null entries are sessions that cannot be replayed on these areas. */
 export function posteriorsFor(
   areas: readonly AreaFeatures[],
   params: ModelParams,
@@ -41,7 +40,6 @@ export function posteriorsFor(
   });
 }
 
-/** Sessions that cannot be replayed on these areas are counted, not fitted. */
 export function fitFromSessions(
   areas: readonly AreaFeatures[],
   params: ModelParams,

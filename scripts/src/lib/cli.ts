@@ -49,7 +49,6 @@ async function runImportCli<Args, Result extends ImportResult>(
   }
 }
 
-/** Runs `main` when the module is the script being run, and exits with status 1 if it throws. */
 export function runIfMain(moduleUrl: string, main: () => Promise<void> | void): void {
   if (process.argv[1] !== fileURLToPath(moduleUrl)) return;
   Promise.resolve()

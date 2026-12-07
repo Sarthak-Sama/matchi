@@ -1,8 +1,3 @@
-// Fits the engine's archetype mix and scale priors from consented session outcomes
-// (public.session_outcomes) and writes a priors file. The fit shrinks toward the hand-set priors,
-// or toward the public-statistics file given by --base. Below --min-sessions the file holds the
-// base priors with fitted: false, which the API ignores.
-// Local database only; run it from the repo root with `npx tsx scripts/src/fit-priors.ts`.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 

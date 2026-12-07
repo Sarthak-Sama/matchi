@@ -1,7 +1,4 @@
-// Builds data/raw/estat/census-2020-tokyo.csv for `pnpm import:census` from the e-Stat API:
-// 令和2年国勢調査 小地域集計, one row per 町 (the table already sums the chome of a town).
-// pop_foreign is empty: the 2020 small-area tables have no nationality table. Secret cells
-// ("-", "X", "***") are empty too, and a town whose total is secret is dropped.
+// pop_foreign stays empty: the 2020 small-area tables have no nationality table.
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -51,12 +48,11 @@ interface MetaResponse {
   };
 }
 
-/** A cell as a count, or null for the e-Stat secret/absent markers. */
+/** Null for e-Stat's secret/absent markers. */
 export function cellCount(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : null;
 }
 
-/** The sum of the cells under `codes`, or null when any of them is missing. */
 function sumOrNull(
   cells: ReadonlyMap<string, number | null>,
   codes: readonly string[],
@@ -83,7 +79,6 @@ function groupByTown(values: readonly EstatValue[]): Map<string, Map<string, num
   return byTown;
 }
 
-/** Turns the API values and the area names into CSV rows (header excluded). */
 export function censusCsvRows(
   values: readonly EstatValue[],
   areaNames: ReadonlyMap<string, string>,

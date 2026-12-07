@@ -1,5 +1,4 @@
-// GSI elevation tiles (標高タイル, dem5a_png): a 256 px PNG per web-mercator tile, with elevation in
-// the RGB value x = 65536 R + 256 G + B. https://maps.gsi.go.jp/development/demtile.html
+// Elevation is encoded in the RGB value x = 65536 R + 256 G + B.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -57,7 +56,6 @@ function decodeElevation(x: number): number {
   return (x - SIGN_BIT) * 0.01;
 }
 
-/** Elevation in metres for each pixel of a tile; NaN where the tile has no data. */
 export function decodeDemTile(png: Uint8Array): Float32Array {
   const img = decodePng(png);
   if (img.width !== TILE_SIZE || img.height !== TILE_SIZE)
@@ -71,10 +69,6 @@ export function decodeDemTile(png: Uint8Array): Float32Array {
   return out;
 }
 
-/**
- * Slope in percent (rise over run x 100) at a pixel, Horn's 3 x 3 method on
- * neighbours `step` pixels away. NaN when any of the 9 cells has no data.
- */
 export function hornSlopePct(
   elevation: (px: number, py: number) => number,
   px: number,
@@ -113,11 +107,9 @@ export function pointInRings(
   return inside;
 }
 
-/** Reads the downloaded tiles on demand and keeps the most recently used ones. */
 export class DemReader {
   private readonly cache = new Map<string, Float32Array | null>();
 
-  /** Loads every tile a pixel box touches, so `elevation` can stay synchronous. */
   async load(x0: number, y0: number, x1: number, y1: number): Promise<void> {
     for (let tx = Math.floor(x0 / TILE_SIZE); tx <= Math.floor(x1 / TILE_SIZE); tx++) {
       for (let ty = Math.floor(y0 / TILE_SIZE); ty <= Math.floor(y1 / TILE_SIZE); ty++) {
@@ -150,7 +142,6 @@ export class DemReader {
   }
 }
 
-/** The tile's elevations, or null when it was never downloaded, GSI does not serve it (an empty file) or it cannot be decoded. */
 async function readTile(tx: number, ty: number): Promise<Float32Array | null> {
   let bytes: Buffer;
   try {

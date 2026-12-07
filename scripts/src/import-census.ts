@@ -1,6 +1,4 @@
-// Loads age and nationality shares per locality from a CSV of the 2020 census small-area tables
-// (`pnpm fetch:census` writes it). An empty cell means unknown, never zero; pop_foreign is empty
-// because the 2020 tables have no nationality table, so share_foreign stays null.
+// An empty cell means unknown, never zero; pop_foreign is empty because the 2020 tables have no nationality table.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -30,7 +28,6 @@ export interface CensusRow {
 export interface CensusAggregate {
   readonly rows: CensusRow[];
   readonly unmatched: string[];
-  /** Rows joined by town code and by the name fallback. */
   readonly matchedByCode: number;
   readonly matchedByName: number;
 }
@@ -41,11 +38,6 @@ function localityKey(wardCode: string, rawName: string): string {
   return wardNameKey(wardCode, normalizeLocalityName(rawName));
 }
 
-/**
- * Sums the rows of each locality, then turns the counts into shares of the total. A column with
- * any empty cell sums to null. Rows join by town_code through `idByTown` when they carry a code
- * the map knows, otherwise by ward code and name through `idByKey`.
- */
 export function aggregateCensus(
   records: readonly Record<string, string>[],
   idByKey: ReadonlyMap<string, string>,

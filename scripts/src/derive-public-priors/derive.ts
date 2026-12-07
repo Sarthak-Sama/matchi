@@ -1,5 +1,3 @@
-// An empirical prior from public statistics (e-Stat getStatsData values), in the FittedPriors schema.
-// Pure functions; ../derive-public-priors.ts fetches and caches the tables and writes the files.
 import {
   ARCHETYPES,
   type Archetype,
@@ -16,7 +14,7 @@ export interface EstatValue {
 
 const num = (v: string | undefined): number => {
   const x = Number(v);
-  return Number.isFinite(x) ? x : 0; // "-", "X", "***" are suppressed or zero cells
+  return Number.isFinite(x) ? x : 0;
 };
 
 export function cell(
@@ -27,37 +25,24 @@ export function cell(
   return hit ? num(hit["$"]) : 0;
 }
 
-/** Engine layout class of each floor-area class of table 0004021677 (cat04). */
 export const FLOOR_CLASSES: Readonly<Record<LayoutClass, readonly string[]>> = {
-  one_room: ["1"], // 29 m2 or less
-  mid: ["2"], // 30-49 m2
-  large: ["3", "4", "5", "6"], // 50 m2 and up
+  one_room: ["1"],
+  mid: ["2"],
+  large: ["3", "4", "5", "6"],
 };
 
 export interface RemoteShare {
   /** 首都圏 employees who teleworked in the last year (MLIT 令和5年度 テレワーク人口実態調査, p.10). */
   teleworkRate: number;
-  /** Of teleworkers: 週5-7日 17.7%, 週4日 10.4%, 週3日 13.6% (same survey, p.11, national). */
   threeDaysPlusShare: number;
 }
 
-/** Tokyo-area employees who telework three or more days a week: teleworkRate x threeDaysPlusShare. */
 export const REMOTE_SHARE: RemoteShare = {
   teleworkRate: 0.28,
   threeDaysPlusShare: 0.177 + 0.104 + 0.136,
 };
 
-/**
- * Archetype probabilities of one layout class from renting households (tenure code '2') of table
- * 0004021677 (cat02 household type, cat03 age of main earner, cat04 floor area):
- *  - student: single, main earner under 25;
- *  - young professional: single aged 25-64, except the remote share;
- *  - couple: couple only, not elderly, except the remote share;
- *  - family: couple with children (any age), or with children and a 65+ member;
- *  - remote worker: the telework share of singles aged 25-64 and non-elderly couples.
- * Single people aged 65+, elderly couples and the 'other' household type (single parents, flat-shares,
- * three generations) are not counted: the archetypes do not describe them.
- */
+/** Single people aged 65+, elderly couples and the 'other' household type are not counted: the archetypes do not describe them. */
 export function mixFromHousing(
   values: readonly EstatValue[],
   layout: LayoutClass,
@@ -73,7 +58,7 @@ export function mixFromHousing(
       cell(values, { cat01: "2", cat02: type, cat03: age, cat04: floor });
     const under25 = c("011", "01");
     student += under25;
-    single += c("011") - under25 + c("012"); // under 30 (minus under 25) plus 30-64
+    single += c("011") - under25 + c("012");
     couple += c("03") - c("031");
     family += c("04") + c("05") + c("06") + c("07") + c("08") + c("09") + c("10");
   }
@@ -89,7 +74,6 @@ export function mixFromHousing(
   return normalise(ARCHETYPES.map((a) => raw[a] / total));
 }
 
-/** Floors every probability at MIN_ARCHETYPE_PROB and renormalises, then rounds to 4 places keeping the sum at 1. */
 export function normalise(p: readonly number[]): number[] {
   const floored = p.map((x) => Math.max(x, MIN_ARCHETYPE_PROB));
   const s = floored.reduce((a, b) => a + b, 0);
@@ -100,7 +84,6 @@ export function normalise(p: readonly number[]): number[] {
   return out;
 }
 
-/** Annual household income classes of table 0004021497 (cat03), in 10,000 yen; the open class is capped at 30 million. */
 export const INCOME_BANDS: Readonly<Record<string, readonly [number, number]>> = {
   "01": [0, 100],
   "02": [100, 150],
@@ -114,7 +97,6 @@ export const INCOME_BANDS: Readonly<Record<string, readonly [number, number]>> =
   "10": [1500, 2000],
   "11": [2000, 3000],
 };
-/** Monthly rent classes of the same table (cat04), in yen; the open class is capped at 300,000. Class 01 (no rent) is dropped. */
 export const RENT_BANDS: Readonly<Record<string, readonly [number, number]>> = {
   "02": [1, 5e3],
   "03": [5e3, 1e4],
@@ -138,7 +120,6 @@ export const RENT_BANDS: Readonly<Record<string, readonly [number, number]>> = {
 
 const SUBPOINTS = 8;
 
-/** Weighted quantiles of monthly rent / monthly household income over the income x rent cells (uniform within each class). */
 export function rentToIncomeQuantiles(
   values: readonly EstatValue[],
   probs: readonly number[],
@@ -175,7 +156,6 @@ export function rentToIncomeQuantiles(
   return { quantiles, households };
 }
 
-/** What the engine assumes the shifts are measured against: rent is a third of pay and there are 160 paid hours a month (see C_T_DIVISOR in shared belief.ts). */
 export const ENGINE_RENT_SHARE = 1 / 3;
 export const ENGINE_PAID_HOURS = 160;
 /** MHLW 毎月勤労統計調査 令和4年, national, firms of 5+ employees: monthly total hours worked (via MLIT 鉄道プロジェクトの評価手法マニュアル 表1.10). */
@@ -186,18 +166,11 @@ const round3 = (x: number): number => Math.round(x * 1e3) / 1e3;
 
 export interface DerivedScales {
   medianRentToIncome: number;
-  /** Median of stated budget / income that the shift assumes (median rent x budgetToRent). */
   budgetToIncome: number;
   affluence: number;
   timeValue: number;
 }
 
-/**
- * Log shifts on the engine's medians. A budget is the cap a person states, and
- * rent paid is what the statistic holds; `budgetToRent` (1 = the cap is the rent
- * paid) links them. Affluence = ln((1/3) / (budget / income)): a median renter
- * who pays 21% of income has 1.58x the pay the engine assumes for the same budget.
- */
 export function scalesFromRentToIncome(
   medianRentToIncome: number,
   budgetToRent = 1,
@@ -222,7 +195,6 @@ const COMMUTE_BANDS: Readonly<Record<string, readonly [number, number]>> = {
   "8": [120, 180],
 };
 
-/** Median commute of employed main earners who moved in since 2019, interpolated within the class that holds it. */
 export function medianCommuteMinutes(
   values: readonly EstatValue[],
   codes: Readonly<Record<string, string>>,
@@ -256,10 +228,8 @@ export interface PublicPriorsInput {
 }
 
 export interface DerivedPublicPriors {
-  /** The priors file, with the numbers it was built from in `info`. */
   priors: FittedPriors;
   scales: DerivedScales;
-  /** Private-renter employee households behind the rent-to-income quantiles. */
   households: number;
 }
 

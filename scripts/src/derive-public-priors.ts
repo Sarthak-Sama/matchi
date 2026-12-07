@@ -1,11 +1,3 @@
-// Derives an empirical prior from public statistics (see derive-public-priors/derive.ts) and writes
-// it in the fitted-priors schema with source "public-statistics".
-//
-//   pnpm derive:public-priors [--refresh] [--budget-to-rent 1.0] [--out data/public-priors.json]
-//
-// Needs ESTAT_APP_ID the first time; the tables are cached in data/raw/estat/public-priors.
-// Writes data/public-priors.json (what FITTED_PRIORS_PATH or fit-priors --base reads) and
-// data/public-priors.csv (one row per number, with its source).
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -27,11 +19,11 @@ import { parseFlagValue, runIfMain } from "./lib/cli.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const RAW_DIR = path.join(ROOT, "data/raw/estat/public-priors");
 const API = "https://api.e-stat.go.jp/rest/3.0/app/json/getStatsData";
-const WARDS_AREA = "13100"; // 東京都区部 in the "21大都市" tabulation
+const WARDS_AREA = "13100";
 const TABLES = {
-  housing: "0004021677", // 世帯の型 x 年齢 x 延べ面積 x 所有の関係
-  rentIncome: "0004021497", // 世帯の年間収入階級 x 家賃 x 所有の関係 x 従業上の地位
-  commute: "0004021679", // 通勤時間 x 延べ面積 x 所有の関係 (moved in since 2019)
+  housing: "0004021677",
+  rentIncome: "0004021497",
+  commute: "0004021679",
 } as const;
 
 interface EstatResponse {

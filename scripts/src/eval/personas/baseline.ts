@@ -1,8 +1,6 @@
-// The tracked persona baseline (scripts/src/eval/personas-baseline.json) and the diff against it.
 import { wilsonInterval } from "../stats.js";
 import type { RunInfo } from "./run-info.js";
 
-/** Null counts: the persona is listed but no real run has been recorded for it yet. */
 export interface BaselineEntry {
   passes: number | null;
   runs: number | null;
@@ -28,7 +26,6 @@ export const emptyBaseline = (ids: readonly string[]): Baseline => ({
   personas: Object.fromEntries(ids.map((id) => [id, { passes: null, runs: null }])),
 });
 
-/** The run's counts replace those of the personas it ran; the rest keep theirs. */
 export function updateBaseline(
   previous: Baseline,
   info: RunInfo,

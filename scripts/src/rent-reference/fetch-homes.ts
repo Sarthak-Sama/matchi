@@ -1,10 +1,3 @@
-// Builds data/rent-reference.csv for `pnpm import:rent-reference` from LIFULL HOME'S published 家賃相場
-// pages, one per ward (23 pages, 15 s apart, backing off when the site rate-limits). Raw pages are kept
-// in data/raw/rent-reference/ so the numbers can be audited; with --cached nothing is fetched.
-// --collected-on DATE stamps the rows (default today).
-//
-// The figures are asking-rent averages of current listings (walk <= 10 min to a station,
-// management fee excluded), not medians and not signed leases.
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -29,7 +22,6 @@ async function pageHtml(slug: string, cached: boolean): Promise<string> {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
     const html = res.ok ? await res.text() : "";
-    // An occasional 200 comes back with an empty body (a rate-limit challenge); wait longer and ask again.
     if (html.includes("間取り") && html.includes("家賃相場")) {
       await writeFile(file, html);
       await sleep(DELAY_MS);

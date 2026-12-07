@@ -1,5 +1,3 @@
-// Loads data/locality-aliases.csv (alias, ward_code, name_ja, note) into locality_aliases.
-// Rows that match no locality are reported and skipped.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { aliasKey } from "@tokyo/shared";

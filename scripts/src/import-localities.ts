@@ -61,9 +61,6 @@ function count(properties: Record<string, unknown> | undefined, key: string): nu
   return Number.isFinite(raw) ? raw : 0;
 }
 
-// Groups census town/chome polygons into localities. JINKO, SETAI and AREA
-// are summed: when one town code has several polygons the census puts the
-// counts on the first and zeros on the rest, so a plain sum is right.
 export function groupLocalityFeatures(
   features: readonly GeoJsonFeature[],
 ): Map<string, LocalityGroup> {
@@ -111,8 +108,7 @@ export async function importLocalities(
   if (grouped.size === 0)
     throw new Error(`${path}: no Tokyo 23-ward town/chome features recognized`);
 
-  // The wards table must already be populated (import:mlit runs first in the refresh
-  // order) — ward-scoped romanization lookups and the clip CTE both depend on it.
+  // The wards table must already be populated (import:mlit runs first): ward-scoped romanization lookups and the clip CTE depend on it.
   const { rows: wardRows } = await pool.query<{ ward_code: string; name_ja: string }>(
     "SELECT ward_code, name_ja FROM wards",
   );
@@ -131,8 +127,7 @@ export async function importLocalities(
   const { nameEnByKey } = resolveLocalityNames({
     localities: Array.from(grouped.values(), (entry) => ({
       wardCode: entry.wardCode,
-      // Guaranteed present by the missingWardCodes check above; the fallback only
-      // keeps this expression typed under noUncheckedIndexedAccess.
+      // Guaranteed present by the missingWardCodes check above; the fallback only keeps this typed under noUncheckedIndexedAccess.
       wardNameJa: wardNameJaByCode.get(entry.wardCode) ?? "",
       nameJa: entry.nameJa,
     })),

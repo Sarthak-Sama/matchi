@@ -1,14 +1,9 @@
-// Parses LIFULL HOME'S 家賃相場 pages (https://www.homes.co.jp/chintai/tokyo/<ward>-city/price/)
-// into the rows of data/rent-reference.csv. The page's table gives the average
-// asking rent in 万円 per layout (walking distance to the station 10 min or less,
-// all building types and ages, management fee excluded), refreshed weekly.
 import type { LayoutId } from "@tokyo/shared";
 
 export const HOMES_BASE = "https://www.homes.co.jp/chintai/tokyo";
 
 const FIRST_WARD_CODE = 13101;
 
-/** HOME'S URL slug of each ward, in ward code order. */
 const WARD_SLUGS = [
   "chiyoda",
   "chuo",
@@ -45,7 +40,6 @@ export function wardUrl(slug: string): string {
 }
 
 export interface WardRentTable {
-  /** Page label (ワンルーム, 1K, ...) to average rent in yen; a label the page shows as "-" is absent. */
   readonly byLabel: ReadonlyMap<string, number>;
 }
 
@@ -94,10 +88,6 @@ function twoRoomSource(twoK: number | undefined, twoDK: number | undefined): str
   return twoK !== undefined ? "2K" : "2DK";
 }
 
-/**
- * Rows for the layouts the model knows. 2K and 2DK share the model's 2K_2DK
- * layout and enter as the mean of the two published figures.
- */
 export function referenceRows(wardCode: string, table: WardRentTable, url: string): ReferenceRow[] {
   const note = (what: string) => `LIFULL HOME'S 家賃相場 ${what} ${url}`;
   const rows: ReferenceRow[] = [];

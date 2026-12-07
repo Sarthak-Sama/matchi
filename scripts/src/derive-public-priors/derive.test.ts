@@ -18,7 +18,6 @@ const ri = (income: string, rent: string, n: number): EstatValue => ({
   $: String(n),
 });
 
-// Renting households of one small ward, by layout class (floor 1 = one-room, 2 = mid, 3 = large).
 const housing = [
   h("011", "00", "1", 600),
   h("011", "01", "1", 300),
@@ -32,9 +31,8 @@ const housing = [
   h("03", "00", "3", 100),
   h("05", "00", "3", 300),
   h("07", "00", "3", 300),
-  h("02", "00", "3", 900), // 65+ singles are not counted
+  h("02", "00", "3", 900),
 ];
-// 100 households on 6 million yen a year (500,000 a month) paying 100,000-110,000 a month: about 21%.
 const rentIncome = [ri("07", "15", 100)];
 
 describe("public statistics prior", () => {
@@ -47,13 +45,11 @@ describe("public statistics prior", () => {
   it("maps renting households to archetype mixes that sum to 1 and follow the household types", () => {
     expect(FittedPriorsSchema.safeParse(priors).success).toBe(true);
     expect(usableFittedPriors(priors)?.source).toBe("public-statistics");
-    // one-room: 300 of 1,080 counted are singles under 25; the 25% remote share comes out of singles and couples only
     const [student, young, couple, family, remote] = priors.mix.one_room;
     expect(student).toBeCloseTo(300 / 1080, 2);
-    expect(family).toBeLessThanOrEqual(0.01); // floored, not zero
+    expect(family).toBeLessThanOrEqual(0.01);
     expect(remote).toBeCloseTo((0.25 * (700 + 80)) / 1080, 2);
     expect(young! + couple! + remote! + student! + family!).toBeCloseTo(1, 3);
-    // large: families dominate, and the 900 single 65+ households are left out
     expect(priors.mix.large[3]).toBeGreaterThan(0.6);
   });
 

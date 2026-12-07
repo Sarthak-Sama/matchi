@@ -12,17 +12,13 @@ interface Check {
   readonly label: string;
   readonly sql: string;
   readonly expect: (value: number) => boolean;
-  // Appended to the failure message, so a failing count shows what to look at.
   readonly examplesSql?: string;
-  // Warn and skip, rather than fail, while the count of this query is zero.
   readonly skipWhenEmpty?: SkipWhenEmpty;
-  // Report a failing value as a warning with this reason, not as a failure.
   readonly warnOnly?: string;
 }
 
 const GOLDEN_REFERENCE_MAX_MAE_MINUTES = 4;
 
-// 2020 census, resident population of the 23 special wards (Statistics Bureau of Japan).
 const CENSUS_2020_TOTAL_POPULATION = 9_733_276;
 const CENSUS_TOLERANCE = 0.05;
 const RELEASE_STALE_DAYS = 400;
@@ -65,7 +61,6 @@ interface BadRows {
   readonly orderBy?: string;
 }
 
-/** The count of rows matching `where`, and a few example rows, so the predicate is written once. */
 function badRows({ table, where, example, orderBy }: BadRows): Pick<Check, "sql" | "examplesSql"> {
   const order = orderBy ? ` ORDER BY ${orderBy}` : "";
   return {
@@ -197,7 +192,6 @@ const checks: readonly Check[] = [
   },
   {
     label: `golden reference MAE (minutes, max ${String(GOLDEN_REFERENCE_MAX_MAE_MINUTES)})`,
-    // 1e9 when journeys are loaded but not compared yet, so it fails loudly.
     sql: "SELECT COALESCE(avg(abs(model_minutes - reference_minutes)), 1e9) AS value FROM commute_reference WHERE model_minutes IS NOT NULL",
     expect: (n) => n <= GOLDEN_REFERENCE_MAX_MAE_MINUTES,
     skipWhenEmpty: emptyReferenceSet,

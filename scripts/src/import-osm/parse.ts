@@ -44,7 +44,6 @@ const AMENITY_CATEGORY_MAP: Readonly<Record<string, PoiCategory>> = {
   ...Object.fromEntries(LANDMARK_AMENITY_VALUES.map((v) => [v, "landmark" as const])),
 };
 
-// amenity=school covers every level; the level comes from isced:level when tagged, else from the name.
 function classifySchool(tags: Readonly<Record<string, unknown>>): PoiCategory {
   const levels = (stringTag(tags, "isced:level") ?? "").split(";").map((l) => l.trim());
   if (levels.includes("1")) return "school_primary";

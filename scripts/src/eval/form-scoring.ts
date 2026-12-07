@@ -2,7 +2,6 @@ import type { Confidence, OptimizationRequest } from "@tokyo/shared";
 
 import { importApiModule } from "./api-modules.js";
 
-/** The part of the API's scoring Candidate that the form scoring reads. */
 export interface FormCandidate {
   localityId: string;
   nameEn: string;
@@ -21,7 +20,6 @@ type FormRequest = Pick<
   "monthlyBudgetYen" | "maxCommuteMinutes" | "preferences"
 >;
 
-/** api/src/domain/scoring.ts, typed for what the simulation calls. */
 export interface FormScoring {
   applyHardFilters(
     candidates: readonly FormCandidate[],

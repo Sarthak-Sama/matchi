@@ -12,7 +12,6 @@ export interface FetchRetryOptions {
   readonly userAgent?: string;
 }
 
-/** The body of `url`, or null on 404. Retries network errors and 5xx, waiting gapMs longer each time. */
 export async function fetchWithRetry(
   url: string,
   { attempts, gapMs, userAgent }: FetchRetryOptions,
@@ -42,7 +41,6 @@ export interface RetryOptions {
   readonly onFailure?: (err: unknown, attempt: number) => void;
 }
 
-/** Runs `task` until it succeeds or `attempts` is used up, waiting gapMs longer after each failure. `onFailure` sees every failure. */
 export async function retrying<T>(
   task: () => Promise<T>,
   { attempts, gapMs, onFailure }: RetryOptions,
@@ -58,7 +56,6 @@ export async function retrying<T>(
   }
 }
 
-/** Runs `task` on every item with at most `limit` running at once. */
 export async function mapWithConcurrency<T>(
   items: readonly T[],
   limit: number,
@@ -91,7 +88,6 @@ async function writeCached(file: string, bytes: Buffer): Promise<void> {
   await writeFile(file, file.endsWith(".gz") ? gzipSync(bytes) : bytes);
 }
 
-/** The bytes at `file` when it exists, otherwise what `load` returns, stored there first. A `.gz` file is stored compressed. */
 export async function cachedFile(
   file: string,
   load: () => Promise<Buffer | null>,

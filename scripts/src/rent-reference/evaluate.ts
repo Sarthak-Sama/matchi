@@ -1,13 +1,3 @@
-// Compares the engine's modelled rent per ward and layout with the listing reference
-// (data/rent-reference.csv), and validates the fitted layout factors on held-out wards.
-//
-//   DATABASE_URL=postgresql://tokyo:tokyo@localhost:5432/tokyo \
-//     pnpm tsx scripts/src/rent-reference/evaluate.ts [--stats-factor]
-//
-// Reads the local DB only (agent.area_features, model_params, rent_stats). --stats-factor multiplies
-// the area rent by rent_stats.market_factor, which shows what `pnpm derive` would write after
-// import:rent-reference (the area_features rent is the survey rent times the factor stored at derive
-// time, 1 until the first import).
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -84,7 +74,6 @@ async function loadData(pool: Pool, statsFactor: boolean): Promise<Data> {
 
 type SizeModel = (layout: LayoutId, areaSqm: number) => number;
 
-/** Ward median over localities of the engine's modelled rent for a layout under a size model. */
 function wardModelled(
   d: Data,
   ward: string,
@@ -123,10 +112,7 @@ function wardFee(d: Data, ward: string): number {
   return median((d.areasByWard.get(ward) ?? []).map((a) => a.management_fee_yen ?? NaN));
 }
 
-/** Ward-level rent per m2 x median land multiplier, the part the size and market factors scale. */
 function wardBase(d: Data, ward: string, layout: LayoutId): number {
-  // The engine rent is r*m*k*A + fee, with the fee added after. The reference has no fee,
-  // so it is compared with the per-sqm part: median(r*m)*A.
   const withoutSizeFactor = wardModelled(d, ward, layout, () => 1, 1);
   return withoutSizeFactor - wardFee(d, ward);
 }
@@ -191,7 +177,6 @@ async function main(argv: readonly string[]): Promise<void> {
     "errors compare engine rent minus management fee with the asking-rent reference (fee excluded)",
   );
 
-  // One factor per layout, fitted on half the wards and scored on the other half, both ways round.
   const half = [wards.filter((_, i) => i % 2 === 0), wards.filter((_, i) => i % 2 === 1)] as const;
   const folds = [
     { train: half[0], test: half[1] },

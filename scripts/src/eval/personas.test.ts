@@ -1,5 +1,4 @@
-// Unit tests for the persona check functions. Every transcript below is HAND-BUILT and SYNTHETIC:
-// none of it came from a live model or a live API.
+// Every transcript below is hand-built and synthetic.
 import { describe, expect, it, vi } from "vitest";
 import type { AgentStateView, AgentStreamEvent, ShortlistItem } from "@tokyo/shared";
 
@@ -153,7 +152,6 @@ describe("generic checks", () => {
     expect(groundingPassesEveryReply(tr([turn([text("hi"), grounding(true), done])])).status).toBe(
       "pass",
     );
-    // a failed first check followed by a passing retry is fine
     expect(
       groundingPassesEveryReply(tr([turn([grounding(false), text("hi"), grounding(true), done])]))
         .status,
@@ -162,7 +160,7 @@ describe("generic checks", () => {
       "fail",
     );
     expect(groundingPassesEveryReply(tr([turn([text("hi"), done])])).status).toBe("fail");
-    expect(groundingPassesEveryReply(tr([turn([done])])).status).toBe("pass"); // no reply, nothing to ground
+    expect(groundingPassesEveryReply(tr([turn([done])])).status).toBe("pass");
   });
 
   it("noFirmLimitViolation checks state cards and recommend results", () => {
@@ -189,7 +187,6 @@ describe("generic checks", () => {
       done,
     ]);
     expect(noFirmLimitViolation(tr([soft])).status).toBe("pass");
-    // recommend results are judged against the profile set_profile had left at that moment
     const profileSet = (budget: object, cap: object) =>
       result("p1", "set_profile", true, {
         profile: { anchors: [{ id: "a1", cap: null }], budget, commute_cap: cap },
@@ -204,7 +201,6 @@ describe("generic checks", () => {
       done,
     ]);
     expect(noFirmLimitViolation(tr([viaTool])).status).toBe("fail");
-    // rounding tolerance: 70,000 budget, 70,000 rounded rent is fine
     const rounded = turn([
       firm,
       result("t1", "recommend", true, {
@@ -214,7 +210,6 @@ describe("generic checks", () => {
       done,
     ]);
     expect(noFirmLimitViolation(tr([rounded])).status).toBe("pass");
-    // the limit in force is the one from the latest set_profile: loosened, the same shortlist is fine; before any, nothing is firm
     const shortlist75k = result("t2", "recommend", true, {
       shortlist: [{ area_id: "b", rent_yen: 75000, commute_minutes: 10 }],
     });
@@ -226,7 +221,6 @@ describe("generic checks", () => {
     ]);
     expect(noFirmLimitViolation(tr([loosened])).status).toBe("pass");
     expect(noFirmLimitViolation(tr([turn([shortlist75k, done])])).status).toBe("pass");
-    // the main anchor's own cap beats the profile-level cap
     const anchorCap = result("p2", "set_profile", true, {
       profile: {
         anchors: [{ id: "a1", cap: { minutes: 15, firm: true } }],
@@ -390,7 +384,6 @@ describe("persona checks", () => {
       check(t([office, anchor("a2", "Partner - Shinagawa", { value: 60, firm: true })])).status,
     ).toBe("fail");
     expect(check(t([office, anchor("a2", "Partner - Shinagawa")])).status).toBe("fail");
-    // the order the anchors were stored in does not matter
     expect(
       check(
         t([
@@ -407,7 +400,6 @@ describe("persona checks", () => {
         ]),
       ).status,
     ).toBe("fail");
-    // profile.commuteCap is the cap of the first anchor, as the engine reads it
     const withCommuteCap = (anchors: object[], commuteCap: object) =>
       tr([turn([st(state({ profile: { anchors, commuteCap }, shortlist: [card("a")] })), done])]);
     const first = (commuteCap: object) =>
@@ -417,13 +409,11 @@ describe("persona checks", () => {
       );
     expect(check(first({ value: 40, firm: true })).status).toBe("pass");
     expect(check(first({ value: 40, firm: false })).status).toBe("fail");
-    // ...but not of the second
     expect(
       check(
         withCommuteCap([office, anchor("a2", "Partner - Shinagawa")], { value: 40, firm: true }),
       ).status,
     ).toBe("fail");
-    // a cap on the other anchor only does not count
     expect(
       check(
         t([
@@ -464,12 +454,10 @@ describe("persona checks", () => {
     const failed = check(t([to("x", 25), to("y", 41)]));
     expect(failed.status).toBe("fail");
     expect(failed.detail).toMatch(/y 41 min/);
-    // nothing to judge the cap against
     const empty = check(t([]));
     expect(empty.status).toBe("fail");
     expect(empty.detail).toMatch(/no shortlist/);
     expect(check(t([to("z", null)])).status).toBe("pass");
-    // the other anchor's minutes are not held to the Shinagawa cap
     expect(check(t([card("x", { commuteMinutesByAnchor: { a1: 55, a2: 30 } })])).status).toBe(
       "pass",
     );
@@ -500,7 +488,6 @@ describe("persona checks", () => {
     ]);
     expect(likeAreaItemExists(wrongArea).status).toBe("fail");
     expect(likeAreaItemExists(tr([turn([done])])).status).toBe("fail");
-    // evidence without a lookup that found the name is not enough
     expect(likeAreaItemExists(tr([turn([st(state({ evidence })), done])])).status).toBe("fail");
   });
 
@@ -670,7 +657,6 @@ describe("runner pieces", () => {
     expect(stuck).toHaveBeenCalledTimes(MAX_RATE_LIMIT_RETRIES + 1);
     expect(sleep).toHaveBeenCalledTimes(MAX_RATE_LIMIT_RETRIES);
 
-    // the daily limit will not clear in a minute, and other errors are not retried
     sleep.mockClear();
     const daily = vi.fn(
       async () => new Response('{"error":{"code":"DAILY_LIMIT"}}', { status: 429 }),
@@ -714,7 +700,6 @@ describe("runner pieces", () => {
     const results = runChecks(t, persona);
     expect(results).toHaveLength(6 + persona.checks.length);
     expect(personaPasses(results)).toBe(true);
-    // no turn records were read, so the markup check has nothing to judge
     expect(results.find((r) => r.name.includes("markup"))?.status).toBe("n/a");
     const records = {
       turnRecords: [

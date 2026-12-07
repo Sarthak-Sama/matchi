@@ -1,15 +1,3 @@
-// Does fitting the archetype mix and scale priors from labelled sessions help, and does it recover the truth?
-//
-// A population is drawn whose archetype mix and scale shifts differ from the hand-set priors (it comes
-// from the engine's own prior model with TRUE_PRIORS, so the fit is well specified). Training people are
-// interviewed by the engine with the hand-set prior, exactly as in production, and each leaves a session.
-// The fit reads only those. Held-out people from the same population then get the same interview under
-// three priors: hand-set, fitted, and the true ones (the ceiling), with paired bootstrap 95% intervals on
-// regret. A second block does the same with the simulator's own people (a different model: the fit is
-// misspecified there) to check that fitting does not hurt.
-//
-// Flags: --train N, --test N (people per layout class and anchor, default 120 / 100), --seed N,
-// --bootstrap N, --fit-bootstraps N, --train-questions N (default 6, the product's), --exact N, --fit-only.
 import { performance } from "node:perf_hooks";
 
 import {
@@ -37,7 +25,7 @@ import { syntheticDataset, type Dataset } from "./simulate/dataset.js";
 import type { HiddenUser } from "./simulate/users.js";
 import { bootstrapMeans, interval95, mean } from "./stats.js";
 
-/** The population the validation draws people from: its mix and scales differ from the hand-set priors on purpose. */
+/** Its mix and scales differ from the hand-set priors on purpose. */
 const TRUE_PRIORS: FittedPriors = {
   kind: "matchi-fitted-priors",
   version: "true-population",
@@ -56,7 +44,6 @@ const LAYOUT_OF_CLASS: Record<LayoutClass, string> = {
   mid: "1LDK",
   large: "2LDK",
 };
-/** Monthly budget per class: the synthetic rents are about 2,000 to 5,500 yen per m2, so a 55 m2 flat needs far more than a 24 m2 one. */
 const BUDGET_OF_CLASS: Record<LayoutClass, number> = {
   one_room: 100_000,
   mid: 200_000,
@@ -72,7 +59,6 @@ interface Cell {
   anchorIdx: number;
 }
 
-/** The hidden people to use in a cell; undefined means the simulator's own. */
 type Population = (cell: Cell) => MakeUsers | undefined;
 
 interface Study {
@@ -115,7 +101,6 @@ const profileOf = (data: Dataset, cell: Cell): Profile => ({
 
 const anchorTimesOf = (data: Dataset, cell: Cell) => data.scenarios[cell.anchorIdx]!.anchorTimes;
 
-/** A person drawn from the engine's prior model; the exact sessions need the index of the archetype. */
 interface DrawnPerson extends HiddenUser {
   archetypeIndex: number;
 }
@@ -184,7 +169,6 @@ interface HeldOutRun {
   priors: FittedPriors | undefined;
 }
 
-/** Held-out regret by number of questions, one array per person, for the same people under one prior. */
 function heldOutRegret(study: Study, run: HeldOutRun): number[][] {
   const { scoring, data, cells } = study;
   const results = cells.map((cell, c) => {
@@ -216,7 +200,6 @@ interface RegretVariant {
   regret: number[][];
 }
 
-/** The first variant is the hand-set prior the others are compared with. */
 function printRegretTable(
   label: string,
   variants: readonly RegretVariant[],
@@ -252,7 +235,6 @@ const spread = (values: readonly number[]): number => {
   return Math.sqrt(mean(values.map((x) => (x - centre) ** 2)));
 };
 
-/** Prints the fitted mix and shifts against the truth, with a bootstrap over sessions for the spread. */
 function printRecovery(
   stats: readonly ProposalStats[],
   posteriors: readonly SessionPosteriorInBlock[],
@@ -286,10 +268,7 @@ function printRecovery(
   }
 }
 
-/**
- * Sessions of 7 answers drawn from the engine's own likelihood, so the fit's model is right:
- * this separates "the fit is wrong" from "short, noisy sessions carry little about the population".
- */
+/** Drawn from the engine's own likelihood, so the fit's model is right: separates a wrong fit from short, noisy sessions. */
 function runExactBlock(study: Study, options: Options): FittedPriors {
   const { data, cells } = study;
   const exact: FitSession[] = [];
@@ -364,7 +343,6 @@ function printLikelihoodGain(
   }
 }
 
-/** The true population is the engine's own model with a different mix and scales. */
 function runWellSpecifiedBlock(
   study: Study,
   options: Options,
@@ -434,7 +412,6 @@ function printHeldOutTrueRegret(
   printRegretTable("Held-out, true population", variants, options.seed, options.resamples);
 }
 
-/** The simulator's own people come from a different model: the fit is misspecified. */
 function runMisspecifiedBlock(study: Study, options: Options): void {
   const oneRoomCells = study.cells.filter((cell) => cell.cls === "one_room");
   const oneRoomStudy = { ...study, cells: oneRoomCells };

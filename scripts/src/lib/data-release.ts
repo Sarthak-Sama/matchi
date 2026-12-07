@@ -18,7 +18,6 @@ function sha1(content: string | Buffer): string {
   return createHash("sha1").update(content).digest("hex");
 }
 
-// YYYYMMDD plus 8 hex of the hash: the date reads well in a log, the hash says whether the inputs changed.
 export function dataReleaseId(
   runIds: readonly string[],
   catalogSha: string,
@@ -39,7 +38,6 @@ async function latestImportRuns(client: Pool | PoolClient): Promise<ReleaseImpor
   return rows;
 }
 
-/** Records the current inputs as a release and returns its id. Same inputs on the same day give the same id, so a rerun is a no-op. */
 export async function recordDataRelease(client: Pool | PoolClient): Promise<string> {
   const runs = await latestImportRuns(client);
   const catalogSha = sha1(await readFile(path.join(DATA_DIR, "catalog.json")));

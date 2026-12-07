@@ -1,4 +1,3 @@
-// Tests for the simulation harness. All data is synthetic (the engine's fixtures with an imposed urban/quiet trade-off); no database, no network.
 import { describe, expect, it } from "vitest";
 
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from "@tokyo/shared";

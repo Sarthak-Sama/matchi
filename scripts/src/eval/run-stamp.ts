@@ -18,7 +18,6 @@ export function gitSha(): string {
   }
 }
 
-/** sha1 of data/catalog.json, the pinned source releases. */
 export function dataRelease(): string {
   return sha1(readFileSync(repoPath("data/catalog.json")));
 }

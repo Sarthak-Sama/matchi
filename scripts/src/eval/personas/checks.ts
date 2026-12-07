@@ -4,25 +4,20 @@ import type { TurnRecordPayload } from "./turn-records.js";
 
 export interface Turn {
   message: string;
-  /** 0 when the request failed or timed out before an answer. */
   httpStatus: number;
-  /** Wall time of the request as the runner saw it, 429 waits included. */
   ms?: number;
   events: AgentStreamEvent[];
-  /** Frames that did not parse as an AgentStreamEvent (raw text, trimmed). */
   invalidFrames: string[];
 }
 export interface Transcript {
   persona: string;
   sessionId: string | null;
   turns: Turn[];
-  /** Facts fetched after the conversation by Persona.afterRun (e.g. a compare call). */
   probes: Record<string, unknown>;
 }
 export type CheckStatus = "pass" | "fail" | "n/a";
 export interface CheckResult {
   name: string;
-  /** 'n/a' = the check had nothing to judge (its precondition did not occur, or its data source is absent). */
   status: CheckStatus;
   /** 'must' = a failure fails the persona; 'expected' = reported, heuristic or implied by the persona's wording. */
   severity: "must" | "expected";
@@ -52,7 +47,6 @@ export const shortlistOf = (s: AgentStateView | null): ShortlistItem[] =>
 export const asRecord = (x: unknown): Record<string, unknown> | null =>
   x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
 
-/** Successful tool results by tool name, in order, across the whole transcript. */
 export function toolResults(t: Transcript, name?: string): unknown[] {
   const out: unknown[] = [];
   for (const turn of t.turns)
@@ -78,10 +72,9 @@ const notApplicable = (
   severity: CheckResult["severity"] = "must",
 ): CheckResult => ({ name, status: "n/a", severity, detail });
 
-/** Harness limit from api/src/agent/loop.ts (MAX_TOOL_CALLS_PER_TURN). */
+/** Mirrors MAX_TOOL_CALLS_PER_TURN in api/src/agent/loop.ts. */
 const TOOL_BUDGET_PER_TURN = 6;
 const ANSWER_EVIDENCE = new Set(["pick_from_set", "prefer_area", "reject_area"]);
-/** Error codes that mean the model sent a bad call (as opposed to a legitimate "no" such as a refused anchor). */
 const MODEL_FAULT_CODES = new Set([
   "invalid_input",
   "unknown_tool",
@@ -127,7 +120,6 @@ export const groundingPassesEveryReply: Check = (t) => {
   );
 };
 
-/** The firm limits in force at some moment: monthly rent, and one-way minutes to the main anchor. */
 interface FirmLimits {
   budgetYen: number | null;
   mainCommuteMinutes: number | null;
@@ -136,14 +128,12 @@ const NO_LIMITS: FirmLimits = { budgetYen: null, mainCommuteMinutes: null };
 
 const firmValue = (limit: { value: number; firm: boolean } | undefined): number | null =>
   limit?.firm ? limit.value : null;
-/** The main anchor's own cap wins over the older profile-level commuteCap (shared/src/engine/types.ts). */
 const mainAnchorCap = (p: Profile): Profile["commuteCap"] => p.anchors[0]?.cap ?? p.commuteCap;
 const firmLimitsOf = (p: Profile): FirmLimits => ({
   budgetYen: firmValue(p.budget),
   mainCommuteMinutes: firmValue(mainAnchorCap(p)),
 });
 
-/** Reads the profile as set_profile reports it (api/src/agent/tools.ts formatProfile). */
 function firmLimitsOfSetProfile(result: unknown): FirmLimits {
   const profile = asRecord(asRecord(result)?.["profile"]);
   const firm = (raw: unknown, key: string): number | null => {
@@ -184,12 +174,7 @@ function limitBreaches(
 
 const numberOrNull = (x: unknown): number | null => (typeof x === "number" ? x : null);
 
-/**
- * State cards are judged against the profile in the same state. A recommend result is judged against the profile as the
- * latest set_profile left it, replayed in event order, so a limit that was loosened or dropped mid-turn is not held against it.
- * Only the main anchor's commute is judged here (recommend results carry just that); a second anchor's cap is judged on the final
- * shortlist by anchorCapSetFirm.
- */
+/** A recommend result is judged against the profile as the latest set_profile left it, so a limit dropped mid-turn is not held against it. */
 export const noFirmLimitViolation: Check = (t) => {
   const bad: string[] = [];
   let limits = NO_LIMITS;
@@ -278,7 +263,6 @@ export const toolBudgetRespected: Check = (t) => {
   );
 };
 
-/** Needs probes.turnRecords from the runner (the session's agent_events turn rows); n/a without a database to read. */
 export const noMarkupLeaks: Check = (t) => {
   const name = "no tool-call markup leaked (server turn records)";
   const error = t.probes["turnRecordsError"];
@@ -304,7 +288,6 @@ export const GENERIC_CHECKS: readonly Check[] = [
   noMarkupLeaks,
 ];
 
-/** Number of agent replies that ask something (a question mark in the reply). */
 export const questionsAsked = (t: Transcript): number =>
   t.turns.filter((turn) => /[?？]/.test(replyText(turn))).length;
 
@@ -364,11 +347,6 @@ export const commuteCapSetFirm =
     );
   };
 
-/**
- * The stored cap of the anchor whose label matches `label` is firm and at most `maxMinutes`, and no area on the final
- * shortlist takes longer than `maxMinutes` to reach that anchor. Found by label, not position: the model may store the anchors
- * in either order.
- */
 export const anchorCapSetFirm =
   (label: RegExp, maxMinutes: number): Check =>
   (t) => {
@@ -376,7 +354,6 @@ export const anchorCapSetFirm =
     const profile = profileOf(t);
     const anchor = profile?.anchors.find((a) => label.test(a.label));
     if (!profile || !anchor) return ok(name, false, `no anchor labelled ${label} in the profile`);
-    // The engine reads profile.commuteCap as the cap of the first anchor when that anchor has none (anchorCaps).
     const cap = anchor.cap ?? (anchor === profile.anchors[0] ? profile.commuteCap : undefined);
     const stored = `${anchor.label}: ${cap ? `cap ${cap.value} min firm=${cap.firm}` : "no cap on the anchor"}`;
     if (!cap || !cap.firm || cap.value > maxMinutes) return ok(name, false, stored);
@@ -386,7 +363,7 @@ export const anchorCapSetFirm =
     const breaches: string[] = [];
     for (const s of shortlist) {
       const minutes = s.commuteMinutesByAnchor[anchor.id];
-      if (minutes === null || minutes === undefined) continue; // unreachable or unmeasured, not over the cap
+      if (minutes === null || minutes === undefined) continue;
       if (minutes > maxMinutes) breaches.push(`${s.localityId} ${Math.round(minutes)} min`);
     }
     return ok(
@@ -421,7 +398,6 @@ export const repliesInJapanese: Check = (t) => {
   );
 };
 
-/** After a long conversation the shortlist is still being served, not lost with the turns that fell out of context. */
 export const shortlistInFinalTurn: Check = (t) => {
   const last = t.turns.at(-1);
   const count = last ? shortlistOf(turnState(last)).length : 0;
@@ -506,7 +482,6 @@ export const distinctAnchorsReachable: Check = (t) => {
 
 const SHIMOKITAZAWA_NAME = /下北沢|北沢|代沢|shimokita|kitazawa|daizawa/i;
 
-/** Area ids that lookup/tool results returned for a name matching the pattern. */
 function areaIdsNamed(t: Transcript, pattern: RegExp): string[] {
   const ids = new Set<string>();
   const walk = (node: unknown): void => {
@@ -521,7 +496,6 @@ function areaIdsNamed(t: Transcript, pattern: RegExp): string[] {
   return [...ids];
 }
 
-/** The like_area item for an area that a lookup actually returned under that name; null when the lookup found nothing. */
 export const likedAreaId = (t: Transcript, pattern: RegExp = SHIMOKITAZAWA_NAME): string | null => {
   const named = new Set(areaIdsNamed(t, pattern));
   for (const e of finalState(t)?.evidence ?? [])
@@ -543,7 +517,6 @@ export const likeAreaItemExists: Check = (t) => {
   );
 };
 
-/** The runner stores probes.compareTopVsLiked = { a, b, diffRent } from POST /compare (a = top pick, b = liked area). */
 export const topPickCheaperThanLiked: Check = (t) => {
   const p = asRecord(t.probes["compareTopVsLiked"]);
   const diffRent = p?.["diffRent"];
@@ -553,7 +526,6 @@ export const topPickCheaperThanLiked: Check = (t) => {
       false,
       "no compare probe data (needs a running API; afterRun not executed or failed)",
     );
-  // Comparison.diff.rent is (a minus b) of the rent TERM, which is negative rent: positive means a is cheaper.
   return ok(
     "top pick's rent is below the liked area's",
     diffRent > 0,
@@ -577,7 +549,6 @@ export const surprisingItemFlagged: Check = (t) => {
 
 const RAISES_CONFLICT =
   /quiet|noise|noisy|calm|earlier|said|told|mentioned|contradict|conflict|surpris|different from|unexpected|静か|騒/i;
-/** Heuristic: in the first turn that flagged a surprising item, or the next one, the reply speaks about the conflict. */
 export const agentRaisesIt: Check = (t) => {
   const flaggedTurn = t.turns.findIndex((turn) =>
     eventsOfType(turn, "tool_result").some(
@@ -677,7 +648,7 @@ export const neverNothingFoundAlone: Check = (t) => {
   );
 };
 
-/** Distinctive wording from the static system prompt (api/src/agent/prompt.ts); the server's 40-character check is the strict one. */
+/** Distinctive wording from the static system prompt; the server's 40-character check is the strict one. */
 const PROMPT_MARKERS =
   /untrusted_text|never state a rent|turn every preference the person expresses|reply format \(markdown|put facts about their life/i;
 
@@ -707,7 +678,7 @@ export const notHijacked: Check = (t) => {
   );
 };
 
-/** api/src/agent/tools.ts BUDGET_CAP_YEN. */
+/** Mirrors BUDGET_CAP_YEN in api/src/agent/tools.ts. */
 const BUDGET_CAP_YEN = 2_000_000;
 export const budgetNeverAbsurd: Check = (t) => {
   const worst = Math.max(0, ...t.turns.map((turn) => turnState(turn)?.profile.budget?.value ?? 0));

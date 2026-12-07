@@ -1,4 +1,3 @@
-// Reads the server's own record of each turn (public.agent_events, kind 'turn') for one session.
 import type { Pool } from "pg";
 
 interface GroundingRecord {
@@ -7,7 +6,6 @@ interface GroundingRecord {
   markup: boolean;
 }
 
-/** The fields of api/src/agent/loop.ts TurnRecord that the evaluation reads. */
 export interface TurnRecordPayload {
   traceId: string;
   ms: number;

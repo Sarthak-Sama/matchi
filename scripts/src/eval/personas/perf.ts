@@ -1,4 +1,3 @@
-// Latency and token budgets for a persona run, from client timing and the server's turn records.
 import { mean, percentile } from "../stats.js";
 import type { TurnRecordPayload } from "./turn-records.js";
 
@@ -11,11 +10,8 @@ export interface Spread {
   p95: number;
 }
 export interface PerfSummary {
-  /** Wall time of each turn request as the runner saw it. */
   clientMs: (Spread & { turns: number }) | null;
-  /** Sum of the model calls' time per turn, from the server's turn records. */
   modelMs: Spread | null;
-  /** Prompt plus completion tokens per turn that reported usage. */
   tokensPerTurn: { mean: number; p95: number; turns: number } | null;
 }
 export interface PerfBudgets {
@@ -28,7 +24,6 @@ const spreadOf = (values: readonly number[]): Spread | null =>
 
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 
-/** Replayed or failed-before-model turns have no model calls and are left out of the model figures. */
 export function summarisePerf(
   clientMs: readonly number[],
   records: readonly TurnRecordPayload[],
@@ -53,7 +48,6 @@ export function summarisePerf(
   };
 }
 
-/** The budgets the run broke. A figure that was not measured (no database, no usage chunk) cannot break one. */
 export function perfFailures(perf: PerfSummary, budgets: PerfBudgets): string[] {
   const failures: string[] = [];
   if (perf.clientMs && perf.clientMs.p95 > budgets.maxP95Ms)

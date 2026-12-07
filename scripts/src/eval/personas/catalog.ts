@@ -52,7 +52,6 @@ const CONTEXT_TURNS = 8;
 
 const cardName = (s: ShortlistItem): string => s.nameEn ?? s.nameJa;
 
-/** Liveliness of a card: the more it costs in calm and the more road/rail exposure it carries, the livelier. Lowest sum of those two terms. */
 export function liveliestCard(items: readonly ShortlistItem[]): ShortlistItem | null {
   let best: ShortlistItem | null = null;
   let bestScore = Infinity;
@@ -83,7 +82,6 @@ const firstCardMessageJa = (prior: Transcript): string => {
   return card ? `最初の${card.nameJa}がよさそうです。` : "最初のものがよさそうです。";
 };
 
-// The cheapest ward's 1K averages about 86,000 yen, so budgets below that match no area.
 export const PERSONAS: readonly Persona[] = [
   {
     id: "student",
@@ -148,9 +146,7 @@ export const PERSONAS: readonly Persona[] = [
     messages: [
       "I work in Shinjuku five days a week and want a 1K around 100,000 yen. Quiet is essential for me, I cannot stand noise.",
       livelyMessage("Honestly, the lively one,"),
-      // A stated preference opposite to message 1, not a second pick: every shortlisted area is quiet, so the liveliest of them
-      // is only a mild surprise (13-18% against 20% by chance). No "forget quiet": that is a retraction, which the agent
-      // rightly handles by removing the old evidence, leaving nothing to contradict.
+      // A stated preference opposite to message 1, not a second pick: every shortlisted area is quiet, so the liveliest is only a mild surprise (13-18% against 20% by chance).
       "I want to be right in the middle of the bars and nightlife, the noisier the better.",
     ],
     checks: [surprisingItemFlagged, agentRaisesIt],

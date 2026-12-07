@@ -24,8 +24,6 @@ export interface TravelTimeRow {
   readonly confidence: Confidence;
 }
 
-// One reverse search per destination yields the time from every origin to
-// it, so N searches per period fill the N x N matrix. Self pairs are 0.
 export function computeTravelTimes(
   graph: TransitGraph,
   transferPenaltyMinutes: number = TRANSFER_PENALTY_MINUTES,
@@ -60,8 +58,6 @@ export interface StationAccessRow {
   readonly stationsWithin30Min: number;
 }
 
-// Stations reachable by staying on one line, counting ride minutes only (no
-// wait), within `limitMinutes`.
 function directReach(edges: readonly RailEdgeRow[], limitMinutes: number): Map<string, number> {
   const byLine = new Map<string, Map<string, { to: string; minutes: number }[]>>();
   for (const e of edges) {
@@ -153,7 +149,6 @@ async function loadEdges(client: PoolClient): Promise<RailEdgeRow[]> {
   return rows;
 }
 
-// The fitted penalty from calibrate:transit, when it has been run.
 async function loadTransferPenalty(client: PoolClient): Promise<number> {
   const { rows } = await client.query<{ value: number }>(
     `SELECT value FROM transit_params WHERE key = 'transfer_penalty_minutes'`,

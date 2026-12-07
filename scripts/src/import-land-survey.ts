@@ -1,8 +1,4 @@
-// Loads the prefectural land survey (都道府県地価調査, MLIT 国土数値情報 L02) into land_prices next
-// to the posted-price L01 points, so more localities have a price point nearby. Points are kept
-// under source 'mlit-l02', so `import:mlit` leaves them alone and a re-run replaces only its own rows.
-// Attribute names are those of the real Tokyo file: L02_001 is the use code ("000" = residential),
-// L02_005 the survey year and L02_006 the price per m2 (L02_004 is a serial number, not a date).
+// Kept under source 'mlit-l02' so `import:mlit` leaves them alone. L02_001 is the use code ("000" = residential), L02_005 the survey year, L02_006 the price per m2; L02_004 is a serial number, not a date.
 import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
 

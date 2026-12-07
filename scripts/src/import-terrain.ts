@@ -1,5 +1,3 @@
-// Fills locality_terrain: slope and elevation per locality from the GSI elevation tiles that
-// `pnpm fetch:dem` downloads. A locality with fewer than MIN_SAMPLES valid points gets no row.
 import { median, quantile } from "@tokyo/shared";
 import type { PoolClient } from "pg";
 
@@ -55,7 +53,6 @@ function ringBounds(ring: Ring): { west: number; south: number; east: number; no
   return { west, south, east, north };
 }
 
-/** Slope and elevation statistics over the grid points inside a (multi)polygon. */
 export async function terrainOfPolygons(
   polygons: readonly Polygon[],
   dem: DemReader,
@@ -113,7 +110,6 @@ function polygonsOf(geojson: string): Polygon[] {
 }
 
 async function runTerrainImport(client: PoolClient): Promise<ImportResult> {
-  // West to east, north to south, so neighbouring localities reuse cached tiles.
   const { rows } = await client.query<LocalityRow>(
     `SELECT locality_id, ST_AsGeoJSON(geom, 6) AS geojson FROM localities
      ORDER BY floor(ST_X(centroid) * 60), ST_Y(centroid) DESC`,

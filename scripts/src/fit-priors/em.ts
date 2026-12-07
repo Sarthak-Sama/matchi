@@ -1,18 +1,4 @@
-// Fits the archetype mix (per layout class) and the three latent-scale shifts from session
-// posteriors, by EM with shrinkage toward the base priors (the hand-set ones by default).
-//
-// Model. A session's person is drawn from the prior: archetype k ~ pi_class, and
-// three latent log scales a (affluence), p (appetite), r (time-value residual)
-// ~ Normal(delta, sigma^2) with delta = 0 in the hand-set prior. Each session
-// leaves only a likelihood over that person (its replayed evidence plus the
-// final pick). The fit reweights the shared prior samples (a prior change is an
-// importance ratio on k, a, p, r) and iterates:
-//   E: resp_s,i ~ w_s,i * ratio(i; pi, delta)         (w = the session posterior)
-//   M: pi_c[k] = (alpha0 * pi0_c[k] + sum_s in c resp mass on k) / (alpha0 + n_c)
-//                 (Dirichlet(alpha0 * pi0) prior, MAP)
-//      delta_x = sum_s E_s[x] / (n + kappa)
-//                 (Normal(0, sigma_x^2 / kappa) prior on the mean, MAP)
-// Fewer than `minSessions` usable sessions: the base priors come back unchanged.
+// EM with shrinkage toward the base priors: Dirichlet(alpha0 * pi0) prior on the archetype mix, Normal(0, sigma^2 / kappa) prior on each shift, both MAP; below `minSessions` the base priors come back unchanged.
 import {
   AFFLUENCE_SIGMA,
   APPETITE_SIGMA,
@@ -26,18 +12,13 @@ import {
 import type { FittedPriors, LayoutClass, ProposalStats, SessionPosterior } from "@tokyo/shared";
 
 export interface FitOptions {
-  /** Below this many usable sessions the output is the base priors. */
   minSessions: number;
-  /** Dirichlet pseudo-sessions behind the base mix of each layout class. */
   mixPseudoCount: number;
-  /** Pseudo-sessions behind the base shift of each latent scale. */
   shiftPseudoCount: number;
-  /** A session whose posterior has fewer effective samples than this is dropped (the replay collapsed). */
   minEss: number;
   maxIterations: number;
   tolerance: number;
   version?: string;
-  /** What the fit shrinks toward and returns below the gate: the hand-set priors, or a public-statistics file (derive-public-priors.ts). */
   base?: FittedPriors;
 }
 
@@ -50,7 +31,6 @@ const DEFAULT_FIT_OPTIONS: FitOptions = {
   tolerance: 1e-5,
 };
 
-/** A session posterior and the index of the sample set (proposal block) it was replayed on. */
 export interface SessionPosteriorInBlock extends SessionPosterior {
   block: number;
 }
@@ -73,7 +53,6 @@ const LATENTS = [
   { key: "timeValue", pick: (s: ProposalStats) => s.logTimeResidual, sigma: C_T_SIGMA },
 ] as const;
 
-/** exp of the log importance ratio of the three scale shifts, per sample: delta * x / sigma^2 - delta^2 / (2 sigma^2) summed. */
 function shiftRatio(stats: ProposalStats, shift: Shift): Float64Array {
   const out = new Float64Array(stats.n);
   for (const { key, pick, sigma } of LATENTS) {
@@ -108,13 +87,11 @@ function sampleRatio(
   return ratio;
 }
 
-/** What one session says about its person under the current prior: where it puts its mass over archetypes, and the mean of each latent. */
 interface SessionExpectation {
   archetypeShare: Float64Array;
   latentMean: Record<(typeof LATENTS)[number]["key"], number>;
 }
 
-/** E-step for one session; null when the current prior leaves it no mass at all. */
 function expectedStatistics(
   session: SessionPosteriorInBlock,
   stats: ProposalStats,
@@ -139,7 +116,6 @@ function expectedStatistics(
   return { archetypeShare: archetypeMass.map((mass) => mass / total), latentMean };
 }
 
-/** Mass on each archetype summed over a class's sessions, how many sessions that is, and the sum of each latent's mean over all sessions. */
 interface ExpectedTotals {
   archetypeMass: Record<LayoutClass, number[]>;
   sessionsPerClass: Record<LayoutClass, number>;
@@ -190,7 +166,6 @@ function sumExpectations(
   return totals;
 }
 
-/** MAP update of one class's mix, floored so no archetype's probability reaches zero. Returns the largest change. */
 function updateMix(
   mix: number[],
   baseMix: readonly number[],
@@ -229,7 +204,6 @@ function updateShift(
   return { next, change: Math.abs(next - current) };
 }
 
-/** The fitted priors, or the base priors (fitted: false) when the gate is not met. */
 export function fitPriors(
   blocks: readonly ProposalStats[],
   sessions: readonly SessionPosteriorInBlock[],
@@ -312,12 +286,6 @@ export function fitPriors(
   return { priors, report };
 }
 
-/**
- * Mean over sessions of log( marginal likelihood under `priors` / marginal
- * likelihood under the hand-set priors ): what the fit maximises, per session.
- * Positive = these priors explain the sessions better than the hand-set ones.
- * Use it on sessions the fit did not see.
- */
 export function meanLogLikelihoodGain(
   blocks: readonly ProposalStats[],
   sessions: readonly SessionPosteriorInBlock[],
@@ -340,7 +308,6 @@ export function meanLogLikelihoodGain(
       noShift[session.block]!,
       classMixOf(HAND_SET_PRIORS.mix, layoutClass),
     );
-    // A prior's marginal likelihood is sum_i w_i * ratio_i, the ratio being taken to the proposal the weights were drawn under.
     let marginal = 0;
     let handSetMarginal = 0;
     for (let i = 0; i < stats.n; i++) {

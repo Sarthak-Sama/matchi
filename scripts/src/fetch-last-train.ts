@@ -1,6 +1,3 @@
-// Builds data/last-trains.csv for `pnpm import:last-train`: the last weekday departure per
-// station, line and direction. Toei comes from the ODPT public endpoint, which needs no token.
-// Shinkansen, limited-express and airport lines are skipped: not a commuter's way home.
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -39,13 +36,11 @@ export interface JrListLink {
   href: string;
 }
 
-/** Station name (without 駅) from the h1 of a list page, or null for a page that is not a station. */
 export function parseJrStationName(html: string): string | null {
   const m = /<h1>\s*([^<]+?)\s*<span>/.exec(html);
   return m?.[1] ? m[1].trim() : null;
 }
 
-/** Weekday timetable links of a list page: one per line and direction. */
 export function parseJrListLinks(html: string): JrListLink[] {
   const links: JrListLink[] = [];
   let line = "";
@@ -60,7 +55,6 @@ export function parseJrListLinks(html: string): JrListLink[] {
   return links;
 }
 
-/** "HH:MM" of every train on a JR East station timetable page. */
 export function parseJrTimetableTimes(html: string): string[] {
   const times: string[] = [];
   for (const row of html.split(/<tr id="time_/).slice(1)) {
@@ -91,7 +85,6 @@ interface OdptNamed {
   "odpt:railDirectionTitle"?: OdptTitle;
 }
 
-/** Toei weekday last departures from the ODPT public data. */
 export function toeiRows(
   timetables: readonly OdptStationTimetable[],
   stations: readonly OdptNamed[],
@@ -178,7 +171,6 @@ async function writeJrStationNames(indexFile: string, names: Map<number, string>
   await writeFile(indexFile, JSON.stringify(Object.fromEntries(names)));
 }
 
-/** The station codes behind each station name. The codes are not published as a table, so every list page is read. */
 async function jrStationCodes(): Promise<Map<string, number[]>> {
   const indexFile = path.join(JR_DIR, "station-index.json");
   const names = await readJrStationNames(indexFile);

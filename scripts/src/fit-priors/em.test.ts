@@ -8,7 +8,6 @@ const N = 2000;
 const stats = proposalStats(N, 11);
 const blocks = [stats];
 
-/** A session that reveals its person's archetype up to a little noise: posterior weight on samples of that archetype. */
 function session(
   archetype: number,
   layoutClass: SessionPosteriorInBlock["layoutClass"],
@@ -34,7 +33,7 @@ function population(mix: readonly number[], n: number, seed: number): SessionPos
 }
 
 describe("fitPriors", () => {
-  const truth = [0.05, 0.1, 0.1, 0.65, 0.1]; // hand-set mid is [0.1, 0.3, 0.3, 0.1, 0.2]
+  const truth = [0.05, 0.1, 0.1, 0.65, 0.1];
   const l1 = (a: readonly number[], b: readonly number[]): number =>
     a.reduce((s, x, i) => s + Math.abs(x - b[i]!), 0);
 
@@ -49,9 +48,7 @@ describe("fitPriors", () => {
     const { priors } = fitPriors(blocks, population(truth, 600, 2));
     expect(priors.fitted).toBe(true);
     expect(l1(priors.mix.mid, truth)).toBeLessThan(0.5 * l1(HAND_SET_PRIORS.mix.mid, truth));
-    // The classes with no sessions keep the hand-set mix.
     expect(l1(priors.mix.large, HAND_SET_PRIORS.mix.large)).toBeLessThan(1e-9);
-    // A stronger prior pulls the same data back toward the hand-set mix.
     const strong = fitPriors(blocks, population(truth, 600, 2), { mixPseudoCount: 4000 }).priors;
     expect(l1(strong.mix.mid, HAND_SET_PRIORS.mix.mid)).toBeLessThan(
       l1(priors.mix.mid, HAND_SET_PRIORS.mix.mid),

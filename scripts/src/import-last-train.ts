@@ -1,6 +1,4 @@
-// Fills station_last_train from data/last-trains.csv, which `pnpm fetch:last-train` writes. Without
-// --file it also reads every data/last-trains-*.csv: last trains read in a real browser from
-// operators whose sites refuse scripts. A station with no row has no known last train, not "none".
+// A station with no row has no known last train, not "none".
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -64,7 +62,6 @@ export function parseLastTrainCsv(text: string): LastTrainCsvRow[] {
   });
 }
 
-// Operators spell some names differently (ケ/ヶ, 麴/麹, an alias in 〈〉).
 function stationNameKey(name: string): string {
   return name
     .replace(/〈[^〉]*〉/g, "")

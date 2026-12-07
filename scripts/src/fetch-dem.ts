@@ -1,6 +1,4 @@
-// Downloads the GSI 5 m elevation tiles (zoom 15) that cover the locality polygons into
-// data/raw/gsi-dem/, for `pnpm import:terrain`. A tile GSI does not serve (sea, outside the
-// survey) is recorded as an empty file so it is not asked for again.
+// A tile GSI does not serve (sea, outside the survey) is stored as an empty file so it is not asked for again.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -15,7 +13,6 @@ import { demTilePath, lonLatToPixel, tileUrl, TILE_SIZE } from "./terrain/dem.js
 const CONCURRENCY = 6;
 const DOWNLOAD_ATTEMPTS = 4;
 const RETRY_GAP_MS = 1000;
-// Slope reads neighbours a few pixels away, so each polygon's tile range is padded.
 const PAD_PX = 8;
 
 interface Tile {
@@ -23,7 +20,6 @@ interface Tile {
   readonly y: number;
 }
 
-/** Tiles that a bbox of lon/lat degrees touches, padded by PAD_PX. */
 export function tilesForBbox(west: number, south: number, east: number, north: number): Tile[] {
   const topLeft = lonLatToPixel(west, north);
   const bottomRight = lonLatToPixel(east, south);
@@ -38,7 +34,6 @@ export function tilesForBbox(west: number, south: number, east: number, north: n
   return tiles;
 }
 
-/** Downloads one tile and returns false when GSI does not serve it. */
 async function download({ x, y }: Tile): Promise<boolean> {
   const file = demTilePath(x, y);
   const bytes = await fetchWithRetry(tileUrl(x, y), {

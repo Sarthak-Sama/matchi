@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { BoundedDijkstra, snapPois, walkCatchment, WalkGraphBuilder } from "./graph.js";
 
-// Local metres to degrees around central Tokyo.
 const LAT0 = 35.68;
 const LON0 = 139.76;
 const lat = (northM: number) => LAT0 + northM / 111_195;
@@ -17,9 +16,7 @@ function way(points: readonly (readonly [number, number])[], ids: readonly numbe
 }
 
 describe("walkCatchment", () => {
-  // A river runs between x = 100 and x = 200. Home (0, 0) and the shop at
-  // (300, 0) are 300 m apart in a straight line, but the only bridge is 450 m
-  // south, so the walk is 450 + 300 + 450 = 1,200 m.
+  // A river runs between x = 100 and 200 and the only bridge is 450 m south, so the walk is 450 + 300 + 450 = 1,200 m, not 300.
   const river = [
     way(
       [
@@ -37,8 +34,8 @@ describe("walkCatchment", () => {
     ways.forEach((w, i) => builder.addWay(i + 1, w.nodes, w.points));
     const g = builder.build(1);
     const pois = [
-      { id: 10, lon: lon(0), lat: lat(20) }, // by home
-      { id: 11, lon: lon(300), lat: lat(10) }, // across the river
+      { id: 10, lon: lon(0), lat: lat(20) },
+      { id: 11, lon: lon(300), lat: lat(10) },
     ];
     const snapped = snapPois(g, pois, 100);
     return walkCatchment(g, new BoundedDijkstra(g), snapped, lon(0), lat(0), 800, 100);

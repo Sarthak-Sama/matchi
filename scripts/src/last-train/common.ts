@@ -39,7 +39,6 @@ export function formatServiceTime(minutes: number): string {
   return `${hour}:${minute}`;
 }
 
-/** The latest of the given "HH:MM" times, or null when none parses. */
 export function lastDeparture(times: readonly string[]): string | null {
   let latest: number | null = null;
   for (const time of times) {
@@ -81,7 +80,6 @@ export function lastTrainCsv(rows: readonly LastTrainRow[], fetchedOn: string): 
 
 let lastRequestAt = 0;
 
-/** The body of `url`, at least `gapMs` after the previous request. Null on 404. */
 export async function politeGet(url: string, gapMs: number): Promise<Buffer | null> {
   const wait = lastRequestAt + gapMs - Date.now();
   if (wait > 0) await sleep(wait);
@@ -92,13 +90,11 @@ export async function politeGet(url: string, gapMs: number): Promise<Buffer | nu
   }
 }
 
-/** Text of `url`, cached at `file`, at least `gapMs` after the previous request. Null on 404. */
 export async function cachedPage(file: string, url: string, gapMs: number): Promise<string | null> {
   const bytes = await cachedFile(file, () => politeGet(url, gapMs));
   return bytes === null ? null : bytes.toString("utf8");
 }
 
-/** Like cachedPage, but a 404 is an error. */
 export async function requiredPage(file: string, url: string, gapMs: number): Promise<string> {
   const page = await cachedPage(file, url, gapMs);
   if (page === null) throw new Error(`${url}: not found`);
