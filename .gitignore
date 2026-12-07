@@ -8,6 +8,7 @@ data/*
 !data/catalog.json
 !data/line-crowding.csv
 !data/last-trains.csv
+!data/last-trains-*.csv
 !data/public-priors.csv
 !data/public-priors.json
 !data/locality-aliases.csv

@@ -2,12 +2,15 @@
 // which `pnpm fetch:last-train` writes.
 //
 //   pnpm import:last-train [--file data/last-trains.csv]
+// Without --file it also reads every other data/last-trains-*.csv: last trains read in a
+// real browser from operator sites that refuse scripts (Tokyo Metro, Tobu, Keisei,
+// Keikyu, ...), until the ODPT token replaces them.
 //
 // A row is attached to the station group with the same Japanese name (the groups
 // merge stations within 300 m, so 新宿 is one group for JR, Metro and Toei). A row whose
 // station name matches no group is reported and dropped. Only Toei, JR East, Keio, Odakyu, Seibu
 // and Tokyu rows exist: a station with no row has no known last train, not "none". A full reload.
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 
 import type { PoolClient } from "pg";
 
@@ -78,19 +81,23 @@ async function runLastTrainImport(
   client: PoolClient,
   args: ImportLastTrainArgs,
 ): Promise<ImportResult> {
-  const rows = parseLastTrainCsv(await readFile(args.file, "utf8"));
+  const browserFiles = (await readdir("data")).filter((f) => /^last-trains-.+\.csv$/.test(f)).map((f) => `data/${f}`);
+  const files = args.file === DEFAULT_FILE ? [DEFAULT_FILE, ...browserFiles] : [args.file];
+  const rows = (await Promise.all(files.map((f) => readFile(f, "utf8")))).flatMap(parseLastTrainCsv);
   const { rows: groups } = await client.query<{ station_group_id: string; name_ja: string }>(
     "SELECT station_group_id, name_ja FROM station_groups",
   );
   const byName = new Map<string, string[]>();
+  // Operators spell some names differently (ケ/ヶ, 麴/麹, an alias in 〈〉).
+  const key = (name: string): string => name.replace(/〈[^〉]*〉/g, "").replace(/ヶ/g, "ケ").replace(/麹/g, "麴").trim();
   for (const g of groups)
-    byName.set(g.name_ja, [...(byName.get(g.name_ja) ?? []), g.station_group_id]);
+    byName.set(key(g.name_ja), [...(byName.get(key(g.name_ja)) ?? []), g.station_group_id]);
 
   const entries: { id: string; row: LastTrainRow }[] = [];
   const unmatched = new Set<string>();
   let unmatchedRows = 0;
   for (const row of rows) {
-    const ids = byName.get(row.stationJa);
+    const ids = byName.get(key(row.stationJa));
     if (!ids) {
       unmatched.add(`${row.operatorJa} ${row.stationJa}`);
       unmatchedRows++;
