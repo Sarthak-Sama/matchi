@@ -10,7 +10,13 @@ import type {
 import type { AgentLimits } from "../config.js";
 import { buildView } from "../routes/agent-direct.js";
 import type { TurnErrorCode } from "./errors.js";
-import { TOOL_FAILED_MESSAGE, TURN_ERROR_MESSAGES, classifyTurnError } from "./errors.js";
+import {
+  SESSION_TOKEN_LIMIT_MESSAGE,
+  TOOL_FAILED_MESSAGE,
+  TURN_ERROR_MESSAGES,
+  classifyTurnError,
+  turnLimitMessage,
+} from "./errors.js";
 import type { Figure } from "./grounding.js";
 import type { GroundingResult } from "./grounding.js";
 import { TOOL_MARKUP, checkGrounding, hasToolMarkup, knownAreaNames, systemPromptLeak } from "./grounding.js";
@@ -30,7 +36,7 @@ export const MAX_TOOL_CALLS_PER_TURN = 6;
 /** Including the one grounding retry: up to 6 tool-phase calls plus 1 retry. */
 export const MAX_MODEL_CALLS_PER_TURN = 7;
 export const MAX_TURNS_PER_SESSION = 40;
-// E14 measured 25-54k tokens per turn at p95 and about 27k on average, so 40 turns fit in the session cap.
+// Turns use 25-54k tokens at p95 and about 27k on average, so 40 turns fit in the session cap.
 export const MAX_TOKENS_PER_TURN = 80_000;
 export const MAX_TOKENS_PER_SESSION = 1_200_000;
 
@@ -38,22 +44,27 @@ export interface TurnLimits {
   maxTokensPerTurn: number;
   maxTokensPerSession: number;
   /** Yen per million tokens; the turn's cost is recorded only when both are set. */
-  yenPerMtokInput?: number;
-  yenPerMtokOutput?: number;
+  prices: { inputYenPerMtok: number; outputYenPerMtok: number } | null;
 }
 
 export function turnLimitsFrom(limits: AgentLimits): TurnLimits {
+  const input = limits.AGENT_YEN_PER_MTOK_INPUT;
+  const output = limits.AGENT_YEN_PER_MTOK_OUTPUT;
+  let prices: TurnLimits["prices"] = null;
+  if (input !== undefined && output !== undefined) {
+    prices = { inputYenPerMtok: input, outputYenPerMtok: output };
+  }
   return {
     maxTokensPerTurn: limits.AGENT_MAX_TOKENS_PER_TURN ?? MAX_TOKENS_PER_TURN,
     maxTokensPerSession: limits.AGENT_MAX_TOKENS_PER_SESSION ?? MAX_TOKENS_PER_SESSION,
-    ...(limits.AGENT_YEN_PER_MTOK_INPUT !== undefined ? { yenPerMtokInput: limits.AGENT_YEN_PER_MTOK_INPUT } : {}),
-    ...(limits.AGENT_YEN_PER_MTOK_OUTPUT !== undefined ? { yenPerMtokOutput: limits.AGENT_YEN_PER_MTOK_OUTPUT } : {}),
+    prices,
   };
 }
 
 const DEFAULT_LIMITS: TurnLimits = {
   maxTokensPerTurn: MAX_TOKENS_PER_TURN,
   maxTokensPerSession: MAX_TOKENS_PER_SESSION,
+  prices: null,
 };
 
 export interface ModelCallRecord {
@@ -135,9 +146,9 @@ export function turnTokens(record: TurnRecord): number {
 }
 
 function costYen(record: TurnRecord, limits: TurnLimits): number | null {
-  if (limits.yenPerMtokInput === undefined || limits.yenPerMtokOutput === undefined) return null;
+  if (limits.prices === null) return null;
   const { prompt, completion } = tokensOf(record);
-  const yen = (prompt * limits.yenPerMtokInput + completion * limits.yenPerMtokOutput) / 1_000_000;
+  const yen = (prompt * limits.prices.inputYenPerMtok + completion * limits.prices.outputYenPerMtok) / 1_000_000;
   return Math.round(yen * 100) / 100;
 }
 
@@ -342,23 +353,15 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
       emit({ type: "state", state: buildView(session.engine) });
       return record;
     }
-    if ((session.tokensUsed ?? 0) >= limits.maxTokensPerSession) {
+    if (session.tokensUsed >= limits.maxTokensPerSession) {
       record.outcome = "SESSION_TOKEN_LIMIT";
-      emit({
-        type: "error",
-        code: "SESSION_TOKEN_LIMIT",
-        message: "This session has used all its allowance; start a new one.",
-      });
+      emit({ type: "error", code: "SESSION_TOKEN_LIMIT", message: SESSION_TOKEN_LIMIT_MESSAGE });
       return record;
     }
     const userTurns = session.turns.filter((t) => t.role === "user").length;
     if (userTurns >= MAX_TURNS_PER_SESSION) {
       record.outcome = "TURN_LIMIT";
-      emit({
-        type: "error",
-        code: "TURN_LIMIT",
-        message: `This session has reached ${String(MAX_TURNS_PER_SESSION)} turns; start a new one.`,
-      });
+      emit({ type: "error", code: "TURN_LIMIT", message: turnLimitMessage(MAX_TURNS_PER_SESSION) });
       return record;
     }
 
@@ -411,7 +414,6 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
         id: call.id,
         name: call.name,
         ok: result.ok,
-        // The model gets the full error (it needs it to fix its call); the page gets the code only.
         result: result.ok ? result.result : { code: result.error.code, message: TOOL_FAILED_MESSAGE },
       });
       if (result.ok) toolResults.push(result.result);
@@ -613,7 +615,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     input.onError?.(err);
     emit({ type: "error", code, message: TURN_ERROR_MESSAGES[code] });
   } finally {
-    session.tokensUsed = (session.tokensUsed ?? 0) + turnTokens(record);
+    session.tokensUsed += turnTokens(record);
     record.costYen = costYen(record, limits);
     record.ms = Date.now() - startedAt;
     emit({ type: "done" });

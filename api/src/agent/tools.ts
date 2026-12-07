@@ -4,6 +4,7 @@ import { AnchorSchema, areaProfileOf, FeatureKeySchema, LimitSchema, ModelEviden
 import type {
   Anchor,
   AreaFeatures,
+  AreaProfile,
   BeliefSummary,
   Breakdown,
   ComputeAnchorTimes,
@@ -493,6 +494,17 @@ const point = (lat: number, lon: number) => ({
   label: "WGS84 degrees",
 });
 
+function landTrendFact(trend: NonNullable<AreaProfile["landTrend"]>): Record<string, unknown> {
+  return {
+    change_1y_pct: trend.change1yPct,
+    change_5y_pct: trend.change5yPct,
+    change_10y_pct: trend.change10yPct,
+    survey_points: trend.pointCount,
+    from: trend.fromNearbyPoints ? "nearest survey points outside the area" : "survey points inside the area",
+    note: "median change of the official residential land price (MLIT 地価公示), not of rents or sale prices",
+  };
+}
+
 /**
  * Daily-life counts and census figures of an area, so "are there daycares near X" can be answered and
  * grounded. Missing figures are left out, never shown as 0.
@@ -552,18 +564,7 @@ function dailyLifeOf(a: AreaFeatures): {
           },
         }
       : {}),
-    ...(p.landTrend !== undefined
-      ? {
-          land_trend: {
-            change_1y_pct: p.landTrend.change1yPct,
-            change_5y_pct: p.landTrend.change5yPct,
-            change_10y_pct: p.landTrend.change10yPct,
-            survey_points: p.landTrend.pointCount,
-            from: p.landTrend.fromNearbyPoints ? "nearest survey points outside the area" : "survey points inside the area",
-            note: "median change of the official residential land price (MLIT 地価公示), not of rents or sale prices",
-          },
-        }
-      : {}),
+    ...(p.landTrend !== undefined ? { land_trend: landTrendFact(p.landTrend) } : {}),
   };
 }
 

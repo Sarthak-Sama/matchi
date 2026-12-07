@@ -146,7 +146,7 @@ describe("PgSessionStore", () => {
     await store.get(ID);
     expect(createEngine).toHaveBeenCalledTimes(3);
 
-    await expect(store.save({ id: ID, seed: 42, engine, anchorTimes: {}, turns: [], version: 0 })).rejects.toBeInstanceOf(SessionConflictError);
+    await expect(store.save({ id: ID, seed: 42, engine, anchorTimes: {}, turns: [], tokensUsed: 0, version: 0 })).rejects.toBeInstanceOf(SessionConflictError);
     await store.get(ID);
     expect(createEngine).toHaveBeenCalledTimes(4);
   });
@@ -187,7 +187,7 @@ describe("PgSessionStore", () => {
       role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
       content: String(i),
     }));
-    const session = { id: ID, seed: 42, engine: fakeEngine(), anchorTimes: { work: Float64Array.from([5, Number.NaN]) }, turns, version: 3 };
+    const session = { id: ID, seed: 42, engine: fakeEngine(), anchorTimes: { work: Float64Array.from([5, Number.NaN]) }, turns, tokensUsed: 0, version: 3 };
     await store.save(session);
     const [sql, values] = query.mock.calls[0] as unknown as [string, string[]];
     expect(sql).toContain("UPDATE public.agent_sessions");
@@ -216,7 +216,7 @@ describe("PgSessionStore", () => {
   it("save throws a conflict when the stored version has moved on", async () => {
     const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
     const store = new PgSessionStore({ query }, () => fakeEngine(), { areas, params });
-    const session = { id: ID, seed: 42, engine: fakeEngine(), anchorTimes: {}, turns: [], version: 1 };
+    const session = { id: ID, seed: 42, engine: fakeEngine(), anchorTimes: {}, turns: [], tokensUsed: 0, version: 1 };
     await expect(store.save(session)).rejects.toBeInstanceOf(SessionConflictError);
     expect(session.version).toBe(1);
   });

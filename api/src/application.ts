@@ -11,7 +11,7 @@ import { createEngine } from "@tokyo/shared";
 
 import { SessionOutdatedError, createAgentRuntimeGetter } from "./agent/session.js";
 import type { Config } from "./config.js";
-import { createPool } from "./db.js";
+import { createPool, warnIfPoolTooLarge } from "./db.js";
 import type { DbPool } from "./db.js";
 import type { TransitGraphs } from "./domain/transit/graph.js";
 import { registerAgentRoute } from "./routes/agent.js";
@@ -65,6 +65,7 @@ function createAgentReadPool(config: Config): Pool | undefined {
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
+  warnIfPoolTooLarge(deps.config);
   const app = Fastify({
     logger: { level: deps.config.LOG_LEVEL },
 

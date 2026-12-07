@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "./config.js";
-import { poolWarning } from "./pool-warning.js";
+import { warnIfPoolTooLarge } from "./db.js";
 
 const MINIMAL_ENV = { DATABASE_URL: "postgresql://localhost:5432/tokyo" };
 
@@ -47,12 +47,19 @@ describe("loadConfig", () => {
   });
 
   it("warns in production only when a pool above 2 is not behind the pooler host", () => {
-    const warns = (env: Record<string, string>) =>
-      poolWarning(loadConfig({ NODE_ENV: "production", CORS_ORIGIN: "https://matchi.app", ...env })) !== null;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warns = (env: Record<string, string>) => {
+      warn.mockClear();
+      warnIfPoolTooLarge(loadConfig({ NODE_ENV: "production", CORS_ORIGIN: "https://matchi.app", ...env }));
+      return warn.mock.calls.length > 0;
+    };
     const direct = "postgresql://u:p@ep-abc.neon.tech/db";
     expect(warns({ DATABASE_URL: direct })).toBe(true);
     expect(warns({ DATABASE_URL: direct, DATABASE_POOL_MAX: "2" })).toBe(false);
     expect(warns({ DATABASE_URL: "postgresql://u:p@ep-abc-pooler.neon.tech/db" })).toBe(false);
-    expect(poolWarning(loadConfig({ DATABASE_URL: direct }))).toBeNull();
+    warn.mockClear();
+    warnIfPoolTooLarge(loadConfig({ DATABASE_URL: direct }));
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

@@ -5,7 +5,6 @@
 import { buildApp } from "./application.js";
 import { loadConfig } from "./config.js";
 import { createPool } from "./db.js";
-import { poolWarning } from "./pool-warning.js";
 import { reloadGraph } from "./server.js";
 import type { FastifyInstance } from "fastify";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -24,8 +23,6 @@ function getApp(): Promise<FastifyInstance> {
       const graphStarted = Date.now();
       const graphs = await reloadGraph(pool);
       app = buildApp({ config, pool, graphs, graphMs: Date.now() - graphStarted });
-      const warning = poolWarning(config);
-      if (warning !== null) console.warn(warning);
       await app.ready();
       return app;
     } catch (error) {

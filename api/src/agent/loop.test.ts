@@ -58,7 +58,7 @@ function stubEngine() {
 
 function setup(steps: ScriptedStep[], turns: AgentSession["turns"] = [], tools: AgentTools = createAgentTools(() => ["1LDK"])) {
   const engine = stubEngine();
-  const session: AgentSession = { id: "s1", seed: 1, engine, anchorTimes: {}, turns };
+  const session: AgentSession = { id: "s1", seed: 1, engine, anchorTimes: {}, turns, tokensUsed: 0 };
   const toolContext: ToolContext = {
     session,
     features: { areas: AREAS, areaIndex: new Map([["L1", 0], ["L2", 1]]) },
@@ -397,7 +397,7 @@ describe("token limits", () => {
   const withUsage = (inner: ModelClient): ModelClient => ({
     complete: async (request) => ({ ...(await inner.complete(request)), usage: { promptTokens: 50, completionTokens: 10 } }),
   });
-  const limits = { maxTokensPerTurn: 100, maxTokensPerSession: 1000, yenPerMtokInput: 10_000, yenPerMtokOutput: 30_000 };
+  const limits = { maxTokensPerTurn: 100, maxTokensPerSession: 1000, prices: { inputYenPerMtok: 10_000, outputYenPerMtok: 30_000 } };
 
   it("stops calling the model once the turn's tokens reach the cap, and prices the turn", async () => {
     const t = setup(Array.from({ length: 10 }, () => ({ toolCalls: [{ name: "relax", input: {} }] })));
@@ -412,7 +412,7 @@ describe("token limits", () => {
 
   it("leaves the cost null without prices", async () => {
     const t = setup([{ text: GROUNDED }]);
-    const record = await t.run("hi", { model: withUsage(t.model), limits: { maxTokensPerTurn: 100, maxTokensPerSession: 1000 } });
+    const record = await t.run("hi", { model: withUsage(t.model), limits: { maxTokensPerTurn: 100, maxTokensPerSession: 1000, prices: null } });
     expect(record.costYen).toBeNull();
   });
 

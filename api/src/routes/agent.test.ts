@@ -95,7 +95,7 @@ function parseSse(body: string): AgentStreamEvent[] {
 }
 
 function testApp(steps: ScriptedStep[] | null, save = vi.fn(async (session: AgentSession): Promise<void> => void session)) {
-  const session: AgentSession = { id: "s1", seed: 1, engine: stubEngine(), anchorTimes: {}, turns: [] };
+  const session: AgentSession = { id: "s1", seed: 1, engine: stubEngine(), anchorTimes: {}, turns: [], tokensUsed: 0 };
   const app = Fastify();
   const model = steps === null ? null : createScriptedModel(steps);
   registerAgentRoute(app, { getRuntime: async () => runtimeWith(session, save), pool: { query: vi.fn() }, model, queryAreasEnabled: false });
@@ -227,7 +227,7 @@ describe("POST /v1/agent/turn", () => {
         return { text: "Noted.", toolCalls: [], ms: 1, finishReason: "stop", usage: null };
       },
     };
-    const unused: AgentSession = { id: "unused", seed: 1, engine: stubEngine(), anchorTimes: {}, turns: [] };
+    const unused: AgentSession = { id: "unused", seed: 1, engine: stubEngine(), anchorTimes: {}, turns: [], tokensUsed: 0 };
     const app = Fastify();
     app.setErrorHandler((err, _request, reply) => {
       if (err instanceof ApiError) void reply.status(err.statusCode).send({ error: { code: err.code } });

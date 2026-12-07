@@ -11,6 +11,11 @@ export const TURN_ERROR_MESSAGES: Readonly<Record<TurnErrorCode, string>> = {
   TURN_FAILED: "Something went wrong answering that.",
 };
 
+export const SESSION_TOKEN_LIMIT_MESSAGE = "This session has used all its allowance; start a new one.";
+
+export const turnLimitMessage = (maxTurns: number): string =>
+  `This session has reached ${String(maxTurns)} turns; start a new one.`;
+
 /** What the page is told when a tool fails; the model still gets the full error. */
 export const TOOL_FAILED_MESSAGE = "That step could not be completed.";
 

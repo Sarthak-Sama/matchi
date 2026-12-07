@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { SessionStateSchema } from "@tokyo/shared";
+import { SESSION_TTL_DAYS, SessionStateSchema } from "@tokyo/shared";
 import type { AnchorTimes, ComputeAnchorTimes, CreateEngine, Engine, SessionState } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
@@ -19,7 +19,7 @@ export interface AgentSession {
   /** `turnId` is on a user turn the client tagged, so a repeat of it can replay the reply. */
   turns: { role: "user" | "assistant"; content: string; turnId?: string }[];
   /** Prompt and completion tokens all its turns have used; the loop ends a session that reaches its cap. */
-  tokensUsed?: number;
+  tokensUsed: number;
   /** The stored version this session was read at; `save` only succeeds if it is still current. */
   version?: number;
 }
@@ -91,9 +91,6 @@ export interface SessionStore {
  * from the loop's per-session turn limit and so disable it.
  */
 export const MAX_STORED_TURNS = 80;
-
-/** Sessions untouched this long are deleted when a new one is created. */
-export const SESSION_TTL_DAYS = 7;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -245,6 +242,37 @@ class SessionCache {
 }
 
 /**
+ * Deletes the session, its consented outcome and its events in one statement,
+ * so a failure cannot leave the outcome behind. Nothing is deleted while a turn
+ * holds the session's lease: its final save and event would land after the delete.
+ */
+export async function deleteSessionData(pool: DbPool, id: string): Promise<"deleted" | "busy"> {
+  const result = (await pool.query(
+    `WITH busy AS (SELECT 1 FROM public.agent_sessions WHERE id = $1 AND lease_until >= now()),
+          s AS (DELETE FROM public.agent_sessions WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM busy)),
+          o AS (DELETE FROM public.session_outcomes WHERE session_id = $1 AND NOT EXISTS (SELECT 1 FROM busy)),
+          e AS (DELETE FROM public.agent_events WHERE session_id = $1 AND NOT EXISTS (SELECT 1 FROM busy))
+     SELECT EXISTS (SELECT 1 FROM busy) AS busy`,
+    [id],
+  )) as { rows: { busy: boolean }[] };
+  return result.rows[0]?.busy === true ? "busy" : "deleted";
+}
+
+/**
+ * Deletes sessions untouched for the TTL and returns how many. Outcomes and
+ * events stay: a consented outcome outlives its session by design, and events
+ * carry no chat text.
+ */
+export async function deleteExpiredSessions(pool: DbPool): Promise<number> {
+  const result = (await pool.query(
+    `WITH d AS (DELETE FROM public.agent_sessions WHERE updated_at < now() - make_interval(days => $1::int) RETURNING 1)
+     SELECT count(*)::int AS deleted FROM d`,
+    [SESSION_TTL_DAYS],
+  )) as { rows: { deleted: number }[] };
+  return result.rows[0]?.deleted ?? 0;
+}
+
+/**
  * Sessions in public.agent_sessions, so a chat survives across serverless
  * instances. A `get` whose row is at the version this process last saw or
  * loaded returns that session with its warm engine; otherwise it builds an
@@ -286,10 +314,7 @@ export class PgSessionStore implements SessionStore {
       [session.id, JSON.stringify(session.engine.snapshot()), SESSION_SCHEMA_VERSION, this.features.release ?? null],
     );
     try {
-      await this.pool.query(
-        `DELETE FROM public.agent_sessions WHERE updated_at < now() - make_interval(days => $1::int)`,
-        [SESSION_TTL_DAYS],
-      );
+      await deleteExpiredSessions(this.pool);
     } catch {
       // Cleanup is opportunistic; the next create tries again.
     }
@@ -391,7 +416,7 @@ export class PgSessionStore implements SessionStore {
           version,
           SESSION_SCHEMA_VERSION,
           this.features.release ?? null,
-          session.tokensUsed ?? 0,
+          session.tokensUsed,
         ],
       )) as { rowCount: number | null };
     } catch (err) {

@@ -3,7 +3,6 @@ import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";
 import type { DbPool } from "./db.js";
 import { createPool } from "./db.js";
-import { poolWarning } from "./pool-warning.js";
 import type { TransitGraphs } from "./domain/transit/graph.js";
 import { buildGraphs } from "./domain/transit/graph.js";
 import { loadRailEdges } from "./domain/transit/loader.js";
@@ -45,8 +44,6 @@ export async function main(): Promise<void> {
   });
   const graphs = await reloadGraphOrExit(pool);
   const app = buildApp({ config, pool, graphs });
-  const warning = poolWarning(config);
-  if (warning !== null) console.warn(warning);
 
   let shuttingDown = false;
 
