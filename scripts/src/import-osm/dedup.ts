@@ -1,26 +1,21 @@
+import { haversineMeters } from "@tokyo/shared";
+
 import type { ParsedPoi } from "./parse.js";
 
 export const DUPLICATE_RADIUS_M = 30;
 
-const EARTH_RADIUS_M = 6_371_000;
-
 function normaliseName(name: string): string {
-  return name.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+  return name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]/gu, "");
 }
 
 function distanceM(a: ParsedPoi, b: ParsedPoi): number {
-  const toRad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * toRad;
-  const dLon = (b.lon - a.lon) * toRad;
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.lat * toRad) * Math.cos(b.lat * toRad) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h));
+  return haversineMeters(a.lat, a.lon, b.lat, b.lon);
 }
 
-// OSM often maps a building as both a node and a way. POIs of one category
-// whose normalised names match within DUPLICATE_RADIUS_M are one place; nodes
-// are kept in preference to ways and relations. Unnamed POIs are never merged.
+// OSM often maps one building as both a node and a way; the node is kept. Unnamed POIs are never merged.
 export function dedupePois(pois: readonly ParsedPoi[]): {
   readonly pois: readonly ParsedPoi[];
   readonly removed: number;

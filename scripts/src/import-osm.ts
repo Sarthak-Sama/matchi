@@ -24,14 +24,9 @@ export function curatedPoiAliases(osmType: string, osmId: number): readonly stri
   return CURATED_POI_ALIASES[`${osmType}:${String(osmId)}`] ?? [];
 }
 
-const MANUAL_DOWNLOAD_URL =
-  "https://overpass-turbo.eu/ (or any Overpass API mirror) — run a query for shop=supermarket/" +
-  "greengrocer/butcher/bakery/grocery/convenience, amenity=restaurant/cafe/bar/pub/nightclub/clinic/" +
-  "doctors/pharmacy/hospital/kindergarten/childcare/school/library/university/college, " +
-  "leisure=fitness_centre/sports_centre, named office=*, leisure=park/garden, and " +
-  "highway=motorway/trunk/primary within the Tokyo 23-ward bounding box (see " +
-  "TOKYO_23_WARDS_BBOX in shared/src/config/scoring.ts), export the JSON response, and pass its " +
-  "path via --file.";
+const MANUAL_DOWNLOAD_INSTRUCTIONS =
+  "https://overpass-turbo.eu/ (or any Overpass API mirror): run this query, export the JSON " +
+  `response, and pass its path via --file.\n${buildOverpassQuery(TOKYO_23_WARDS_BBOX)}`;
 
 export interface ImportOsmArgs {
   readonly filePath?: string;
@@ -43,7 +38,7 @@ async function loadOverpassRaw(args: ImportOsmArgs): Promise<string> {
     return resolveSource({
       label: "Overpass",
       localPath: args.filePath,
-      manualDownloadUrl: MANUAL_DOWNLOAD_URL,
+      manualDownloadUrl: MANUAL_DOWNLOAD_INSTRUCTIONS,
     });
   }
 
@@ -55,7 +50,7 @@ async function loadOverpassRaw(args: ImportOsmArgs): Promise<string> {
   throw new Error(
     `import:osm — no input given. Pass --file <path to Overpass JSON> to read a saved response, or ` +
       `--download to query Overpass directly (requires network access). Manual fallback: ` +
-      `${MANUAL_DOWNLOAD_URL}`,
+      MANUAL_DOWNLOAD_INSTRUCTIONS,
   );
 }
 

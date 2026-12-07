@@ -1,39 +1,21 @@
-// Loads the prefectural land survey (都道府県地価調査, MLIT 国土数値情報 L02) into
-// land_prices next to the posted-price L01 points. L01 gives about 0.85 points per
-// locality; L02 adds the survey's standard lots so more localities have a point
-// nearby (D9). derive/land-value.ts reads every residential row, whatever its source.
-//
-// Attribute names confirmed against the real 2026 Tokyo file (L02-26_13.geojson) and
-// the official attribute table, https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L02-2026.html,
-// and its use-category code list (L02_v5_0_IndexNumberCodeType):
-//   L02_001  用途区分 use code: "000" = 住宅地 (residential), "005" = 商業地,
-//            "009" = 工業地, "020" = 林地, "003" = 宅地見込地; only "000" is loaded
-//   L02_005  年度 survey year, an integer (prices are as of 1 July of that year)
-//   L02_006  調査価格 price in yen per m2
-// (L02_004 is the serial number within the municipality, not a date.)
-// Points are kept under source 'mlit-l02', so `import:mlit` (which replaces only
-// source 'mlit') leaves them alone and a re-run here replaces only its own rows.
+// Loads the prefectural land survey (都道府県地価調査, MLIT 国土数値情報 L02) into land_prices next
+// to the posted-price L01 points, so more localities have a price point nearby. Points are kept
+// under source 'mlit-l02', so `import:mlit` leaves them alone and a re-run replaces only its own rows.
+// Attribute names are those of the real Tokyo file: L02_001 is the use code ("000" = residential),
+// L02_005 the survey year and L02_006 the price per m2 (L02_004 is a serial number, not a date).
 import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
 
-import {
-  parseFeatureCollection,
-  pickProperty,
-  pointGeometryToLonLat,
-  pointWKT,
-} from "./import-mlit/geojson.js";
+import { parseFeatureCollection, pointGeometryToLonLat, pointWKT } from "./import-mlit/geojson.js";
 import type { GeoJSONFeature } from "./import-mlit/geojson.js";
-import { inChunks } from "./lib/chunks.js";
+import { DEFAULT_WRITE_CHUNK, inChunks } from "./lib/chunks.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import type { ImportResult } from "./lib/import-run.js";
 import { expectColumns } from "./lib/validate.js";
 
 export const LAND_SURVEY_SOURCE = "mlit-l02";
 
-const USE_KEYS = ["L02_001", "use_category"];
-const DATE_KEYS = ["L02_005", "year"];
-const PRICE_KEYS = ["L02_006", "price_yen_per_sqm"];
-const RESIDENTIAL_TOKENS = new Set(["000", "住宅地", "住宅", "residential"]);
+const RESIDENTIAL_USE_CODE = "000";
 
 export interface LandSurveyPoint {
   readonly priceYenPerSqm: number;
@@ -47,35 +29,30 @@ export interface ParsedLandSurvey {
   readonly skippedOtherUse: number;
 }
 
-function parsePrice(raw: unknown, context: string): number {
-  const price = Number(String(raw).replace(/,/g, ""));
+function parsePrice(raw: string, context: string): number {
+  const price = Number(raw.replace(/,/g, ""));
   if (!Number.isFinite(price) || price <= 0) {
-    throw new Error(`${context}: price must be a positive number, got ${String(raw)}`);
+    throw new Error(`${context}: price must be a positive number, got ${raw}`);
   }
   return price;
 }
 
-function parseYear(raw: unknown, context: string): number {
-  const match = /^(\d{4})/.exec(String(raw).trim());
-  if (!match?.[1]) throw new Error(`${context}: cannot read a year from ${String(raw)}`);
+function parseYear(raw: string, context: string): number {
+  const match = /^(\d{4})/.exec(raw.trim());
+  if (!match?.[1]) throw new Error(`${context}: cannot read a year from ${raw}`);
   return Number(match[1]);
 }
 
 function parseFeature(feature: GeoJSONFeature, index: number): LandSurveyPoint | null {
   const context = `land-survey feature #${String(index)}`;
   const properties = feature.properties ?? {};
-  const row = {
-    use: pickProperty(properties, USE_KEYS),
-    date: pickProperty(properties, DATE_KEYS),
-    price: pickProperty(properties, PRICE_KEYS),
-  };
-  expectColumns(row, ["use", "date", "price"], context);
-  if (!RESIDENTIAL_TOKENS.has(String(row.use).trim().toLowerCase())) return null;
+  expectColumns(properties, ["L02_001", "L02_005", "L02_006"], context);
+  if (String(properties["L02_001"]).trim() !== RESIDENTIAL_USE_CODE) return null;
 
   const [lon, lat] = pointGeometryToLonLat(feature.geometry, context);
   return {
-    priceYenPerSqm: parsePrice(row.price, context),
-    year: parseYear(row.date, context),
+    priceYenPerSqm: parsePrice(String(properties["L02_006"]), context),
+    year: parseYear(String(properties["L02_005"]), context),
     lon,
     lat,
   };
@@ -93,7 +70,7 @@ async function replaceSurveyPoints(
   sourceUpdatedAt: Date | null,
 ): Promise<void> {
   await client.query(`DELETE FROM land_prices WHERE source = $1`, [LAND_SURVEY_SOURCE]);
-  await inChunks(points, 500, async (chunk) => {
+  await inChunks(points, DEFAULT_WRITE_CHUNK, async (chunk) => {
     await client.query(
       `INSERT INTO land_prices (point, price_yen_per_sqm, year, use_category, source, source_updated_at)
        SELECT ST_SetSRID(ST_GeomFromText(wkt), 4326), price, year, 'residential', $4, $5
@@ -116,7 +93,7 @@ async function replaceSurveyPoints(
 
 export interface ImportLandSurveyArgs {
   readonly file: string;
-  readonly sourceDate?: Date;
+  readonly sourceDate: Date | null;
 }
 
 export async function runLandSurveyImport(
@@ -137,23 +114,26 @@ export async function runLandSurveyImport(
       `import:land-survey — no residential points in ${args.file}; check the L02_001 use code in the file header`,
     );
   }
-  await replaceSurveyPoints(client, residential, args.sourceDate ?? null);
+  await replaceSurveyPoints(client, residential, args.sourceDate);
   console.log(
     `import:land-survey — ${String(residential.length)} residential point(s) loaded, ` +
       `${String(skippedOtherUse)} non-residential skipped`,
   );
-  return { rowsImported: residential.length, sourceUpdatedAt: args.sourceDate };
+  return { rowsImported: residential.length, sourceUpdatedAt: args.sourceDate ?? undefined };
 }
 
 export function parseArgs(argv: readonly string[]): ImportLandSurveyArgs {
   const file = parseFlagValue(argv, "--file");
   if (!file) throw new Error("import:land-survey requires --file <L02 geojson>");
-  const rawDate = parseFlagValue(argv, "--source-date");
-  const sourceDate = rawDate === undefined ? undefined : new Date(rawDate);
-  if (sourceDate && Number.isNaN(sourceDate.getTime())) {
-    throw new Error(`--source-date "${String(rawDate)}" is not a valid date`);
-  }
-  return { file, sourceDate };
+  return { file, sourceDate: parseDateFlag(argv, "--source-date") };
+}
+
+function parseDateFlag(argv: readonly string[], flag: string): Date | null {
+  const raw = parseFlagValue(argv, flag);
+  if (raw === undefined) return null;
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) throw new Error(`${flag} "${raw}" is not a valid date`);
+  return date;
 }
 
 runImportCliIfMain(import.meta.url, {

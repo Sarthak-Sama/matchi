@@ -44,12 +44,7 @@ const AMENITY_CATEGORY_MAP: Readonly<Record<string, PoiCategory>> = {
   ...Object.fromEntries(LANDMARK_AMENITY_VALUES.map((v) => [v, "landmark" as const])),
 };
 
-const GYM_CATEGORY_MAP: Readonly<Record<string, PoiCategory>> = Object.fromEntries(
-  GYM_LEISURE_VALUES.map((v) => [v, "gym" as const]),
-);
-
-// amenity=school covers every level; the level comes from isced:level when
-// tagged, else from the school's Japanese name.
+// amenity=school covers every level; the level comes from isced:level when tagged, else from the name.
 function classifySchool(tags: Readonly<Record<string, unknown>>): PoiCategory {
   const levels = (stringTag(tags, "isced:level") ?? "").split(";").map((l) => l.trim());
   if (levels.includes("1")) return "school_primary";
@@ -59,6 +54,19 @@ function classifySchool(tags: Readonly<Record<string, unknown>>): PoiCategory {
   if (name.includes("小学校")) return "school_primary";
   if (/中学校|高等学校|高校|中等教育学校/.test(name)) return "school_secondary";
   return "school_other";
+}
+
+function amenityCategory(
+  tags: Readonly<Record<string, unknown>>,
+  amenity: string | null,
+): PoiCategory | undefined {
+  if (amenity === null) return undefined;
+  if (amenity === "school") return classifySchool(tags);
+  return AMENITY_CATEGORY_MAP[amenity];
+}
+
+function isGymLeisure(value: string): boolean {
+  return (GYM_LEISURE_VALUES as readonly string[]).includes(value);
 }
 
 function isRoadClass(value: string): value is RoadClass {
@@ -85,47 +93,40 @@ export function classifyElement(
 ): ElementClassification {
   if (!tags) return { kind: "unmapped" };
 
-  const highway = typeof tags["highway"] === "string" ? tags["highway"] : undefined;
-  if (highway !== undefined && isRoadClass(highway)) {
+  const highway = stringTag(tags, "highway");
+  if (highway !== null && isRoadClass(highway)) {
     return { kind: "road", roadClass: highway };
   }
 
-  const leisure = typeof tags["leisure"] === "string" ? tags["leisure"] : undefined;
-  if (leisure !== undefined && isLeisureClass(leisure)) {
+  const leisure = stringTag(tags, "leisure");
+  if (leisure !== null && isLeisureClass(leisure)) {
     return { kind: "green_space", leisureClass: leisure };
   }
 
-  const shop = typeof tags["shop"] === "string" ? tags["shop"] : undefined;
-  const shopCategory = shop !== undefined ? SHOP_CATEGORY_MAP[shop] : undefined;
+  const shop = stringTag(tags, "shop");
+  const shopCategory = shop !== null ? SHOP_CATEGORY_MAP[shop] : undefined;
 
-  const amenity = typeof tags["amenity"] === "string" ? tags["amenity"] : undefined;
-  const amenityCategory =
-    amenity === "school"
-      ? classifySchool(tags)
-      : amenity !== undefined
-        ? AMENITY_CATEGORY_MAP[amenity]
-        : undefined;
+  const amenity = stringTag(tags, "amenity");
+  const poiAmenityCategory = amenityCategory(tags, amenity);
 
   if (
     shopCategory !== undefined &&
-    amenityCategory !== undefined &&
-    shopCategory !== amenityCategory
+    poiAmenityCategory !== undefined &&
+    shopCategory !== poiAmenityCategory
   ) {
     console.warn(
       `import:osm — ${context}: has both shop=${shop} (-> ${shopCategory}) and amenity=${amenity} ` +
-        `(-> ${amenityCategory}); shop takes precedence, category="${shopCategory}" (see ` +
+        `(-> ${poiAmenityCategory}); shop takes precedence, category="${shopCategory}" (see ` +
         `import-osm/parse.ts's tag-precedence rule).`,
     );
   }
 
   if (shopCategory !== undefined) return { kind: "poi", category: shopCategory };
-  if (amenityCategory !== undefined) return { kind: "poi", category: amenityCategory };
+  if (poiAmenityCategory !== undefined) return { kind: "poi", category: poiAmenityCategory };
 
-  const gymCategory = leisure !== undefined ? GYM_CATEGORY_MAP[leisure] : undefined;
-  if (gymCategory !== undefined) return { kind: "poi", category: gymCategory };
+  if (leisure !== null && isGymLeisure(leisure)) return { kind: "poi", category: "gym" };
 
-  const office = typeof tags["office"] === "string" ? tags["office"] : undefined;
-  if (office !== undefined && hasName(tags)) {
+  if (stringTag(tags, "office") !== null && hasName(tags)) {
     return { kind: "poi", category: "landmark" };
   }
 
