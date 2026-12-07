@@ -215,18 +215,26 @@ function tradeoffAnswer(
   return { ...e, quote: describeEvidence(e, makeNameOf([])) };
 }
 
-export function answersFor(
-  q: NextQuestion,
-  names: NameOf,
-): { label: string; evidence: Evidence }[] {
+export interface Answer {
+  label: string;
+  evidence: Evidence;
+  /** The area this answer picks, when it picks one. */
+  localityId?: string;
+}
+
+export function answersFor(q: NextQuestion, names: NameOf): Answer[] {
   if (q.kind === "pair") {
     return [
-      { label: names(q.a), evidence: preferPair(q.a, q.b, names) },
-      { label: names(q.b), evidence: preferPair(q.b, q.a, names) },
+      { label: names(q.a), evidence: preferPair(q.a, q.b, names), localityId: q.a },
+      { label: names(q.b), evidence: preferPair(q.b, q.a, names), localityId: q.b },
     ];
   }
   if (q.kind === "pick_from_shortlist") {
-    return q.set.map((id) => ({ label: names(id), evidence: pickFromSet(id, q.set, names) }));
+    return q.set.map((id) => ({
+      label: names(id),
+      evidence: pickFromSet(id, q.set, names),
+      localityId: id,
+    }));
   }
   if (q.kind === "time_tradeoff") {
     return [true, false].map((accept) => ({
