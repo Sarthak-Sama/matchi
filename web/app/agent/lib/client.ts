@@ -63,13 +63,16 @@ export interface SessionResponse {
   sessionId: string;
   view: AgentStateView;
 }
+
 export interface ViewResponse {
   view: AgentStateView;
 }
+
 export interface StoredTurn {
   role: "user" | "assistant";
   content: string;
 }
+
 export interface SessionStateResponse extends ViewResponse {
   turns: StoredTurn[];
 }
