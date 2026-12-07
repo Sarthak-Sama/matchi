@@ -15,6 +15,7 @@ import { AreaMapLink } from "./AreaMapLink";
 import { FeedbackBar } from "./FeedbackBar";
 import { linkBtn } from "./ui";
 export function AreaFacts({ item }: { item: ShortlistItem }) {
+  const commute = commuteLabel(item);
   return (
     <dl className="tnum mt-3 flex flex-wrap gap-x-6 gap-y-2">
       <div>
@@ -22,15 +23,13 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
         <dd className="text-lg font-medium">
           {rentRangeLabel(item.rentRange)}{" "}
           <span className="text-xs font-normal text-ink-muted">/mo</span>
-          <span className="block text-[11px] font-normal text-ink-muted">
-            Modelled, not a listing
-          </span>
+          <span className="block text-xs font-normal text-ink-muted">Modelled, not a listing</span>
         </dd>
       </div>
       <div>
         <dt className="sr-only">One-way commute</dt>
         <dd className="text-lg font-medium">
-          {item.commuteMinutes === null ? (
+          {commute === null ? (
             <>
               —{" "}
               <span className="text-xs font-normal text-ink-muted">
@@ -38,7 +37,7 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
               </span>
             </>
           ) : (
-            commuteLabel(item.commuteMinutes, item.commuteRange)
+            commute
           )}
         </dd>
       </div>
@@ -67,7 +66,7 @@ export function SafetyChips({ safety }: { safety: AreaSafety | null }) {
         <li
           key={chip.label}
           title={chip.hint}
-          className="border border-line px-1.5 py-0.5 text-[11px] text-ink-muted"
+          className="border border-line px-1.5 py-0.5 text-xs text-ink-muted"
         >
           {chip.label}
         </li>
@@ -141,7 +140,7 @@ export function AreaCard({
     <>
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="label-utility mb-2 text-[10px] text-ink-muted">
+          <p className="label-utility mb-2 text-xs text-ink-muted">
             <span className="font-mono">{index < 0 ? "Pinned" : index + 1}</span>
             {index === 0 ? " · Top pick" : ""}
           </p>
@@ -161,7 +160,7 @@ export function AreaCard({
       {tags.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Other ways to read the answer">
           {tags.map((tag) => (
-            <li key={tag} className="border border-moss px-1.5 py-0.5 text-[11px] text-moss">
+            <li key={tag} className="border border-moss px-1.5 py-0.5 text-xs text-moss">
               {tag}
             </li>
           ))}
@@ -182,14 +181,12 @@ export function AreaCard({
         <p className="mt-1 text-xs text-ink-muted">Against the top pick: {tradeoff}</p>
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <p
-          className="text-[11px] text-moss"
-          title={`Chance this is your best fit: ${chanceLabel(item.pBest)}`}
-        >
-          {matchLabel(item, list)}
+        <p className="text-xs text-moss">
+          {item.localityId !== list[0]?.localityId && `${matchLabel(item, list)} · `}
+          {chanceLabel(item.pBest)} chance it’s your best fit
         </p>
         {(item.confidence.rent !== "near_price_point" || item.confidence.access === "low") && (
-          <span className="text-[11px] text-ink-muted">Rough estimate</span>
+          <span className="text-xs text-ink-muted">Rough estimate</span>
         )}
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

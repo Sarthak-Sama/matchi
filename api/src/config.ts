@@ -10,6 +10,12 @@ const agentLimitsShape = {
   AGENT_DAILY_SESSIONS_PER_IP: z.coerce.number().int().positive().default(30),
   // Global across all IPs; unset means unlimited.
   AGENT_DAILY_TOKEN_BUDGET: z.coerce.number().int().positive().optional(),
+  // Per turn and per session; unset uses the defaults in loop.ts.
+  AGENT_MAX_TOKENS_PER_TURN: z.coerce.number().int().positive().optional(),
+  AGENT_MAX_TOKENS_PER_SESSION: z.coerce.number().int().positive().optional(),
+  // Yen per million tokens; a turn's cost is recorded only when both are set.
+  AGENT_YEN_PER_MTOK_INPUT: z.coerce.number().nonnegative().optional(),
+  AGENT_YEN_PER_MTOK_OUTPUT: z.coerce.number().nonnegative().optional(),
 };
 
 const envSchema = z
@@ -26,10 +32,10 @@ const envSchema = z
     RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
     RATE_LIMIT_OPTIMIZE_MAX: z.coerce.number().int().positive().default(20),
 
-    // Keep each Fluid Compute instance modest: concurrency is handled by pg's
-    // pool, while a small maximum prevents a traffic spike from exhausting
-    // Neon connections across newly created instances.
-    DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(10).default(2),
+    // Behind Neon's pooler (the "-pooler" host, PgBouncer in transaction mode)
+    // many client connections share few server ones, so each instance can hold
+    // several. A direct endpoint allows far fewer: set 2 there.
+    DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(20).default(5),
     DATABASE_POOL_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1_000).default(5_000),
 
     TRUST_PROXY: z
@@ -41,6 +47,8 @@ const envSchema = z
     // Read-only role for query_areas (see `pnpm db:agent-role`). Unset keeps
     // the tool disabled.
     AGENT_DATABASE_URL: z.string().min(1).optional(),
+    // Bearer secret for the scheduled session cleanup; unset keeps that route off.
+    CRON_SECRET: z.string().min(1).optional(),
   })
   .refine((env) => !(env.NODE_ENV === "production" && env.CORS_ORIGIN === "*"), {
     path: ["CORS_ORIGIN"],

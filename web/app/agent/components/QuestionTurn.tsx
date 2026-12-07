@@ -92,10 +92,7 @@ export function QuestionTurn({
   if (rec?.shortlist.length === 0) {
     return (
       <GuideTurn>
-        <p>Nothing fits every limit yet. Let’s revisit your limits.</p>
-        <button className={`${btn} mt-3 font-sans`} onClick={onDetails}>
-          Edit details
-        </button>
+        <p>Your shortlist shows which limit to loosen.</p>
       </GuideTurn>
     );
   }
@@ -350,7 +347,7 @@ function AreaChoice({
             >
               <span>{pendingLabel === receipt ? "Got it…" : answer.label}</span>
               {item && (
-                <span className="text-[11px] font-normal text-ink-muted">
+                <span className="text-xs font-normal text-ink-muted">
                   {aboutYen(item.rentYen)} /mo
                   {item.commuteMinutes !== null ? ` · ${Math.round(item.commuteMinutes)} min` : ""}
                 </span>

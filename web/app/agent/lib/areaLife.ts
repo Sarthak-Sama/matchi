@@ -18,6 +18,9 @@ const TERRAIN_NOTE = "Slope of the land from the GSI 5 m elevation model, not of
 const BUILDINGS_NOTE =
   "Home age is for the whole ward (2023 housing survey); it is not known for single areas.";
 
+const LAND_NOTE =
+  "Land prices are the official survey (地価公示) for residential land, not rents; they say where prices are heading, not what you would pay.";
+
 const HILLINESS_WORDS = {
   flat: "Flat",
   gentle: "Gently sloping",
@@ -93,6 +96,33 @@ function buildingLine(profile: AreaProfile): string | null {
   return `A typical home in this ward was built around ${b.medianYearBuilt}${old}.`;
 }
 
+/** Five years is long enough to see a trend and recent enough to matter. */
+const LAND_TREND_SPANS = [5, 10, 1] as const;
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function landMove(change: number): string {
+  const size = Math.round(Math.abs(change));
+  if (size === 0) return "about flat";
+  return `${change > 0 ? "up" : "down"} ${size}%`;
+}
+
+function landTrendLine(profile: AreaProfile): string | null {
+  const t = profile.landTrend;
+  if (!t) return null;
+  const changes = { 1: t.change1yPct, 5: t.change5yPct, 10: t.change10yPct };
+  for (const years of LAND_TREND_SPANS) {
+    const change = changes[years];
+    if (change === undefined) continue;
+    const points = plural(t.pointCount, "survey point");
+    const where = t.fromNearbyPoints ? "nearby" : "in this area";
+    return `Land prices: ${landMove(change)} over ${plural(years, "year")} (median of ${points} ${where}).`;
+  }
+  return null;
+}
+
 function section(title: string, lines: (string | null)[], notes: (string | null)[]): LifeSection[] {
   const kept = lines.filter((line): line is string => !!line);
   if (kept.length === 0) return [];
@@ -104,6 +134,7 @@ export function areaLifeSections(profile: AreaProfile): LifeSection[] {
   const lastTrain = lastTrainLine(profile);
   const terrain = terrainLine(profile);
   const buildings = buildingLine(profile);
+  const land = landTrendLine(profile);
   const walk = profile.catchment.walkMinutes;
   const dailyNote = `Places within about a ${walk}-minute walk of typical spots in the area, from OpenStreetMap. Map coverage varies, so treat these as a guide.`;
   return [
@@ -116,8 +147,8 @@ export function areaLifeSections(profile: AreaProfile): LifeSection[] {
     ),
     ...section(
       "Hills and buildings",
-      [terrain, buildings],
-      [terrain && TERRAIN_NOTE, buildings && BUILDINGS_NOTE],
+      [terrain, buildings, land],
+      [terrain && TERRAIN_NOTE, buildings && BUILDINGS_NOTE, land && LAND_NOTE],
     ),
   ];
 }

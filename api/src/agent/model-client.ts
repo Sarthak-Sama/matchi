@@ -61,6 +61,14 @@ export class ModelTruncatedError extends Error {
   }
 }
 
+/** The provider answered with an error status (or no body). The status only: error bodies can echo request content. */
+export class ModelHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`model request failed with HTTP ${String(status)}`);
+    this.name = "ModelHttpError";
+  }
+}
+
 export interface OpenAiCompatibleOptions {
   baseUrl: string;
   apiKey: string;
@@ -114,10 +122,6 @@ function toWireMessage(message: ChatMessage): ChatMessage | Record<string, unkno
 
 type ModelHttpResponse = Awaited<ReturnType<FetchLike>>;
 
-// The status only: provider error bodies can echo request content.
-const requestFailed = (status: number): Error =>
-  new Error(`model request failed with HTTP ${String(status)}`);
-
 async function sendWithOneRetry(
   send: () => ReturnType<FetchLike>,
   signal: AbortSignal,
@@ -134,7 +138,7 @@ async function sendWithOneRetry(
   }
   const wait = Math.min(delayMs, remainingMs());
   if (wait <= 0) {
-    if (first === undefined) throw requestFailed(0);
+    if (first === undefined) throw new ModelHttpError(0);
     return first;
   }
   await sleep(wait, signal);
@@ -275,7 +279,7 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
         signal,
         () => timeoutMs - (Date.now() - startedAt),
       );
-      if (!response.ok || response.body === null) throw requestFailed(response.status);
+      if (!response.ok || response.body === null) throw new ModelHttpError(response.status);
       const streamed = await readChatStream(response.body, request.onText);
       const result = streamed.finishReason === "length" ? dropTruncatedCalls(streamed) : streamed;
       return { ...result, ms: Date.now() - startedAt };

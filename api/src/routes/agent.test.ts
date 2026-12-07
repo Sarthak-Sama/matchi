@@ -165,6 +165,7 @@ function testApp(
     engine: stubEngine(),
     anchorTimes: {},
     turns: [],
+    tokensUsed: 0,
   };
   const app = Fastify();
   const model = steps === null ? null : createScriptedModel(steps);
@@ -356,6 +357,7 @@ describe("POST /v1/agent/turn", () => {
       engine: stubEngine(),
       anchorTimes: {},
       turns: [],
+      tokensUsed: 0,
     };
     const app = Fastify();
     app.setErrorHandler((err, _request, reply) => {

@@ -4,6 +4,8 @@ import type { QueryResult, QueryResultRow } from "pg";
 
 import { databaseSslFor } from "@tokyo/shared/server";
 
+import type { Config } from "./config.js";
+
 const SLOW_QUERY_THRESHOLD_MS = 500;
 const CONNECTION_TIMEOUT_MS = 5_000;
 const STATEMENT_TIMEOUT_MS = 10_000;
@@ -35,6 +37,15 @@ export function createPool(
   // suspended. Outside Vercel this only installs a harmless pool listener.
   attachDatabasePool(pool);
   return pool;
+}
+
+/** Production on a direct (non-pooler) Neon host with more than the 2 connections it allows each instance. */
+export function warnIfPoolTooLarge(config: Config): void {
+  if (config.NODE_ENV !== "production" || config.DATABASE_POOL_MAX <= 2) return;
+  if (config.DATABASE_URL.includes("-pooler")) return;
+  console.warn(
+    `DATABASE_POOL_MAX is ${String(config.DATABASE_POOL_MAX)} but the database host is not a "-pooler" host; use the pooler URL or set DATABASE_POOL_MAX=2`,
+  );
 }
 
 export async function query<T extends QueryResultRow = QueryResultRow>(

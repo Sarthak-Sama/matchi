@@ -21,6 +21,12 @@ function waitSecondsFrom(message: string | undefined): number {
 
 const RESEND = "Something went wrong on my side. Your message wasn’t lost.";
 
+const RESEND_MESSAGES = {
+  MODEL_TIMEOUT: "The guide is slow to answer right now. Your message wasn’t lost.",
+  MODEL_UNAVAILABLE: "The guide is unavailable right now. Your message wasn’t lost.",
+  DATABASE_UNAVAILABLE: "The area data is unavailable right now. Your message wasn’t lost.",
+};
+
 export function describeChatError(code: string | undefined, serverMessage?: string): ChatErrorInfo {
   switch (code) {
     case "RATE_LIMITED": {
@@ -62,6 +68,22 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
         code,
         message: "This chat has reached its length limit.",
         action: "new_chat",
+        disablesChat: false,
+      };
+    case "SESSION_TOKEN_LIMIT":
+      return {
+        code,
+        message: "This chat has used all its allowance. Start a new chat to keep going.",
+        action: "new_chat",
+        disablesChat: false,
+      };
+    case "MODEL_TIMEOUT":
+    case "MODEL_UNAVAILABLE":
+    case "DATABASE_UNAVAILABLE":
+      return {
+        code,
+        message: RESEND_MESSAGES[code],
+        action: "resend",
         disablesChat: false,
       };
     case "SESSION_BUSY":

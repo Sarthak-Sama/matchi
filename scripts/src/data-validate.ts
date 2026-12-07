@@ -40,6 +40,10 @@ const MIN_TERRAIN_COVERAGE_PERCENT = 95;
 const MAX_MEDIAN_SLOPE_PERCENT = 30;
 const MIN_MEDIAN_ELEVATION_M = -10;
 const MAX_MEDIAN_ELEVATION_M = 120;
+const MIN_LAND_TREND_COVERAGE_PERCENT = 80;
+const MIN_LAND_CHANGE_PERCENT = -60;
+const MAX_LAND_CHANGE_PERCENT = 200;
+const LAND_CHANGE_COLUMNS = ["change_1y_pct", "change_5y_pct", "change_10y_pct"];
 const MIN_BUILDING_YEAR = 1960;
 const MAX_BUILDING_YEAR = 2023;
 const WARDS = 23;
@@ -72,6 +76,7 @@ function badRows({ table, where, example, orderBy }: BadRows): Pick<Check, "sql"
 const emptySafety = whenTableEmpty("locality_safety", "run pnpm import:safety");
 const emptyReferenceSet = whenTableEmpty("commute_reference", "run pnpm import:commute-reference");
 const emptyTerrain = whenTableEmpty("locality_terrain");
+const emptyLandTrend = whenTableEmpty("locality_land_trend", "run pnpm import:land-trend");
 
 function safetyMatchCheck(column: string): Check {
   return {
@@ -313,6 +318,26 @@ const checks: readonly Check[] = [
     }),
     expect: (n) => n === 0,
     skipWhenEmpty: emptyTerrain,
+  },
+  {
+    label: `localities with a land-price trend, percent (min ${String(MIN_LAND_TREND_COVERAGE_PERCENT)})`,
+    sql: "SELECT round(100.0 * count(t.locality_id) / NULLIF(count(*), 0), 1)::float AS value FROM localities l LEFT JOIN locality_land_trend t USING (locality_id)",
+    expect: (n) => n >= MIN_LAND_TREND_COVERAGE_PERCENT,
+    warnOnly: "areas without a nearby survey point show no land-price line",
+    skipWhenEmpty: emptyLandTrend,
+  },
+  {
+    label: `land-price change outside ${String(MIN_LAND_CHANGE_PERCENT)} to +${String(MAX_LAND_CHANGE_PERCENT)} percent`,
+    ...badRows({
+      table: "locality_land_trend",
+      where: LAND_CHANGE_COLUMNS.map(
+        (c) =>
+          `${c} NOT BETWEEN ${String(MIN_LAND_CHANGE_PERCENT)} AND ${String(MAX_LAND_CHANGE_PERCENT)}`,
+      ).join(" OR "),
+      example: "locality_id || '=' || round(change_5y_pct::numeric, 1)::text",
+    }),
+    expect: (n) => n === 0,
+    skipWhenEmpty: emptyLandTrend,
   },
   {
     label: `wards with building age (want ${String(WARDS)})`,

@@ -261,7 +261,7 @@ test("sending a message shows the reply and shortlist cards, and a card opens it
   await expect(cards.first()).toBeVisible();
   await expect(cards.first()).toContainText("Nakano");
   await expect(cards.first()).toContainText("about ¥83–101k");
-  await expect(cards.first()).toContainText("Best fit so far");
+  await expect(cards.first()).toContainText("chance it’s your best fit");
 
   await cards.first().getByRole("button", { name: "Details for Nakano" }).click();
   const sheet = page.getByRole("dialog", { name: "Nakano" });

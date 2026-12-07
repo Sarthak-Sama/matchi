@@ -21,6 +21,19 @@ function defined<K extends string>(o: Record<K, number | undefined>): Partial<Re
   return known;
 }
 
+/**
+ * Land-price trend columns merged into the feature rows by the API (migration 0050). Kept here rather than in
+ * AreaFeatures: it is a fact for the user, not an input of the engine.
+ */
+export interface LandTrendFields {
+  land_change_1y_pct?: number | null;
+  land_change_5y_pct?: number | null;
+  land_change_10y_pct?: number | null;
+  /** Survey points the changes are medians over, and metres from the locality to the farthest used (0 = all inside). */
+  land_trend_points?: number | null;
+  land_trend_farthest_m?: number | null;
+}
+
 export function hillinessOf(medianSlopePct: number): Hilliness {
   if (medianSlopePct < 1.5) return "flat";
   if (medianSlopePct < 3) return "gentle";
@@ -28,7 +41,23 @@ export function hillinessOf(medianSlopePct: number): Hilliness {
   return "steep";
 }
 
-export function areaProfileOf(a: AreaFeatures): AreaProfile {
+function landTrendOf(a: LandTrendFields): Pick<AreaProfile, "landTrend"> {
+  const changes = defined({
+    change1yPct: rounded(a.land_change_1y_pct, 1),
+    change5yPct: rounded(a.land_change_5y_pct, 1),
+    change10yPct: rounded(a.land_change_10y_pct, 1),
+  });
+  if (Object.keys(changes).length === 0 || !isFiniteNumber(a.land_trend_points)) return {};
+  return {
+    landTrend: {
+      ...changes,
+      pointCount: a.land_trend_points,
+      fromNearbyPoints: (a.land_trend_farthest_m ?? 0) > 0,
+    },
+  };
+}
+
+export function areaProfileOf(a: AreaFeatures & LandTrendFields): AreaProfile {
   const hilliness = isFiniteNumber(a.slope_median_pct)
     ? hillinessOf(a.slope_median_pct)
     : undefined;
@@ -66,6 +95,7 @@ export function areaProfileOf(a: AreaFeatures): AreaProfile {
       }),
       ...(isFiniteNumber(a.building_median_year) ? { level: "ward" as const } : {}),
     },
+    ...landTrendOf(a),
     catchment: {
       radiusM: WALK_CATCHMENT_M,
       walkMinutes: Math.round(WALK_CATCHMENT_M / WALK_SPEED_M_PER_MIN),

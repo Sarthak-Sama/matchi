@@ -388,6 +388,7 @@ While a finding is open, **Approach** holds the review's suggested direction, ma
 - Affluence and the later-answer gap are under-recovered; the archetype percent profiles are not fitted. Refitting is manual: run `fit-priors.ts`, ship the file, set `FITTED_PRIORS_PATH`; there is no scheduled refit and no check against the previous version.
 - Area embeddings for "places like X" are still not built. R10's `similarNearby` covers part of it.
 
+**Later change (low round, H17):** a person's "Delete chat" also deletes their `session_outcomes` row; the daily cleanup leaves outcomes alone.
 ### R16 — Uncertainty shown as point values
 **Status:** fixed (as of commit f0fc67b). The engine side landed in W2; the API formats it (W3) and the cards show it (W4).
 **Problem:** Uncertainty was reported as point values only. At zero evidence the shortlist looked confident ("risk ¥11"), and nothing marked it as driven by the prior.
@@ -974,6 +975,7 @@ The like, dislike and magnitude thresholds moved to R14 and are fixed there.
 The worst p95 is 7.3 s against the 30 s gate. There are no before numbers: turn records held no token fields before this entry, so the before-and-after comparisons in H7, H9 and H10 could not be made.
 **Open items:** Cost in yen is not computed (tokens only). The gate is on the mean; one turn reached 54.2k at p95 (like_shimokitazawa) and is not gated.
 
+**Later change (low round, H19):** the turn record now has `costYen` when `AGENT_YEN_PER_MTOK_INPUT` and `_OUTPUT` are set, and the 80k per-turn token cap is enforced in the loop.
 ### E15 — Untracked results, eval against prod
 **Status:** fixed (as of commit c62e1ca). The sim is stamped and re-baselined; the persona baseline was filled from persona run 2 (commit b5b5e31).
 **Problem:** Results are gitignored, with no timestamp, git SHA or data version. The eval ran against prod and left sessions in the prod table. Review ref: `scripts/src/eval/out/.gitignore`.
@@ -1065,6 +1067,7 @@ The worst p95 is 7.3 s against the 30 s gate. There are no before numbers: turn 
 **Verification:** `derive.test.ts`: the top pick never gets a weak label and the rest are read relative to it; tiny chances are preserved. Browser check: the first card read "Best fit so far".
 **Open items:** None.
 
+**Later change (low round, UX19):** cards now lead with "{N%} chance it's your best fit", whole percent; the relative word stays as a prefix on cards other than #1.
 ### UX10 — No trade-off against #1
 **Status:** fixed (as of commit f0fc67b)
 **Problem:** Cards showed no trade-off against the top pick in yen or minutes, and the why-line could be empty.

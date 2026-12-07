@@ -124,7 +124,7 @@ function definedEntries(values: Record<string, number | undefined>): Record<stri
 /** Missing figures are omitted, never 0. */
 export function dailyLifeOf(area: AreaFeatures) {
   const profile = areaProfileOf(area);
-  const { dailyLife, residents, terrain, buildings } = profile;
+  const { dailyLife, residents, terrain, buildings, landTrend } = profile;
   const counts = definedEntries({
     daycare: dailyLife.daycare,
     school_primary: dailyLife.schoolPrimary,
@@ -167,6 +167,18 @@ export function dailyLifeOf(area: AreaFeatures) {
       share_built_before_1981: buildings.shareBefore1981,
       share_built_since_2001: buildings.shareSince2001,
       note: "figure for the whole ward (2023 housing survey), the same for every area in it; not known per area",
+    };
+  }
+  if (landTrend !== undefined) {
+    out["land_trend"] = {
+      change_1y_pct: landTrend.change1yPct,
+      change_5y_pct: landTrend.change5yPct,
+      change_10y_pct: landTrend.change10yPct,
+      survey_points: landTrend.pointCount,
+      from: landTrend.fromNearbyPoints
+        ? "nearest survey points outside the area"
+        : "survey points inside the area",
+      note: "median change of the official residential land price (MLIT 地価公示), not of rents or sale prices",
     };
   }
   return out;

@@ -17,7 +17,7 @@ export function Trace({ entries }: { entries: readonly TraceEntry[] }) {
           Tool calls, engine calls and the grounding check show here.
         </p>
       ) : (
-        <ol className="mt-2 max-h-96 space-y-1 overflow-y-auto font-mono text-[11px]">
+        <ol className="mt-2 max-h-96 space-y-1 overflow-y-auto font-mono text-xs">
           {[...entries].reverse().map((e) => (
             <li key={e.id} className={`border-l-2 pl-2 ${TONE[e.tone]}`}>
               <details>

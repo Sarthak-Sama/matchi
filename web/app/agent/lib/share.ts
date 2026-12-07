@@ -5,10 +5,8 @@ import type { ShortlistItem } from "./types";
 
 function describe(item: ShortlistItem, index: number, list: readonly ShortlistItem[]): string {
   const name = item.nameJa === areaName(item) ? item.nameJa : `${areaName(item)} (${item.nameJa})`;
-  const commute =
-    item.commuteMinutes === null
-      ? ""
-      : `, ${commuteLabel(item.commuteMinutes, item.commuteRange)} one way`;
+  const minutes = commuteLabel(item);
+  const commute = minutes === null ? "" : `, ${minutes} one way`;
   return [
     `${index + 1}. ${name}: ${rentRangeLabel(item.rentRange)} a month (modelled, not a listing)${commute}`,
     `   ${whyLine(item, list)}`.trimEnd(),

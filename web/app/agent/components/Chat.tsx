@@ -19,7 +19,7 @@ const STARTERS = [
 export function GuideTurn({ children }: { children: ReactNode }) {
   return (
     <div>
-      <p className="label-utility mb-2 text-[10px] text-vermilion-deep">■ Guide</p>
+      <p className="label-utility mb-2 text-xs text-vermilion-deep">■ Guide</p>
       <div className="font-serif text-[17px] leading-relaxed">{children}</div>
     </div>
   );
@@ -27,7 +27,7 @@ export function GuideTurn({ children }: { children: ReactNode }) {
 function GroundingNote({ pass }: { pass: boolean }) {
   return (
     <p
-      className="mt-2 font-sans text-[11px] text-ink-muted"
+      className="mt-2 font-sans text-xs text-ink-muted"
       title={pass ? "Every figure was checked against a tool result." : undefined}
     >
       {pass ? "✓ Figures checked" : "I removed a figure I couldn’t verify."}
@@ -137,15 +137,18 @@ export function Chat({
   onDetails,
   children,
   mobileShortlist,
+  mobileSummary,
 }: {
   agent: AgentController;
   onDetails: () => void;
   children?: ReactNode;
   mobileShortlist?: ReactNode;
+  /** Top of the shortlist for phones, shown under the latest reply. */
+  mobileSummary?: ReactNode;
 }) {
   const [draft, setDraft] = useState("");
   const [newReply, setNewReply] = useState(false);
-  const [focused, setFocused] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const nearBottom = useRef(true);
@@ -154,13 +157,11 @@ export function Chat({
   const off = agent.chatStatus === "off";
   const disabled = !agent.sessionId || agent.streaming || agent.busy || off;
   const fresh = agent.messages.length === 0 && !hasBrief(agent.view?.profile);
-  const lastGuideId = useMemo(() => {
-    for (let i = agent.messages.length - 1; i >= 0; i--) {
-      const message = agent.messages[i]!;
-      if (message.role === "assistant") return message.id;
-    }
-    return null;
-  }, [agent.messages]);
+  const lastGuide = useMemo(
+    () => agent.messages.filter((m) => m.role === "assistant").at(-1),
+    [agent.messages],
+  );
+  const lastGuideId = lastGuide?.id ?? null;
   function send(text: string) {
     if (disabled || !text.trim()) return;
     nearBottom.current = true;
@@ -173,10 +174,13 @@ export function Chat({
     else setNewReply(true);
   }, [agent.timeline, agent.view?.recommendation, agent.chatError]);
   useEffect(() => {
-    if (wasStreaming.current && !agent.streaming && !document.querySelector("dialog[open]"))
-      inputRef.current?.focus();
+    const finished = wasStreaming.current && !agent.streaming;
     wasStreaming.current = agent.streaming;
-  }, [agent.streaming]);
+    if (!finished) return;
+    // Screen readers hear one finished reply, not every streamed fragment of the log.
+    setAnnouncement(lastGuide?.text ?? "");
+    if (!document.querySelector("dialog[open]")) inputRef.current?.focus();
+  }, [agent.streaming, lastGuide?.text]);
   useEffect(() => {
     const input = inputRef.current;
     if (input) {
@@ -202,6 +206,9 @@ export function Chat({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <h2 className="sr-only">Conversation</h2>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
       <div
         ref={logRef}
         onScroll={() => {
@@ -212,7 +219,6 @@ export function Chat({
           }
         }}
         data-testid="chat-log"
-        aria-live="polite"
         aria-label="Conversation messages"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-8"
       >
@@ -271,6 +277,7 @@ export function Chat({
               onChoose={send}
             />
           ))}
+          {!agent.streaming && mobileSummary}
           {children}
           {agent.streaming && (
             <div role="status" className="flex items-center gap-3 text-xs text-ink-muted">
@@ -339,9 +346,7 @@ export function Chat({
           ) : (
             <>
               {hasBrief(agent.view?.profile) && !!agent.view?.recommendation?.shortlist.length && (
-                <div
-                  className={`mb-3 flex flex-wrap gap-2 ${focused ? "invisible sm:visible" : ""}`}
-                >
+                <div className="mb-3 flex gap-2 overflow-x-auto sm:flex-wrap">
                   {[
                     ["Quieter", quieter],
                     ["Cheaper", cheaper],
@@ -349,7 +354,7 @@ export function Chat({
                   ].map(([label, make]) => (
                     <button
                       key={String(label)}
-                      className={`${btn} bg-transparent`}
+                      className={`${btn} shrink-0 bg-transparent`}
                       disabled={disabled}
                       onClick={() => void agent.addEvidence([(make as typeof quieter)()])}
                     >
@@ -368,8 +373,6 @@ export function Chat({
                   rows={1}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  onFocus={() => setFocused(true)}
-                  onBlur={() => setFocused(false)}
                   onKeyDown={(e) => {
                     if (
                       e.key === "Enter" &&

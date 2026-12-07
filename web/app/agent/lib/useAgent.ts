@@ -25,6 +25,7 @@ import {
 import {
   briefOf,
   forgetBrief,
+  forgetSession,
   readBrief,
   readHidden,
   readPinned,
@@ -563,6 +564,17 @@ export function useAgent() {
     if (res) adopt(res.sessionId, res.view, []);
   }, [run, adopt]);
 
+  /** A failed delete keeps the session; the caller starts over only when this returns true. */
+  const deleteConversation = useCallback(async (): Promise<boolean> => {
+    const deleted = await run("Delete conversation", async (id) => {
+      await agentApi.deleteSession(id);
+      return id;
+    });
+    if (!deleted) return false;
+    forgetSession(deleted);
+    return true;
+  }, [run]);
+
   const shareLink = useCallback(async (): Promise<string | null> => {
     const res = await run("Share", (id) => agentApi.forkSession(id));
     if (!res) return null;
@@ -610,6 +622,7 @@ export function useAgent() {
     stop,
     retryChat,
     continueInNewChat,
+    deleteConversation,
     shareLink,
     addReceipt,
   };

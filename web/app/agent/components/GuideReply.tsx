@@ -107,7 +107,7 @@ function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }
               <th
                 key={c}
                 scope="col"
-                className={`label-utility pb-1.5 text-[10px] font-semibold text-ink-muted ${headerAlignment(c, byIndex.has(c))}`}
+                className={`label-utility pb-1.5 text-xs font-semibold text-ink-muted ${headerAlignment(c, byIndex.has(c))}`}
               >
                 {h}
               </th>
@@ -141,7 +141,7 @@ function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }
                           <JaText text={primary} />
                         </span>
                         {secondary && (
-                          <span className="block text-[11px] leading-tight text-ink-muted">
+                          <span className="block text-xs leading-tight text-ink-muted">
                             {secondary}
                           </span>
                         )}
@@ -306,8 +306,8 @@ function TradeoffPlot({ table }: { table: Extract<Block, { kind: "table" }> }) {
   return (
     <figure className="mt-1">
       <figcaption className="mb-1.5 flex items-baseline justify-between gap-3">
-        <span className="label-utility text-[10px] text-ink-muted">The trade-off</span>
-        <span className="flex items-center gap-1.5 text-[11px] text-ink-muted">
+        <span className="label-utility text-xs text-ink-muted">The trade-off</span>
+        <span className="flex items-center gap-1.5 text-xs text-ink-muted">
           <span aria-hidden className="inline-block h-2.5 w-2.5 bg-sage" />
           cheaper and closer
         </span>
@@ -427,7 +427,7 @@ function BlockView({ block, index, headline }: { block: Block; index: number; he
         );
       }
       return (
-        <h3 className="label-utility mt-1 flex items-center gap-2 text-[10px] text-vermilion-deep">
+        <h3 className="label-utility mt-1 flex items-center gap-2 text-xs text-vermilion-deep">
           <InlineNodes nodes={block.children} k={k} />
           <span aria-hidden className="h-px flex-1 bg-line" />
         </h3>
@@ -535,7 +535,7 @@ export function GuideReply({
         <section aria-label="Choose an area" className="border-t border-line pt-3">
           <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h3 className="font-serif text-[19px] leading-tight text-ink">Which feels like you?</h3>
-            <span className="text-[11px] text-ink-muted">
+            <span className="text-xs text-ink-muted">
               {inactive ? "Earlier options" : "Choose one to continue"}
             </span>
           </div>
@@ -557,7 +557,7 @@ export function GuideReply({
                         <JaText text={c.title ?? c.label} />
                       </span>
                       {c.sublabel && (
-                        <span className="mt-1 block text-[11px] leading-snug text-ink-muted">
+                        <span className="mt-1 block text-xs leading-snug text-ink-muted">
                           <JaText text={c.sublabel} />
                         </span>
                       )}
@@ -572,7 +572,7 @@ export function GuideReply({
                   <span className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-line pt-2.5">
                     {c.metrics.map((metric) => (
                       <span key={metric.label} className="min-w-0">
-                        <span className="block text-[10px] leading-snug text-ink-muted">
+                        <span className="block text-xs leading-snug text-ink-muted">
                           {metric.label}
                         </span>
                         <span className="tnum mt-0.5 block text-[14px] leading-snug font-medium text-ink">
@@ -582,15 +582,13 @@ export function GuideReply({
                     ))}
                   </span>
                   {chosen && (
-                    <span className="mt-2 block text-[11px] font-medium text-moss">
-                      Your choice
-                    </span>
+                    <span className="mt-2 block text-xs font-medium text-moss">Your choice</span>
                   )}
                 </button>
               );
             })}
           </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">
+          <p className="mt-2 text-xs leading-relaxed text-ink-muted">
             Rent is modelled from the housing survey, not a listing; travel times are one way.
             {!inactive && " Or tell me what you’d change below."}
           </p>

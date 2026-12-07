@@ -12,13 +12,14 @@ import { createEngine } from "@tokyo/shared";
 import { createAgentRuntimeGetter } from "./agent/runtime.js";
 import { SessionOutdatedError } from "./agent/session.js";
 import type { Config } from "./config.js";
-import { createPool } from "./db.js";
+import { createPool, warnIfPoolTooLarge } from "./db.js";
 import type { DbPool } from "./db.js";
 import type { TransitGraphs } from "./domain/transit/graph.js";
 import { registerAgentRoute } from "./routes/agent.js";
 import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
 import { registerAgentDirectRoute } from "./routes/agent-direct.js";
 import { registerAgentOutcomeRoute } from "./routes/agent-outcome.js";
+import { registerAgentRetentionRoute } from "./routes/agent-retention.js";
 import { registerAgentEventsRoute } from "./routes/agent-events.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
@@ -64,6 +65,7 @@ function createAgentReadPool(config: Config): Pool | undefined {
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
+  warnIfPoolTooLarge(deps.config);
   const app = Fastify({
     logger: { level: deps.config.LOG_LEVEL },
 
@@ -153,6 +155,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentOutcomeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+    registerAgentRetentionRoute(instance, { pool: deps.pool, cronSecret: deps.config.CRON_SECRET });
     registerAgentRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool, agentReadPool });
     registerAgentEventsRoute(instance, { pool: deps.pool });
     registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });

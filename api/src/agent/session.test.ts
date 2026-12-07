@@ -35,6 +35,7 @@ const ROW = {
   version: 0,
   schema_version: SESSION_SCHEMA_VERSION,
   data_release: null,
+  tokens_used: "0",
 };
 
 function fakeEngine(state: SessionState = STATE): Engine {
@@ -202,7 +203,15 @@ describe("PgSessionStore", () => {
     expect(createEngine).toHaveBeenCalledTimes(3);
 
     await expect(
-      store.save({ id: ID, seed: 42, engine, anchorTimes: {}, turns: [], version: 0 }),
+      store.save({
+        id: ID,
+        seed: 42,
+        engine,
+        anchorTimes: {},
+        turns: [],
+        tokensUsed: 0,
+        version: 0,
+      }),
     ).rejects.toBeInstanceOf(SessionConflictError);
     await store.get(ID);
     expect(createEngine).toHaveBeenCalledTimes(4);
@@ -264,6 +273,7 @@ describe("PgSessionStore", () => {
       engine: fakeEngine(),
       anchorTimes: { work: Float64Array.from([5, Number.NaN]) },
       turns,
+      tokensUsed: 0,
       version: 3,
     };
     await store.save(session);
@@ -279,6 +289,26 @@ describe("PgSessionStore", () => {
     expect(saved[0]!.content).toBe("4");
   });
 
+  it("reads tokens_used into the session and writes it back on save", async () => {
+    const query = vi.fn(async (text: string) =>
+      text.includes("UPDATE")
+        ? { rows: [], rowCount: 1 }
+        : { rows: [{ ...ROW, tokens_used: "12345" }] },
+    );
+    const store = new PgSessionStore({ query }, () => fakeEngine(), {
+      areas,
+      params,
+      release: null,
+    });
+    const session = await store.get(ID);
+    expect(session!.tokensUsed).toBe(12_345);
+    session!.tokensUsed = 20_000;
+    await store.save(session!);
+    const [sql, values] = query.mock.calls.at(-1) as unknown as [string, unknown[]];
+    expect(sql).toContain("tokens_used");
+    expect(values.at(-1)).toBe(20_000);
+  });
+
   it("save throws a conflict when the stored version has moved on", async () => {
     const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
     const store = new PgSessionStore({ query }, () => fakeEngine(), {
@@ -292,6 +322,7 @@ describe("PgSessionStore", () => {
       engine: fakeEngine(),
       anchorTimes: {},
       turns: [],
+      tokensUsed: 0,
       version: 1,
     };
     await expect(store.save(session)).rejects.toBeInstanceOf(SessionConflictError);

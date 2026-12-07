@@ -19,7 +19,7 @@ const COLLAPSED_COUNT = 3;
 
 function ConfidenceMeter({ meter }: { meter: ReturnType<typeof confidenceMeter> }) {
   return (
-    <div className="mt-3 text-[11px] text-ink-muted">
+    <div className="mt-3 text-xs text-ink-muted">
       <p>How well I know you</p>
       <div className="mt-1.5 flex items-center gap-2">
         <span role="img" aria-label={`${meter.steps} of 5`} className="flex gap-1">
@@ -280,15 +280,16 @@ export function ShortlistPane({
       className={`transition-opacity motion-reduce:transition-none ${busy ? "opacity-60" : ""}`}
       aria-busy={busy}
     >
-      <p className="sr-only" aria-live="polite">
-        {summary}
-      </p>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-serif text-[1.35rem]">Your shortlist</h2>
         {ready && rec && (
           <p className="tnum text-xs text-ink-muted">{rec.feasibleCount} areas fit</p>
         )}
       </div>
+      {/* Always mounted so screen readers announce it when it fills; it is also what sighted readers see. */}
+      <p aria-live="polite" className="text-xs text-ink-muted empty:hidden">
+        {summary}
+      </p>
       {ready && meter && <ConfidenceMeter meter={meter} />}
       {ready && !profile?.anchors.length && (
         <p className="mt-3 text-xs text-ink-muted">Ranked without a commute yet.</p>

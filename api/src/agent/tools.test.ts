@@ -163,7 +163,14 @@ function stubEngine() {
 
 function ctx(overrides: Partial<ToolContext> = {}) {
   const engine = stubEngine();
-  const session: AgentSession = { id: "s1", seed: 1, engine, anchorTimes: {}, turns: [] };
+  const session: AgentSession = {
+    id: "s1",
+    seed: 1,
+    engine,
+    anchorTimes: {},
+    turns: [],
+    tokensUsed: 0,
+  };
   const computeAnchorTimes = vi.fn(async (anchors: readonly { id: string }[]) => ({
     times: Object.fromEntries(anchors.map((a) => [a.id, [10, 20]])),
     refused: [],

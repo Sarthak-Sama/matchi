@@ -17,6 +17,7 @@ function stubPool(
     releases?: unknown[];
     versions?: unknown[];
     terrain?: unknown[];
+    landTrend?: unknown[];
   } = {},
 ): DbPool {
   const missing = (): never => {
@@ -32,6 +33,8 @@ function stubPool(
         return extra.versions ? { rows: extra.versions } : missing();
       if (text.includes("locality_terrain"))
         return extra.terrain ? { rows: extra.terrain } : missing();
+      if (text.includes("locality_land_trend"))
+        return extra.landTrend ? { rows: extra.landTrend } : missing();
       if (text.includes("data_releases"))
         return extra.releases ? { rows: extra.releases } : missing();
       if (text.includes("agent.area_features") && text.includes("ORDER BY locality_id"))
@@ -117,6 +120,29 @@ describe("loadFeatureStore", () => {
     expect(store.aliases).toEqual([{ aliasKey: "shimokita", alias: "下北", localityId: "a" }]);
     expect(store.release).toBe("2026-12-05-ab12");
     expect(store.schemaVersion).toBe(2);
+  });
+
+  it("merges the land-price trend by locality id and leaves the field out when the table is missing", async () => {
+    const params = [{ key: "rent_land_elasticity", value: 0.36 }];
+    const row = {
+      locality_id: "a",
+      change_1y_pct: 4,
+      change_5y_pct: 35,
+      change_10y_pct: null,
+      point_count: 3,
+      farthest_point_m: 0,
+    };
+    const merged = await loadFeatureStore(
+      stubPool([area("a"), area("b")], params, { landTrend: [row] }),
+    );
+    expect(merged.areas[0]).toMatchObject({
+      land_change_5y_pct: 35,
+      land_trend_points: 3,
+      land_trend_farthest_m: 0,
+    });
+    expect(merged.areas[1]).not.toHaveProperty("land_change_5y_pct");
+    const without = await loadFeatureStore(stubPool([area("a")], params));
+    expect(without.areas[0]).not.toHaveProperty("land_change_5y_pct");
   });
 
   it("loads with empty sources, aliases and no release while those tables are missing", async () => {

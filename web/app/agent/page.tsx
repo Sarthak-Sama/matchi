@@ -10,6 +10,7 @@ import { shortlistText } from "./lib/share";
 import { AgentHeader } from "./components/AgentHeader";
 import { AreaSheet } from "./components/AreaSheet";
 import { Chat } from "./components/Chat";
+import { ChatShortlistCard } from "./components/ChatShortlistCard";
 import { DetailsSheet } from "./components/DetailsSheet";
 import { QuestionTurn } from "./components/QuestionTurn";
 import { Sheet } from "./components/Sheet";
@@ -40,7 +41,7 @@ export default function AgentPage() {
   const [shortlistOpen, setShortlistOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [local, setLocal] = useState<LocalToast[]>([]);
-  const ranks = useRankChanges(agent.view?.recommendation?.shortlist ?? []);
+  const ranks = useRankChanges(agent.view?.recommendation?.shortlist ?? [], agent.sessionId);
   const previousRemoved = useRef(new Set<string>());
   useEffect(() => {
     const query = window.matchMedia("(max-width: 1023px)");
@@ -112,6 +113,9 @@ export default function AgentPage() {
     setLocal([]);
     void agent.startSession();
   }
+  async function deleteChat() {
+    if (await agent.deleteConversation()) restart();
+  }
   const shortlist = (
     <ShortlistPane
       agent={agent}
@@ -138,6 +142,12 @@ export default function AgentPage() {
       <span>{ranks.newTop ? "↑ new #1" : "View →"}</span>
     </motion.button>
   );
+  const summary = count > 0 && (
+    <ChatShortlistCard
+      shortlist={agent.view?.recommendation?.shortlist ?? []}
+      onSeeAll={() => setShortlistOpen(true)}
+    />
+  );
   return (
     <div
       className="relative flex h-dvh flex-col overflow-hidden"
@@ -148,6 +158,7 @@ export default function AgentPage() {
         workingOpen={workingOpen}
         onWorking={() => working(!workingOpen)}
         onRestart={restart}
+        onDelete={() => void deleteChat()}
         onShare={() => void share()}
         onCopyShortlist={copyShortlist}
       />
@@ -168,6 +179,7 @@ export default function AgentPage() {
               agent={agent}
               onDetails={() => setDetailsOpen(true)}
               mobileShortlist={pill}
+              mobileSummary={summary}
             >
               <QuestionTurn
                 agent={agent}

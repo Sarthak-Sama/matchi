@@ -12,6 +12,16 @@ import {
 import type { ProfileResult } from "../lib/types";
 import type { AgentController } from "../lib/useAgent";
 import { btnPrimary, linkBtn } from "./ui";
+
+/** Why an anchor was refused, in plain words; the server message names coordinates and ids. Coverage is the 23 wards. */
+const REFUSAL_WHY: Record<ProfileResult["refusedAnchors"][number]["reason"], string> = {
+  outside_coverage:
+    "It is outside Tokyo’s 23 wards, the area we cover, or no area can reach it by rail or on foot.",
+  no_station_within_1500m: "There is no station within 1.5 km of it in our data.",
+  unknown_station: "We don’t know that station.",
+  no_times: "We couldn’t work out travel times to it.",
+};
+const REFUSAL_ACTION = "Try a station or address inside Tokyo’s 23 wards.";
 const field = "field-control mt-2 min-h-11 w-full px-3 text-base";
 
 const MISSING_FACT_WORDS: Record<string, string> = {
@@ -42,6 +52,8 @@ export function ProfileForm({
   const [active, setActive] = useState(-1);
   const generation = useRef(0);
   const dirty = useRef(false);
+  // The refusal names an anchor id, not the place; the label last sent is what the person typed.
+  const submittedLabel = useRef("");
   const listId = useId();
   const serverProfile = agent.view?.profile;
   const [pending, setPending] = useState<{ previous: ProfileResult | null } | null>(null);
@@ -119,6 +131,7 @@ export function ProfileForm({
       return;
     }
     setError(null);
+    submittedLabel.current = form.anchor?.label ?? "";
     setPending({ previous: agent.profileResult });
     void agent.saveProfile(built.profile);
   }
@@ -351,8 +364,9 @@ export function ProfileForm({
           <>
             <p>{pr.feasibleCount} areas fit your limits.</p>
             {pr.refusedAnchors.map((r) => (
-              <p key={r.anchorId} className="text-brick">
-                Place not accepted: {r.message}
+              <p key={r.anchorId} role="alert" className="text-brick">
+                <strong className="font-medium">{submittedLabel.current || "That place"}</strong>{" "}
+                wasn’t added. {REFUSAL_WHY[r.reason] ?? r.message} {REFUSAL_ACTION}
               </p>
             ))}
             {!!pr.missing.length && (

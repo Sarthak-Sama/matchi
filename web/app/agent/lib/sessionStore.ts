@@ -52,3 +52,8 @@ export function writeBrief(sessionId: string, brief: StoredBrief): void {
 export function forgetBrief(sessionId: string): void {
   removeKey(`${BRIEF_KEY}.${sessionId}`);
 }
+
+export function forgetSession(sessionId: string): void {
+  for (const key of [BRIEF_KEY, HIDDEN_KEY, PINNED_KEY]) removeKey(`${key}.${sessionId}`);
+  if (readText(SESSION_KEY) === sessionId) removeKey(SESSION_KEY);
+}

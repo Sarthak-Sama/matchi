@@ -77,7 +77,14 @@ function stubEngine() {
 
 function setup(steps: ScriptedStep[]) {
   const engine = stubEngine();
-  const session: AgentSession = { id: "s1", seed: 1, engine, anchorTimes: {}, turns: [] };
+  const session: AgentSession = {
+    id: "s1",
+    seed: 1,
+    engine,
+    anchorTimes: {},
+    turns: [],
+    tokensUsed: 0,
+  };
   const toolContext: ToolContext = {
     session,
     features: { areas: AREAS, areaIndex: new Map([["L1", 0]]), sources: {}, aliases: [] },

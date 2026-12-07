@@ -54,7 +54,8 @@
     "import:building-age": "tsx --env-file-if-exists=.env scripts/src/import-building-age.ts",
     "import:line-crowding": "tsx --env-file-if-exists=.env scripts/src/import-line-crowding.ts",
     "fetch:last-train": "tsx --env-file-if-exists=.env scripts/src/fetch-last-train.ts",
-    "import:last-train": "tsx --env-file-if-exists=.env scripts/src/import-last-train.ts"
+    "import:last-train": "tsx --env-file-if-exists=.env scripts/src/import-last-train.ts",
+    "import:land-trend": "tsx --env-file-if-exists=.env scripts/src/import-land-trend.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

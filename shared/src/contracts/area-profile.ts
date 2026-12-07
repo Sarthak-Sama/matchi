@@ -33,6 +33,21 @@ export const areaProfileSchema = z.object({
     /** Share (0 to 1) of homes built since 2001. */
     shareSince2001: z.number().min(0).max(1).optional(),
   }),
+  /**
+   * Change of the official residential land price (地価公示 survey points) over 1, 5 and 10 years: the median
+   * over the points in the area, or over the nearest few when the area has fewer than two. Land price, not rent.
+   * Absent when no survey point is close enough.
+   */
+  landTrend: z
+    .object({
+      change1yPct: z.number().optional(),
+      change5yPct: z.number().optional(),
+      change10yPct: z.number().optional(),
+      pointCount: z.number().int().min(1),
+      /** True when any point used lies outside the area, so the figure is not about this area alone. */
+      fromNearbyPoints: z.boolean(),
+    })
+    .optional(),
   /** Names are Japanese as published. */
   transit: z
     .object({

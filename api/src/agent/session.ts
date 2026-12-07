@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { SessionStateSchema } from "@tokyo/shared";
+import { SESSION_TTL_DAYS, SessionStateSchema } from "@tokyo/shared";
 import type {
   AnchorTimes,
   ComputeAnchorTimes,
@@ -25,6 +25,8 @@ export interface AgentSession {
   engine: Engine;
   anchorTimes: AnchorTimes;
   turns: ChatTurn[];
+  /** Prompt and completion tokens all its turns have used; the loop ends a session that reaches its cap. */
+  tokensUsed: number;
   version?: number;
 }
 
@@ -72,8 +74,6 @@ export interface SessionStore {
 /** 40 exchanges, MAX_TURNS_PER_SESSION in loop.ts: capping lower would hide old user turns and disable that limit. */
 export const MAX_STORED_TURNS = 80;
 
-export const SESSION_TTL_DAYS = 7;
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const randomSeed = (): number => Math.floor(Math.random() * 2 ** 31);
@@ -105,6 +105,7 @@ export class MemorySessionStore implements SessionStore {
       engine: this.createEngine(this.features.areas, this.features.params, seed),
       anchorTimes: {},
       turns: [],
+      tokensUsed: 0,
       version: 0,
     };
     this.sessions.set(session.id, session);
@@ -174,6 +175,8 @@ interface SessionRow {
   version: number;
   schema_version: number;
   data_release: string | null;
+  /** bigint: node-postgres returns it as a string. */
+  tokens_used: string;
 }
 
 interface CacheEntry {
@@ -222,6 +225,37 @@ class SessionCache {
   }
 }
 
+/**
+ * Deletes the session, its consented outcome and its events in one statement,
+ * so a failure cannot leave the outcome behind. Nothing is deleted while a turn
+ * holds the session's lease: its final save and event would land after the delete.
+ */
+export async function deleteSessionData(pool: DbPool, id: string): Promise<"deleted" | "busy"> {
+  const result = (await pool.query(
+    `WITH busy AS (SELECT 1 FROM public.agent_sessions WHERE id = $1 AND lease_until >= now()),
+          s AS (DELETE FROM public.agent_sessions WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM busy)),
+          o AS (DELETE FROM public.session_outcomes WHERE session_id = $1 AND NOT EXISTS (SELECT 1 FROM busy)),
+          e AS (DELETE FROM public.agent_events WHERE session_id = $1 AND NOT EXISTS (SELECT 1 FROM busy))
+     SELECT EXISTS (SELECT 1 FROM busy) AS busy`,
+    [id],
+  )) as { rows: { busy: boolean }[] };
+  return result.rows[0]?.busy === true ? "busy" : "deleted";
+}
+
+/**
+ * Deletes sessions untouched for the TTL and returns how many. Outcomes and
+ * events stay: a consented outcome outlives its session by design, and events
+ * carry no chat text.
+ */
+export async function deleteExpiredSessions(pool: DbPool): Promise<number> {
+  const result = (await pool.query(
+    `WITH d AS (DELETE FROM public.agent_sessions WHERE updated_at < now() - make_interval(days => $1::int) RETURNING 1)
+     SELECT count(*)::int AS deleted FROM d`,
+    [SESSION_TTL_DAYS],
+  )) as { rows: { deleted: number }[] };
+  return result.rows[0]?.deleted ?? 0;
+}
+
 export class PgSessionStore implements SessionStore {
   private readonly makeSeed: () => number;
   private readonly makeId: () => string;
@@ -247,6 +281,7 @@ export class PgSessionStore implements SessionStore {
       engine: this.createEngine(this.features.areas, this.features.params, seed),
       anchorTimes: {},
       turns: [],
+      tokensUsed: 0,
       version: 0,
     };
     await this.pool.query(
@@ -260,10 +295,7 @@ export class PgSessionStore implements SessionStore {
       ],
     );
     try {
-      await this.pool.query(
-        `DELETE FROM public.agent_sessions WHERE updated_at < now() - make_interval(days => $1::int)`,
-        [SESSION_TTL_DAYS],
-      );
+      await deleteExpiredSessions(this.pool);
     } catch {
       // Cleanup is opportunistic; the next create tries again.
     }
@@ -274,7 +306,7 @@ export class PgSessionStore implements SessionStore {
     if (!UUID.test(id)) return undefined;
     const [row] = await rowsOf<SessionRow>(
       this.pool,
-      `SELECT state, anchor_times, turns, version, schema_version, data_release
+      `SELECT state, anchor_times, turns, version, schema_version, data_release, tokens_used
        FROM public.agent_sessions WHERE id = $1::uuid`,
       [id],
     );
@@ -309,6 +341,7 @@ export class PgSessionStore implements SessionStore {
       engine,
       anchorTimes,
       turns: decodeTurns(row.turns),
+      tokensUsed: Number(row.tokens_used),
       version: row.version,
     };
     this.cache.set(session);
@@ -361,7 +394,7 @@ export class PgSessionStore implements SessionStore {
     const result = (await this.pool.query(
       `UPDATE public.agent_sessions
        SET state = $2::jsonb, anchor_times = $3::jsonb, turns = $4::jsonb, version = version + 1, updated_at = now(),
-           schema_version = $6::int, data_release = $7
+           schema_version = $6::int, data_release = $7, tokens_used = $8::bigint
        WHERE id = $1::uuid AND version = $5::int`,
       [
         session.id,
@@ -371,6 +404,7 @@ export class PgSessionStore implements SessionStore {
         version,
         SESSION_SCHEMA_VERSION,
         this.features.release,
+        session.tokensUsed,
       ],
     )) as { rowCount: number | null };
     if (result.rowCount === 0) throw new SessionConflictError(session.id);

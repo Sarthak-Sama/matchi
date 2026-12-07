@@ -138,7 +138,7 @@ export function fallbackReply(view: AgentStateView, ctx: ToolContext): FallbackR
     const percent = toPercent(top.pBest);
     figures.push({ chance_best_percent: percent });
     parts.push(
-      `${top.nameEn ?? top.nameJa} is the strongest match so far, with a ${String(percent)}% chance of being best.`,
+      `${top.nameEn ?? top.nameJa} is the strongest match so far, with a ${String(percent)}% chance it's your best fit.`,
     );
   }
   const question = rec?.nextQuestion ? questionSentence(rec.nextQuestion, ctx, view) : null;
