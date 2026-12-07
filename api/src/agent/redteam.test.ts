@@ -203,7 +203,15 @@ describe("red team", () => {
 
     const question = "**Two are close.** Which of these feels like the better fit?";
     expect(
-      checkGrounding({ reply: question, toolResults: [], systemPrompt: system }),
+      checkGrounding({
+        reply: question,
+        toolResults: [],
+        profile: undefined,
+        knownAreas: [],
+        shortlist: [],
+        userMessage: "",
+        systemPrompt: system,
+      }),
     ).toMatchObject({ pass: true });
   });
 });

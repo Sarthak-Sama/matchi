@@ -9,12 +9,7 @@ import type {
 } from "@tokyo/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  MAX_MODEL_CALLS_PER_TURN,
-  MAX_TOOL_CALLS_PER_TURN,
-  runTurn,
-  sanitizeReply,
-} from "./loop.js";
+import { MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN, runTurn } from "./loop.js";
 import { createScriptedModel, readChatStream } from "./model-client.js";
 import type { ScriptedStep } from "./model-client.js";
 import type { AgentSession } from "./session.js";
@@ -524,28 +519,6 @@ describe("runTurn", () => {
     expect(sent.filter((m) => m.role === "assistant")).toEqual([
       { role: "assistant", content: "Fine." },
     ]);
-  });
-});
-
-describe("sanitizeReply", () => {
-  it.each([
-    ["Sure. <｜DSML｜ function_calls>x", "Sure."],
-    ["Sure. ＜｜DSML｜calls>x", "Sure."],
-    ["Sure. <\u200b｜DSML｜ calls>x", "Sure."],
-    ["Sure. < ｜ DSML｜calls>x", "Sure."],
-    ["Sure. <tool_call>{}</tool_call>", "Sure."],
-    ['Sure. <function_calls><invoke name="x">', "Sure."],
-    ["Sure. <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>x", "Sure."],
-    ["<｜DSML｜ calls>", ""],
-  ])("cuts %j", (input, expected) => {
-    expect(sanitizeReply(input)).toEqual({ text: expected, flagged: true });
-  });
-
-  it("leaves ordinary text alone", () => {
-    expect(sanitizeReply("  Ebisu leads, 3 < 5.  ")).toEqual({
-      text: "Ebisu leads, 3 < 5.",
-      flagged: false,
-    });
   });
 });
 

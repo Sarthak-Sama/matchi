@@ -17,13 +17,19 @@ import { createComputeRouteFacts } from "./transit-facts.js";
 import type { FeatureStore } from "./feature-store.js";
 import { loadFeatureStore, loadLatestRelease } from "./feature-store.js";
 
+/** `turnId` is on a user turn the client tagged, so a repeat of it can replay the reply. */
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+  turnId?: string;
+}
+
 export interface AgentSession {
   id: string;
   seed: number;
   engine: Engine;
   anchorTimes: AnchorTimes;
-  /** `turnId` is on a user turn the client tagged, so a repeat of it can replay the reply. */
-  turns: { role: "user" | "assistant"; content: string; turnId?: string }[];
+  turns: ChatTurn[];
   /** The stored version this session was read at; `save` only succeeds if it is still current. */
   version?: number;
 }
@@ -186,10 +192,10 @@ function decodeAnchorTimes(raw: unknown): AnchorTimes {
   return out;
 }
 
-function decodeTurns(raw: unknown): AgentSession["turns"] {
+function decodeTurns(raw: unknown): ChatTurn[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(
-    (t): t is AgentSession["turns"][number] =>
+    (t): t is ChatTurn =>
       t !== null &&
       typeof t === "object" &&
       ((t as { role?: unknown }).role === "user" ||
