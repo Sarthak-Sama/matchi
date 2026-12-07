@@ -14,8 +14,7 @@ export function ExperienceFrame({ children }: { readonly children: ReactNode }) 
 
   return (
     <>
-      {/* Always rendered: useReducedMotion is null on the server, so dropping the bar on the
-          client broke hydration. Reduced motion follows the scroll without the spring. */}
+      {/* useReducedMotion is null on the server; render the bar either way to keep hydration stable. */}
       <motion.div
         aria-hidden="true"
         className="fixed inset-x-0 top-0 z-50 h-0.5 origin-left bg-vermilion"

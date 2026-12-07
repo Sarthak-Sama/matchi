@@ -190,8 +190,6 @@ export function plainText(nodes: readonly Inline[]): string {
     .join("");
 }
 
-// ---------- Figures inside table cells ----------
-
 export type CellUnit = "yen" | "minutes" | "percent" | "hours";
 
 export interface CellFigure {

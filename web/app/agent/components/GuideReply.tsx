@@ -22,8 +22,6 @@ import {
 import { aboutFigures, presentReply, type QuickChoice } from "../lib/reply";
 import { JaText } from "../../components/JaText";
 
-// ---------- Inline ----------
-
 // Figures in prose get tabular, slightly heavier ink so the eye can scan them.
 const PROSE_FIGURE = new RegExp(
   [
@@ -84,8 +82,6 @@ function InlineNodes({ nodes, k = "i" }: { nodes: readonly Inline[]; k?: string 
     </>
   );
 }
-
-// ---------- Tables: a comparison with inline magnitude bars ----------
 
 const UNIT_LABEL: Record<NumericColumn["unit"], string> = {
   yen: "lowest",
@@ -190,8 +186,6 @@ function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }
     </div>
   );
 }
-
-// ---------- Trade-off plot: rent against time ----------
 
 const H = 196;
 const PAD = { l: 12, r: 12, t: 22, b: 30 };
@@ -421,8 +415,6 @@ function TradeoffPlot({ table }: { table: Extract<Block, { kind: "table" }> }) {
     </figure>
   );
 }
-
-// ---------- Blocks ----------
 
 function BlockView({ block, index, headline }: { block: Block; index: number; headline: boolean }) {
   const k = `b${index}`;
