@@ -60,16 +60,9 @@ function clampMultiplier(ratio: number, exponent: number, [lo, hi]: readonly [nu
   return Math.min(hi, Math.max(lo, ratio ** exponent));
 }
 
-/** Within this distance of the nearest land price point the land multiplier is kept whole. */
 export const NEAR_PRICE_POINT_M = 300;
-/** The land multiplier shrinks linearly to 1 between NEAR_PRICE_POINT_M and this distance to the nearest price point. */
 export const LAND_SHRINK_FAR_M = 1500;
 
-/**
- * How much of the land multiplier to keep. 1 within NEAR_PRICE_POINT_M,
- * linear to 0 at LAND_SHRINK_FAR_M: a point that far away says little about
- * this locality's land. Unknown distance keeps nothing.
- */
 export function landShrink(nearestM: number | null): number {
   if (!isFiniteNumber(nearestM)) return 0;
   if (nearestM <= NEAR_PRICE_POINT_M) return 1;
@@ -77,10 +70,8 @@ export function landShrink(nearestM: number | null): number {
 }
 
 export interface LocalLandMultiplierInput {
-  /** The locality's IDW land value, yen per m2. */
   readonly landValueYenPerSqm: number | null;
   readonly wardMedianLandValue: number | null;
-  /** Distance to the nearest land price point, metres. */
   readonly landValueNearestM: number | null;
   readonly usedFallback: boolean | null;
 }
@@ -90,11 +81,6 @@ export interface LandMultiplierParams {
   readonly rentClamp?: readonly [number, number];
 }
 
-/**
- * m = clip((L / wardMedian)^eps, clamp), shrunk toward 1 by the distance to the
- * nearest price point and 1 when the land value is a fallback. Null land
- * value or ward median: m = 1. The one multiplier for /find and the engine.
- */
 export function localLandMultiplier(
   input: LocalLandMultiplierInput,
   params: LandMultiplierParams,
@@ -110,21 +96,7 @@ export function localLandMultiplier(
   return 1 + (m - 1) * landShrink(input.landValueNearestM);
 }
 
-/**
- * Asking rent per m2 of each layout relative to the ward's survey rent per m2
- * after the ward market factor, fitted on listing averages (data/rent-reference.csv,
- * 23 wards x 7 layouts, LIFULL HOME'S 家賃相場, 2026-12-05) with
- * `pnpm tsx scripts/src/rent-reference/evaluate.ts` (the "all wards" line).
- * Geometric mean over layouts is 1, so the level sits in the ward factors.
- *
- * This replaces the survey's size curve (rent per tatami by 居住室 size class),
- * which gave 0.86 at 1K and 0.56 at 2LDK. That curve compares different
- * dwellings (big old flats in outer areas against small central ones) and was
- * read with the layout's whole floor area where the survey classes count
- * habitable rooms only (about 0.63 of the floor area), so it overstated the
- * class for big layouts. Held-out wards: median error 2.8% with these factors
- * against 9.0% for the survey curve with a habitable-room ratio of 0.63.
- */
+/** Fitted on listing averages (LIFULL HOME'S, 23 wards x 7 layouts) with scripts/src/rent-reference/evaluate.ts; geometric mean over layouts is 1. Replaces the survey's size curve, which compared different dwellings and misread habitable rooms as floor area (median error 2.8% against 9.0% on held-out wards). */
 export const LAYOUT_RENT_FACTOR: Readonly<Record<LayoutId, number>> = {
   "1R": 1.084,
   "1K": 1.015,
@@ -135,11 +107,6 @@ export const LAYOUT_RENT_FACTOR: Readonly<Record<LayoutId, number>> = {
   "3LDK": 0.988,
 };
 
-/**
- * The layout's size factor for a floor area. The engine and /find pass a layout
- * midpoint; the engine falls back to the median layout size when the profile has
- * none, which takes the layout whose midpoint is nearest in log terms.
- */
 export function rentSizeFactor(layoutAreaSqm: number): number {
   let best: LayoutId = "1LDK";
   let bestDistance = Infinity;
@@ -153,7 +120,6 @@ export function rentSizeFactor(layoutAreaSqm: number): number {
   return LAYOUT_RENT_FACTOR[best];
 }
 
-/** Median land value per ward over the localities that have one. */
 export function wardMedianLandValues(
   areas: readonly {
     readonly ward_code: string;
@@ -178,11 +144,9 @@ export interface ModelledRentInput {
   readonly landMultiplier: number;
   readonly layoutSqm: number;
 
-  /** Rent-per-m2 factor for the layout's size (rentSizeFactor). */
   readonly sizeFactor: number;
 }
 
-/** The one rent formula, shared by /find (estimateRent) and the agent engine (modelledRent). */
 export function modelledRentYen(input: ModelledRentInput): number {
   const { rentPerSqmYen, managementFeeYen, landMultiplier, layoutSqm, sizeFactor } = input;
   return rentPerSqmYen * landMultiplier * sizeFactor * layoutSqm + managementFeeYen;
@@ -204,7 +168,6 @@ export interface RentEstimateInput {
 
   readonly currentYear: number;
 
-  /** Rent-per-m2 factor for the layout's size, applied to the low, median and high ends; defaults to 1. */
   readonly sizeFactor?: number;
 }
 

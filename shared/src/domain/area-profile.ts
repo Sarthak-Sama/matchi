@@ -6,7 +6,6 @@ import { isFiniteNumber } from "./stats.js";
 export const HILLINESS = ["flat", "gentle", "hilly", "steep"] as const;
 export type Hilliness = (typeof HILLINESS)[number];
 
-/** Counts are over places reachable along streets within this distance. */
 const WALK_CATCHMENT_M = CATCHMENT_RADIUS_M * WALK_DETOUR_FACTOR;
 
 function rounded(v: number | null | undefined, places: number): number | undefined {
@@ -14,7 +13,6 @@ function rounded(v: number | null | undefined, places: number): number | undefin
   return Math.round(v * 10 ** places) / 10 ** places;
 }
 
-/** Drops the keys whose value is undefined, so JSON carries only what is known. */
 function defined<K extends string>(o: Record<K, number | undefined>): Partial<Record<K, number>> {
   const known: Partial<Record<K, number>> = {};
   for (const key of Object.keys(o) as K[]) {
@@ -23,11 +21,6 @@ function defined<K extends string>(o: Record<K, number | undefined>): Partial<Re
   return known;
 }
 
-/**
- * Words for a locality's median land slope (percent). The cut points sit at about the
- * 45th, 82nd and 95th percentile of the 937 localities (median 1.6%): flat is the bulk
- * of the eastern lowlands, steep is the Yamanote valley sides such as Motoazabu.
- */
 export function hillinessOf(medianSlopePct: number): Hilliness {
   if (medianSlopePct < 1.5) return "flat";
   if (medianSlopePct < 3) return "gentle";
@@ -35,7 +28,6 @@ export function hillinessOf(medianSlopePct: number): Hilliness {
   return "steep";
 }
 
-/** Built from the in-memory feature row; no query. */
 export function areaProfileOf(a: AreaFeatures): AreaProfile {
   const hilliness = isFiniteNumber(a.slope_median_pct)
     ? hillinessOf(a.slope_median_pct)

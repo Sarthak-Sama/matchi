@@ -1,4 +1,3 @@
-// Engine invariants on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from "vitest";
 
 import { samplePrior, summarizeBelief } from "./belief.js";
@@ -63,7 +62,6 @@ describe("engine invariants (synthetic areas)", () => {
   it("2. with no evidence the belief summary equals the prior summary", () => {
     const engine = engineWith();
     const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, syntheticProfile(), times);
-    // The engine conditions the archetype mix on the profile's layout.
     const layoutSqm = SYNTHETIC_PARAMS.layoutAreaSqm[syntheticProfile().layout!];
     expect(engine.beliefSummary()).toEqual(
       summarizeBelief(samplePrior(ctx.scale, 42, { n: 4000, layoutSqm: layoutSqm })),

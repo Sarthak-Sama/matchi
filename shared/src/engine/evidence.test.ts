@@ -1,4 +1,3 @@
-// evidence.ts on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from "vitest";
 
 import { C_T_INDEX, FEATURE_OFFSET, samplePrior } from "./belief.js";
@@ -195,7 +194,6 @@ describe("new evidence types move the belief the right way", () => {
   const col = (k: (typeof FEATURE_KEYS)[number]): number =>
     FEATURE_OFFSET + FEATURE_KEYS.indexOf(k);
   const th = (i: number, p: number): number => belief.theta[i * PARAM_COUNT + p]!;
-  /** Index of the sample with the smallest and the largest `by`. */
   const extremes = (by: (i: number) => number): [number, number] => {
     let lo = 0;
     let hi = 0;

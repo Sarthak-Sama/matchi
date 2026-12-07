@@ -1,7 +1,3 @@
-// Utility matrix, greedy shortlist, P_best, regret, risk, stop rule and next
-// question. The greedy shortlist and question choice read the noise-free util.u;
-// P_best, regret and risk read one noisy matrix, util.noisy, over the candidate
-// set C (attachNoisy).
 import {
   C_T_INDEX,
   FEATURE_OFFSET,
@@ -62,7 +58,6 @@ import {
   type UtilityMatrix,
 } from "./types.js";
 
-/** Unreachable areas carry NaN minutes in the context; a shortlist item reports them as null. */
 const minutesOrNull = (v: number | undefined): number | null =>
   v !== undefined && Number.isFinite(v) ? v : null;
 
@@ -79,24 +74,16 @@ export const DEFAULTS: EngineDefaults = {
   travelNoiseMinMinutes: TRAVEL_NOISE_MIN_MINUTES,
   essFloor: 200,
 };
-/** Rent noise correlation of two areas in one ward, when ModelParams.rentWardCorrelation is absent. */
 export const RENT_WARD_CORRELATION = 0.5;
-/** Travel noise correlation of two areas to one anchor, when ModelParams.travelAnchorCorrelation is absent. */
 export const TRAVEL_ANCHOR_CORRELATION = 0.4;
-/** Feasible areas by expected utility in the candidate set C, besides the greedy shortlist. */
 export const NOISY_CANDIDATES = 40;
-/** Pair questions are formed among this many areas of C, by P_best. */
 export const PAIR_POOL = 6;
-/** One-way minutes saved in the time_tradeoff probe. */
 export const TRADEOFF_PROBE_MINUTES = 10;
-/** The probe's yen is rounded to this, so it reads as a plain figure. */
 export const TRADEOFF_PROBE_ROUND_YEN = 100;
 
 const NF = FEATURE_KEYS.length;
-/** Phi^-1(0.9): the p10 and p90 of a standard normal are -/+ this. */
 const Z90 = 1.2815515655446004;
 
-/** Noise-free U for every sample and area; -Infinity where U is undefined (null inputs, disconnected). */
 function noiseFreeU(belief: Belief, ctx: AreaContext, profile: Profile): Float32Array {
   const nA = ctx.areas.length;
   const { scorable, hours, overBudget, overCap } = areaTerms(ctx, profile);
@@ -133,14 +120,12 @@ function areaSeed(seed: number, a: number): number {
 const WARD_SALT = 0x5bd1e995;
 const ANCHOR_SALT = 0x27d4eb2f;
 
-/** Seed of a shared stream (one ward, one anchor) from its key: FNV-1a of the key mixed with the salted seed. */
 function keySeed(seed: number, salt: number, key: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
   return (Math.imul((seed ^ salt) >>> 0, 0x85ebca6b) ^ h) >>> 0;
 }
 
-/** n shared normals per key, generated once per call; the same key always gives the same stream. */
 function sharedNormals(seed: number, salt: number, n: number): (key: string) => Float64Array {
   const cache = new Map<string, Float64Array>();
   return (key) => {
@@ -155,16 +140,7 @@ function sharedNormals(seed: number, salt: number, n: number): (key: string) => 
   };
 }
 
-/**
- * Noisy U for the given areas: R_i = R exp(sigma z_R - sigma^2 / 2)
- * (mean-preserving), t_im = max(1, t + sd(t) z_T,m) (clamped at 1 minute).
- * z_R = sqrt(rho_w) z_ward + sqrt(1 - rho_w) z_area and z_T,m =
- * sqrt(rho_a) z_anchor,m + sqrt(1 - rho_a) z_area,m. rho is the correlation
- * between two areas (what a fit on residuals measures), so the loading on the
- * shared draw is its square root. The shared draws come from streams keyed by
- * ward code and anchor id, so an area's draws still do not depend on which
- * other areas are requested.
- */
+/** Mean-preserving rent noise (the -sigma^2 / 2 term); travel times clamped at 1 minute. rho is the correlation between two areas, so the shared draw loads with its square root; shared draws are keyed by ward code and anchor id. */
 export const noisyUtilities: NoisyUtilities = (belief, ctx, profile, seed, areaIdx) => {
   const nC = areaIdx.length;
   const u = new Float32Array(belief.n * nC);
@@ -213,7 +189,6 @@ export const noisyUtilities: NoisyUtilities = (belief, ctx, profile, seed, areaI
   return { areaIdx: Int32Array.from(areaIdx), u };
 };
 
-/** Noise-free utilities only; util.noisy is empty until attachNoisy. */
 export function noiseFreeUtilities(
   belief: Belief,
   ctx: AreaContext,
@@ -227,7 +202,6 @@ export function noiseFreeUtilities(
   };
 }
 
-/** C = the top NOISY_CANDIDATES feasible areas by expected utility, then any greedy pick not among them. */
 export function candidateSet(
   util: UtilityMatrix,
   weights: Float64Array,
@@ -241,7 +215,6 @@ export function candidateSet(
   return c;
 }
 
-/** What building C already computed from (weights, k), which recommend would otherwise compute again on the same util. */
 interface Shared {
   k: number;
   weights: Float64Array;
@@ -251,7 +224,6 @@ interface Shared {
 }
 const sharedByNoisy = new WeakMap<object, Shared>();
 
-/** util with util.noisy over C for the belief's weights and a shortlist of k. */
 export function attachNoisy(
   util: UtilityMatrix,
   belief: Belief,
@@ -278,7 +250,6 @@ export function attachNoisy(
   return { ...util, noisy };
 }
 
-/** The shortlist picks and expected utilities of (weights, feasible, k) on this util, from attachNoisy when it made them for the same inputs. */
 function sharedFor(
   util: UtilityMatrix,
   weights: Float64Array,
@@ -289,7 +260,6 @@ function sharedFor(
   return s && s.weights === weights && s.feasible === feasible && s.k === k ? s : undefined;
 }
 
-/** Noise-free utilities plus the noisy matrix over C for the default shortlist size. */
 export const buildUtilities: BuildUtilities = (belief, ctx, profile, seed) =>
   attachNoisy(
     noiseFreeUtilities(belief, ctx, profile),
@@ -300,7 +270,6 @@ export const buildUtilities: BuildUtilities = (belief, ctx, profile, seed) =>
     DEFAULTS.shortlistSize,
   );
 
-/** Per-sample maximum of the noisy u over the feasible areas of C (-Infinity when none). */
 function maxOverCandidates(util: UtilityMatrix, feasible: Uint8Array): Float64Array {
   const { areaIdx, u } = util.noisy;
   const nC = areaIdx.length;
@@ -314,12 +283,10 @@ function maxOverCandidates(util: UtilityMatrix, feasible: Uint8Array): Float64Ar
   return out;
 }
 
-/** Column of each area in util.noisy; -1 when the area is not in C. */
 function noisyColumns(util: UtilityMatrix, areas: readonly number[]): number[] {
   return areas.map((a) => util.noisy.areaIdx.indexOf(a));
 }
 
-/** Greedy maximisation of EUS(S) over feasible areas, min(k, |F|) picks. Returns picks in greedy order. */
 export const greedyShortlist: GreedyShortlist = (util, weights, feasible, k) => {
   const nA = util.nAreas;
   const cur = new Float64Array(util.nSamples).fill(-Infinity);
@@ -359,7 +326,6 @@ export const greedyShortlist: GreedyShortlist = (util, weights, feasible, k) => 
   return chosen;
 };
 
-/** P_best over the feasible areas of C, noisy; zero elsewhere; sums to 1 when any are feasible. */
 export const pBest: PBest = (util, weights, feasible) => {
   const out = new Float64Array(util.nAreas);
   const { areaIdx, u } = util.noisy;
@@ -380,10 +346,6 @@ export const pBest: PBest = (util, weights, feasible) => {
   return out;
 };
 
-/**
- * Risk(S) = sum_i pi_i (max_C u_i - max_S u_i) on the noisy matrix over C.
- * Members of S outside C are ignored. 0 when nothing in C is feasible.
- */
 export const riskOfSet: RiskOfSet = (util, weights, feasible, set) => {
   const maxC = maxOverCandidates(util, feasible);
   const nC = util.noisy.areaIdx.length;
@@ -393,13 +355,12 @@ export const riskOfSet: RiskOfSet = (util, weights, feasible, set) => {
     if (!Number.isFinite(maxC[i]!)) continue;
     let m = -Infinity;
     for (const c of cols) if (util.noisy.u[i * nC + c]! > m) m = util.noisy.u[i * nC + c]!;
-    if (!Number.isFinite(m)) return Infinity; // empty set against a non-empty C
+    if (!Number.isFinite(m)) return Infinity;
     risk += weights[i]! * Math.max(0, maxC[i]! - m);
   }
   return risk;
 };
 
-/** Noise-free P(a beats b) under the weights; ties count half. */
 export function pABeatsB(util: UtilityMatrix, weights: Float64Array, a: number, b: number): number {
   let p = 0;
   for (let i = 0; i < util.nSamples; i++) {
@@ -410,7 +371,6 @@ export function pABeatsB(util: UtilityMatrix, weights: Float64Array, a: number, 
   return p;
 }
 
-/** Profile facts the engine still needs, in asking order. trips_per_week is required by the anchor schema. */
 function factsMissing(profile: Profile, hasKnownLayout: boolean): ProfileResult["missing"] {
   const missing: ProfileResult["missing"] = [];
   if (profile.anchors.length === 0) missing.push("anchor");
@@ -420,12 +380,10 @@ function factsMissing(profile: Profile, hasKnownLayout: boolean): ProfileResult[
   return missing;
 }
 
-/** The facts missing from a profile; any layout it names counts as given. */
 export function missingFacts(profile: Profile): ProfileResult["missing"] {
   return factsMissing(profile, Boolean(profile.layout));
 }
 
-/** The facts missing from a profile, where a layout the params do not know counts as missing too. */
 export function missingFactsFor(
   profile: Profile,
   params: Pick<ModelParams, "layoutAreaSqm">,
@@ -458,7 +416,6 @@ function confidenceOf(a: number, ctx: AreaContext, profile: Profile): AreaConfid
   };
 }
 
-/** p10 and p90 of the mean-preserving lognormal rent R exp(sigma z - sigma^2 / 2). */
 function rentRange(a: number, ctx: AreaContext): [number, number] {
   const r = ctx.rent[a]!;
   const s = ctx.sigmaRent[a]!;
@@ -478,7 +435,6 @@ interface CrimeCuts {
   high: number;
 }
 
-/** Tercile cut points of the known crime rates; areas rank against each other, so business districts do not distort the bands. */
 function crimeCuts(areas: readonly AreaFeatures[]): CrimeCuts | null {
   const rates = areas.flatMap((a) =>
     a.crime_per_1k != null && Number.isFinite(a.crime_per_1k) ? [a.crime_per_1k] : [],
@@ -506,13 +462,9 @@ function safetyOf(area: AreaFeatures, cuts: CrimeCuts | null): AreaSafety | null
   return { quakeRank, floodShare, crimeBand };
 }
 
-/** A like-for-like area is this close, in metres. */
 export const SIMILAR_RADIUS_M = 1500;
-/** Cosine of two areas' saturation vectors from which they count as alike. */
 export const SIMILAR_COSINE = 0.95;
-/** Expected utility within this share of scale counts as the same value. */
 export const SIMILAR_VALUE_SHARE = 0.01;
-/** At most this many alternatives per shortlist item. */
 export const SIMILAR_MAX = 2;
 
 function cosine(sat: Float64Array, a: number, b: number): number {
@@ -529,7 +481,6 @@ function cosine(sat: Float64Array, a: number, b: number): number {
   return na > 0 && nb > 0 ? dot / Math.sqrt(na * nb) : 0;
 }
 
-/** Feasible areas near `a`, off the shortlist, alike in what they offer and worth the same; nearest first. */
 function similarNearby(
   a: number,
   picks: readonly number[],
@@ -550,11 +501,6 @@ function similarNearby(
   return found.slice(0, SIMILAR_MAX).map((f) => f.id);
 }
 
-/**
- * Among the top NOISY_CANDIDATES feasible areas by expected utility, the
- * cheapest and the closest that can still win (pBest > 0), and the best one
- * the shortlist left out. Ties go to the higher expected utility.
- */
 function paretoPicks(
   eu: Float64Array,
   pb: Float64Array,
@@ -581,7 +527,6 @@ function paretoPicks(
   };
 }
 
-/** Weighted regret of a shortlist pick on the noisy matrix over C; a pick outside C (column < 0) has none. */
 function regretOf(
   column: number,
   util: UtilityMatrix,
@@ -599,7 +544,6 @@ function regretOf(
   return regret;
 }
 
-/** The shortlist items, one per pick, in greedy order. */
 function shortlistItems(
   belief: Belief,
   util: UtilityMatrix,
@@ -661,12 +605,7 @@ interface StopInput {
   canAsk: boolean;
 }
 
-/**
- * Stop at the question limit, or once the best question is worth less than
- * minEvoiShare of scale while the pre-move ESS is trustworthy. A missing
- * profile fact or an open conflict is always asked about. riskYen only labels
- * the stop and is reported unchanged.
- */
+/** A missing profile fact or an open conflict is always asked about; riskYen only labels the stop. */
 function stopDecision(input: StopInput): Pick<Recommendation, "shouldStop" | "stopReason"> {
   if (input.hasMissingFacts || input.hasConflict) return { shouldStop: false, stopReason: null };
   if (input.questionsAsked >= input.maxQuestions) {
@@ -682,7 +621,6 @@ function stopDecision(input: StopInput): Pick<Recommendation, "shouldStop" | "st
   return { shouldStop: false, stopReason: null };
 }
 
-/** "If I'm wrong about you": the area that is best most often in the samples where the top pick is not. */
 function alternativeOf(
   belief: Belief,
   util: UtilityMatrix,
@@ -775,18 +713,15 @@ function nextQuestionOf(
   return best.question;
 }
 
-/** Hypothetical answers are logged as the direct routes would log them. */
 const TAP = { strength: "normal", source: "tap" } as const;
 
 type AskableQuestion = Extract<NextQuestion, { kind: "pair" | "time_tradeoff" }>;
 
-/** A question the engine could ask: its answers as hypothetical taps, and the question given its EVOI. */
 interface Probe {
   answers: Evidence[];
   question: (evoiYen: number) => AskableQuestion;
 }
 
-/** The candidate with the highest EVOI, first in candidate order on ties; null when there is none. */
 function bestQuestion(
   belief: Belief,
   util: UtilityMatrix,
@@ -810,11 +745,6 @@ function bestQuestion(
   return best ? { question: best.probe.question(best.value), evoiYen: best.value } : null;
 }
 
-/**
- * Pairs among the top PAIR_POOL feasible areas of C by P_best, skipping any
- * already in the log as prefer_area (either order), plus one time_tradeoff
- * probe priced at the posterior-median c_T (P(accept) near one half).
- */
 function candidateQuestions(
   belief: Belief,
   util: UtilityMatrix,
@@ -872,14 +802,7 @@ function candidateQuestions(
   return probes;
 }
 
-/**
- * sum_ans P(ans) max_x E[U_x | ans], x over `cols`, noise-free u; EVOI is this
- * minus max_x E[U_x].
- * pi(. | ans) is proportional to w ((1 - eps) L_ans + eps), the update replay
- * would make for a tap. P(ans) is predictive() normalised over the answers:
- * with the lapse floor the predictives of complementary answers sum to
- * 1 + eps, and normalising keeps sum_ans P(ans) pi(. | ans) = pi, so EVOI >= 0.
- */
+/** P(ans) is normalised: with the lapse floor complementary predictives sum to 1 + eps, and normalising keeps sum_ans P(ans) pi(. | ans) = pi, so EVOI >= 0. */
 function valueAfterAnswer(
   answers: readonly Evidence[],
   belief: Belief,
@@ -909,7 +832,6 @@ function valueAfterAnswer(
   return p.reduce((s, x, k) => s + (x / total) * bestGiven[k]!, 0);
 }
 
-/** max over `cols` of the weighted expected noise-free utility (weights summing to 1). */
 function bestExpectedUtility(
   util: UtilityMatrix,
   weights: Float64Array,

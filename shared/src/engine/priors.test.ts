@@ -34,7 +34,6 @@ describe("fitted priors", () => {
     });
     expect(familyShare(base)).toBeLessThan(0.15);
     expect(familyShare(fitted)).toBeGreaterThan(0.85);
-    // affluence is lognormal(0.5, 0.5): its median rises by e^0.5
     const median = (b: typeof base): number =>
       Array.from({ length: N }, (_, i) => b.theta[i * PARAM_COUNT + AFFLUENCE_INDEX]!).sort(
         (a, c) => a - c,
@@ -43,7 +42,7 @@ describe("fitted priors", () => {
   });
 
   it("only a valid, fitted file is usable", () => {
-    expect(usableFittedPriors(HAND_SET_PRIORS)).toBeNull(); // fitted: false, below the sample gate
+    expect(usableFittedPriors(HAND_SET_PRIORS)).toBeNull();
     expect(usableFittedPriors({ ...HAND_SET_PRIORS, fitted: true })).not.toBeNull();
     expect(
       FittedPriorsSchema.safeParse({

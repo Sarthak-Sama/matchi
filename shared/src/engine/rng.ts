@@ -1,6 +1,5 @@
 import type { CreateRng, Rng } from "./types.js";
 
-/** Seeded generator (mulberry32) with Box-Muller normals. Same seed, same stream. */
 export const createRng: CreateRng = (seed: number): Rng => {
   let state = seed >>> 0;
   let spare: number | null = null;
@@ -19,7 +18,7 @@ export const createRng: CreateRng = (seed: number): Rng => {
       spare = null;
       return z;
     }
-    const u = 1 - next(); // (0, 1], keeps log finite
+    const u = 1 - next();
     const v = next();
     const r = Math.sqrt(-2 * Math.log(u));
     spare = r * Math.sin(2 * Math.PI * v);

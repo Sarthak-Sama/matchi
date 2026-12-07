@@ -167,11 +167,8 @@ export const dataStatusSchema = z.object({
       error: z.string().nullable(),
     }),
   ),
-  /** The latest data release; null before any derive has recorded one. */
   release: z.object({ id: z.string(), createdAt: z.string() }).nullable(),
-  /** True when there is no release or it is older than the staleness limit. */
   stale: z.boolean(),
-  /** Per-feature provenance from agent.feature_sources. */
   featureSources: z.array(
     z.object({
       feature: z.string(),

@@ -1,5 +1,3 @@
-// Evidence likelihoods, predictive probability and surprise. Every likelihood
-// reads the noise-free util.u.
 import {
   C_T_DIVISOR,
   C_T_INDEX,
@@ -31,34 +29,14 @@ import {
   type UtilityMatrix,
 } from "./types.js";
 
-/**
- * Choice noise beta and statement noise tau, as shares of scale, used only
- * when ModelParams carries none. The values in use come from model_params
- * (evidence_beta_share, evidence_tau_share) via AreaContext.
- */
+/** Used only when ModelParams carries none; the values in use come from model_params via AreaContext. */
 export const BETA_SHARE = 0.04;
 export const TAU_SHARE = 0.01;
-/** Width of the magnitude kernel in log space. */
 export const MAGNITUDE_LOG_SD = 0.6;
-/** Surprise threshold for two-outcome items. */
 export const SURPRISE_TWO_OUTCOME = 0.15;
-/**
- * like_area / dislike_area are surprising when E[q^2] (like) or
- * E[(1 - q)^2] (dislike) is below this. A uniform percentile q gives 1/3, so
- * 0.1 means the belief puts the area well into the bottom (like) or top
- * (dislike) of its ranking: a q of about 0.3 or less (0.7 or more for dislike).
- */
 export const SURPRISE_AREA_REACTION = 0.1;
-/**
- * Magnitude is surprising when the kernel's predictive is below this
- * share of its maximum (1): the stated tier sits more than about 2.1 kernel
- * sds (MAGNITUDE_LOG_SD in log space, so a factor of about 3.5) from where the
- * belief has the weight.
- */
 export const SURPRISE_MAGNITUDE = 0.1;
-/** no_preference: |w| centred at this share of the budget, well below the 'low' tier. */
 export const NO_PREFERENCE_SHARE = 0.005;
-/** household kids: likelihood of the archetypes the statement points away from. */
 export const HOUSEHOLD_KIDS_OTHER = 0.25;
 const FAMILY = ARCHETYPES.indexOf("family");
 
@@ -67,7 +45,6 @@ const sigmoid = (z: number): number =>
 
 const featureParam = (key: FeatureKey): number => FEATURE_OFFSET + FEATURE_KEYS.indexOf(key);
 
-/** Trips per week a time_tradeoff item refers to: its own, else the main anchor's. */
 export function tradeoffTrips(
   e: Extract<Evidence, { type: "time_tradeoff" }>,
   profile: Profile,
@@ -76,7 +53,6 @@ export function tradeoffTrips(
   return n !== undefined && n > 0 ? n : null;
 }
 
-/** Area ids an item names. */
 export function evidenceAreas(e: Evidence): string[] {
   switch (e.type) {
     case "prefer_area":
@@ -96,12 +72,6 @@ export function evidenceAreas(e: Evidence): string[] {
   }
 }
 
-/**
- * Checks an item against the current context before it is applied. Unknown
- * area -> unknown_area. An area with no utility (null inputs, disconnected)
- * -> invalid_evidence. time_tradeoff with no trips -> profile_incomplete.
- * `util` is optional: without it only id membership is checked.
- */
 export function validateEvidence(
   e: Evidence,
   ctx: AreaContext,
@@ -159,7 +129,6 @@ export function validateEvidence(
   return null;
 }
 
-/** log of the softmax probability of `pick` among `members` (log-sum-exp). */
 function logChoice(
   u: Float32Array,
   row: number,
@@ -177,7 +146,6 @@ function logChoice(
   return (u[row + pick]! - max) / beta - Math.log(sum);
 }
 
-/** Index of each id, dropping ids that have no utility. */
 function scorableIndices(ids: readonly string[], ctx: AreaContext, util: UtilityMatrix): number[] {
   const out: number[] = [];
   const seen = new Set<number>();
@@ -191,11 +159,6 @@ function scorableIndices(ids: readonly string[], ctx: AreaContext, util: Utility
   return out;
 }
 
-/**
- * q(x)^2 or (1 - q(x))^2 per sample. q is the percentile rank of
- * V(x) = U(x) + R(x) + lambda_B [R(x) - B]+ among all areas with a
- * utility, ignoring firm limits; q = (below + ties/2 + 0.5) / m.
- */
 function likeArea(
   x: number,
   like: boolean,
@@ -210,7 +173,6 @@ function likeArea(
   const list: number[] = [];
   for (let a = 0; a < nA; a++) if (isScorable(util, a)) list.push(a);
   const m = list.length;
-  // Members packed, so the per-sample scan reads them in order; x itself is skipped by splitting the range.
   const members = Int32Array.from(list);
   const add = new Float64Array(m);
   const over = new Float64Array(m);
@@ -240,11 +202,10 @@ function likeArea(
   }
 }
 
-/** exp(-(ln|w| - ln(share B))^2 / 2 sd^2) per sample: the log-space kernel behind magnitude and no_preference. */
 function magnitudeKernel(belief: Belief, param: number, share: number, out: Float64Array): void {
   const B = belief.scale;
   const target = Math.log(B * share);
-  const floor = 1e-9 * B; // ln|w| at w = 0
+  const floor = 1e-9 * B;
   const denom = 2 * MAGNITUDE_LOG_SD * MAGNITUDE_LOG_SD;
   for (let i = 0; i < belief.n; i++) {
     const d = Math.log(Math.max(Math.abs(belief.theta[i * PARAM_COUNT + param]!), floor)) - target;
@@ -252,12 +213,6 @@ function magnitudeKernel(belief: Belief, param: number, share: number, out: Floa
   }
 }
 
-/**
- * Product of the stated facts. kids: the family archetype keeps 1 and the
- * others get HOUSEHOLD_KIDS_OTHER (inverse for kids: false). car: a mild
- * sigmoid favouring c_T below its prior median scale / C_T_DIVISOR, width one
- * median. pets: green_space weight positive, as a direction item.
- */
 function householdLikelihood(
   e: Extract<Evidence, { type: "household" }>,
   belief: Belief,
@@ -279,7 +234,6 @@ function householdLikelihood(
   }
 }
 
-/** Fills out[i] with L_e(theta_i) in [0, 1]. Uninformative items (an area that lost its utility after a profile change) give 1 everywhere. */
 export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
   const n = belief.n;
   const B = belief.scale;
@@ -320,7 +274,6 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
     case "no_preference":
       return magnitudeKernel(belief, featureParam(e.feature), NO_PREFERENCE_SHARE, out);
     case "amenity_tradeoff": {
-      // The time_tradeoff shape on w_j: accept iff half the saturation range, 0.5 w_j, is worth more than yen.
       const p = featureParam(e.feature);
       const sign = e.accept ? 1 : -1;
       for (let i = 0; i < n; i++)
@@ -330,7 +283,6 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
     case "household":
       return householdLikelihood(e, belief, tau, out);
     case "rank_areas": {
-      // Plackett-Luce: each place is a softmax choice among the places not yet filled; the last place is forced.
       const order = scorableIndices(e.ranked, ctx, util);
       if (order.length < 2) return void out.fill(1);
       for (let i = 0; i < n; i++) {
@@ -371,7 +323,6 @@ export const likelihood: Likelihood = (e, belief, util, ctx, profile, out) => {
   }
 };
 
-/** Binds a likelihood to one util, context and profile, which is what replay needs. */
 export function bindLikelihood(
   util: UtilityMatrix,
   ctx: AreaContext,
@@ -380,7 +331,6 @@ export function bindLikelihood(
   return (e, belief, out) => likelihood(e, belief, util, ctx, profile, out);
 }
 
-/** p_e = sum_i pi_i ((1 - eps) L_i + eps). Strength alpha is not applied. Pass the item's epsilon (itemEpsilon). */
 export const predictive: Predictive = (weights, likelihoods, epsilon = SOURCE_EPSILON.text) => {
   let p = 0;
   for (let i = 0; i < weights.length; i++) {
@@ -391,14 +341,7 @@ export const predictive: Predictive = (weights, likelihoods, epsilon = SOURCE_EP
 
 const factorial = (n: number): number => (n <= 1 ? 1 : n * factorial(n - 1));
 
-/**
- * 0.15 for two-outcome items, half of chance for a pick among n
- * (0.5 / n), and half of (n - 1) / n for a reject among n. A full ranking of
- * n has chance 1/n!, so half of that. like_area, dislike_area and
- * magnitude are not outcome probabilities, so they get their own scales
- * (SURPRISE_AREA_REACTION, SURPRISE_MAGNITUDE). no_preference and the
- * implicit viewed_area stay exempt (threshold 0, never surprising).
- */
+/** Half of chance: 0.15 for two-outcome items, 0.5 / n for a pick among n, half of (n - 1) / n for a reject; a full ranking has chance 1/n!. like_area, dislike_area and magnitude are not outcome probabilities. */
 export const surpriseThreshold: SurpriseThreshold = (e) => {
   switch (e.type) {
     case "pick_from_set":
@@ -425,14 +368,6 @@ export const surpriseThreshold: SurpriseThreshold = (e) => {
 /** A conflict must raise the item's predictive by at least this share of it to be named (noise in the replay is not a conflict). */
 const MIN_CONFLICT_GAIN = 0.1;
 
-/**
- * The earlier item whose removal most raises the surprising item's predictive
- * `p` (given its likelihood row `L`). Under the correlated prior one item alone
- * may not explain it: an absolute "quiet is essential" also lifts affluence
- * and appetite, and a second statement in the same direction keeps the belief
- * where it was when the first is dropped. So pairs are scored too, and the
- * best pair names the member whose own removal gains more.
- */
 export function findConflict(
   prior: Belief,
   others: readonly LoggedEvidence[],
@@ -469,11 +404,7 @@ export function findConflict(
   return best >= 0 ? others[best]!.id : undefined;
 }
 
-/**
- * Whether a conflict is put to the person (clarify_conflict). Not when either
- * item is weak: weakening is how a resolution is recorded, so a resolved pair
- * is never asked about again, including after a restore.
- */
+/** Not when either item is weak: weakening is how a resolution is recorded, so a resolved pair is never asked again, even after a restore. */
 export function pendingWorthy(
   item: LoggedEvidence,
   others: readonly LoggedEvidence[],

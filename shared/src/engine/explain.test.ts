@@ -1,4 +1,3 @@
-// explain.ts via createEngine on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from "vitest";
 
 import { createEngine } from "./index.js";
@@ -35,7 +34,6 @@ describe("whyNot", () => {
         expect(w.limit).toBe("budget");
         expect(w.by).toBeGreaterThan(0);
       }
-      // A weight must grow (factor > 1); a rent must fall to that share of itself.
       if (w.kind === "needs_weight_change")
         expect(w.term === "rent" ? w.factor < 1 : w.factor > 1).toBe(true);
     }

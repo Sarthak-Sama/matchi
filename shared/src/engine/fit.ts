@@ -1,7 +1,4 @@
-// What the prior fit reads from one stored session. The posterior over a fixed
-// set of prior samples (same seed, uniform archetype mix, no shifts) is all the
-// fit needs: with those samples shared by every session, a candidate prior is a
-// reweighting of them, so the fit never replays a session twice.
+// The fit uses a posterior over a fixed set of prior samples shared by every session, so a candidate prior is a reweighting and no session is replayed twice.
 import {
   AFFLUENCE_INDEX,
   APPETITE_INDEX,
@@ -30,23 +27,17 @@ import {
   type Profile,
 } from "./types.js";
 
-/** One stored session, as the fit reads it. */
 export interface FitSession {
   profile: Profile;
-  /** The evidence log in order; ids are assigned here. */
   evidence: readonly Evidence[];
-  /** The shortlist shown last and the area the person chose from it; both or neither. */
   shortlist?: readonly string[];
   finalPick?: string;
-  /** Travel minutes per anchor id, one per area in `areas` order. */
   anchorTimes: AnchorTimes;
 }
 
-/** The shared prior samples the fit reweights: the latent draws that a candidate prior moves. */
 export interface ProposalStats {
   n: number;
   archetype: Uint8Array;
-  /** log affluence, log appetite, and log of c_T over its archetype-and-affluence median (all independent of the scale B). */
   logAffluence: Float64Array;
   logAppetite: Float64Array;
   logTimeResidual: Float64Array;
@@ -70,18 +61,12 @@ export function proposalStats(n: number, seed: number): ProposalStats {
 }
 
 export interface SessionPosterior {
-  /** Posterior weights over the shared samples under the hand-set prior with a uniform mix (sums to 1). */
   weights: Float32Array;
   ess: number;
-  /** The layout class that sets this session's archetype mix; null when the layout is unknown (uniform mix). */
   layoutClass: LayoutClass | null;
 }
 
-/**
- * Replays a session on the shared samples. Null when it cannot be replayed on
- * these areas (an unknown area id, an anchor without times, a profile that
- * does not parse). `seed` must be the one given to proposalStats.
- */
+/** `seed` must be the one given to proposalStats. */
 export function sessionPosterior(
   areas: readonly AreaFeatures[],
   params: ModelParams,
@@ -114,12 +99,10 @@ export function sessionPosterior(
   };
 }
 
-/** The fit replays sessions under the hand-set priors, whatever priors the params carry. */
 function handSetParams(params: ModelParams): ModelParams {
   return { ...params, fittedPriors: undefined };
 }
 
-/** The pick the person made from the last shortlist, as the evidence it is. */
 function finalPickItem(session: FitSession): Evidence | null {
   const { shortlist, finalPick } = session;
   if (finalPick === undefined || shortlist === undefined) return null;
@@ -133,12 +116,7 @@ function finalPickItem(session: FitSession): Evidence | null {
   };
 }
 
-/**
- * For validation only: a session whose answers are drawn from the engine's own
- * likelihood for a known person (a row of theta), so the fit's model is exactly
- * right. `items` answers alternate time trade-offs and picks from four areas.
- * Null when the profile leaves fewer than four feasible areas.
- */
+/** Validation only: answers are drawn from the engine's own likelihood, so the fit's model is exactly right. */
 export function simulateExactSession(
   areas: readonly AreaFeatures[],
   params: ModelParams,

@@ -1,5 +1,3 @@
-// belief.ts: prior, ESS, replay, rejuvenation and summary. Likelihood stubs,
-// and SYNTHETIC areas (synthetic-fixtures.ts) for rejuvenation.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -76,9 +74,6 @@ describe("samplePrior", () => {
   });
 
   it("logPriorDensity mirrors the sampler for one weight (sign flip, spike, affluence and appetite)", () => {
-    // Given affluence a and appetite g, w / (a g) has the same law for every sample of
-    // one archetype. Compare its empirical CDF with the CDF integrated from the
-    // density at a = 1.7, g = 0.6 (a KS bound at p = 0.01).
     const p = samplePrior(100000, 10, { n: 20000 });
     const k = ARCHETYPES.indexOf("young_professional");
     const j = FEATURE_OFFSET + FEATURE_KEYS.indexOf("dining");
@@ -105,7 +100,6 @@ describe("samplePrior", () => {
       theta[j] = w;
       return Math.exp(logPriorDensity(one, 0));
     };
-    // Grid in log|w| (density over w times |w|), negative side from large |w| down, then positive.
     const step = 0.01;
     const logs = Array.from({ length: 2000 }, (_, t) => Math.log(4000) - 12 + t * step);
     const grid = [...logs.map((l) => -Math.exp(l)).reverse(), ...logs.map((l) => Math.exp(l))];

@@ -1,4 +1,3 @@
-// features.ts on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -60,7 +59,6 @@ describe("featureTable", () => {
 
 describe("modelledRent", () => {
   const base = syntheticAreas(1)[0]!;
-  // The 24 m2 layout (1K) carries its fitted layout factor.
   const k = rentSizeFactor(24);
   it("is r * m * A + f with m clamped to the fallback [0.85, 1.15]", () => {
     const a: AreaFeatures = {
@@ -145,7 +143,6 @@ describe("buildAreaContext", () => {
     const nF = FEATURE_KEYS.length;
     const flagged = FEATURE_KEYS.filter((_, j) => ctx.imputed[nF + j] === 1);
     expect(flagged).toEqual(["residential_calm", "bars"]);
-    // The fill is the ward median: area 1 is in ward 1 (i % 3).
     const ward = broken
       .filter((a, i) => i !== 1 && a.ward_code === broken[1]!.ward_code)
       .map((a) => a.residential_zoning_share!);
@@ -189,7 +186,6 @@ describe("buildAreaContext", () => {
     const a = ctx.feasible.findIndex((f) => f === 1);
     const R = ctx.rent[a]!;
     const s = ctx.sigmaRent[a]!;
-    // The budget at which P(rent <= B) is exactly 0.8, then 1% either side.
     const B80 = R * Math.exp(0.8416212335729143 * s - (s * s) / 2);
     expect(pRentWithin(R, B80, s)).toBeCloseTo(0.8, 5);
     const at = (B: number) =>

@@ -1,4 +1,3 @@
-// recommend.ts and createEngine on SYNTHETIC areas (synthetic-fixtures.ts), not real data.
 import { describe, expect, it } from "vitest";
 
 import { samplePrior } from "./belief.js";
@@ -188,12 +187,11 @@ describe("correlated rent noise", () => {
   it("two areas in one ward correlate at rho_w = 0.5; areas in different wards do not", () => {
     const profile = syntheticProfile({ budget: undefined });
     const ctx = buildAreaContext(areas, SYNTHETIC_PARAMS, profile, times);
-    // Zero parameters: u = -rent, so log(-u) is the rent's log noise.
     const belief = {
       ...samplePrior(ctx.scale, 1, { n: 4000 }),
       theta: new Float64Array(4000 * PARAM_COUNT),
     };
-    const cols = [0, 3, 1]; // syntheticAreas: ward = i % 3
+    const cols = [0, 3, 1];
     const noisy = noisyUtilities(belief, ctx, profile, 5, cols);
     const z = cols.map((_, c) =>
       Array.from({ length: belief.n }, (_, i) => Math.log(-noisy.u[i * cols.length + c]!)),
@@ -222,7 +220,7 @@ describe("createEngine", () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
     const rec = e.recommend();
     expect(rec.nextQuestion).toEqual({ kind: "profile_fact", missing: "anchor" });
-    expect(rec.shortlist.length).toBe(5); // no anchor: rent and amenities only
+    expect(rec.shortlist.length).toBe(5);
   });
 
   it("refuses an anchor without times and ignores it", () => {
@@ -292,8 +290,6 @@ describe("createEngine", () => {
   it("flags a typed pick among five that contradicts a strong stated preference (the lapse floor does not mask it)", () => {
     const e = createEngine(areas, SYNTHETIC_PARAMS, 1);
     e.setProfile(syntheticProfile(), times);
-    // The contradictor persona: "quiet matters more than dining", then picks the liveliest card.
-    // A relative statement: an absolute "essential" also lifts affluence and appetite, and with them every amenity weight.
     const quiet = e.observe({
       type: "compare_importance",
       more: "residential_calm",
@@ -352,7 +348,7 @@ describe("createEngine", () => {
       area: ids[9]!,
       id: liked.ok ? liked.id : undefined,
       strength: "normal",
-    }); // an edit reuses the id
+    });
     e.removeEvidence("e0002");
     const snap = JSON.parse(JSON.stringify(e.snapshot()));
     const f = createEngine(areas, SYNTHETIC_PARAMS, 999);
@@ -419,7 +415,6 @@ describe("two anchors", () => {
     expect(clear.length).toBeGreaterThan(2);
     for (const a of over) expect(ctx.feasible[a]).toBe(0);
     for (const a of clear) expect(ctx.feasible[a]).toBe(1);
-    // Far from the office is fine when the gym is near: no cap on anchor 1.
     const farFromWork = times.work!.some((t, a) => (t as number) > 55 && ctx.feasible[a] === 1);
     expect(farFromWork).toBe(true);
   });
@@ -475,7 +470,6 @@ describe("diversity", () => {
       profile,
       recommendOptions({ questionsAsked: 0, defaults: DEFAULTS }),
     ).shortlist[0]!;
-    // A twin 200 m from the top pick, same features and travel time: the same expected value.
     const src = first.find((a) => a.locality_id === top.localityId)!;
     const withTwin = [...first, { ...src, locality_id: "syn-twin", lat: src.lat + 0.002 }];
     const times2 = { work: [...t0.work!, t0.work![first.indexOf(src)]!] };
@@ -511,7 +505,6 @@ describe("diversity", () => {
 
 describe("conflicts that act", () => {
   it('the contradictor ("quiet is essential", then prefers the loud twin) gets clarify_conflict naming the statement, kept on restore', () => {
-    // Two areas alike but for calm, at the same commute.
     const calm = { ...areas[6]!, residential_zoning_share: 1, road_rail_exposure_share: 0 };
     const loud = {
       ...areas[6]!,

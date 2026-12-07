@@ -1,10 +1,4 @@
-// Golden shortlists on a frozen REAL extract: 80 localities across 23 wards of
-// the local database, their model params and travel times from two central
-// anchors (fixtures/real-80.json, written by scripts/src/eval/freeze-fixture.ts).
-// A change in these values is a change in what the engine recommends for real
-// data: review it, then update the expectations on purpose.
-// Rents here are market-level: the fixture was frozen after the ward market factor
-// reached locality_metrics, and the formula applies LAYOUT_RENT_FACTOR.
+// Rents are market-level: frozen after the ward market factor reached locality_metrics. A change here is a change in what the engine recommends for real data: review, then update the expectations on purpose.
 import { describe, expect, it } from "vitest";
 
 import fixture from "./fixtures/real-80.json" with { type: "json" };
@@ -27,7 +21,6 @@ interface Case {
   evidence: Evidence[];
 }
 
-/** Top five ids and their modelled rents rounded to 1,000 yen. */
 function golden({ profile, evidence }: Case): { ids: string[]; rentK: number[] } {
   const engine = createEngine(areas, params, 42);
   engine.setProfile(profile, times);

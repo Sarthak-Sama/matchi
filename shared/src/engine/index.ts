@@ -1,5 +1,3 @@
-// createEngine: the stateful wrapper over the pure engine modules. The belief is
-// always prior x likelihoods of the current log, recomputed, never stored.
 import {
   flaggedAreas,
   paramWidths,
@@ -49,7 +47,7 @@ import {
 /** Not in the shared lib's typings (no DOM or node types); every runtime this runs in has it. */
 declare const structuredClone: <T>(value: T) => T;
 
-/** Evidence types that answer a question the engine asks; each one in the log, tapped or typed, counts as a question asked. Only for items stored before answersQuestion existed. */
+/** Fallback for items stored before answersQuestion existed. */
 const ANSWER_TYPES: ReadonlySet<Evidence["type"]> = new Set([
   "pick_from_set",
   "prefer_area",
@@ -76,24 +74,16 @@ export const createEngine: CreateEngine = (
 
   let ctx!: AreaContext;
   let prior!: Belief;
-  /** Noise-free utilities of the prior samples; every replay reads these. */
   let util!: UtilityMatrix;
-  /** p10-p90 width of each yen parameter under the prior, for informationShare; measured on first use. */
   let priorWidths: Float64Array | undefined;
-  /** The last observed item, when it surprised the belief and an earlier item explains it. Derived from the log, never stored. */
   let conflict: { itemId: string; conflictsWith: string } | null = null;
-  /** replay(prior, log) before any move: predictive and conflict checks stay on the prior samples. */
   let replayed!: Belief;
-  /** The current belief, rejuvenated when the replay collapsed, and its own noise-free utilities. */
   let belief!: Belief;
   let beliefUtil!: UtilityMatrix;
-  /** Bumps whenever the profile, the belief or the conflict changes; the caches below are valid for one version. */
   let version = 0;
   let likelihoodRows = new Map<string, Float64Array>();
   let priorLikelihood!: BoundLikelihood;
-  /** The last recommendation, for the same version and k. Callers get a copy, so they may edit what they are given. */
   let recommendMemo: { version: number; k: number; rec: Recommendation } | null = null;
-  /** The noisy matrix over the candidate set, built on first use. */
   let noisyCache: { version: number; k: number; util: UtilityMatrix } | null = null;
 
   const newId = (): string => {
@@ -103,12 +93,7 @@ export const createEngine: CreateEngine = (
     return id;
   };
 
-  /**
-   * The likelihood bound to the prior samples, remembering each item's row.
-   * L_e(theta_i) does not depend on the weights, so an item is computed once
-   * per profile, not once per replay. Only for beliefs that share the prior's
-   * samples (the prior and its replays), never the rejuvenated one.
-   */
+  /** L_e(theta_i) does not depend on the weights, so an item is computed once per profile. Only for beliefs that share the prior's samples, never the rejuvenated one. */
   const cachedLikelihood = (): BoundLikelihood => {
     const raw = bindLikelihood(util, ctx, profile);
     return (e, b, out) => {
@@ -153,7 +138,6 @@ export const createEngine: CreateEngine = (
   const questionsAsked = (): number =>
     log.filter((x) => x.answersQuestion ?? ANSWER_TYPES.has(x.type)).length;
 
-  /** util with the noisy matrix over C for the current belief and a shortlist of k; without k, any cached size will do. */
   const noisyUtil = (k?: number): UtilityMatrix => {
     if (noisyCache?.version === version && (k === undefined || noisyCache.k === k)) {
       return noisyCache.util;
@@ -164,7 +148,6 @@ export const createEngine: CreateEngine = (
     return withNoisy;
   };
 
-  // The first build waits for the first use: setProfile and restore, the usual first calls, replace it anyway.
   let built = false;
   const ready = (): void => {
     if (!built) rebuild();
@@ -203,12 +186,7 @@ export const createEngine: CreateEngine = (
     rebuild();
   };
 
-  /**
-   * Predictive of `item` given `others` and whether it is surprising. Surprise
-   * is judged without the lapse floor (epsilon 0): with it, p >= eps, and a
-   * text pick among 5 (threshold 0.10) could never be surprising.
-   * Epsilon still governs how far the belief moves, in replay.
-   */
+  /** Surprise is judged without the lapse floor (epsilon 0): with it p >= eps, and a text pick among 5 (threshold 0.10) could never be surprising. */
   const checkSurprise = (
     item: LoggedEvidence,
     others: readonly LoggedEvidence[],
@@ -229,7 +207,6 @@ export const createEngine: CreateEngine = (
     if (!ctx.index.has(id)) throw engineError("unknown_area", `No area with id ${id}`);
   };
 
-  /** The conflict state of the last item in the log, as observe left it. */
   const deriveConflict = (): { itemId: string; conflictsWith: string } | null => {
     const last = log[log.length - 1];
     if (!last) return null;
@@ -261,7 +238,7 @@ export const createEngine: CreateEngine = (
       if (err) return { ok: false, error: err };
 
       const id = e.id ?? newId();
-      const others = log.filter((x) => x.id !== id); // same id = edit
+      const others = log.filter((x) => x.id !== id);
       const item: LoggedEvidence = { ...e, id };
       const check = checkSurprise(item, others);
       log = [...others, item];
@@ -317,7 +294,6 @@ export const createEngine: CreateEngine = (
       requireArea(b);
       const ia = ctx.index.get(a)!;
       const ib = ctx.index.get(b)!;
-      // The pair's noisy values are the same whichever matrix holds them (per-area seeds), so a pair outside C is drawn alone.
       const shared = noisyUtil();
       const covered = shared.noisy.areaIdx.includes(ia) && shared.noisy.areaIdx.includes(ib);
       const pairUtil = covered
@@ -346,7 +322,7 @@ export const createEngine: CreateEngine = (
       for (const x of log) if (!x.id) x.id = newId();
       applyProfile(s.profile, times);
       conflict = deriveConflict();
-      version++; // the conflict is part of what recommend reports
+      version++;
     },
   };
   return engine;
