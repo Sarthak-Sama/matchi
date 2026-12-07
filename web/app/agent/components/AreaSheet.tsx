@@ -5,17 +5,22 @@ import { areaName, makeNameOf, preferOverNeighbour } from "../lib/evidence";
 import { chanceLabel, whyLine } from "../lib/derive";
 import { breakdownRows } from "../lib/explain";
 import { listingsSearchUrl, yen, yenSigned } from "../lib/format";
-import { termLabel, type ShortlistItem } from "../lib/types";
-import type { AgentController } from "../lib/useAgent";
+import { termLabel, type AreaConfidence, type ShortlistItem } from "../lib/types";
+import { MAX_COMPARE, type AgentController } from "../lib/useAgent";
 import { ExternalLinkIcon } from "../../components/icons";
 import { AreaMapLink } from "./AreaMapLink";
 import { AreaFacts, SafetyChips } from "./AreaCard";
 import { AreaLife } from "./AreaLife";
 import { useAreaProfile } from "../lib/useAreaProfile";
 import { ExplanationBody } from "./ExplanationTurn";
-import { useCompare, MAX_COMPARE } from "../lib/useCompare";
 import { Sheet } from "./Sheet";
 import { btn, linkBtn } from "./ui";
+const RENT_COPY: Record<AreaConfidence["rent"], string> = {
+  near_price_point: "Rent estimate: based on nearby listings’ prices",
+  distant_price_point: "Rent estimate: based on prices a little further away",
+  ward_fallback: "Rent estimate: rough, from ward-wide averages",
+};
+
 export function AreaSheet({
   agent,
   item,
@@ -26,7 +31,6 @@ export function AreaSheet({
   onClose: () => void;
 }) {
   const [all, setAll] = useState(false);
-  const { selected, toggle } = useCompare();
   const [chosen, setChosen] = useState(false);
   const openedId = item?.localityId;
   const profile = useAreaProfile(openedId);
@@ -43,13 +47,15 @@ export function AreaSheet({
   const rows = b ? breakdownRows(b) : [];
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
   const c = current?.confidence;
-  const picked = !!current && selected.includes(current.localityId);
+  const pickedCount = agent.comparing.length;
+  const picked = agent.comparing.some((s) => s.localityId === current?.localityId);
+  const nameIsJapanese = !!current && current.nameJa === areaName(current);
   return (
     <Sheet
       open={!!item}
       onClose={onClose}
       title={current ? areaName(current) : "Area details"}
-      titleLang={current && current.nameJa === areaName(current) ? "ja" : undefined}
+      titleLang={nameIsJapanese ? "ja" : undefined}
     >
       {current && c && (
         <div className="space-y-6">
@@ -61,7 +67,7 @@ export function AreaSheet({
               </p>
               <AreaMapLink item={current} sessionId={agent.sessionId} />
             </div>
-            {current.nameJa !== areaName(current) && (
+            {!nameIsJapanese && (
               <p lang="ja" className="mt-1 text-sm text-ink-muted">
                 {current.nameJa}
               </p>
@@ -118,13 +124,7 @@ export function AreaSheet({
           <section>
             <h3 className="font-serif text-xl">How sure is this?</h3>
             <ul className="mt-3 space-y-2 text-xs leading-relaxed text-ink-muted">
-              <li>
-                {c.rent === "near_price_point"
-                  ? "Rent estimate: based on nearby listings’ prices"
-                  : c.rent === "distant_price_point"
-                    ? "Rent estimate: based on prices a little further away"
-                    : "Rent estimate: rough, from ward-wide averages"}
-              </li>
+              <li>{RENT_COPY[c.rent]}</li>
               {c.access && <li>Station access data: {c.access}</li>}
               <li>Commute could be ± {Math.round(c.commuteBandMinutes)} min</li>
               {c.lateReturnNotCovered && <li>Last-train times not checked</li>}
@@ -179,14 +179,14 @@ export function AreaSheet({
             <button
               className={`${btn} w-full`}
               aria-pressed={picked}
-              disabled={!picked && selected.length >= MAX_COMPARE}
-              onClick={() => toggle(current.localityId)}
+              disabled={!picked && pickedCount >= MAX_COMPARE}
+              onClick={() => agent.toggleCompare(current.localityId)}
             >
               {picked ? "Remove from comparison" : "Add to comparison"}
             </button>
-            {selected.length >= 2 && (
+            {pickedCount >= 2 && (
               <p className="text-xs text-ink-muted">
-                {selected.length} areas picked. Close this to see them side by side.
+                {pickedCount} areas picked. Close this to see them side by side.
               </p>
             )}
           </div>

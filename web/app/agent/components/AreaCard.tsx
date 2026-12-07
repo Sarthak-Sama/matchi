@@ -1,17 +1,16 @@
 "use client";
 import type { ComponentProps } from "react";
-import { areaName } from "../lib/evidence";
+import { areaName, type FeedbackKind, type Reason } from "../lib/evidence";
 import {
   chanceLabel,
+  commuteLabel,
+  highlightLine,
   matchLabel,
-  minutesRangeLabel,
   rentRangeLabel,
   tradeoffLine,
-  whyLine,
 } from "../lib/derive";
 import { percent } from "../lib/format";
 import type { AreaSafety, ShortlistItem } from "../lib/types";
-import type { AgentController } from "../lib/useAgent";
 import { AreaMapLink } from "./AreaMapLink";
 import { FeedbackBar } from "./FeedbackBar";
 import { linkBtn } from "./ui";
@@ -21,7 +20,8 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
       <div>
         <dt className="sr-only">Estimated monthly rent</dt>
         <dd className="text-lg font-medium">
-          {rentRangeLabel(item.rentRange)} <span className="text-xs font-normal text-ink-muted">/mo</span>
+          {rentRangeLabel(item.rentRange)}{" "}
+          <span className="text-xs font-normal text-ink-muted">/mo</span>
           <span className="block text-[11px] font-normal text-ink-muted">
             Modelled, not a listing
           </span>
@@ -38,11 +38,7 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
               </span>
             </>
           ) : (
-            <>
-              {item.commuteRange
-                ? minutesRangeLabel(item.commuteRange)
-                : `${Math.round(item.commuteMinutes)} min`}
-            </>
+            commuteLabel(item.commuteMinutes, item.commuteRange)
           )}
         </dd>
       </div>
@@ -80,7 +76,6 @@ export function SafetyChips({ safety }: { safety: AreaSafety | null }) {
   );
 }
 
-/** Add this area to the side-by-side view (at most three). */
 export function CompareToggle({
   selected,
   disabled,
@@ -106,11 +101,20 @@ export function CompareToggle({
   );
 }
 
+function RankDelta({ delta }: { delta: number | "New" }) {
+  if (delta === 0) return null;
+  if (delta === "New") return <span className="font-mono text-xs text-vermilion-deep">New</span>;
+  const moved = delta > 0 ? "▲" : "▼";
+  const tone = delta > 0 ? "text-moss" : "text-brick";
+  return <span className={`font-mono text-xs ${tone}`}>{`${moved}${Math.abs(delta)}`}</span>;
+}
+
 export function AreaCard({
   item,
   index,
   list,
-  agent,
+  sessionId,
+  locked,
   onDetails,
   delta,
   tags = [],
@@ -122,16 +126,18 @@ export function AreaCard({
   /** Position in the shortlist; -1 for a pinned area that has since left it. */
   index: number;
   list: readonly ShortlistItem[];
-  agent: AgentController;
+  sessionId: string | null;
+  /** A turn is running, so feedback is paused. */
+  locked: boolean;
   onDetails: () => void;
   delta?: number | "New";
   /** Pareto readings this area stands for ("Cheapest", "Closest", "Balanced alternative"). */
   tags?: string[];
   pinned: boolean;
-  onFeedback: ComponentProps<typeof FeedbackBar>["onFeedback"];
+  onFeedback: (kind: FeedbackKind, reason?: Reason) => void;
   compare: ComponentProps<typeof CompareToggle>;
 }) {
-  const why = whyLine(item, list);
+  const highlight = highlightLine(item, list);
   const tradeoff = list[0] ? tradeoffLine(item, list[0]) : "";
   return (
     <>
@@ -152,13 +158,7 @@ export function AreaCard({
             {item.wardNameEn}
           </p>
         </div>
-        {delta !== undefined && delta !== 0 && (
-          <span
-            className={`font-mono text-xs ${delta === "New" ? "text-vermilion-deep" : delta > 0 ? "text-moss" : "text-brick"}`}
-          >
-            {delta === "New" ? "New" : `${delta > 0 ? "▲" : "▼"}${Math.abs(delta)}`}
-          </span>
-        )}
+        {delta !== undefined && <RankDelta delta={delta} />}
       </div>
       {tags.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Other ways to read the answer">
@@ -176,11 +176,11 @@ export function AreaCard({
             Near {item.nearestStation.nameEn ?? item.nearestStation.nameJa}
           </p>
         )}
-        <AreaMapLink item={item} sessionId={agent.sessionId} />
+        <AreaMapLink item={item} sessionId={sessionId} />
       </div>
       <SafetyChips safety={item.safety} />
-      <p className="mt-3 text-[13px] leading-relaxed">{why}</p>
-      {tradeoff && tradeoff !== why && (
+      <p className="mt-3 text-[13px] leading-relaxed">{highlight || tradeoff}</p>
+      {highlight && tradeoff && (
         <p className="mt-1 text-xs text-ink-muted">Against the top pick: {tradeoff}</p>
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -195,12 +195,7 @@ export function AreaCard({
         )}
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <FeedbackBar
-          item={item}
-          onFeedback={onFeedback}
-          pinned={pinned}
-          disabled={agent.busy || agent.streaming}
-        />
+        <FeedbackBar item={item} onFeedback={onFeedback} pinned={pinned} disabled={locked} />
         <CompareToggle {...compare} />
         <button
           className={`${linkBtn} min-h-11 px-1 text-right`}

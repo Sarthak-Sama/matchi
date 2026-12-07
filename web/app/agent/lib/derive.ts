@@ -193,3 +193,20 @@ export function hasBrief(
     !!(profile.anchors.length || profile.budget || profile.commuteCap || profile.layout)
   );
 }
+
+type LikeAreaEvidence = Extract<LoggedEvidence, { type: "like_area" }>;
+
+function isLikeArea(evidence: LoggedEvidence): evidence is LikeAreaEvidence {
+  return evidence.type === "like_area";
+}
+
+/** The area the person ended on: the last one pinned, else the last one they liked. */
+export function finalPickFor(
+  evidence: readonly LoggedEvidence[],
+  pinned: readonly ShortlistItem[],
+): string | undefined {
+  const lastPinned = pinned.at(-1);
+  if (lastPinned) return lastPinned.localityId;
+  const liked = [...evidence].reverse().find(isLikeArea);
+  return liked?.area;
+}

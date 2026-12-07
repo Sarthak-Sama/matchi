@@ -74,6 +74,8 @@ export type TimelineItem =
 /** chat: unknown until the first turn; "off" when an error says chat cannot work (no key, daily limit). */
 export type ChatStatus = "unknown" | "on" | "off";
 
+export const MAX_COMPARE = 3;
+
 const BUSY_RETRY_MS = 1500;
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -95,6 +97,7 @@ export function useAgent() {
   const [step, setStep] = useState<string | null>(null);
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [pinned, setPinned] = useState<ShortlistItem[]>([]);
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
 
   const idRef = useRef<string | null>(null);
   const viewRef = useRef<AgentStateView | null>(null);
@@ -113,6 +116,25 @@ export function useAgent() {
     () => timeline.flatMap((item) => (item.kind === "message" ? [item.message] : [])),
     [timeline],
   );
+
+  const comparing = useMemo(() => {
+    const shortlist = view?.recommendation?.shortlist ?? [];
+    const pinnedOffList = pinned.filter(
+      (p) => !shortlist.some((s) => s.localityId === p.localityId),
+    );
+    return [...shortlist, ...pinnedOffList].filter((s) => pickedIds.includes(s.localityId));
+  }, [view, pinned, pickedIds]);
+
+  const toggleCompare = useCallback(
+    (localityId: string) => {
+      const ids = comparing.map((s) => s.localityId);
+      if (ids.includes(localityId)) setPickedIds(ids.filter((id) => id !== localityId));
+      else if (ids.length < MAX_COMPARE) setPickedIds([...ids, localityId]);
+    },
+    [comparing],
+  );
+
+  const clearCompare = useCallback(() => setPickedIds([]), []);
 
   const applyView = useCallback((next: AgentStateView) => {
     viewRef.current = next;
@@ -155,6 +177,7 @@ export function useAgent() {
       setProfileResult(null);
       setChatError(null);
       setChatStatus("unknown");
+      setPickedIds([]);
       const restored: TimelineItem[] = turns.map((turn, i) => {
         const message: ChatMessage = { id: seq.current, role: turn.role, text: turn.content };
         if (turn.role === "assistant" && i === turns.length - 1) message.choices = choicesFor(next);
@@ -578,6 +601,9 @@ export function useAgent() {
     resolveConflict,
     hiddenIds,
     pinned,
+    comparing,
+    toggleCompare,
+    clearCompare,
     giveFeedback,
     showHidden,
     putBack,

@@ -1,43 +1,43 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { agentApi } from "../lib/client";
-import type { AgentController } from "../lib/useAgent";
+import { finalPickFor } from "../lib/derive";
+import type { LoggedEvidence, ShortlistItem } from "../lib/types";
 
-/**
- * R15: one opt-in, off by default. While ticked, the structured outcome of this
- * session (your limits, your answers, the shortlist and the area you pinned or
- * liked last) is kept to improve the recommendations; never the chat. Untick to
- * have it deleted.
- */
-export function ShareOutcome({ agent }: { agent: AgentController }) {
-  const sessionId = agent.sessionId;
+export function ShareOutcome({
+  sessionId,
+  busy,
+  evidence,
+  shortlist,
+  pinned,
+}: {
+  sessionId: string | null;
+  busy: boolean;
+  evidence: readonly LoggedEvidence[];
+  shortlist: readonly ShortlistItem[];
+  pinned: readonly ShortlistItem[];
+}) {
   const [consent, setConsent] = useState(false);
   const [failed, setFailed] = useState(false);
   const lastSent = useRef("");
+  const lastSentConsent = useRef(false);
 
-  // A new session starts unticked.
-  useEffect(() => {
-    setConsent(false);
-    setFailed(false);
-    lastSent.current = "";
-  }, [sessionId]);
-
-  const evidence = agent.view?.evidence ?? [];
-  const liked = [...evidence].reverse().find((e) => e.type === "like_area");
-  const pin = agent.pinned[agent.pinned.length - 1]?.localityId;
-  const finalPick = pin ?? (liked && liked.type === "like_area" ? liked.area : undefined);
-  const shortlistKey = (agent.view?.recommendation?.shortlist ?? []).map((s) => s.localityId).join(",");
-  const stateKey = `${consent}|${evidence.map((e) => e.id).join(",")}|${shortlistKey}|${finalPick ?? ""}`;
+  const finalPick = finalPickFor(evidence, pinned);
+  const evidenceIds = evidence.map((e) => e.id).join(",");
+  const shortlistIds = shortlist.map((s) => s.localityId).join(",");
+  // The server snapshots the session on every save, so a changed shortlist is sent again too.
+  const stateKey = `${consent}|${evidenceIds}|${shortlistIds}|${finalPick ?? ""}`;
 
   useEffect(() => {
-    if (!sessionId || agent.busy || lastSent.current === stateKey) return;
-    if (!consent && !lastSent.current.startsWith("true")) return; // not opted in (or already withdrawn): nothing to send
+    if (!sessionId || busy || lastSent.current === stateKey) return;
+    if (!consent && !lastSentConsent.current) return;
     lastSent.current = stateKey;
+    lastSentConsent.current = consent;
     agentApi.putOutcome(sessionId, consent, finalPick).then(
       () => setFailed(false),
       () => setFailed(true),
     );
-  }, [sessionId, consent, stateKey, finalPick, agent.busy]);
+  }, [sessionId, consent, stateKey, finalPick, busy]);
 
   return (
     <div className="mt-6 border-t border-line pt-4 text-xs text-ink-muted">
@@ -49,8 +49,8 @@ export function ShareOutcome({ agent }: { agent: AgentController }) {
           onChange={(e) => setConsent(e.target.checked)}
         />
         <span>
-          Help improve recommendations: keep my limits, answers and the area I pick. My chat messages
-          are never kept. Untick to delete it.
+          Help improve recommendations: keep my limits, answers and the area I pick. My chat
+          messages are never kept. Untick to delete it.
         </span>
       </label>
       {failed && (
