@@ -16,7 +16,6 @@ const SIGN_BIT = 2 ** 24;
 
 const EARTH_CIRCUMFERENCE_M = 40_075_016.686;
 
-/** Global pixel coordinates (x east, y south) of a lon/lat at the DEM zoom. */
 export function lonLatToPixel(
   lon: number,
   lat: number,
@@ -40,7 +39,6 @@ export function pixelToLonLat(
   return { lon, lat };
 }
 
-/** Ground size of one pixel in metres at a latitude. */
 export function pixelMetres(lat: number, z: number = DEM_ZOOM): number {
   return (EARTH_CIRCUMFERENCE_M * Math.cos((lat * Math.PI) / 180)) / (2 ** z * TILE_SIZE);
 }
@@ -97,7 +95,6 @@ export function hornSlopePct(
   return Math.hypot(dzdx, dzdy) * 100;
 }
 
-/** Point in a polygon with holes (even-odd rule); rings are arrays of [lon, lat]. */
 export function pointInRings(
   x: number,
   y: number,

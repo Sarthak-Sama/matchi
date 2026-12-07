@@ -1,18 +1,23 @@
-import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
-import { createPool } from "./lib/db.js";
+import { runIfMain } from "./lib/cli.js";
+import { withPool } from "./lib/db.js";
+
+interface SkipWhenEmpty {
+  readonly sql: string;
+  readonly reason: string;
+}
 
 interface Check {
   readonly label: string;
   readonly sql: string;
   readonly expect: (value: number) => boolean;
-  // Warn and skip, rather than fail, while the count of this query is zero.
   // Appended to the failure message, so a failing count shows what to look at.
   readonly examplesSql?: string;
-  readonly skipWhenEmpty?: { readonly sql: string; readonly reason: string };
-  // Report a failing value as a warning, not a failure.
-  readonly warnOnly?: boolean;
+  // Warn and skip, rather than fail, while the count of this query is zero.
+  readonly skipWhenEmpty?: SkipWhenEmpty;
+  // Report a failing value as a warning with this reason, not as a failure.
+  readonly warnOnly?: string;
 }
 
 const GOLDEN_REFERENCE_MAX_MAE_MINUTES = 4;
@@ -20,36 +25,73 @@ const GOLDEN_REFERENCE_MAX_MAE_MINUTES = 4;
 // 2020 census, resident population of the 23 special wards (Statistics Bureau of Japan).
 const CENSUS_2020_TOTAL_POPULATION = 9_733_276;
 const CENSUS_TOLERANCE = 0.05;
-// Same horizon as DATA_STALE_DAYS in api/src/routes/lib/data-vintages.ts.
 const RELEASE_STALE_DAYS = 400;
 const MIN_SAFETY_MATCH_PERCENT = 90;
+const MIN_STATION_GROUPS = 450;
+const MAX_STATION_GROUPS = 550;
+const MIN_POIS_PER_CATEGORY = 100;
+const MAX_TOP_POI_CATEGORY_PERCENT = 60;
+const MIN_RENT_PER_SQM_YEN = 1500;
+const MAX_RENT_PER_SQM_YEN = 8000;
+const MAX_FAR_LAND_VALUE_PERCENT = 15;
+const FAR_LAND_VALUE_M = 1000;
+const MIN_LAST_TRAIN_MIN = 1200;
+const MAX_LAST_TRAIN_MIN = 1700;
+const MIN_LAST_TRAIN_COVERAGE_PERCENT = 20;
+const MIN_MARKET_FACTOR = 0.8;
+const MAX_MARKET_FACTOR = 2.5;
+const MIN_TERRAIN_COVERAGE_PERCENT = 95;
+const MAX_MEDIAN_SLOPE_PERCENT = 30;
+const MIN_MEDIAN_ELEVATION_M = -10;
+const MAX_MEDIAN_ELEVATION_M = 120;
+const MIN_BUILDING_YEAR = 1960;
+const MAX_BUILDING_YEAR = 2023;
+const WARDS = 23;
+const EXAMPLE_COUNT = 5;
 const POI_CATEGORIES_SQL =
   "unnest(ARRAY['supermarket','convenience','restaurant','cafe','bar','health']) AS c(category)";
 
-const EMPTY_SAFETY = {
-  sql: "SELECT count(*)::int AS value FROM locality_safety",
-  reason: "locality_safety is empty (run pnpm import:safety)",
-};
+function whenTableEmpty(table: string, advice?: string): SkipWhenEmpty {
+  return {
+    sql: `SELECT count(*)::int AS value FROM ${table}`,
+    reason: advice ? `${table} is empty (${advice})` : `${table} is empty`,
+  };
+}
 
-const EMPTY_REFERENCE_SET = {
-  sql: "SELECT count(*)::int AS value FROM commute_reference",
-  reason: "commute_reference is empty (run pnpm import:commute-reference)",
-};
+interface BadRows {
+  readonly table: string;
+  readonly where: string;
+  readonly example: string;
+  readonly orderBy?: string;
+}
+
+/** The count of rows matching `where`, and a few example rows, so the predicate is written once. */
+function badRows({ table, where, example, orderBy }: BadRows): Pick<Check, "sql" | "examplesSql"> {
+  const order = orderBy ? ` ORDER BY ${orderBy}` : "";
+  return {
+    sql: `SELECT count(*)::int AS value FROM ${table} WHERE ${where}`,
+    examplesSql: `SELECT ${example} AS example FROM ${table} WHERE ${where}${order} LIMIT ${String(EXAMPLE_COUNT)}`,
+  };
+}
+
+const emptySafety = whenTableEmpty("locality_safety", "run pnpm import:safety");
+const emptyReferenceSet = whenTableEmpty("commute_reference", "run pnpm import:commute-reference");
+const emptyTerrain = whenTableEmpty("locality_terrain");
 
 function safetyMatchCheck(column: string): Check {
   return {
     label: `safety match rate: ${column} non-null (percent, min ${String(MIN_SAFETY_MATCH_PERCENT)})`,
     sql: `SELECT round(100.0 * count(s.${column}) / count(*), 1)::float AS value FROM localities l LEFT JOIN locality_safety s USING (locality_id)`,
     expect: (n) => n >= MIN_SAFETY_MATCH_PERCENT,
-    skipWhenEmpty: EMPTY_SAFETY,
+    skipWhenEmpty: emptySafety,
   };
 }
 
 const checks: readonly Check[] = [
   {
-    label: "exactly 23 wards",
+    label: `exactly ${String(WARDS)} wards`,
     sql: "SELECT count(*)::int AS value FROM wards",
-    expect: (n) => n === 23,
+    expect: (n) => n === WARDS,
   },
   {
     label: "valid ward geometry",
@@ -57,9 +99,9 @@ const checks: readonly Check[] = [
     expect: (n) => n === 0,
   },
   {
-    label: "station coverage (450–550)",
+    label: `station coverage (${String(MIN_STATION_GROUPS)}–${String(MAX_STATION_GROUPS)})`,
     sql: "SELECT count(*)::int AS value FROM station_groups",
-    expect: (n) => n >= 450 && n <= 550,
+    expect: (n) => n >= MIN_STATION_GROUPS && n <= MAX_STATION_GROUPS,
   },
   {
     label: "stations missing wards",
@@ -79,7 +121,7 @@ const checks: readonly Check[] = [
   {
     label: "2023 e-Stat rows",
     sql: "SELECT count(*)::int AS value FROM rent_stats WHERE source='estat' AND period='2023'",
-    expect: (n) => n === 23,
+    expect: (n) => n === WARDS,
   },
   {
     label: "seed/fixture rows",
@@ -128,10 +170,13 @@ const checks: readonly Check[] = [
   },
   {
     label: "romanized station names (name_en with no Latin letters)",
-    sql: "SELECT count(*)::int AS value FROM station_groups WHERE name_en !~ '[A-Za-z]'",
+    ...badRows({
+      table: "station_groups",
+      where: "name_en !~ '[A-Za-z]'",
+      example: "name_ja",
+      orderBy: "name_ja",
+    }),
     expect: (n) => n === 0,
-    examplesSql:
-      "SELECT name_ja AS example FROM station_groups WHERE name_en !~ '[A-Za-z]' ORDER BY name_ja LIMIT 5",
   },
   {
     label: "Yamanote line is a closed ring (stations not at degree 2)",
@@ -155,20 +200,23 @@ const checks: readonly Check[] = [
     // 1e9 when journeys are loaded but not compared yet, so it fails loudly.
     sql: "SELECT COALESCE(avg(abs(model_minutes - reference_minutes)), 1e9) AS value FROM commute_reference WHERE model_minutes IS NOT NULL",
     expect: (n) => n <= GOLDEN_REFERENCE_MAX_MAE_MINUTES,
-    skipWhenEmpty: EMPTY_REFERENCE_SET,
+    skipWhenEmpty: emptyReferenceSet,
   },
   {
     label: "commute error model rows",
     sql: "SELECT count(*)::int AS value FROM commute_error_model",
     expect: (n) => n > 0,
-    skipWhenEmpty: EMPTY_REFERENCE_SET,
+    skipWhenEmpty: emptyReferenceSet,
   },
   {
     label: "localities with missing or impossible population",
-    sql: "SELECT count(*)::int AS value FROM localities WHERE population IS NULL OR population < 0 OR (population = 0 AND households > 0)",
+    ...badRows({
+      table: "localities",
+      where: "population IS NULL OR population < 0 OR (population = 0 AND households > 0)",
+      example: "name_ja",
+      orderBy: "name_ja",
+    }),
     expect: (n) => n === 0,
-    examplesSql:
-      "SELECT name_ja AS example FROM localities WHERE population IS NULL OR population < 0 OR (population = 0 AND households > 0) ORDER BY name_ja LIMIT 5",
   },
   {
     label: `23-ward population within ${String(CENSUS_TOLERANCE * 100)}% of the 2020 census (${String(CENSUS_2020_TOTAL_POPULATION)})`,
@@ -176,33 +224,34 @@ const checks: readonly Check[] = [
     expect: (n) => n <= CENSUS_TOLERANCE,
   },
   {
-    label: "locality rent_per_sqm_yen outside 1,500–8,000",
-    sql: "SELECT count(*)::int AS value FROM locality_metrics WHERE rent_per_sqm_yen IS NOT NULL AND rent_per_sqm_yen NOT BETWEEN 1500 AND 8000",
+    label: `locality rent_per_sqm_yen outside ${String(MIN_RENT_PER_SQM_YEN)}–${String(MAX_RENT_PER_SQM_YEN)}`,
+    ...badRows({
+      table: "locality_metrics",
+      where: `rent_per_sqm_yen IS NOT NULL AND rent_per_sqm_yen NOT BETWEEN ${String(MIN_RENT_PER_SQM_YEN)} AND ${String(MAX_RENT_PER_SQM_YEN)}`,
+      example: "locality_id || '=' || round(rent_per_sqm_yen)::text",
+      orderBy: "rent_per_sqm_yen",
+    }),
     expect: (n) => n === 0,
-    examplesSql:
-      "SELECT locality_id || '=' || round(rent_per_sqm_yen)::text AS example FROM locality_metrics WHERE rent_per_sqm_yen NOT BETWEEN 1500 AND 8000 ORDER BY rent_per_sqm_yen LIMIT 5",
   },
   {
-    // Warn only: the nearest point comes from L01 alone until the prefectural L02 survey is imported.
-    label: "localities with nearest land-value point over 1 km (percent, max 15)",
-    sql: "SELECT COALESCE(round(100.0 * count(*) FILTER (WHERE land_value_nearest_m > 1000) / NULLIF(count(*), 0), 1), 100)::float AS value FROM locality_metrics",
-    expect: (n) => n <= 15,
-    warnOnly: true,
+    label: `localities with nearest land-value point over 1 km (percent, max ${String(MAX_FAR_LAND_VALUE_PERCENT)})`,
+    sql: `SELECT COALESCE(round(100.0 * count(*) FILTER (WHERE land_value_nearest_m > ${String(FAR_LAND_VALUE_M)}) / NULLIF(count(*), 0), 1), 100)::float AS value FROM locality_metrics`,
+    expect: (n) => n <= MAX_FAR_LAND_VALUE_PERCENT,
+    warnOnly: "the nearest point comes from L01 alone until the prefectural L02 survey is imported",
   },
   safetyMatchCheck("quake_rank"),
   safetyMatchCheck("flood_share"),
   safetyMatchCheck("crime_per_1k"),
   {
-    label:
-      "POI categories with fewer than 100 rows (supermarket, convenience, restaurant, cafe, bar, health)",
-    sql: `SELECT count(*)::int AS value FROM ${POI_CATEGORIES_SQL} WHERE (SELECT count(*) FROM pois p WHERE p.category = c.category) < 100`,
+    label: `POI categories with fewer than ${String(MIN_POIS_PER_CATEGORY)} rows (supermarket, convenience, restaurant, cafe, bar, health)`,
+    sql: `SELECT count(*)::int AS value FROM ${POI_CATEGORIES_SQL} WHERE (SELECT count(*) FROM pois p WHERE p.category = c.category) < ${String(MIN_POIS_PER_CATEGORY)}`,
     expect: (n) => n === 0,
-    examplesSql: `SELECT c.category AS example FROM ${POI_CATEGORIES_SQL} WHERE (SELECT count(*) FROM pois p WHERE p.category = c.category) < 100`,
+    examplesSql: `SELECT c.category AS example FROM ${POI_CATEGORIES_SQL} WHERE (SELECT count(*) FROM pois p WHERE p.category = c.category) < ${String(MIN_POIS_PER_CATEGORY)}`,
   },
   {
-    label: "largest POI category share (percent, max 60)",
+    label: `largest POI category share (percent, max ${String(MAX_TOP_POI_CATEGORY_PERCENT)})`,
     sql: "SELECT COALESCE(round(100.0 * max(n) / NULLIF(sum(n), 0), 1), 100)::float AS value FROM (SELECT count(*) AS n FROM pois GROUP BY category) c",
-    expect: (n) => n <= 60,
+    expect: (n) => n <= MAX_TOP_POI_CATEGORY_PERCENT,
   },
   {
     label: "duplicate locality_id",
@@ -210,28 +259,33 @@ const checks: readonly Check[] = [
     expect: (n) => n === 0,
   },
   {
-    // Warn only: a MLIT line that is not in the routing graph is stored without a line and shows nowhere.
     label: "line_crowding rows without a rail line",
     sql: "SELECT count(*)::int AS value FROM line_crowding WHERE rail_line_id IS NULL",
     expect: (n) => n === 0,
-    warnOnly: true,
-    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM line_crowding", reason: "line_crowding is empty (run pnpm import:line-crowding)" },
+    warnOnly:
+      "an MLIT line that is not in the routing graph is stored without a line and shows nowhere",
+    skipWhenEmpty: whenTableEmpty("line_crowding", "run pnpm import:line-crowding"),
   },
   {
     label: "station_last_train last departures before 20:00 or after 04:20 (a parse slip)",
-    sql: "SELECT count(*)::int AS value FROM station_last_train WHERE last_departure_min NOT BETWEEN 1200 AND 1700",
+    ...badRows({
+      table: "station_last_train",
+      where: `last_departure_min NOT BETWEEN ${String(MIN_LAST_TRAIN_MIN)} AND ${String(MAX_LAST_TRAIN_MIN)}`,
+      example: "station_group_id || ' ' || line_ja || ' ' || last_departure",
+    }),
     expect: (n) => n === 0,
-    examplesSql:
-      "SELECT station_group_id || ' ' || line_ja || ' ' || last_departure AS example FROM station_last_train WHERE last_departure_min NOT BETWEEN 1200 AND 1700 LIMIT 5",
-    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM station_last_train", reason: "station_last_train is empty (run pnpm fetch:last-train and pnpm import:last-train)" },
+    skipWhenEmpty: whenTableEmpty(
+      "station_last_train",
+      "run pnpm fetch:last-train and pnpm import:last-train",
+    ),
   },
   {
-    // Warn only: coverage is Toei and JR East by design (Metro and the private railways are not public).
-    label: "station groups with a last train, percent (min 20)",
+    label: `station groups with a last train, percent (min ${String(MIN_LAST_TRAIN_COVERAGE_PERCENT)})`,
     sql: "SELECT round(100.0 * count(DISTINCT t.station_group_id) / NULLIF((SELECT count(*) FROM station_groups), 0), 1)::float AS value FROM station_last_train t",
-    expect: (n) => n >= 20,
-    warnOnly: true,
-    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM station_last_train", reason: "station_last_train is empty" },
+    expect: (n) => n >= MIN_LAST_TRAIN_COVERAGE_PERCENT,
+    warnOnly:
+      "coverage is Toei and JR East by design: Metro and the private railways are not public",
+    skipWhenEmpty: whenTableEmpty("station_last_train"),
   },
   {
     label: "localities without a locality_metrics row",
@@ -242,38 +296,35 @@ const checks: readonly Check[] = [
     label: `data release age (days, max ${String(RELEASE_STALE_DAYS)})`,
     sql: "SELECT floor(extract(epoch FROM now() - max(created_at)) / 86400)::int AS value FROM data_releases",
     expect: (n) => n <= RELEASE_STALE_DAYS,
-    skipWhenEmpty: {
-      sql: "SELECT count(*)::int AS value FROM data_releases",
-      reason: "no data release recorded (run pnpm derive)",
-    },
+    skipWhenEmpty: whenTableEmpty("data_releases", "run pnpm derive"),
   },
   {
-    label: "rent_stats.market_factor outside 0.8–2.5 (the import:rent-reference clamp)",
-    sql: "SELECT count(*)::int AS value FROM rent_stats WHERE market_factor NOT BETWEEN 0.8 AND 2.5",
+    label: `rent_stats.market_factor outside ${String(MIN_MARKET_FACTOR)}–${String(MAX_MARKET_FACTOR)} (the import:rent-reference clamp)`,
+    sql: `SELECT count(*)::int AS value FROM rent_stats WHERE market_factor NOT BETWEEN ${String(MIN_MARKET_FACTOR)} AND ${String(MAX_MARKET_FACTOR)}`,
     expect: (n) => n === 0,
-    skipWhenEmpty: {
-      sql: "SELECT count(*)::int AS value FROM rent_reference",
-      reason: "rent_reference is empty (no market factor was fitted)",
-    },
+    skipWhenEmpty: whenTableEmpty("rent_reference", "no market factor was fitted"),
   },
   {
-    label: "localities with a terrain row, percent (min 95)",
+    label: `localities with a terrain row, percent (min ${String(MIN_TERRAIN_COVERAGE_PERCENT)})`,
     sql: "SELECT round(100.0 * count(t.locality_id) / NULLIF(count(*), 0), 1)::float AS value FROM localities l LEFT JOIN locality_terrain t USING (locality_id)",
-    expect: (n) => n >= 95,
-    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM locality_terrain", reason: "locality_terrain is empty (run pnpm fetch:dem and pnpm import:terrain)" },
+    expect: (n) => n >= MIN_TERRAIN_COVERAGE_PERCENT,
+    skipWhenEmpty: whenTableEmpty("locality_terrain", "run pnpm fetch:dem and pnpm import:terrain"),
   },
   {
-    label: "locality median slope above 30 percent, or median elevation outside -10 to 120 m",
-    sql: "SELECT count(*)::int AS value FROM locality_terrain WHERE slope_median_pct > 30 OR elevation_median_m NOT BETWEEN -10 AND 120",
+    label: `locality median slope above ${String(MAX_MEDIAN_SLOPE_PERCENT)} percent, or median elevation outside ${String(MIN_MEDIAN_ELEVATION_M)} to ${String(MAX_MEDIAN_ELEVATION_M)} m`,
+    ...badRows({
+      table: "locality_terrain",
+      where: `slope_median_pct > ${String(MAX_MEDIAN_SLOPE_PERCENT)} OR elevation_median_m NOT BETWEEN ${String(MIN_MEDIAN_ELEVATION_M)} AND ${String(MAX_MEDIAN_ELEVATION_M)}`,
+      example: "locality_id || '=' || round(slope_median_pct::numeric, 1)::text",
+    }),
     expect: (n) => n === 0,
-    examplesSql: "SELECT locality_id || '=' || round(slope_median_pct::numeric, 1)::text AS example FROM locality_terrain WHERE slope_median_pct > 30 OR elevation_median_m NOT BETWEEN -10 AND 120 LIMIT 5",
-    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM locality_terrain", reason: "locality_terrain is empty" },
+    skipWhenEmpty: emptyTerrain,
   },
   {
-    label: "wards with building age (want 23)",
-    sql: "SELECT count(*)::int AS value FROM ward_building_age WHERE median_year_built BETWEEN 1960 AND 2023",
-    expect: (n) => n === 23,
-    skipWhenEmpty: { sql: "SELECT count(*)::int AS value FROM ward_building_age", reason: "ward_building_age is empty (run pnpm import:building-age)" },
+    label: `wards with building age (want ${String(WARDS)})`,
+    sql: `SELECT count(*)::int AS value FROM ward_building_age WHERE median_year_built BETWEEN ${String(MIN_BUILDING_YEAR)} AND ${String(MAX_BUILDING_YEAR)}`,
+    expect: (n) => n === WARDS,
+    skipWhenEmpty: whenTableEmpty("ward_building_age", "run pnpm import:building-age"),
   },
 ];
 
@@ -284,40 +335,36 @@ async function describeFailure(pool: Pool, check: Check, value: number): Promise
   return `${message} (e.g. ${rows.map((r) => r.example).join(", ")})`;
 }
 
-export async function runDataValidation(): Promise<void> {
-  const pool = createPool();
-  try {
-    const failures: string[] = [];
-    for (const check of checks) {
-      if (check.skipWhenEmpty) {
-        const { rows } = await pool.query<{ value: number }>(check.skipWhenEmpty.sql);
-        if (Number(rows[0]?.value ?? 0) === 0) {
-          console.warn(`data:validate — skipped: ${check.label} (${check.skipWhenEmpty.reason})`);
-          continue;
-        }
-      }
-      const { rows } = await pool.query<{ value: number }>(check.sql);
-      const value = Number(rows[0]?.value ?? NaN);
-      if (!check.expect(value)) {
-        const message = await describeFailure(pool, check, value);
-        if (check.warnOnly) console.warn(`data:validate — warning: ${message}`);
-        else failures.push(message);
-      } else console.log(`data:validate — ok: ${check.label} (${String(value)})`);
-    }
-    if (failures.length > 0)
-      throw new Error(`data validation failed:\n${failures.map((x) => `- ${x}`).join("\n")}`);
-  } finally {
-    await pool.end();
-  }
+async function isSkipped(pool: Pool, check: Check): Promise<boolean> {
+  if (!check.skipWhenEmpty) return false;
+  const { rows } = await pool.query<{ value: number }>(check.skipWhenEmpty.sql);
+  if (Number(rows[0]?.value ?? 0) !== 0) return false;
+  console.warn(`data:validate — skipped: ${check.label} (${check.skipWhenEmpty.reason})`);
+  return true;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (!process.env["DATABASE_URL"]) {
-    console.error("DATABASE_URL is required for data:validate");
-    process.exit(1);
-  }
-  runDataValidation().catch((error: unknown) => {
-    console.error(error);
-    process.exit(1);
+export async function runDataValidation(): Promise<void> {
+  await withPool(async (pool) => {
+    const failures: string[] = [];
+    for (const check of checks) {
+      if (await isSkipped(pool, check)) continue;
+      const { rows } = await pool.query<{ value: number }>(check.sql);
+      const value = Number(rows[0]?.value ?? NaN);
+      if (check.expect(value)) {
+        console.log(`data:validate — ok: ${check.label} (${String(value)})`);
+        continue;
+      }
+      const message = await describeFailure(pool, check, value);
+      if (check.warnOnly) {
+        console.warn(`data:validate — warning: ${message} (${check.warnOnly})`);
+      } else {
+        failures.push(message);
+      }
+    }
+    if (failures.length > 0) {
+      throw new Error(`data validation failed:\n${failures.map((x) => `- ${x}`).join("\n")}`);
+    }
   });
 }
+
+runIfMain(import.meta.url, runDataValidation);
