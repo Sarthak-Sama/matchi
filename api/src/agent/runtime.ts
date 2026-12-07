@@ -10,7 +10,6 @@ import type { SessionStore } from "./session.js";
 import type { ComputeRouteFacts } from "./transit-facts.js";
 import { createComputeRouteFacts } from "./transit-facts.js";
 
-/** Everything the agent routes share. Built once, on first use. */
 export interface AgentRuntime {
   features: FeatureStore;
   sessions: SessionStore;

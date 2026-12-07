@@ -23,7 +23,6 @@ import { parseOrThrow } from "./lib/validation.js";
 export interface AgentDirectDeps {
   /** Resolves the shared runtime (feature store, sessions, anchor times); see createAgentRuntimeGetter. */
   getRuntime: () => Promise<AgentRuntime>;
-  /** Where the daily usage counters live. */
   pool: DbPool;
 }
 

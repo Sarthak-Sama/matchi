@@ -48,10 +48,8 @@ export interface GroundingRecord {
   markup: boolean;
 }
 
-/** `ok`, or the code of the error event the turn ended on. */
 export type TurnOutcome = "ok" | "TURN_LIMIT" | "TURN_FAILED";
 
-/** What one turn did, for the agent_events row and the log line. */
 export interface TurnRecord {
   traceId: string;
   ms: number;

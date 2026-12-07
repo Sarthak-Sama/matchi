@@ -53,7 +53,6 @@ export class SessionOutdatedError extends Error {
   }
 }
 
-/** Sessions kept warm per process. */
 export const SESSION_CACHE_SIZE = 64;
 
 export interface SessionStoreOptions {
