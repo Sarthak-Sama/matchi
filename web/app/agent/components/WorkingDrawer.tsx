@@ -11,6 +11,22 @@ import { EvidenceChips } from "./EvidenceChips";
 import { Trace } from "./Trace";
 import { btn } from "./ui";
 const tabs = ["Fine-tune", "What I think matters", "Left out", "Trace"];
+
+function nextTabIndex(key: string, current: number): number | null {
+  switch (key) {
+    case "ArrowRight":
+      return (current + 1) % tabs.length;
+    case "ArrowLeft":
+      return (current + tabs.length - 1) % tabs.length;
+    case "Home":
+      return 0;
+    case "End":
+      return tabs.length - 1;
+    default:
+      return null;
+  }
+}
+
 export function WorkingDrawer({
   agent,
   open,
@@ -41,16 +57,7 @@ export function WorkingDrawer({
             className={`min-h-11 px-2 text-xs ${tab === i ? "border-b-2 border-moss text-moss" : "text-ink-muted"}`}
             onClick={() => setTab(i)}
             onKeyDown={(e) => {
-              const next =
-                e.key === "ArrowRight"
-                  ? (i + 1) % 4
-                  : e.key === "ArrowLeft"
-                    ? (i + 3) % 4
-                    : e.key === "Home"
-                      ? 0
-                      : e.key === "End"
-                        ? 3
-                        : null;
+              const next = nextTabIndex(e.key, i);
               if (next !== null) {
                 e.preventDefault();
                 setTab(next);

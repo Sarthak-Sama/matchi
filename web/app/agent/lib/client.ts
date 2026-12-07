@@ -14,7 +14,6 @@ import type {
   WhyNot,
 } from "./types";
 
-// Same base URL rule as web/lib/api.ts (NEXT_PUBLIC_API_BASE_URL, local default).
 const DEFAULT_API_BASE_URL = "http://localhost:4000";
 const REQUEST_TIMEOUT_MS = 30_000;
 /** A turn that sends nothing for this long is treated as dead. */
@@ -49,8 +48,9 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
     parsed = undefined;
   }
   if (!response.ok) {
-    const err = (parsed as { error?: { code?: unknown; message?: unknown; details?: unknown } } | undefined)
-      ?.error;
+    const err = (
+      parsed as { error?: { code?: unknown; message?: unknown; details?: unknown } } | undefined
+    )?.error;
     if (err && typeof err.code === "string" && typeof err.message === "string") {
       throw new ApiClientError(err.code, err.message, err.details);
     }
@@ -63,22 +63,20 @@ export interface SessionResponse {
   sessionId: string;
   view: AgentStateView;
 }
+
 export interface ViewResponse {
   view: AgentStateView;
 }
+
 export interface StoredTurn {
   role: "user" | "assistant";
   content: string;
 }
+
 export interface SessionStateResponse extends ViewResponse {
   turns: StoredTurn[];
 }
 
-/**
- * The direct (engine-only) routes, as fixed in the P3/P5 briefs. The bodies of
- * why-not, compare and relax are not specified beyond their inputs; they are
- * assumed to be `{ result, view? }` like the profile route.
- */
 export const agentApi = {
   createSession: () => send<SessionResponse>("POST", "/v1/agent/session", {}),
   /** A copy of the session's profile and evidence with no turns; the original is never touched. */
@@ -102,14 +100,13 @@ export const agentApi = {
       "DELETE",
       `/v1/agent/evidence/${encodeURIComponent(evidenceId)}?sessionId=${encodeURIComponent(id)}`,
     ),
-  /** UX11: the same evidence id re-observed at another strength. */
   setEvidenceStrength: (id: string, evidenceId: string, strength: Strength) =>
     send<{ result: ObserveResult; view: AgentStateView }>(
       "PUT",
       `/v1/agent/session/${encodeURIComponent(id)}/evidence/${encodeURIComponent(evidenceId)}`,
       { strength },
     ),
-  /** R14: keep one of two conflicting statements; the other is removed. */
+  /** Keeps one of two conflicting statements and removes the other. */
   resolveConflict: (id: string, keepId: string, dropId: string) =>
     send<ViewResponse>("POST", `/v1/agent/session/${encodeURIComponent(id)}/resolve-conflict`, {
       keepId,
@@ -136,11 +133,10 @@ export const agentApi = {
   /** Daily-life counts and census figures for one area; read-only, served from memory. */
   areaProfile: (localityId: string) =>
     send<AreaProfile>("GET", `/v1/agent/areas/${encodeURIComponent(localityId)}/profile`),
-  /** R15: opt in (or out) of keeping this session's structured outcome to improve recommendations; never the chat. */
   putOutcome: (id: string, consent: boolean, finalPick?: string) =>
     send<{ stored: boolean }>("PUT", `/v1/agent/session/${encodeURIComponent(id)}/outcome`, {
       consent,
-      ...(finalPick ? { finalPick } : {}),
+      finalPick,
     }),
   relax: (id: string) =>
     send<{ result: RelaxOption[]; view?: AgentStateView }>(
@@ -162,18 +158,16 @@ function inactivityGuard(parent: AbortSignal | undefined, ms: number) {
   return { signal: controller.signal, poke, stop: () => clearTimeout(timer) };
 }
 
-/** The last turn sent: a resend of the same text keeps its id so the server replays the stored reply (H11). */
+/** The last turn sent: a resend of the same text keeps its id so the server replays the stored reply. */
 export interface SentTurn {
   message: string;
   turnId: string;
 }
 
-/** crypto.randomUUID only exists on secure origins; plain-http dev and LAN hosts fall back to a v4 id. */
+/** crypto.randomUUID needs a secure origin; plain-http dev and LAN hosts build a v4 id from random bytes. */
 function newTurnId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const bytes = new Uint8Array(16);
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") crypto.getRandomValues(bytes);
-  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -185,11 +179,7 @@ export function turnIdFor(last: SentTurn | null, message: string, resend: boolea
   return { message, turnId: newTurnId() };
 }
 
-/**
- * POST /v1/agent/turn and yield the SSE events as they arrive. A non-2xx status,
- * a missing body, a dropped or stalled connection becomes a synthetic `error`
- * event so the caller has one path for "this turn did not complete".
- */
+/** Yields the SSE events of a turn. Every way a turn can fail to complete becomes an `error` event. */
 export async function* streamTurn(
   sessionId: string,
   message: string,
@@ -227,7 +217,7 @@ export async function* streamTurn(
         if (body.error?.message) message = body.error.message;
         code = body.error?.code;
       } catch {
-        // keep the default message
+        // The body is not JSON; the default message stands.
       }
       yield { type: "error", message, code };
       return;
@@ -247,7 +237,11 @@ export async function* streamTurn(
       for (const event of parser.flush()) yield event;
     } catch {
       if (signal?.aborted) return;
-      yield { type: "error", message: "The chat stream was interrupted.", code: "STREAM_INTERRUPTED" };
+      yield {
+        type: "error",
+        message: "The chat stream was interrupted.",
+        code: "STREAM_INTERRUPTED",
+      };
     } finally {
       reader.releaseLock();
     }

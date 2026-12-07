@@ -20,9 +20,7 @@ import {
 } from "../lib/markdown";
 
 import { aboutFigures, presentReply, type QuickChoice } from "../lib/reply";
-import { JaText } from "./JaText";
-
-// ---------- Inline ----------
+import { JaText } from "../../components/JaText";
 
 // Figures in prose get tabular, slightly heavier ink so the eye can scan them.
 const PROSE_FIGURE = new RegExp(
@@ -85,14 +83,17 @@ function InlineNodes({ nodes, k = "i" }: { nodes: readonly Inline[]; k?: string 
   );
 }
 
-// ---------- Tables: a comparison with inline magnitude bars ----------
-
 const UNIT_LABEL: Record<NumericColumn["unit"], string> = {
   yen: "lowest",
   minutes: "shortest",
   hours: "fewest",
   percent: "highest",
 };
+
+function headerAlignment(column: number, isNumeric: boolean): string {
+  if (column === 0) return "pr-3 text-left";
+  return isNumeric ? "px-2 text-right" : "px-2 text-left";
+}
 
 function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }) {
   const numeric = useMemo(() => numericColumns(table), [table]);
@@ -107,9 +108,7 @@ function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }
               <th
                 key={c}
                 scope="col"
-                className={`label-utility pb-1.5 text-[10px] font-semibold text-ink-muted ${
-                  c === 0 ? "pr-3 text-left" : byIndex.has(c) ? "px-2 text-right" : "px-2 text-left"
-                }`}
+                className={`label-utility pb-1.5 text-[10px] font-semibold text-ink-muted ${headerAlignment(c, byIndex.has(c))}`}
               >
                 {h}
               </th>
@@ -190,8 +189,6 @@ function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }
     </div>
   );
 }
-
-// ---------- Trade-off plot: rent against time ----------
 
 const H = 196;
 const PAD = { l: 12, r: 12, t: 22, b: 30 };
@@ -422,8 +419,6 @@ function TradeoffPlot({ table }: { table: Extract<Block, { kind: "table" }> }) {
   );
 }
 
-// ---------- Blocks ----------
-
 function BlockView({ block, index, headline }: { block: Block; index: number; headline: boolean }) {
   const k = `b${index}`;
   switch (block.kind) {
@@ -529,7 +524,10 @@ export function GuideReply({
     body,
     question,
     choices: cards,
-  } = useMemo(() => presentReply(text, choices, hasInlineQuestion), [text, choices, hasInlineQuestion]);
+  } = useMemo(
+    () => presentReply(text, choices, hasInlineQuestion),
+    [text, choices, hasInlineQuestion],
+  );
   const headline = isHeadline(body[0]);
 
   return (

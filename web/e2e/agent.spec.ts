@@ -2,13 +2,12 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import type {
   AgentStateView,
   AgentStreamEvent,
+  AreaProfile,
   FeatureKey,
   ShortlistItem,
 } from "../app/agent/lib/types";
 
-// The API is never started. Every request to the stub origin is answered here
-// with fixtures shaped like the real contracts (AgentStateView, SessionResponse,
-// the SSE AgentStreamEvent stream). Anything else under /v1 gets a 404.
+// The API is never started: every request to this origin is answered with fixtures shaped like the real contracts.
 const API = "http://api.e2e.invalid";
 const SESSION_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -29,15 +28,17 @@ const FEATURES: Record<FeatureKey, number> = {
   station_walk: 0,
 };
 
-function area(
-  id: string,
-  nameEn: string,
-  nameJa: string,
-  ward: string,
-  rentYen: number,
-  minutes: number,
-  pBest: number,
-): ShortlistItem {
+interface AreaFixture {
+  id: string;
+  nameEn: string;
+  nameJa: string;
+  ward: string;
+  rentYen: number;
+  minutes: number;
+  pBest: number;
+}
+
+function area({ id, nameEn, nameJa, ward, rentYen, minutes, pBest }: AreaFixture): ShortlistItem {
   const breakdown = {
     rent: -rentYen,
     timeCost: -minutes * 400,
@@ -78,9 +79,33 @@ function area(
 }
 
 const SHORTLIST = [
-  area("loc-nakano", "Nakano", "中野", "Nakano", 92_000, 24, 0.34),
-  area("loc-koenji", "Koenji", "高円寺", "Suginami", 86_000, 30, 0.28),
-  area("loc-ogikubo", "Ogikubo", "荻窪", "Suginami", 81_000, 36, 0.2),
+  area({
+    id: "loc-nakano",
+    nameEn: "Nakano",
+    nameJa: "中野",
+    ward: "Nakano",
+    rentYen: 92_000,
+    minutes: 24,
+    pBest: 0.34,
+  }),
+  area({
+    id: "loc-koenji",
+    nameEn: "Koenji",
+    nameJa: "高円寺",
+    ward: "Suginami",
+    rentYen: 86_000,
+    minutes: 30,
+    pBest: 0.28,
+  }),
+  area({
+    id: "loc-ogikubo",
+    nameEn: "Ogikubo",
+    nameJa: "荻窪",
+    ward: "Suginami",
+    rentYen: 81_000,
+    minutes: 36,
+    pBest: 0.2,
+  }),
 ];
 
 const EMPTY_VIEW: AgentStateView = {
@@ -94,7 +119,9 @@ const EMPTY_VIEW: AgentStateView = {
 
 const RESULT_VIEW: AgentStateView = {
   profile: {
-    anchors: [{ id: "work", label: "Shinjuku", stationId: "st-shinjuku", tripsPerWeek: 5, period: "peak" }],
+    anchors: [
+      { id: "work", label: "Shinjuku", stationId: "st-shinjuku", tripsPerWeek: 5, period: "peak" },
+    ],
     budget: { value: 100_000, firm: true },
     enoughMultipliers: {},
   },
@@ -126,6 +153,15 @@ const RESULT_VIEW: AgentStateView = {
   excluded: null,
 };
 
+const AREA_PROFILE: AreaProfile = {
+  localityId: "loc-nakano",
+  dailyLife: { daycare: 3 },
+  residents: {},
+  terrain: {},
+  buildings: {},
+  catchment: { radiusM: 1040, walkMinutes: 13 },
+};
+
 const REPLY = "Nakano is the best fit so far: about ¥92k a month and 24 minutes to Shinjuku.";
 const EVENTS: AgentStreamEvent[] = [
   { type: "text", delta: REPLY },
@@ -133,7 +169,8 @@ const EVENTS: AgentStreamEvent[] = [
   { type: "grounding", pass: true, failures: [] },
   { type: "done" },
 ];
-const sse = (events: AgentStreamEvent[]) => events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+const sse = (events: AgentStreamEvent[]) =>
+  events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -165,36 +202,34 @@ async function handle(route: Route) {
     });
   if (request.method() === "POST" && pathname === "/v1/agent/events")
     return route.fulfill({ status: 204, headers: CORS });
-  // Anything else (for example a per-area profile lookup) is not stubbed.
+  if (request.method() === "GET" && /^\/v1\/agent\/areas\/[^/]+\/profile$/.test(pathname))
+    return route.fulfill({ json: AREA_PROFILE, headers: CORS });
   return route.fulfill({
     status: 404,
-    json: { error: { code: "NOT_STUBBED", message: `No stub for ${request.method()} ${pathname}` } },
+    json: {
+      error: { code: "NOT_STUBBED", message: `No stub for ${request.method()} ${pathname}` },
+    },
     headers: CORS,
   });
 }
 
-/** Collects page errors and console errors; the 404 for the unstubbed profile route is expected. */
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
   page.on("console", (msg) => {
-    if (msg.type() !== "error") return;
-    const url = msg.location().url;
-    if (/\/v1\/agent\/areas\/[^/]+\/profile/.test(url)) return;
-    errors.push(`console.error: ${msg.text()} (${url})`);
+    if (msg.type() === "error") errors.push(`console.error: ${msg.text()} (${msg.location().url})`);
   });
   return errors;
 }
 
 test.beforeEach(async ({ page, baseURL }) => {
-  // Later routes win. First: nothing leaves the machine (the layout loads a third-party
-  // script and Vercel Analytics); those get an empty script. Then: the stubbed API.
+  // Nothing leaves the machine: the layout's third-party and analytics scripts get an empty script.
   await page.route("**/*", (route) => {
     const url = route.request().url();
-    if (url.startsWith(baseURL!) && !url.includes("/_vercel/")) return route.fallback();
+    if (url.startsWith(API)) return handle(route);
+    if (baseURL && url.startsWith(baseURL) && !url.includes("/_vercel/")) return route.continue();
     return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
   });
-  await page.route(`${API}/**`, handle);
 });
 
 test("the page loads with the starter chips and no errors", async ({ page }) => {
@@ -219,7 +254,9 @@ test("sending a message shows the reply and shortlist cards, and a card opens it
   await box.press("Enter");
 
   await expect(page.getByTestId("chat-log").getByText("I work near Shinjuku")).toBeVisible();
-  await expect(page.getByTestId("chat-log").getByText(/Nakano is the best fit so far/)).toBeVisible();
+  await expect(
+    page.getByTestId("chat-log").getByText(/Nakano is the best fit so far/),
+  ).toBeVisible();
 
   const cards = page.getByTestId("shortlist-card");
   await expect(cards.first()).toBeVisible();
@@ -231,6 +268,7 @@ test("sending a message shows the reply and shortlist cards, and a card opens it
   const sheet = page.getByRole("dialog", { name: "Nakano" });
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText("about ¥83–101k");
+  await expect(sheet).toContainText("Daycare 3");
   await sheet.getByRole("button", { name: "Close Nakano" }).click();
   await expect(sheet).toBeHidden();
 

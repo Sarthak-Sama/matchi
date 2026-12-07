@@ -1,4 +1,4 @@
-import type { Profile } from "./types";
+import type { Profile, RelaxOption } from "./types";
 
 export interface ProfileForm {
   anchor: { label: string; stationId?: string; point?: { lat: number; lon: number } } | null;
@@ -33,7 +33,8 @@ export function buildProfile(
   base?: Pick<Profile, "enoughMultipliers">,
 ): { ok: true; profile: Profile } | { ok: false; error: string } {
   const trips = positive(form.tripsPerWeek);
-  if (form.anchor && trips === null) return { ok: false, error: "Trips per week must be a positive number." };
+  if (form.anchor && trips === null)
+    return { ok: false, error: "Trips per week must be a positive number." };
   if (form.budget.trim() !== "" && positive(form.budget) === null)
     return { ok: false, error: "Budget must be a positive number of yen." };
   if (form.commuteCap.trim() !== "" && positive(form.commuteCap) === null)
@@ -69,7 +70,11 @@ export function formFromProfile(profile: Profile): ProfileForm {
   const a = profile.anchors[0];
   return {
     anchor: a
-      ? { label: a.label, ...(a.stationId ? { stationId: a.stationId } : {}), ...(a.point ? { point: a.point } : {}) }
+      ? {
+          label: a.label,
+          ...(a.stationId ? { stationId: a.stationId } : {}),
+          ...(a.point ? { point: a.point } : {}),
+        }
       : null,
     tripsPerWeek: a ? String(a.tripsPerWeek) : EMPTY_FORM.tripsPerWeek,
     lateReturn: a?.lateReturn ?? false,
@@ -78,5 +83,16 @@ export function formFromProfile(profile: Profile): ProfileForm {
     commuteCap: profile.commuteCap ? String(profile.commuteCap.value) : "",
     commuteCapFirm: profile.commuteCap?.firm ?? true,
     layout: profile.layout ?? "",
+  };
+}
+
+/** The profile with the limit named by a relax option moved to its suggested value. */
+export function applyRelax(profile: Profile, option: RelaxOption): Profile {
+  if (option.limit === "budget") {
+    return { ...profile, budget: { value: option.newValue, firm: profile.budget?.firm ?? true } };
+  }
+  return {
+    ...profile,
+    commuteCap: { value: option.newValue, firm: profile.commuteCap?.firm ?? true },
   };
 }

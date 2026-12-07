@@ -1,4 +1,4 @@
-import type { AgentStateView } from "./types";
+import type { AgentStateView, NextQuestion } from "./types";
 import { plainText, splitName, splitQuestion, parseBlocks, type Block } from "./markdown";
 import { aboutYen, yen } from "./format";
 import { hasBrief } from "./derive";
@@ -13,33 +13,31 @@ export interface QuickChoice {
   metrics: { label: string; value: string }[];
 }
 
-/** Use engine values, with the same rounding as the guide's tools. */
 export function choicesFor(view: AgentStateView | null): QuickChoice[] {
   const rec = view?.recommendation;
   const q = rec?.nextQuestion;
-  if (!rec || !q || rec.shouldStop || q.kind === "profile_fact" || q.kind === "clarify_conflict") return [];
+  if (!rec || !q || rec.shouldStop || q.kind === "profile_fact" || q.kind === "clarify_conflict")
+    return [];
   if (q.kind === "time_tradeoff") return tradeoffChoices(q);
   const ids = q.kind === "pair" ? [q.a, q.b] : q.set;
-  const items = ids.map((id) => rec.shortlist.find((s) => s.localityId === id));
+  const items = ids.flatMap((id) => rec.shortlist.find((s) => s.localityId === id) ?? []);
   // A partial choice set would misrepresent the question.
-  if (items.some((s) => !s)) return [];
-  return items.map((s) => {
-    const english = s!.nameEn && s!.nameEn !== s!.nameJa ? s!.nameEn : null;
+  if (items.length !== ids.length) return [];
+  return items.map((item) => {
+    const english = item.nameEn && item.nameEn !== item.nameJa ? item.nameEn : null;
+    const ward = item.wardNameEn;
+    const trip = item.commuteMinutes;
     return {
-      label: s!.nameJa,
-      title: s!.nameJa,
-      // Show the locality's romanization as well as its ward: names like 本町
-      // exist in several wards. Avoid repeating names such as Nerima · Nerima.
-      sublabel: [...new Set([english, s!.wardNameEn].filter(Boolean))].join(" · ") || null,
-      message: `I'd pick ${s!.nameJa}${english ? ` (${english})` : ""}${s!.wardNameEn ? `, ${s!.wardNameEn}` : ""}.`,
+      label: item.nameJa,
+      title: item.nameJa,
+      // Names like 本町 exist in several wards, so the ward is shown too, but not twice (Nerima · Nerima).
+      sublabel: [...new Set([english, ward].filter(Boolean))].join(" · ") || null,
+      message: `I'd pick ${item.nameJa}${english ? ` (${english})` : ""}${ward ? `, ${ward}` : ""}.`,
       metrics: [
-        { label: "Rent / month", value: aboutYen(s!.rentYen) },
+        { label: "Rent / month", value: aboutYen(item.rentYen) },
         {
           label: "One-way trip",
-          value:
-            s!.commuteMinutes !== null && Number.isFinite(s!.commuteMinutes)
-              ? `${Math.round(s!.commuteMinutes)} min`
-              : "Not set",
+          value: trip !== null && Number.isFinite(trip) ? `${Math.round(trip)} min` : "Not set",
         },
       ],
     };
@@ -54,12 +52,12 @@ function tradeoffChoices(q: { yen: number; minutes: number }): QuickChoice[] {
   ].map((c) => ({ ...c, sublabel: null, metrics: [] }));
 }
 
-/** True when QuestionTurn renders the engine's next question under the reply. */
-export function showsInlineQuestion(view: AgentStateView | null): boolean {
+/** The engine's next question, when it is shown inline under the reply. */
+export function inlineQuestion(view: AgentStateView | null): NextQuestion | null {
   const rec = view?.recommendation;
-  return (
-    hasBrief(view?.profile) && !!rec && rec.shortlist.length > 0 && !rec.shouldStop && !!rec.nextQuestion
-  );
+  if (!hasBrief(view?.profile) || !rec) return null;
+  if (rec.shortlist.length === 0 || rec.shouldStop) return null;
+  return rec.nextQuestion ?? null;
 }
 
 const YEN_FIGURE =
@@ -69,21 +67,20 @@ const ROUNDING_FLOOR = 10_000;
 
 /** Display only: "63,000 yen" becomes "about ¥63k", as on the cards. Grounding has already passed. */
 export function aboutFigures(text: string): string {
-  return text.replace(YEN_FIGURE, (match, mark, lo, hi, unit) => {
-    if (!mark && !unit) return match;
-    const low = Number(lo.replace(/,/g, ""));
-    const high = hi ? Number(hi.replace(/,/g, "")) : null;
-    if (Math.max(low, high ?? 0) < ROUNDING_FLOOR) return match;
-    if (high === null) return aboutYen(low);
-    return `${aboutYen(low)}–${Math.round(high / 1000).toLocaleString("en-US")}k`;
-  });
+  return text.replace(
+    YEN_FIGURE,
+    (match: string, mark?: string, lo = "", hi?: string, unit?: string) => {
+      if (!mark && !unit) return match;
+      const low = Number(lo.replace(/,/g, ""));
+      const high = hi ? Number(hi.replace(/,/g, "")) : null;
+      if (Math.max(low, high ?? 0) < ROUNDING_FLOOR) return match;
+      if (high === null) return aboutYen(low);
+      return `${aboutYen(low)}–${Math.round(high / 1000).toLocaleString("en-US")}k`;
+    },
+  );
 }
 
-/**
- * Consolidate only a matching comparison; unrelated tables and extra facts survive.
- * With an inline question on the page, the model's trailing question is dropped so
- * the turn asks one thing (unless the reply carries the choice cards itself).
- */
+/** With an inline question on the page, the model's trailing question is dropped so the turn asks one thing. */
 export function presentReply(text: string, choices: QuickChoice[] = [], hasInlineQuestion = false) {
   const { body, question } = splitQuestion(parseBlocks(text));
   const asksAboutChoices =

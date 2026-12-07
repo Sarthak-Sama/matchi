@@ -17,7 +17,7 @@ import {
 import { EMPTY_FORM, buildProfile } from "./profile";
 import { SseParser } from "./sse";
 import { entryFromEvent } from "./trace";
-import type { ShortlistItem } from "./types";
+import { FEATURE_KEY_LIST, type ShortlistItem } from "./types";
 
 // MOCK: test-only shortlist items; not real areas.
 function mockItem(id: string, nameEn: string | null = `Mock ${id}`): ShortlistItem {
@@ -36,9 +36,12 @@ describe("engine-only evidence builders", () => {
       dislikeArea(mockItem("a")),
       preferOverNeighbour([mockItem("a"), mockItem("b")], 0)!,
       ...answersFor({ kind: "pair", a: "a", b: "b", pABeatsB: 0.5 }, names).map((x) => x.evidence),
-      ...answersFor({ kind: "pick_from_shortlist", set: ["a", "b", "c"] }, names).map((x) => x.evidence),
+      ...answersFor({ kind: "pick_from_shortlist", set: ["a", "b", "c"] }, names).map(
+        (x) => x.evidence,
+      ),
     ];
-    for (const e of items) expect(EvidenceSchema.safeParse(e).success, JSON.stringify(e)).toBe(true);
+    for (const e of items)
+      expect(EvidenceSchema.safeParse(e).success, JSON.stringify(e)).toBe(true);
   });
 
   it("prefers a card over its neighbour, and the last card over the one above", () => {
@@ -65,7 +68,11 @@ describe("SseParser", () => {
 
   it("parses events split across chunks and ignores comments and junk", () => {
     const p = new SseParser();
-    const text = ev({ type: "text", delta: "Hi" }) + ": keepalive\n\n" + "data: not json\n\n" + ev({ type: "done" });
+    const text =
+      ev({ type: "text", delta: "Hi" }) +
+      ": keepalive\n\n" +
+      "data: not json\n\n" +
+      ev({ type: "done" });
     const cut = 10;
     const out = [...p.push(text.slice(0, cut)), ...p.push(text.slice(cut))];
     expect(out).toEqual([{ type: "text", delta: "Hi" }, { type: "done" }]);
@@ -73,7 +80,9 @@ describe("SseParser", () => {
 
   it("handles CRLF and event: lines, and flushes a trailing message", () => {
     const p = new SseParser();
-    const out = p.push(`event: x\r\ndata: {"type":"text","delta":"a"}\r\n\r\ndata: {"type":"done"}`);
+    const out = p.push(
+      `event: x\r\ndata: {"type":"text","delta":"a"}\r\n\r\ndata: {"type":"done"}`,
+    );
     expect(out).toEqual([{ type: "text", delta: "a" }]);
     expect(p.flush()).toEqual([{ type: "done" }]);
   });
@@ -86,15 +95,24 @@ describe("SseParser", () => {
 
 describe("trace entries", () => {
   it("marks a failed grounding check bad and lists the figures", () => {
-    const e = entryFromEvent({ type: "grounding", pass: false, failures: [{ figure: "¥99,000", context: "rent" }] });
+    const e = entryFromEvent({
+      type: "grounding",
+      pass: false,
+      failures: [{ figure: "¥99,000", context: "rent" }],
+    });
     expect(e?.tone).toBe("bad");
     expect(e?.summary).toContain("FAIL");
     expect(e?.detail).toEqual([{ figure: "¥99,000", context: "rent" }]);
   });
   it("traces tool calls and results, not text deltas", () => {
     expect(entryFromEvent({ type: "text", delta: "x" })).toBeNull();
-    expect(entryFromEvent({ type: "tool_call", id: "1", name: "observe", input: {} })?.summary).toBe("call observe");
-    expect(entryFromEvent({ type: "tool_result", id: "1", name: "observe", ok: false, result: {} })?.tone).toBe("bad");
+    expect(
+      entryFromEvent({ type: "tool_call", id: "1", name: "observe", input: {} })?.summary,
+    ).toBe("call observe");
+    expect(
+      entryFromEvent({ type: "tool_result", id: "1", name: "observe", ok: false, result: {} })
+        ?.tone,
+    ).toBe("bad");
   });
 });
 
@@ -121,7 +139,9 @@ describe("buildProfile", () => {
   });
   it("rejects non-positive input and allows an empty profile", () => {
     expect(buildProfile({ ...EMPTY_FORM, budget: "-5" }).ok).toBe(false);
-    expect(buildProfile({ ...EMPTY_FORM, anchor: { label: "x", stationId: "s" }, tripsPerWeek: "0" }).ok).toBe(false);
+    expect(
+      buildProfile({ ...EMPTY_FORM, anchor: { label: "x", stationId: "s" }, tripsPerWeek: "0" }).ok,
+    ).toBe(false);
     expect(buildProfile(EMPTY_FORM)).toMatchObject({ ok: true, profile: { anchors: [] } });
   });
 });
@@ -137,9 +157,7 @@ describe("explanations", () => {
   });
   it("lists only non-zero comparison terms, largest first", () => {
     const zero = { rent: 0, timeCost: -3000, budgetPenalty: 0, capPenalty: 0, total: 0 };
-    const features = Object.fromEntries(
-      ["supermarkets", "dining", "konbini", "cuisine_variety", "late_night", "health", "green_space", "residential_calm", "road_rail_exposure", "bars", "dining_reach", "connectedness"].map((k) => [k, 0]),
-    );
+    const features = Object.fromEntries(FEATURE_KEY_LIST.map((k) => [k, 0]));
     const rows = comparisonRows({
       a: "a",
       b: "b",

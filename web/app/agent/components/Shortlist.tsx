@@ -5,7 +5,7 @@ import { getJson } from "../../../lib/api";
 import { formatSourceDate } from "../../../lib/format";
 import { yen, yenSigned } from "../lib/format";
 import { btn } from "./ui";
-import { FEATURE_LABELS, type ExcludedSummary, type FeatureKey, type RelaxOption } from "../lib/types";
+import { featureLabel, type ExcludedSummary, type RelaxOption } from "../lib/types";
 
 const EXCLUDED_LABELS: Record<keyof ExcludedSummary, string> = {
   nullRent: "No rent data",
@@ -17,7 +17,6 @@ const EXCLUDED_LABELS: Record<keyof ExcludedSummary, string> = {
   uninhabited: "Almost no residents",
 };
 
-/** What the best area would be worth after the change, in the same monthly yen as an area's total. */
 function bestAfter(o: RelaxOption): string {
   return o.bestAfterYen === null
     ? "no area fits even then"
@@ -93,7 +92,6 @@ export function Excluded({ excluded }: { excluded: ExcludedSummary }) {
 
 type FeatureSource = NonNullable<DataStatus["featureSources"]>[number];
 
-/** Where the figures come from and how old they are, from the same endpoint as the /find page's vintages. */
 export function DataSources() {
   const [sources, setSources] = useState<DataStatus["sources"]>([]);
   const [features, setFeatures] = useState<FeatureSource[]>([]);
@@ -104,10 +102,10 @@ export function DataSources() {
       .then((status) => {
         if (!active) return;
         setSources(status.sources.filter((s) => s.status === "success"));
-        setFeatures(status.featureSources ?? []);
-        setStale(status.stale === true);
+        setFeatures(status.featureSources);
+        setStale(status.stale);
       })
-      .catch(() => undefined); // The footer is informational; hide it when unavailable.
+      .catch(() => undefined); // Informational footer: hidden when the data is unavailable.
     return () => {
       active = false;
     };
@@ -115,13 +113,15 @@ export function DataSources() {
   if (sources.length === 0 && features.length === 0) return null;
   return (
     <details className="mt-6 border-t border-line pt-3 text-[11px] text-ink-muted">
-      <summary className="min-h-11 cursor-pointer leading-[2.75rem]">Sources and data dates</summary>
+      <summary className="min-h-11 cursor-pointer leading-[2.75rem]">
+        Sources and data dates
+      </summary>
       {stale && <p className="pb-2">This data may be out of date.</p>}
       {features.length > 0 && (
         <ul className="space-y-1 pb-2" aria-label="Where each figure comes from">
           {features.map((f) => (
             <li key={f.feature} className="flex justify-between gap-3">
-              <span>{FEATURE_LABELS[f.feature as FeatureKey] ?? f.feature}</span>
+              <span>{featureLabel(f.feature)}</span>
               <span className="tnum text-right">
                 {f.source}, {formatSourceDate(f.vintage)}
                 {f.confidence ? `, ${f.confidence} confidence` : ""}

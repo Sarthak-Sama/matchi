@@ -1,7 +1,6 @@
 import { Fragment } from "react";
-import { splitJapanese } from "../lib/markdown";
+import { splitJapanese } from "../../lib/japanese";
 
-/** Text with its Japanese runs tagged lang="ja", so screen readers and fonts pick the right language. */
 export function JaText({ text }: { text: string }) {
   return (
     <>

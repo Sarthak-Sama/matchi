@@ -1,8 +1,8 @@
 "use client";
-import { JaText } from "./JaText";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { LAYOUT_IDS, LAYOUTS, type PlaceSuggestion, type PlacesResponse } from "@tokyo/shared";
 import { getJson } from "../../../lib/api";
+import { JaText } from "../../components/JaText";
 import {
   EMPTY_FORM,
   buildProfile,
@@ -13,6 +13,19 @@ import type { ProfileResult } from "../lib/types";
 import type { AgentController } from "../lib/useAgent";
 import { btnPrimary, linkBtn } from "./ui";
 const field = "field-control mt-2 min-h-11 w-full px-3 text-base";
+
+const MISSING_FACT_WORDS: Record<string, string> = {
+  anchor: "where you need to be",
+  trips_per_week: "trips per week",
+};
+
+/** The suggestion to highlight after an arrow key; -1 when there are none. */
+function nextActiveIndex(current: number, count: number, down: boolean): number {
+  if (count === 0) return -1;
+  if (down) return (current + 1) % count;
+  return current <= 0 ? count - 1 : current - 1;
+}
+
 export function ProfileForm({
   agent,
   onSaved,
@@ -158,15 +171,7 @@ export function ProfileForm({
                     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                       e.preventDefault();
                       setOpen(true);
-                      setActive((i) =>
-                        results.length
-                          ? e.key === "ArrowDown"
-                            ? (i + 1) % results.length
-                            : i <= 0
-                              ? results.length - 1
-                              : i - 1
-                          : -1,
-                      );
+                      setActive((i) => nextActiveIndex(i, results.length, e.key === "ArrowDown"));
                     } else if (e.key === "Enter" && open) {
                       e.preventDefault();
                       if (results[active]) choose(results[active]);
@@ -354,17 +359,7 @@ export function ProfileForm({
             ))}
             {!!pr.missing.length && (
               <p className="text-ink-muted">
-                Still needed:{" "}
-                {pr.missing
-                  .map((m) =>
-                    m === "anchor"
-                      ? "where you need to be"
-                      : m === "trips_per_week"
-                        ? "trips per week"
-                        : m,
-                  )
-                  .join(", ")}
-                .
+                Still needed: {pr.missing.map((m) => MISSING_FACT_WORDS[m] ?? m).join(", ")}.
               </p>
             )}
           </>

@@ -5,7 +5,7 @@ import { useMemo } from "react";
 
 import type { NeighborhoodResult } from "@tokyo/shared";
 
-import { JaText } from "../agent/components/JaText";
+import { JaText } from "./JaText";
 import { formatYenCompact, localityDisplayName, localitySecondaryLabel } from "../../lib/format";
 
 const VIEW_W = 1000;
