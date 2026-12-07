@@ -90,6 +90,11 @@ const UNIT_LABEL: Record<NumericColumn["unit"], string> = {
   percent: "highest",
 };
 
+function headerAlignment(column: number, isNumeric: boolean): string {
+  if (column === 0) return "pr-3 text-left";
+  return isNumeric ? "px-2 text-right" : "px-2 text-left";
+}
+
 function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }) {
   const numeric = useMemo(() => numericColumns(table), [table]);
   const byIndex = new Map(numeric.map((c) => [c.index, c]));
@@ -103,9 +108,7 @@ function ComparisonTable({ table }: { table: Extract<Block, { kind: "table" }> }
               <th
                 key={c}
                 scope="col"
-                className={`label-utility pb-1.5 text-[10px] font-semibold text-ink-muted ${
-                  c === 0 ? "pr-3 text-left" : byIndex.has(c) ? "px-2 text-right" : "px-2 text-left"
-                }`}
+                className={`label-utility pb-1.5 text-[10px] font-semibold text-ink-muted ${headerAlignment(c, byIndex.has(c))}`}
               >
                 {h}
               </th>
