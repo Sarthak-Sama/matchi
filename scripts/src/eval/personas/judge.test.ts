@@ -6,7 +6,6 @@ import {
   detectionByDefect,
   judgeReply,
   parseJudgeResponse,
-  withJudgeParams,
   type JudgeModel,
 } from "./judge.js";
 
@@ -75,17 +74,6 @@ describe("judge input", () => {
     })[1]!.content;
     expect(sent).toContain("104000");
     expect(sent).not.toContain("xxxx");
-
-    let body = "";
-    const fake = (async (_url: string, init: { body: string }) => (
-      (body = init.body),
-      new Response("ok")
-    )) as unknown as typeof fetch;
-    await withJudgeParams(8_000, fake)("http://x", {
-      method: "POST",
-      body: JSON.stringify({ max_tokens: 1_500, model: "m" }),
-    });
-    expect(JSON.parse(body)).toMatchObject({ max_tokens: 8_000, temperature: 0, model: "m" });
   });
 });
 

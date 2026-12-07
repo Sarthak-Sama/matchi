@@ -34,6 +34,22 @@ describe("model client", () => {
     expect(calls).toBe(2);
   });
 
+  it("sends the token cap and temperature it was given, and no temperature by default", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl: FetchLike = async (_url, init) => {
+      bodies.push(JSON.parse(init.body) as Record<string, unknown>);
+      return { ok: true, status: 200, body: reply("ok", "stop"), headers: { get: () => null } };
+    };
+    const base = { baseUrl: "http://model.test", apiKey: "k", model: "m", fetchImpl };
+    await createOpenAiCompatibleModel(base).complete(request);
+    await createOpenAiCompatibleModel({ ...base, maxTokens: 8_000, temperature: 0 }).complete(
+      request,
+    );
+    expect(bodies[0]).toMatchObject({ max_tokens: 1_500 });
+    expect(bodies[0]).not.toHaveProperty("temperature");
+    expect(bodies[1]).toMatchObject({ max_tokens: 8_000, temperature: 0 });
+  });
+
   it("throws ModelTruncatedError on a length finish", async () => {
     const model = clientFor(async () => ({
       ok: true,

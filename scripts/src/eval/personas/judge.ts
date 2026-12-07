@@ -32,8 +32,10 @@ const MAX_TOOL_CHARS = 10_000;
 const JUDGE_TIMEOUT_MS = 90_000;
 /** Judge calls in flight at once while calibrating. */
 const CALIBRATION_CONCURRENCY = 8;
-/** The API client caps a reply at 1,500 tokens; a reasoning judge spends them thinking and returns nothing, so createJudgeModel raises it. */
+/** The API client's default cap of 1,500 tokens is spent on thinking by a reasoning judge, which then returns nothing. */
 const JUDGE_MAX_TOKENS = 8_000;
+/** Scores of one reply moved by up to 4 points between runs at the provider's default temperature. */
+const JUDGE_TEMPERATURE = 0;
 
 /** Fields the rubric never needs: ids, coordinates, per-feature breakdowns and labels. */
 const DROPPED_KEYS = new Set([
@@ -127,20 +129,6 @@ export async function judgeReply(
   return parseJudgeResponse(text);
 }
 
-/** fetch with max_tokens raised and temperature 0 in the JSON body: the client's own cap of 1,500 tokens cut a fifth of the judge's calls (reasoning tokens count), and the scores of one reply moved by up to 4 points between runs. */
-export function withJudgeParams(maxTokens: number, base: typeof fetch = fetch): typeof fetch {
-  return ((url, init) => {
-    const body =
-      typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
-    return base(
-      url,
-      body === null
-        ? init
-        : { ...init, body: JSON.stringify({ ...body, max_tokens: maxTokens, temperature: 0 }) },
-    );
-  }) as typeof fetch;
-}
-
 /** Scores a reply; a call that fails is reported and gives null, like one the judge could not score. */
 export async function tryJudgeReply(
   model: JudgeModel,
@@ -167,7 +155,8 @@ export async function createJudgeModel(
       apiKey: string;
       model: string;
       timeoutMs: number;
-      fetchImpl: typeof fetch;
+      maxTokens: number;
+      temperature: number;
     }) => JudgeModel;
   }>("agent/model-client.ts");
   return createOpenAiCompatibleModel({
@@ -175,7 +164,8 @@ export async function createJudgeModel(
     apiKey,
     model,
     timeoutMs: JUDGE_TIMEOUT_MS,
-    fetchImpl: withJudgeParams(JUDGE_MAX_TOKENS),
+    maxTokens: JUDGE_MAX_TOKENS,
+    temperature: JUDGE_TEMPERATURE,
   });
 }
 

@@ -84,6 +84,10 @@ export interface OpenAiCompatibleOptions {
   fetchImpl?: FetchLike;
   /** Per model call. */
   timeoutMs?: number;
+  /** Completion cap; defaults to a limit that suits a grounded turn answer. */
+  maxTokens?: number;
+  /** Omitted: the provider's own default. */
+  temperature?: number;
 }
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
@@ -268,9 +272,10 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
         model: options.model,
         stream: true,
         stream_options: { include_usage: true },
-        max_tokens: MAX_COMPLETION_TOKENS,
+        max_tokens: options.maxTokens ?? MAX_COMPLETION_TOKENS,
         messages: request.messages.map(toWireMessage),
       };
+      if (options.temperature !== undefined) body["temperature"] = options.temperature;
       if (request.tools && request.tools.length > 0) {
         body["tools"] = request.tools.map((t) => ({
           type: "function",
