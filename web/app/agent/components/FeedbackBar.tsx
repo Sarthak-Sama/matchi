@@ -1,15 +1,11 @@
 "use client";
 import { useState } from "react";
-import { REASON_LABELS, areaName, type Reason } from "../lib/evidence";
+import { REASON_LABELS, areaName, type FeedbackKind, type Reason } from "../lib/evidence";
 import type { ShortlistItem } from "../lib/types";
 import { btn, linkBtn } from "./ui";
 
-export type { Reason };
-export type FeedbackKind = "like" | "not_for_me" | "hide" | "pin";
-
 const REASONS = Object.keys(REASON_LABELS) as Reason[];
 
-/** Love it, Not for me (then one tap for why), Hide and Pin for one card. */
 export function FeedbackBar({
   item,
   onFeedback,

@@ -1,4 +1,11 @@
-import type { Evidence, FeatureKey, LoggedEvidence, NextQuestion, ShortlistItem, Strength } from "./types";
+import type {
+  Evidence,
+  FeatureKey,
+  LoggedEvidence,
+  NextQuestion,
+  ShortlistItem,
+  Strength,
+} from "./types";
 import { FEATURE_LABELS } from "./types";
 
 // Engine-only controls. Each returns an Evidence exactly as the contract's union
@@ -39,7 +46,11 @@ export function closer(strength: Strength = "normal"): Evidence {
   };
 }
 
-export function featureDirection(feature: FeatureKey, sign: 1 | -1, strength: Strength = "normal"): Evidence {
+export function featureDirection(
+  feature: FeatureKey,
+  sign: 1 | -1,
+  strength: Strength = "normal",
+): Evidence {
   const label = FEATURE_LABELS[feature].toLowerCase();
   return {
     type: "direction",
@@ -51,14 +62,25 @@ export function featureDirection(feature: FeatureKey, sign: 1 | -1, strength: St
 }
 
 export function likeArea(item: ShortlistItem): Evidence {
-  return { type: "like_area", area: item.localityId, strength: "normal", quote: `like ${areaName(item)}` };
+  return {
+    type: "like_area",
+    area: item.localityId,
+    strength: "normal",
+    quote: `like ${areaName(item)}`,
+  };
 }
 
 export function dislikeArea(item: ShortlistItem): Evidence {
-  return { type: "dislike_area", area: item.localityId, strength: "normal", quote: `not ${areaName(item)}` };
+  return {
+    type: "dislike_area",
+    area: item.localityId,
+    strength: "normal",
+    quote: `not ${areaName(item)}`,
+  };
 }
 
-/** One-tap reasons after "Not for me", each read as the evidence it names. */
+export type FeedbackKind = "like" | "not_for_me" | "hide" | "pin";
+
 export type Reason = "too_expensive" | "too_far" | "too_noisy" | "too_quiet";
 
 export const REASON_LABELS: Record<Reason, string> = {
@@ -87,7 +109,10 @@ export function hideArea(item: ShortlistItem): Evidence {
 }
 
 /** Tapping a card: prefer it over the neighbouring card (the next one down; the last prefers over the one above). */
-export function preferOverNeighbour(list: readonly ShortlistItem[], index: number): Evidence | null {
+export function preferOverNeighbour(
+  list: readonly ShortlistItem[],
+  index: number,
+): Evidence | null {
   const item = list[index];
   const other = list[index + 1] ?? list[index - 1];
   if (!item || !other) return null;
@@ -100,7 +125,11 @@ export function preferOverNeighbour(list: readonly ShortlistItem[], index: numbe
   };
 }
 
-export function preferPair(a: ShortlistItem | string, b: ShortlistItem | string, names: NameOf): Evidence {
+export function preferPair(
+  a: ShortlistItem | string,
+  b: ShortlistItem | string,
+  names: NameOf,
+): Evidence {
   const idA = typeof a === "string" ? a : a.localityId;
   const idB = typeof b === "string" ? b : b.localityId;
   return {
@@ -182,13 +211,25 @@ export function withoutId(e: LoggedEvidence): Evidence {
   return copy as Evidence;
 }
 
-function tradeoffAnswer(q: Extract<NextQuestion, { kind: "time_tradeoff" }>, accept: boolean): Evidence {
-  const e: Evidence = { type: "time_tradeoff", yen: q.yen, minutes: q.minutes, accept, strength: "normal" };
+function tradeoffAnswer(
+  q: Extract<NextQuestion, { kind: "time_tradeoff" }>,
+  accept: boolean,
+): Evidence {
+  const e: Evidence = {
+    type: "time_tradeoff",
+    yen: q.yen,
+    minutes: q.minutes,
+    accept,
+    strength: "normal",
+  };
   return { ...e, quote: describeEvidence(e, makeNameOf([])) };
 }
 
 /** Engine-only answers to the next question, where one is posed. */
-export function answersFor(q: NextQuestion, names: NameOf): { label: string; evidence: Evidence }[] {
+export function answersFor(
+  q: NextQuestion,
+  names: NameOf,
+): { label: string; evidence: Evidence }[] {
   if (q.kind === "pair") {
     return [
       { label: names(q.a), evidence: preferPair(q.a, q.b, names) },

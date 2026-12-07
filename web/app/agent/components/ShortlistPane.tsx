@@ -51,7 +51,9 @@ export function ShortlistPane({
   const pinnedIds = new Set(agent.pinned.map((p) => p.localityId));
   const rest = shortlist
     .map((item, rank) => ({ item, rank }))
-    .filter(({ item }) => !agent.hiddenIds.includes(item.localityId) && !pinnedIds.has(item.localityId));
+    .filter(
+      ({ item }) => !agent.hiddenIds.includes(item.localityId) && !pinnedIds.has(item.localityId),
+    );
   const comparing = [...shortlist, ...agent.pinned].filter(
     (s, i, all) =>
       compare.selected.includes(s.localityId) &&
@@ -92,7 +94,10 @@ export function ShortlistPane({
     );
   }
   return (
-    <div className={`transition-opacity motion-reduce:transition-none ${busy ? "opacity-60" : ""}`} aria-busy={busy}>
+    <div
+      className={`transition-opacity motion-reduce:transition-none ${busy ? "opacity-60" : ""}`}
+      aria-busy={busy}
+    >
       <p className="sr-only" aria-live="polite">
         {summary}
       </p>
@@ -211,7 +216,10 @@ export function ShortlistPane({
                 </button>
               </div>
               {hiddenOnList.length > 0 && (
-                <button className={`${linkBtn} min-h-11`} onClick={() => hiddenOnList.forEach(agent.unhide)}>
+                <button
+                  className={`${linkBtn} min-h-11`}
+                  onClick={() => agent.showHidden(hiddenOnList)}
+                >
                   Show {hiddenOnList.length} hidden
                 </button>
               )}

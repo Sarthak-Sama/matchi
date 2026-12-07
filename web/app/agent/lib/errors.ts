@@ -1,4 +1,4 @@
-// What the person is told when a chat turn fails, and what they can do about it.
+import { ApiClientError } from "../../../lib/api";
 
 export type ErrorAction = "resend" | "new_chat" | "none";
 
@@ -38,21 +38,24 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
     case "DAILY_LIMIT":
       return {
         code,
-        message: "You’ve reached today’s chat limit. Try again tomorrow. Your shortlist still works.",
+        message:
+          "You’ve reached today’s chat limit. Try again tomorrow. Your shortlist still works.",
         action: "none",
         disablesChat: true,
       };
     case "BUDGET_EXHAUSTED":
       return {
         code,
-        message: "The guide has used up its budget for today. Try again tomorrow. Your shortlist still works.",
+        message:
+          "The guide has used up its budget for today. Try again tomorrow. Your shortlist still works.",
         action: "none",
         disablesChat: true,
       };
     case "MODEL_NOT_CONFIGURED":
       return {
         code,
-        message: "Chat isn’t set up on this server. You can still enter details and answer the guide’s questions.",
+        message:
+          "Chat isn’t set up on this server. You can still enter details and answer the guide’s questions.",
         action: "none",
         disablesChat: true,
       };
@@ -78,10 +81,59 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
         disablesChat: false,
       };
     case "NETWORK_ERROR":
-      return { code, message: "Could not reach the server.", action: "resend", disablesChat: false };
+      return {
+        code,
+        message: "Could not reach the server.",
+        action: "resend",
+        disablesChat: false,
+      };
     case "STREAM_INTERRUPTED":
       return { code, message: "The reply was cut off.", action: "resend", disablesChat: false };
     default:
-      return { code: code ?? "TURN_FAILED", message: RESEND, action: "resend", disablesChat: false };
+      return {
+        code: code ?? "TURN_FAILED",
+        message: RESEND,
+        action: "resend",
+        disablesChat: false,
+      };
   }
+}
+
+const OUTDATED_NOTICE =
+  "That chat was from an older version, so I started a new one with your brief carried over. Send your message again.";
+const LOST_NOTICE =
+  "That chat was from an older version and could not be restored, so I started a new one. Send your message again.";
+
+export function forkNotice(hadBrief: boolean, rejectedCount: number): string {
+  if (!hadBrief) return LOST_NOTICE;
+  if (rejectedCount === 0) return OUTDATED_NOTICE;
+  const noun = rejectedCount === 1 ? "item" : "items";
+  return `${OUTDATED_NOTICE} ${rejectedCount} ${noun} could not be carried over.`;
+}
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiClientError) return apiErrorMessage(err);
+  if (err instanceof Error) return err.message;
+  return "Something went wrong.";
+}
+
+function apiErrorMessage(err: ApiClientError): string {
+  switch (err.code) {
+    case "ENGINE_UNAVAILABLE":
+    case "GRAPH_UNAVAILABLE":
+      return `The recommendation engine is not available on the server yet (${err.code}). ${err.message}`;
+    case "SESSION_NOT_FOUND":
+      return "The session expired on the server. Use Start over.";
+    case "SESSION_OUTDATED":
+      return OUTDATED_NOTICE;
+    case "DAILY_LIMIT":
+    case "BUDGET_EXHAUSTED":
+      return describeChatError(err.code).message;
+    default:
+      return err.message;
+  }
+}
+
+export function hasErrorCode(err: unknown, code: string): boolean {
+  return err instanceof ApiClientError && err.code === code;
 }
