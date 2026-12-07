@@ -151,7 +151,6 @@ export function Chat({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const nearBottom = useRef(true);
   const wasStreaming = useRef(false);
-  const wasAnnouncing = useRef(false);
   const reduced = useReducedMotion();
   // Only errors that make chat unusable (no model, daily limit) turn it off.
   const off = agent.chatStatus === "off";
@@ -171,14 +170,12 @@ export function Chat({
     else setNewReply(true);
   }, [agent.timeline, agent.view?.recommendation, agent.chatError]);
   useEffect(() => {
-    if (wasStreaming.current && !agent.streaming && !document.querySelector("dialog[open]"))
-      inputRef.current?.focus();
+    const finished = wasStreaming.current && !agent.streaming;
     wasStreaming.current = agent.streaming;
-  }, [agent.streaming]);
-  // Screen readers hear one finished reply, not every streamed fragment of the log.
-  useEffect(() => {
-    if (wasAnnouncing.current && !agent.streaming) setAnnouncement(lastGuide?.text ?? "");
-    wasAnnouncing.current = agent.streaming;
+    if (!finished) return;
+    // Screen readers hear one finished reply, not every streamed fragment of the log.
+    setAnnouncement(lastGuide?.text ?? "");
+    if (!document.querySelector("dialog[open]")) inputRef.current?.focus();
   }, [agent.streaming, lastGuide?.text]);
   useEffect(() => {
     const input = inputRef.current;
@@ -346,7 +343,6 @@ export function Chat({
           ) : (
             <>
               {hasBrief(agent.view?.profile) && !!agent.view?.recommendation?.shortlist.length && (
-                // One scrolling row keeps the chips reachable above the keyboard.
                 <div className="mb-3 flex gap-2 overflow-x-auto sm:flex-wrap">
                   {[
                     ["Quieter", quieter],

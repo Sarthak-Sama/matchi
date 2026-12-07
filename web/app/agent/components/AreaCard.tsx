@@ -3,8 +3,8 @@ import type { ComponentProps } from "react";
 import { areaName } from "../lib/evidence";
 import {
   chanceLabel,
+  commuteLabel,
   matchLabel,
-  minutesRangeLabel,
   rentRangeLabel,
   tradeoffLine,
   whyLine,
@@ -16,6 +16,7 @@ import { AreaMapLink } from "./AreaMapLink";
 import { FeedbackBar } from "./FeedbackBar";
 import { linkBtn } from "./ui";
 export function AreaFacts({ item }: { item: ShortlistItem }) {
+  const commute = commuteLabel(item);
   return (
     <dl className="tnum mt-3 flex flex-wrap gap-x-6 gap-y-2">
       <div>
@@ -30,7 +31,7 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
       <div>
         <dt className="sr-only">One-way commute</dt>
         <dd className="text-lg font-medium">
-          {item.commuteMinutes === null ? (
+          {commute === null ? (
             <>
               —{" "}
               <span className="text-xs font-normal text-ink-muted">
@@ -38,11 +39,7 @@ export function AreaFacts({ item }: { item: ShortlistItem }) {
               </span>
             </>
           ) : (
-            <>
-              {item.commuteRange
-                ? minutesRangeLabel(item.commuteRange)
-                : `${Math.round(item.commuteMinutes)} min`}
-            </>
+            commute
           )}
         </dd>
       </div>

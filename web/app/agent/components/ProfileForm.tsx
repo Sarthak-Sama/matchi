@@ -12,6 +12,7 @@ import {
 import type { ProfileResult } from "../lib/types";
 import type { AgentController } from "../lib/useAgent";
 import { btnPrimary, linkBtn } from "./ui";
+
 /** Why an anchor was refused, in plain words; the server message names coordinates and ids. Coverage is the 23 wards. */
 const REFUSAL_WHY: Record<ProfileResult["refusedAnchors"][number]["reason"], string> = {
   outside_coverage:

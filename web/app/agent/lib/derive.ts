@@ -93,6 +93,12 @@ export function minutesRangeLabel([lo, hi]: readonly [number, number]): string {
   const [a, b] = [Math.round(lo), Math.round(hi)];
   return a === b ? `${a} min` : `${a}–${b} min`;
 }
+/** The commute as a range or "N min"; null when no commute is set. */
+export function commuteLabel(item: ShortlistItem): string | null {
+  if (item.commuteMinutes === null) return null;
+  if (item.commuteRange) return minutesRangeLabel(item.commuteRange);
+  return `${Math.round(item.commuteMinutes)} min`;
+}
 const PARETO_LABELS = { cheapest: "Cheapest", closest: "Closest", balanced: "Balanced alternative" } as const;
 /** R10: the other readings of the answer that this area stands for. */
 export function paretoTags(pareto: Recommendation["pareto"], localityId: string): string[] {

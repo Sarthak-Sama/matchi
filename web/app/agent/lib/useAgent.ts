@@ -140,7 +140,6 @@ function forgetBrief(sessionId: string): void {
   }
 }
 
-/** H17: nothing this browser kept about a deleted session should outlive it. */
 function forgetSession(sessionId: string): void {
   try {
     for (const key of [BRIEF_KEY, HIDDEN_KEY, PINNED_KEY]) localStorage.removeItem(`${key}.${sessionId}`);
@@ -688,10 +687,7 @@ export function useAgent() {
     if (res) adopt(res.sessionId, res.view, []);
   }, [run, adopt]);
 
-  /**
-   * H17: deletes this chat on the server and forgets it in this browser. The caller then
-   * starts over (the same path as "Start over"). A failed delete keeps the session and says why.
-   */
+  /** A failed delete keeps the session; the caller starts over only when this returns true. */
   const deleteConversation = useCallback(async (): Promise<boolean> => {
     const deleted = await run("Delete conversation", async (id) => {
       await agentApi.deleteSession(id);

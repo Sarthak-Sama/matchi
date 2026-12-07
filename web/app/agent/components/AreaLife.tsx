@@ -58,21 +58,49 @@ export function buildingSentence(p: AreaProfile): string | null {
   return `A typical home in this ward was built around ${String(b.medianYearBuilt)}${old}.`;
 }
 
-/** Land-price change over the longest span known, in plain words; empty when no survey point is close enough. */
+/** Spans in the order they are preferred: five years is long enough to see a trend and recent enough to matter. */
+const SPAN_PREFERENCE = [5, 10, 1] as const;
+
+function plural(n: number, word: string): string {
+  return `${String(n)} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function describeMove(change: number): string {
+  const size = Math.round(Math.abs(change));
+  if (size === 0) return "about flat";
+  const direction = change > 0 ? "up" : "down";
+  return `${direction} ${String(size)}%`;
+}
+
+/** Land-price change over the preferred span that is known, in plain words; empty when no survey point is close enough. */
 export function landTrendSentence(p: AreaProfile): string | null {
   const t = p.landTrend;
   if (t === undefined) return null;
-  const spans = [
-    { years: 5, change: t.change5yPct },
-    { years: 10, change: t.change10yPct },
-    { years: 1, change: t.change1yPct },
+  const changes = { 1: t.change1yPct, 5: t.change5yPct, 10: t.change10yPct };
+  for (const years of SPAN_PREFERENCE) {
+    const change = changes[years];
+    if (change === undefined) continue;
+    const points = plural(t.pointCount, "survey point");
+    const where = t.fromNearbyPoints ? "nearby" : "in this area";
+    return `Land prices: ${describeMove(change)} over ${plural(years, "year")} (median of ${points} ${where}).`;
+  }
+  return null;
+}
+
+const HILLS_NOTES = {
+  terrain: "Slope of the land from the GSI 5 m elevation model, not of one street.",
+  buildings: "Home age is for the whole ward (2023 housing survey); it is not known for single areas.",
+  land: "Land prices are the official survey (地価公示) for residential land, not rents; they say where prices are heading, not what you would pay.",
+};
+
+/** The sentences for "Hills and buildings" that have data, each with its note. */
+function hillFacts(p: AreaProfile): { text: string; note: string }[] {
+  const facts = [
+    { text: terrainSentence(p), note: HILLS_NOTES.terrain },
+    { text: buildingSentence(p), note: HILLS_NOTES.buildings },
+    { text: landTrendSentence(p), note: HILLS_NOTES.land },
   ];
-  const span = spans.find((s) => s.change !== undefined);
-  if (span?.change === undefined) return null;
-  const size = Math.round(Math.abs(span.change));
-  const move = size === 0 ? "about flat" : `${span.change > 0 ? "up" : "down"} ${String(size)}%`;
-  const points = `${String(t.pointCount)} survey ${t.pointCount === 1 ? "point" : "points"}`;
-  return `Land prices: ${move} over ${String(span.years)} ${span.years === 1 ? "year" : "years"} (median of ${points} ${t.fromNearbyPoints ? "nearby" : "in this area"}).`;
+  return facts.flatMap(({ text, note }) => (text === null ? [] : [{ text, note }]));
 }
 
 /** "Daily life nearby" and "Residents" for the area sheet. Loading and failure show a quiet line, never an error. */
@@ -86,13 +114,11 @@ export function AreaLife({ state }: { state: AreaProfileState }) {
   }
   const life = dailyLifeParts(state.profile);
   const residents = residentParts(state.profile);
-  const terrain = terrainSentence(state.profile);
-  const buildings = buildingSentence(state.profile);
-  const land = landTrendSentence(state.profile);
+  const hills = hillFacts(state.profile);
   const transit = transitSentences(state.profile);
   const t = state.profile.transit;
   const getting = transit.crowding !== null || transit.lastTrain !== null;
-  if (life.length === 0 && residents.length === 0 && !getting && terrain === null && buildings === null && land === null) return null;
+  if (life.length === 0 && residents.length === 0 && !getting && hills.length === 0) return null;
   const { walkMinutes } = state.profile.catchment;
   return (
     <section className="border-t border-line pt-4">
@@ -132,16 +158,14 @@ export function AreaLife({ state }: { state: AreaProfileState }) {
           </p>
         </>
       )}
-      {(terrain !== null || buildings !== null || land !== null) && (
+      {hills.length > 0 && (
         <>
           <h3 className={`font-serif text-xl ${life.length > 0 || residents.length > 0 || getting ? "mt-4" : ""}`}>Hills and buildings</h3>
-          {terrain !== null && <p className="mt-2 text-sm leading-relaxed">{terrain}</p>}
-          {buildings !== null && <p className="mt-2 text-sm leading-relaxed">{buildings}</p>}
-          {land !== null && <p className="mt-2 text-sm leading-relaxed">{land}</p>}
+          {hills.map(({ text }) => (
+            <p key={text} className="mt-2 text-sm leading-relaxed">{text}</p>
+          ))}
           <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-            {terrain !== null && "Slope of the land from the GSI 5 m elevation model, not of one street. "}
-            {buildings !== null && "Home age is for the whole ward (2023 housing survey); it is not known for single areas. "}
-            {land !== null && "Land prices are the official survey (地価公示) for residential land, not rents; they say where prices are heading, not what you would pay."}
+            {hills.map(({ note }) => note).join(" ")}
           </p>
         </>
       )}

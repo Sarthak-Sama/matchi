@@ -5,7 +5,6 @@ import type { AgentController } from "../lib/useAgent";
 import { confidenceMeter, hasBrief, paretoTags, plainParam } from "../lib/derive";
 import { trackAreaOnce } from "../lib/areaEvents";
 import { makeNameOf } from "../lib/evidence";
-import { yen } from "../lib/format";
 import type { RelaxOption, ShortlistItem } from "../lib/types";
 import { useCompare, MAX_COMPARE } from "../lib/useCompare";
 import { AreaCard } from "./AreaCard";
@@ -14,9 +13,8 @@ import { YourBrief } from "./YourBrief";
 import { DataSources, RelaxList } from "./Shortlist";
 import { ShareOutcome } from "./ShareOutcome";
 import { ShortlistMap } from "./ShortlistMap";
-import { btn, btnPrimary, linkBtn } from "./ui";
+import { btn, linkBtn } from "./ui";
 const COLLAPSED_COUNT = 3;
-const relaxValue = (o: RelaxOption) => (o.limit === "budget" ? yen(o.newValue) : `${o.newValue} min`);
 
 export function ShortlistPane({
   agent,
@@ -73,16 +71,11 @@ export function ShortlistPane({
       .filter(Boolean)
       .forEach((id, rank) => trackAreaOnce("impression", agent.sessionId, id, { rank: rank + 1 }));
   }, [visibleKey, agent.sessionId]);
-  // The first option that frees any area is the smallest change the engine found; it is the one to offer first.
-  const bestRelax = rec?.relax?.find((o) => o.areasGained > 0);
-  const otherRelax = (rec?.relax ?? []).filter((o) => o !== bestRelax);
   function applyRelax(option: RelaxOption) {
     if (!profile) return;
-    const updated =
-      option.limit === "budget"
-        ? { ...profile, budget: { value: option.newValue, firm: profile.budget?.firm ?? true } }
-        : { ...profile, commuteCap: { value: option.newValue, firm: profile.commuteCap?.firm ?? true } };
-    void agent.saveProfile(updated);
+    const key = option.limit === "budget" ? "budget" : "commuteCap";
+    const limit = { value: option.newValue, firm: profile[key]?.firm ?? true };
+    void agent.saveProfile({ ...profile, [key]: limit });
   }
   function card(item: ShortlistItem, rank: number) {
     return (
@@ -249,27 +242,11 @@ export function ShortlistPane({
           {rec && (rec.shortlist.length === 0 || !!rec.relax?.length) && (
             <div className="mt-5 border border-line bg-warning/40 p-4">
               <p className="font-serif text-xl">Nothing fits every limit yet.</p>
-              {bestRelax && (
-                <button
-                  type="button"
-                  className={`${btnPrimary} tnum mt-3 w-full justify-between text-left`}
-                  disabled={agent.busy || agent.streaming}
-                  onClick={() => applyRelax(bestRelax)}
-                >
-                  <span>Allow up to {relaxValue(bestRelax)}</span>
-                  <span>+{bestRelax.areasGained} areas</span>
-                </button>
-              )}
-              {otherRelax.length > 0 && (
-                <>
-                  <p className="mt-3 text-xs text-ink-muted">{bestRelax ? "Or" : "Options"}</p>
-                  <RelaxList
-                    options={otherRelax}
-                    disabled={agent.busy || agent.streaming}
-                    onApply={applyRelax}
-                  />
-                </>
-              )}
+              <RelaxList
+                options={rec.relax ?? []}
+                disabled={agent.busy || agent.streaming}
+                onApply={applyRelax}
+              />
               {rec.shortlist.length === 0 && (
                 <p className="mt-3 text-xs text-ink-muted">
                   {rec.excluded.nullRent + rec.excluded.nullLifestyle + rec.excluded.missingAccess}{" "}

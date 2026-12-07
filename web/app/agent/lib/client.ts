@@ -85,7 +85,6 @@ export const agentApi = {
   forkSession: (fromId: string) => send<SessionResponse>("POST", "/v1/agent/session", { fromId }),
   getSession: (id: string) =>
     send<SessionStateResponse>("GET", `/v1/agent/session/${encodeURIComponent(id)}`),
-  /** H17: removes the session, its outcome and its events from the server; 204, and again 204 if it was already gone. */
   deleteSession: (id: string) =>
     send<void>("DELETE", `/v1/agent/sessions/${encodeURIComponent(id)}`),
   putProfile: (id: string, profile: Profile) =>

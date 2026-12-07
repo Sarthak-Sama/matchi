@@ -1,6 +1,6 @@
 "use client";
 import { areaName } from "../lib/evidence";
-import { minutesRangeLabel, rentRangeLabel } from "../lib/derive";
+import { commuteLabel, rentRangeLabel } from "../lib/derive";
 import type { ShortlistItem } from "../lib/types";
 import { linkBtn } from "./ui";
 
@@ -17,12 +17,7 @@ export function ChatShortlistCard({
     <section aria-label="Top of your shortlist" className="border border-line bg-paper-soft p-4 lg:hidden">
       <ol className="tnum divide-y divide-line">
         {shortlist.slice(0, 3).map((item, i) => {
-          const commute =
-            item.commuteMinutes === null
-              ? null
-              : item.commuteRange
-                ? minutesRangeLabel(item.commuteRange)
-                : `${Math.round(item.commuteMinutes)} min`;
+          const commute = commuteLabel(item);
           return (
             <li key={item.localityId} className="flex items-baseline gap-3 py-2 first:pt-0">
               <span className="w-4 text-xs text-ink-muted">{i + 1}</span>
