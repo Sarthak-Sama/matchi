@@ -75,7 +75,7 @@ function build() {
   return { app, sessions, query };
 }
 
-describe("session outcome (R15)", () => {
+describe("session outcome", () => {
   it("scrubs free text and locations before anything is stored", () => {
     expect(scrubProfile(profile).anchors[0]).toEqual({
       id: "work",

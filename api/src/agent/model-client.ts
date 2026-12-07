@@ -66,10 +66,10 @@ export type FetchLike = (
   ok: boolean;
   status: number;
   body: ReadableStream<Uint8Array> | null;
-  headers?: { get(name: string): string | null };
+  headers: { get(name: string): string | null };
 }>;
 
-/** The reply hit max_tokens before it was complete (H8); the loop treats the call as failed. */
+/** The reply hit max_tokens before it was complete; the loop treats the call as failed. */
 export class ModelTruncatedError extends Error {
   constructor() {
     super("model reply was cut off at the token limit");
@@ -95,12 +95,11 @@ const DEFAULT_RETRY_DELAY_MS = 1_000;
 const isRetryableStatus = (status: number): boolean => status === 429 || status >= 500;
 
 /** Retry-After in seconds; the HTTP-date form is ignored. */
-function retryDelayMs(headers: { get(name: string): string | null } | undefined): number {
-  const seconds = Number(headers?.get("retry-after"));
+function retryDelayMs(headers: { get(name: string): string | null }): number {
+  const seconds = Number(headers.get("retry-after"));
   return Number.isFinite(seconds) && seconds > 0 ? seconds * 1_000 : DEFAULT_RETRY_DELAY_MS;
 }
 
-/** Resolves after `ms`, or early (rejecting) when the signal aborts. */
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
@@ -114,6 +113,49 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     };
     signal.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+function toWireMessage(message: ChatMessage): ChatMessage | Record<string, unknown> {
+  if (message.role !== "assistant") return message;
+  const wire: Record<string, unknown> = { role: "assistant", content: message.content };
+  if (message.tool_calls && message.tool_calls.length > 0) {
+    wire["tool_calls"] = message.tool_calls.map((call) => ({
+      id: call.id,
+      type: "function",
+      function: { name: call.name, arguments: call.arguments },
+    }));
+  }
+  return wire;
+}
+
+type ModelHttpResponse = Awaited<ReturnType<FetchLike>>;
+
+// The status only: provider error bodies can echo request content.
+const requestFailed = (status: number): Error =>
+  new Error(`model request failed with HTTP ${String(status)}`);
+
+/** One retry on 429, 5xx or a network error, only before any byte of the stream was read. */
+async function sendWithOneRetry(
+  send: () => ReturnType<FetchLike>,
+  signal: AbortSignal,
+  remainingMs: () => number,
+): Promise<ModelHttpResponse> {
+  let first: ModelHttpResponse | undefined;
+  let delayMs = DEFAULT_RETRY_DELAY_MS;
+  try {
+    first = await send();
+    if (!isRetryableStatus(first.status)) return first;
+    delayMs = retryDelayMs(first.headers);
+  } catch (error) {
+    if (signal.aborted) throw error;
+  }
+  const wait = Math.min(delayMs, remainingMs());
+  if (wait <= 0) {
+    if (first === undefined) throw requestFailed(0);
+    return first;
+  }
+  await sleep(wait, signal);
+  return send();
 }
 
 /** A length finish: calls whose arguments were cut off are dropped; with nothing usable left the call failed. */
@@ -171,7 +213,10 @@ export async function readChatStream(
     }
     // The usage chunk comes last, with an empty choices list.
     if (chunk.usage) {
-      usage = { promptTokens: chunk.usage.prompt_tokens ?? 0, completionTokens: chunk.usage.completion_tokens ?? 0 };
+      usage = {
+        promptTokens: chunk.usage.prompt_tokens ?? 0,
+        completionTokens: chunk.usage.completion_tokens ?? 0,
+      };
     }
     const choice = chunk.choices?.[0];
     if (choice?.finish_reason) finishReason = choice.finish_reason;
@@ -224,23 +269,7 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
         stream: true,
         stream_options: { include_usage: true },
         max_tokens: MAX_COMPLETION_TOKENS,
-        messages: request.messages.map((m) =>
-          m.role === "assistant"
-            ? {
-                role: "assistant",
-                content: m.content,
-                ...(m.tool_calls && m.tool_calls.length > 0
-                  ? {
-                      tool_calls: m.tool_calls.map((c) => ({
-                        id: c.id,
-                        type: "function",
-                        function: { name: c.name, arguments: c.arguments },
-                      })),
-                    }
-                  : {}),
-              }
-            : m,
-        ),
+        messages: request.messages.map(toWireMessage),
       };
       if (request.tools && request.tools.length > 0) {
         body["tools"] = request.tools.map((t) => ({
@@ -260,27 +289,12 @@ export function createOpenAiCompatibleModel(options: OpenAiCompatibleOptions): M
           body: JSON.stringify(body),
           signal,
         });
-      // One retry on 429, 5xx or a network error, only before any byte of the stream was read.
-      const remainingMs = () => timeoutMs - (Date.now() - startedAt);
-      let response: Awaited<ReturnType<typeof send>> | undefined;
-      let delayMs = DEFAULT_RETRY_DELAY_MS;
-      try {
-        response = await send();
-        if (isRetryableStatus(response.status)) delayMs = retryDelayMs(response.headers);
-      } catch (error) {
-        if (signal.aborted) throw error;
-      }
-      if (response === undefined || isRetryableStatus(response.status)) {
-        const wait = Math.min(delayMs, remainingMs());
-        if (wait > 0) {
-          await sleep(wait, signal);
-          response = await send();
-        }
-      }
-      if (response === undefined || !response.ok || response.body === null) {
-        // The status only: provider error bodies can echo request content.
-        throw new Error(`model request failed with HTTP ${String(response?.status ?? 0)}`);
-      }
+      const response = await sendWithOneRetry(
+        send,
+        signal,
+        () => timeoutMs - (Date.now() - startedAt),
+      );
+      if (!response.ok || response.body === null) throw requestFailed(response.status);
       const streamed = await readChatStream(response.body, request.onText);
       const result = streamed.finishReason === "length" ? dropTruncatedCalls(streamed) : streamed;
       return { ...result, ms: Date.now() - startedAt };
@@ -338,7 +352,12 @@ export function createScriptedModel(steps: readonly ScriptedStep[]): ScriptedMod
         };
       }
       if (response.text !== "") request.onText?.(response.text);
-      return { ...response, usage: null, finishReason: response.toolCalls.length > 0 ? "tool_calls" : "stop", ms: 0 };
+      return {
+        ...response,
+        usage: null,
+        finishReason: response.toolCalls.length > 0 ? "tool_calls" : "stop",
+        ms: 0,
+      };
     },
   };
 }

@@ -196,7 +196,6 @@ export interface BuildCandidateContext {
   readonly dijkstraResult: ReturnType<typeof reverseDijkstra>;
   readonly destination: Destination;
   readonly layout: LayoutId;
-  /** The engine's elasticity, clamp, size curve and ward land medians (R18). */
   readonly rentModel: RentModel;
   readonly currentYear: number;
   readonly nameLookups: NameLookups;
