@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { lastDeparture } from "./fetch-last-train.js";
 import {
   parseKeioLines,
   parseKeioStationIds,
@@ -21,6 +20,7 @@ import {
   parseYurikamomeTimes,
   tokyuLastFromOcr,
 } from "./fetch-last-train-private.js";
+import { lastDeparture } from "./last-train/common.js";
 
 const fixture = (name: string): string =>
   readFileSync(

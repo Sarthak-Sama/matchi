@@ -1,55 +1,27 @@
-// Last weekday departures from private railways, for `pnpm fetch:last-train`
-// (the Toei and JR East part lives in fetch-last-train.ts). Same semantics: the
-// latest weekday departure from a station, per line and direction.
+// Last weekday departures from private railways, read from the operators' own timetable pages or
+// the timetable service they link to. Same semantics as fetch-last-train.ts.
 //
-// Sources, all the operators' own timetable pages or the timetable service they
-// link to from their station pages. No page is script-rendered for the data we
-// need, so plain HTTP is enough (no browser):
-//   - Keio: station pages at keio.co.jp link NAVITIME's single-page timetable
-//     (transfer-train.navitime.biz/keio). That page loads its own JSON,
-//     /api/keio/station/{id}/lines and /api/keio/timetable/{id}/{line}/{direction},
-//     which is what is read here.
-//   - Odakyu: odakyu.jp/station embeds NAVITIME's server-rendered timetable
-//     (transfer.navitime.biz/odakyu-transit/smart/diagram/Search); the weekday hour
-//     blocks are read from the HTML.
-//   - Seibu: seiburail's timetable is hosted by ekitan (seibu.ekitan.com). The station,
-//     line and direction table is in its own script (time1.js); the weekday page of
-//     each is server-rendered HTML.
-//   - Tokyu: tokyu.co.jp/railway/timetable/ lists one PDF per station and direction.
-//     The PDFs are drawn graphics with no text layer, so the last two hour rows of the
-//     weekday panel are read with Apple's Vision text recognition (macOS only). A time is
-//     kept only when two readings at different scales agree; 21 of 137 PDFs gave no
-//     usable reading and have no row.
-//   - Yurikamome: the JSON its own station pages load (ykm.jcld.jp .../master/diagrams/{n}.json).
-//   - Tsukuba Express: NAVITIME's train timetable JSON that mir.co.jp links
-//     (transfer-train.navitime.biz/api/tx/trains/timetable/weekday/{0,1}), one file per
-//     direction holding every train's time at every station; the 発 rows are read.
-//   - Rinkai: the static station timetable pages on twr.co.jp (weekday table per direction).
-//
-// Not covered, and why (checked 2026-12-06): Tokyo Metro (Akamai denies non-browser
-// clients, robots.txt included), Tobu (station pages link only to NAVITIME's public
-// site, which answers 403 to scripts), Keisei and Keikyu (timetables are on ekitan
-// sites whose robots.txt disallows ClaudeBot by name; left alone), Tokyo Monorail
-// (a Nuxt app whose timetable needs more than a plain request; not attempted). Nothing is guessed.
-//
-// Politeness: one request at a time, at least 1.6 s apart, a generic user agent,
-// every raw response cached under data/raw/last-train/ (a rerun makes no request
-// for a page it has).
+// Not covered: Tokyo Metro (Akamai denies non-browser clients, robots.txt included), Tobu (its
+// station pages link only to NAVITIME's public site, which answers 403 to scripts), Keisei and
+// Keikyu (their ekitan timetables disallow ClaudeBot in robots.txt) and Tokyo Monorail (a Nuxt app
+// that needs more than a plain request). Nothing is guessed.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync, gzipSync } from "node:zlib";
 
-import { lastDeparture, type LastTrainRow } from "./fetch-last-train.js";
+import {
+  cachedPage,
+  lastDeparture,
+  parseJson,
+  politeGet,
+  RAW_LAST_TRAIN_DIR,
+  stripTags,
+  type LastTrainRow,
+} from "./last-train/common.js";
 
-const OUT_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../data/raw/last-train",
-);
 const GAP_MS = 1600;
-const USER_AGENT = "matchi-research/1.0 (public timetable pages, one request at a time)";
 
 const KEIO_LIST = "https://www.keio.co.jp/train/station/";
 const KEIO_API = "https://transfer-train.navitime.biz/api/keio";
@@ -57,12 +29,19 @@ const ODAKYU_LIST = "https://www.odakyu.jp/station/";
 const ODAKYU_PAGE = "https://transfer.navitime.biz/odakyu-transit/smart/diagram/Search";
 const SEIBU_JS = "https://seibu.ekitan.com/build/assets/time1.js";
 const SEIBU_PAGE = "https://seibu.ekitan.com/norikae/timetable/station";
+const TOKYU_LIST = "https://www.tokyu.co.jp/railway/timetable/";
+const YKM_MASTER = "https://ykm.jcld.jp/YKM_DATA/Route/PRD/master";
+const RINKAI_ORIGIN = "https://www.twr.co.jp";
 
-// ---------- Pure parsing (tested) ----------
+// Hakone Tozan and the other lines outside Tokyo are left out.
+const ODAKYU_LINES: Record<string, string> = {
+  "00000686": "小田原線",
+  "00000685": "江ノ島線",
+  "00000688": "多摩線",
+};
 
 const pad2 = (s: string): string => s.padStart(2, "0");
 
-/** Navitime station ids on a Keio station list page. */
 export function parseKeioStationIds(html: string): string[] {
   const ids = new Set<string>();
   for (const m of html.matchAll(/timetable\?station=(\d+)&(?:amp;)?line=/g)) {
@@ -76,11 +55,13 @@ interface KeioLines {
   stations: { name: string };
 }
 
-export function parseKeioLines(json: string): {
+export interface KeioStationLines {
   stationJa: string;
   lines: { line: string; lineJa: string; directions: { id: number; name: string }[] }[];
-} {
-  const d = JSON.parse(json) as KeioLines;
+}
+
+export function parseKeioLines(json: string): KeioStationLines {
+  const d = parseJson<KeioLines>(json, "Keio station lines");
   return {
     stationJa: d.stations.name,
     lines: d.lines.map((l) => ({ line: l.id, lineJa: l.name, directions: l.directions })),
@@ -100,7 +81,7 @@ interface KeioTimetable {
  * from another operator or station are false), so it is not a filter.
  */
 export function parseKeioTimes(json: string): string[] {
-  const d = JSON.parse(json) as KeioTimetable;
+  const d = parseJson<KeioTimetable>(json, "Keio timetable");
   const times: string[] = [];
   for (const t of d.timetables) {
     if (t.target !== "weekday") continue;
@@ -119,7 +100,6 @@ export interface OdakyuLink {
   linkId: string;
 }
 
-/** One entry per station and line on the Odakyu station list. */
 export function parseOdakyuLinks(html: string): OdakyuLink[] {
   const seen = new Map<string, OdakyuLink>();
   for (const m of html.matchAll(/timetable\/(?:up|down)\/\?startId=(\d+)&(?:amp;)?linkId=(\d+)/g)) {
@@ -128,7 +108,6 @@ export function parseOdakyuLinks(html: string): OdakyuLink[] {
   return [...seen.values()];
 }
 
-/** Station, direction heading and weekday times of an Odakyu timetable page. */
 export function parseOdakyuPage(html: string): {
   stationJa: string | null;
   directionJa: string;
@@ -158,7 +137,6 @@ export interface SeibuStationLine {
   directions: string[];
 }
 
-/** The station, line and direction table inside seibu.ekitan.com's time1.js. */
 export function parseSeibuStationTable(js: string): SeibuStationLine[] {
   const out: SeibuStationLine[] = [];
   const re =
@@ -174,7 +152,6 @@ export function parseSeibuStationTable(js: string): SeibuStationLine[] {
 const fullWidthDigits = (s: string): string =>
   s.replace(/[０-９]/g, (c) => String(c.charCodeAt(0) - 0xff10));
 
-/** "HH:MM" of every train in the weekday table of an ekitan Seibu station page. */
 export function parseSeibuTimes(html: string): string[] {
   const times: string[] = [];
   for (const row of html.split(/<tr>/).slice(1)) {
@@ -187,9 +164,9 @@ export function parseSeibuTimes(html: string): string[] {
   return times;
 }
 
-/** Station id and name pairs of Yurikamome's station_names.json. */
 export function parseYurikamomeStations(json: string): { id: string; stationJa: string }[] {
-  return (JSON.parse(json) as { ID: string; N: string }[]).map((s) => ({ id: s.ID, stationJa: s.N }));
+  const stations = parseJson<{ ID: string; N: string }[]>(json, "Yurikamome stations");
+  return stations.map((s) => ({ id: s.ID, stationJa: s.N }));
 }
 
 /**
@@ -198,10 +175,12 @@ export function parseYurikamomeStations(json: string): { id: string; stationJa: 
  */
 export function parseYurikamomeTimes(json: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const e of JSON.parse(json) as { S: string; D: string; T: string }[]) {
+  for (const e of parseJson<{ S: string; D: string; T: string }[]>(json, "Yurikamome diagram")) {
     if (e.S !== "0" || !/^\d{3,4}$/.test(e.T)) continue;
     const hour = Number(e.T.slice(0, -2)) % 24;
-    out.set(e.D, [...(out.get(e.D) ?? []), `${pad2(String(hour))}:${e.T.slice(-2)}`]);
+    const times = out.get(e.D) ?? [];
+    times.push(`${pad2(String(hour))}:${e.T.slice(-2)}`);
+    out.set(e.D, times);
   }
   return out;
 }
@@ -212,10 +191,9 @@ interface TxStop {
   times: (string | null)[];
 }
 
-/** Departure times (発 rows) of every station on a Tsukuba Express train timetable JSON. */
 export function parseTxStops(json: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const stop of (JSON.parse(json) as { stops: TxStop[] }).stops) {
+  for (const stop of parseJson<{ stops: TxStop[] }>(json, "Tsukuba Express timetable").stops) {
     if (stop.dep_or_arv !== "発") continue;
     const times = stop.times
       .filter((t): t is string => t !== null && /^\d{1,2}:\d{2}$/.test(t))
@@ -225,14 +203,12 @@ export function parseTxStops(json: string): Map<string, string[]> {
   return out;
 }
 
-/** Station names and timetable page ids on the Rinkai route page. */
 export function parseRinkaiStationPages(html: string): { stationJa: string; tabId: string }[] {
-  return [...html.matchAll(/tabid\/(\d+)\/Default\.aspx"[^>]*>([^<]+?)駅 標準時刻表/g)].flatMap((m) =>
-    m[1] && m[2] ? [{ stationJa: m[2], tabId: m[1] }] : [],
+  return [...html.matchAll(/tabid\/(\d+)\/Default\.aspx"[^>]*>([^<]+?)駅 標準時刻表/g)].flatMap(
+    (m) => (m[1] && m[2] ? [{ stationJa: m[2], tabId: m[1] }] : []),
   );
 }
 
-/** Weekday direction headings and their times on a Rinkai station page. */
 export function parseRinkaiWeekday(html: string): { directionJa: string; times: string[] }[] {
   const out: { directionJa: string; times: string[] }[] = [];
   for (const block of html.split(/<h3>平日[\s\u3000]+/).slice(1)) {
@@ -271,7 +247,6 @@ export const TOKYU_LINES: Record<string, string> = {
   kd: "こどもの国線",
 };
 
-/** The station timetable PDFs listed on tokyu.co.jp/railway/timetable/, by station and direction. */
 export function parseTokyuPdfLinks(html: string): TokyuPdfLink[] {
   const links: TokyuPdfLink[] = [];
   for (const block of html.split(/<h3 class="portal-timetable-pdf__station-name">/).slice(1)) {
@@ -281,8 +256,7 @@ export function parseTokyuPdfLinks(html: string): TokyuPdfLink[] {
       /href="(\/railway\/timetable\/pdf\/[^"]*?_([a-z]{2})\d+_[^"]*\.pdf)"[\s\S]*?link-title">([\s\S]*?)<(?:span|\/p)/g,
     )) {
       if (!m[1] || !m[2] || !m[3]) continue;
-      const direction = m[3].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-      links.push({ stationJa: name, lineCode: m[2], directionJa: direction, href: m[1] });
+      links.push({ stationJa: name, lineCode: m[2], directionJa: stripTags(m[3]), href: m[1] });
     }
   }
   return links;
@@ -297,181 +271,213 @@ interface OcrRow {
   ink: number;
 }
 
+type RowReading = { kind: "time"; hhmm: string } | { kind: "empty" } | { kind: "unreadable" };
+
+const UNREADABLE: RowReading = { kind: "unreadable" };
+const EMPTY_ROW: RowReading = { kind: "empty" };
+const EMPTY_ROW_MAX_INK = 120;
+
+function readingPick(reading: OcrReading, hour: number): string | null {
+  const afterMarker = reading.afterMarker.at(-1);
+  if (afterMarker !== undefined) return `01:${pad2(String(afterMarker))}`;
+  const minute = reading.numbers.at(-1);
+  if (minute === undefined) return null;
+  return `${pad2(String(hour))}:${pad2(String(minute))}`;
+}
+
+function readOcrRow(row: OcrRow, hour: number): RowReading {
+  const [first, ...others] = row.readings.map((reading) => readingPick(reading, hour));
+  const readingsAgree = first !== undefined && others.every((pick) => pick === first);
+  if (!readingsAgree) return UNREADABLE;
+  if (first === null) return row.ink > EMPTY_ROW_MAX_INK ? UNREADABLE : EMPTY_ROW;
+  return { kind: "time", hhmm: first };
+}
+
+function isRowPair(rows: OcrRow[] | undefined): rows is [OcrRow, OcrRow] {
+  return rows?.length === 2;
+}
+
 /**
  * The last weekday departure from the OCR of the last two hour rows (23 and 0) of a Tokyu PDF.
  * A time is accepted only when both readings agree on it, and a row with ink but no
  * recognised minute is a failed read, not an empty row. Null otherwise.
  */
 export function tokyuLastFromOcr(json: string): string | null {
-  const parsed = JSON.parse(json) as { rows?: OcrRow[]; error?: string };
-  const rows = parsed.rows;
-  if (!rows || rows.length !== 2) return null;
-  const lastOfRow = (row: OcrRow, hour: number): string | null | "unreadable" => {
-    const picks = row.readings.map((r) => {
-      if (r.afterMarker.length > 0) return `01:${pad2(String(r.afterMarker[r.afterMarker.length - 1]))}`;
-      const n = r.numbers[r.numbers.length - 1];
-      return n === undefined ? null : `${pad2(String(hour))}:${pad2(String(n))}`;
-    });
-    if (picks.length === 0 || picks.some((p) => p !== picks[0])) return "unreadable";
-    if (picks[0] === null) return row.ink > 120 ? "unreadable" : null;
-    return picks[0] ?? null;
-  };
-  const night = lastOfRow(rows[1] as OcrRow, 0);
-  if (night === "unreadable") return null;
-  if (night !== null) return night;
-  const evening = lastOfRow(rows[0] as OcrRow, 23);
-  return evening === "unreadable" ? null : evening;
+  const { rows } = parseJson<{ rows?: OcrRow[] }>(json, "Tokyu OCR");
+  if (!isRowPair(rows)) return null;
+  const [evening, night] = rows;
+
+  const nightReading = readOcrRow(night, 0);
+  if (nightReading.kind === "unreadable") return null;
+  if (nightReading.kind === "time") return nightReading.hhmm;
+
+  const eveningReading = readOcrRow(evening, 23);
+  return eveningReading.kind === "time" ? eveningReading.hhmm : null;
 }
 
-// ---------- Network (not tested) ----------
-
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-let lastRequestAt = 0;
-
-/** GET with a 1.6 s gap and a retry on 5xx. Null on 404. */
-async function politeFetch(url: string): Promise<Buffer | null> {
-  for (let attempt = 1; ; attempt++) {
-    const wait = lastRequestAt + GAP_MS * attempt - Date.now();
-    if (wait > 0) await sleep(wait);
-    let res: Response | null = null;
-    try {
-      res = await fetch(url, { headers: { "user-agent": USER_AGENT } });
-    } catch (err) {
-      if (attempt === 4) throw err;
-    }
-    lastRequestAt = Date.now();
-    if (res) {
-      if (res.status === 404) return null;
-      if (res.ok) return Buffer.from(await res.arrayBuffer());
-      if (res.status < 500 || attempt === 4) throw new Error(`${url}: HTTP ${String(res.status)}`);
-    }
-  }
+interface RowParts {
+  operatorJa: string;
+  stationJa: string;
+  lineJa: string;
+  directionJa: string;
+  times: readonly string[];
+  sourceUrl: string;
 }
 
-/** Text of `url`, cached at `cacheFile` (gzip when it ends in .gz). Null on 404. */
-async function cachedGet(cacheFile: string, url: string): Promise<string | null> {
-  if (existsSync(cacheFile)) {
-    const raw = await readFile(cacheFile);
-    return cacheFile.endsWith(".gz") ? gunzipSync(raw).toString("utf8") : raw.toString("utf8");
-  }
-  const bytes = await politeFetch(url);
-  if (bytes === null) return null;
-  await mkdir(path.dirname(cacheFile), { recursive: true });
-  await writeFile(cacheFile, cacheFile.endsWith(".gz") ? gzipSync(bytes) : bytes);
-  return bytes.toString("utf8");
-}
-
-function row(
-  operatorJa: string,
-  stationJa: string,
-  lineJa: string,
-  directionJa: string,
-  times: readonly string[],
-  sourceUrl: string,
-): LastTrainRow | null {
+function addRow(rows: LastTrainRow[], parts: RowParts): void {
+  const { times, ...rest } = parts;
   const last = lastDeparture(times);
-  return last === null
-    ? null
-    : { operatorJa, stationJa, lineJa, directionJa, lastDeparture: last, sourceUrl };
+  if (last !== null) rows.push({ ...rest, lastDeparture: last });
 }
-
-const pushRow = (rows: LastTrainRow[], r: LastTrainRow | null): void => {
-  if (r) rows.push(r);
-};
 
 async function fetchKeio(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(OUT_DIR, "keio");
-  const list = await cachedGet(path.join(dir, "station-list.html.gz"), KEIO_LIST);
+  const dir = path.join(RAW_LAST_TRAIN_DIR, "keio");
+  const list = await cachedPage(path.join(dir, "station-list.html.gz"), KEIO_LIST, GAP_MS);
+  if (list === null) return [];
   const rows: LastTrainRow[] = [];
-  if (list === null) return rows;
   for (const id of parseKeioStationIds(list)) {
     const linesUrl = `${KEIO_API}/station/${id}/lines?lang=ja`;
-    const linesJson = await cachedGet(path.join(dir, `lines-${id}.json`), linesUrl);
+    const linesJson = await cachedPage(path.join(dir, `lines-${id}.json`), linesUrl, GAP_MS);
     if (linesJson === null) continue;
     const info = parseKeioLines(linesJson);
     if (!wanted.has(info.stationJa)) continue;
     for (const line of info.lines) {
-      if (/^都営/.test(line.lineJa)) continue; // Toei, already covered from ODPT
+      const isToei = line.lineJa.startsWith("都営");
+      if (isToei) continue;
       for (const direction of line.directions) {
-        const url = `${KEIO_API}/timetable/${id}/${line.line}/${String(direction.id)}?lang=ja`;
-        const json = await cachedGet(
-          path.join(dir, `tt-${id}-${line.line}-${String(direction.id)}.json`),
-          url,
-        );
+        const directionId = String(direction.id);
+        const url = `${KEIO_API}/timetable/${id}/${line.line}/${directionId}?lang=ja`;
+        const file = path.join(dir, `tt-${id}-${line.line}-${directionId}.json`);
+        const json = await cachedPage(file, url, GAP_MS);
         if (json === null) continue;
-        pushRow(
-          rows,
-          row("京王電鉄", info.stationJa, line.lineJa, direction.name, parseKeioTimes(json), url),
-        );
+        addRow(rows, {
+          operatorJa: "京王電鉄",
+          stationJa: info.stationJa,
+          lineJa: line.lineJa,
+          directionJa: direction.name,
+          times: parseKeioTimes(json),
+          sourceUrl: url,
+        });
       }
     }
   }
   return rows;
 }
 
-const ODAKYU_LINES: Record<string, string> = {
-  "00000686": "小田原線",
-  "00000685": "江ノ島線",
-  "00000688": "多摩線",
-};
-
 async function fetchOdakyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(OUT_DIR, "odakyu");
-  const list = await cachedGet(path.join(dir, "station-list.html.gz"), ODAKYU_LIST);
+  const dir = path.join(RAW_LAST_TRAIN_DIR, "odakyu");
+  const list = await cachedPage(path.join(dir, "station-list.html.gz"), ODAKYU_LIST, GAP_MS);
+  if (list === null) return [];
   const rows: LastTrainRow[] = [];
-  if (list === null) return rows;
   for (const link of parseOdakyuLinks(list)) {
     const lineJa = ODAKYU_LINES[link.linkId];
-    if (!lineJa) continue; // Hakone Tozan and others outside Tokyo
+    if (!lineJa) continue;
     for (const direction of ["up", "down"]) {
       const url =
         `${ODAKYU_PAGE}?startId=${link.startId}&linkId=${link.linkId}` +
         `&direction=${direction}&nodeType=train&initDispWeekdayTab=`;
-      const html = await cachedGet(
-        path.join(dir, `${link.startId}-${link.linkId}-${direction}.html.gz`),
-        url,
-      );
+      const file = path.join(dir, `${link.startId}-${link.linkId}-${direction}.html.gz`);
+      const html = await cachedPage(file, url, GAP_MS);
       if (html === null) continue;
       const page = parseOdakyuPage(html);
       if (!page.stationJa || !wanted.has(page.stationJa)) break;
-      pushRow(rows, row("小田急電鉄", page.stationJa, lineJa, page.directionJa, page.times, url));
+      addRow(rows, {
+        operatorJa: "小田急電鉄",
+        stationJa: page.stationJa,
+        lineJa,
+        directionJa: page.directionJa,
+        times: page.times,
+        sourceUrl: url,
+      });
     }
   }
   return rows;
 }
 
 async function fetchSeibu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(OUT_DIR, "seibu");
-  const js = await cachedGet(path.join(dir, "time1.js.gz"), SEIBU_JS);
+  const dir = path.join(RAW_LAST_TRAIN_DIR, "seibu");
+  const js = await cachedPage(path.join(dir, "time1.js.gz"), SEIBU_JS, GAP_MS);
+  if (js === null) return [];
   const rows: LastTrainRow[] = [];
-  if (js === null) return rows;
   for (const entry of parseSeibuStationTable(js)) {
     if (!wanted.has(entry.stationJa)) continue;
-    for (const d of entry.directions) {
-      const url = `${SEIBU_PAGE}/${entry.code}/${d}?dw=0`;
-      const html = await cachedGet(path.join(dir, `${entry.code}-${d}.html.gz`), url);
+    for (const direction of entry.directions) {
+      const url = `${SEIBU_PAGE}/${entry.code}/${direction}?dw=0`;
+      const html = await cachedPage(
+        path.join(dir, `${entry.code}-${direction}.html.gz`),
+        url,
+        GAP_MS,
+      );
       if (html === null) continue;
       const heading = new RegExp(
-        `href="/norikae/timetable/station/${entry.code}/${d}">([^<]+)</a>`,
+        `href="/norikae/timetable/station/${entry.code}/${direction}">([^<]+)</a>`,
       ).exec(html);
-      pushRow(
-        rows,
-        row("西武鉄道", entry.stationJa, entry.lineJa, heading?.[1]?.trim() ?? d, parseSeibuTimes(html), url),
-      );
+      addRow(rows, {
+        operatorJa: "西武鉄道",
+        stationJa: entry.stationJa,
+        lineJa: entry.lineJa,
+        directionJa: heading?.[1]?.trim() ?? direction,
+        times: parseSeibuTimes(html),
+        sourceUrl: url,
+      });
     }
   }
   return rows;
 }
 
-const TOKYU_LIST = "https://www.tokyu.co.jp/railway/timetable/";
+function hasTool(name: string): boolean {
+  return spawnSync("which", [name]).status === 0;
+}
 
-const hasTool = (name: string): boolean => spawnSync("which", [name]).status === 0;
+function buildOcrBinary(dir: string): string {
+  const binary = path.join(dir, "tokyu-timetable-ocr");
+  if (existsSync(binary)) return binary;
+  const source = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "tokyu-timetable-ocr.swift",
+  );
+  const built = spawnSync("swiftc", ["-O", source, "-o", binary], { encoding: "utf8" });
+  if (built.status !== 0) throw new Error(`swiftc failed: ${built.stderr}`);
+  return binary;
+}
+
+/** The OCR JSON of a station timetable PDF, cached next to it. Null when the PDF is not served. */
+async function ocrTokyuPdf(url: string, dir: string, binary: string): Promise<string | null> {
+  const base = path.basename(url, ".pdf");
+  const ocrFile = path.join(dir, `${base}.ocr.json`);
+  if (existsSync(ocrFile)) return readFile(ocrFile, "utf8");
+
+  const pdfFile = path.join(dir, `${base}.pdf`);
+  if (!existsSync(pdfFile)) {
+    const pdf = await politeGet(url, GAP_MS);
+    if (pdf === null) return null;
+    await writeFile(pdfFile, pdf);
+  }
+  const png = path.join(dir, `${base}.png`);
+  const prefix = png.replace(/\.png$/, "");
+  spawnSync("pdftoppm", [
+    "-r",
+    "150",
+    "-png",
+    "-singlefile",
+    "-f",
+    "1",
+    "-l",
+    "1",
+    pdfFile,
+    prefix,
+  ]);
+  const ocr = spawnSync(binary, [png], { encoding: "utf8" });
+  await rm(png, { force: true });
+  const json = ocr.stdout.trim() || '{"error":"no output"}';
+  await writeFile(ocrFile, json);
+  return json;
+}
 
 /**
- * Tokyu publishes station timetables as PDFs of drawn numbers with no text layer. They are
- * rendered with pdftoppm and the last two hour rows of the weekday panel are read with
- * Apple's Vision text recognition (tokyu-timetable-ocr.swift), so this part needs macOS,
- * swiftc and pdftoppm; elsewhere it is skipped and the Tokyu stations have no last train.
+ * Tokyu publishes station timetables as PDFs of drawn numbers with no text layer, so they are read
+ * with Apple's Vision text recognition (tokyu-timetable-ocr.swift). That needs macOS, swiftc and
+ * pdftoppm; elsewhere the Tokyu stations have no last train.
  */
 async function fetchTokyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const rows: LastTrainRow[] = [];
@@ -479,17 +485,13 @@ async function fetchTokyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> 
     console.log("fetch:last-train — Tokyu skipped: needs macOS with swiftc and pdftoppm");
     return rows;
   }
-  const dir = path.join(OUT_DIR, "tokyu");
+  const dir = path.join(RAW_LAST_TRAIN_DIR, "tokyu");
   await mkdir(dir, { recursive: true });
-  const bin = path.join(dir, "tokyu-timetable-ocr");
-  const source = path.join(path.dirname(fileURLToPath(import.meta.url)), "tokyu-timetable-ocr.swift");
-  if (!existsSync(bin)) {
-    const built = spawnSync("swiftc", ["-O", source, "-o", bin], { encoding: "utf8" });
-    if (built.status !== 0) throw new Error(`swiftc failed: ${built.stderr}`);
-  }
-  const list = await cachedGet(path.join(dir, "timetable-list.html.gz"), TOKYU_LIST);
-  if (list === null) return rows;
-  let failed = 0;
+  const binary = buildOcrBinary(dir);
+  const list = await cachedPage(path.join(dir, "timetable-list.html.gz"), TOKYU_LIST, GAP_MS);
+  if (list === null) return [];
+
+  let unreadable = 0;
   const seen = new Set<string>();
   for (const link of parseTokyuPdfLinks(list)) {
     if (!wanted.has(link.stationJa) || seen.has(link.href)) continue;
@@ -497,94 +499,103 @@ async function fetchTokyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> 
     const lineJa = TOKYU_LINES[link.lineCode];
     if (!lineJa) continue;
     const url = new URL(link.href, TOKYU_LIST).toString();
-    const base = path.basename(link.href, ".pdf");
-    const ocrFile = path.join(dir, `${base}.ocr.json`);
-    if (!existsSync(ocrFile)) {
-      const pdfFile = path.join(dir, `${base}.pdf`);
-      if (!existsSync(pdfFile)) {
-        const bytes = await politeFetch(url);
-        if (bytes === null) continue;
-        await writeFile(pdfFile, bytes);
-      }
-      const png = path.join(dir, `${base}.png`);
-      const prefix = png.replace(/\.png$/, "");
-      spawnSync("pdftoppm", ["-r", "150", "-png", "-singlefile", "-f", "1", "-l", "1", pdfFile, prefix]);
-      const out = spawnSync(bin, [png], { encoding: "utf8" });
-      await rm(png, { force: true });
-      await writeFile(ocrFile, out.stdout.trim() || '{"error":"no output"}');
-    }
-    const last = tokyuLastFromOcr(await readFile(ocrFile, "utf8"));
+    const ocrJson = await ocrTokyuPdf(url, dir, binary);
+    if (ocrJson === null) continue;
+    const last = tokyuLastFromOcr(ocrJson);
     if (last === null) {
-      failed++;
+      unreadable++;
       continue;
     }
-    pushRow(rows, row("東急電鉄", link.stationJa, lineJa, link.directionJa, [last], url));
+    addRow(rows, {
+      operatorJa: "東急電鉄",
+      stationJa: link.stationJa,
+      lineJa,
+      directionJa: link.directionJa,
+      times: [last],
+      sourceUrl: url,
+    });
   }
-  console.log(`fetch:last-train — Tokyu: ${String(failed)} PDFs unreadable (no row written)`);
+  console.log(`fetch:last-train — Tokyu: ${String(unreadable)} PDFs unreadable (no row written)`);
   return rows;
 }
 
-const YKM_MASTER = "https://ykm.jcld.jp/YKM_DATA/Route/PRD/master";
-
 async function fetchYurikamome(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(OUT_DIR, "yurikamome");
-  const namesJson = await cachedGet(path.join(dir, "station_names.json"), `${YKM_MASTER}/station_names.json`);
+  const dir = path.join(RAW_LAST_TRAIN_DIR, "yurikamome");
+  const namesFile = path.join(dir, "station_names.json");
+  const namesJson = await cachedPage(namesFile, `${YKM_MASTER}/station_names.json`, GAP_MS);
+  if (namesJson === null) return [];
+  const directionNames: Record<string, string> = { "0": "新橋方面", "1": "豊洲方面" };
   const rows: LastTrainRow[] = [];
-  if (namesJson === null) return rows;
-  const directions: Record<string, string> = { "0": "新橋方面", "1": "豊洲方面" };
-  for (const st of parseYurikamomeStations(namesJson)) {
-    if (!wanted.has(st.stationJa)) continue;
-    const url = `${YKM_MASTER}/diagrams/${st.id}.json`;
-    const json = await cachedGet(path.join(dir, `diagrams-${st.id}.json`), url);
+  for (const station of parseYurikamomeStations(namesJson)) {
+    if (!wanted.has(station.stationJa)) continue;
+    const url = `${YKM_MASTER}/diagrams/${station.id}.json`;
+    const json = await cachedPage(path.join(dir, `diagrams-${station.id}.json`), url, GAP_MS);
     if (json === null) continue;
-    for (const [d, times] of parseYurikamomeTimes(json)) {
-      pushRow(rows, row("ゆりかもめ", st.stationJa, "ゆりかもめ", directions[d] ?? d, times, url));
+    for (const [direction, times] of parseYurikamomeTimes(json)) {
+      addRow(rows, {
+        operatorJa: "ゆりかもめ",
+        stationJa: station.stationJa,
+        lineJa: "ゆりかもめ",
+        directionJa: directionNames[direction] ?? direction,
+        times,
+        sourceUrl: url,
+      });
     }
   }
   return rows;
 }
 
 async function fetchTsukubaExpress(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(OUT_DIR, "tx");
+  const dir = path.join(RAW_LAST_TRAIN_DIR, "tx");
   const rows: LastTrainRow[] = [];
-  for (const [d, directionJa] of [
+  for (const [direction, directionJa] of [
     ["1", "つくば方面"],
     ["0", "秋葉原方面"],
   ] as const) {
-    const url = `https://transfer-train.navitime.biz/api/tx/trains/timetable/weekday/${d}?lang=ja`;
-    const json = await cachedGet(path.join(dir, `weekday-${d}.json`), url);
+    const url = `https://transfer-train.navitime.biz/api/tx/trains/timetable/weekday/${direction}?lang=ja`;
+    const json = await cachedPage(path.join(dir, `weekday-${direction}.json`), url, GAP_MS);
     if (json === null) continue;
     for (const [stationJa, times] of parseTxStops(json)) {
-      if (wanted.has(stationJa))
-        pushRow(rows, row("首都圏新都市鉄道", stationJa, "つくばエクスプレス", directionJa, times, url));
+      if (!wanted.has(stationJa)) continue;
+      addRow(rows, {
+        operatorJa: "首都圏新都市鉄道",
+        stationJa,
+        lineJa: "つくばエクスプレス",
+        directionJa,
+        times,
+        sourceUrl: url,
+      });
     }
   }
   return rows;
 }
-
-const RINKAI_ORIGIN = "https://www.twr.co.jp";
 
 async function fetchRinkai(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(OUT_DIR, "rinkai");
-  const list = await cachedGet(
-    path.join(dir, "route.html.gz"),
-    `${RINKAI_ORIGIN}/route/tabid/102/Default.aspx`,
-  );
+  const dir = path.join(RAW_LAST_TRAIN_DIR, "rinkai");
+  const routeUrl = `${RINKAI_ORIGIN}/route/tabid/102/Default.aspx`;
+  const list = await cachedPage(path.join(dir, "route.html.gz"), routeUrl, GAP_MS);
+  if (list === null) return [];
   const rows: LastTrainRow[] = [];
-  if (list === null) return rows;
-  for (const st of parseRinkaiStationPages(list)) {
-    if (!wanted.has(st.stationJa)) continue;
-    const url = `${RINKAI_ORIGIN}/route/tabid/${st.tabId}/Default.aspx`;
-    const html = await cachedGet(path.join(dir, `tabid-${st.tabId}.html.gz`), url);
+  for (const station of parseRinkaiStationPages(list)) {
+    if (!wanted.has(station.stationJa)) continue;
+    const url = `${RINKAI_ORIGIN}/route/tabid/${station.tabId}/Default.aspx`;
+    const html = await cachedPage(path.join(dir, `tabid-${station.tabId}.html.gz`), url, GAP_MS);
     if (html === null) continue;
-    for (const d of parseRinkaiWeekday(html)) {
-      pushRow(rows, row("東京臨海高速鉄道", st.stationJa, "りんかい線", d.directionJa, d.times, url));
+    for (const weekday of parseRinkaiWeekday(html)) {
+      addRow(rows, {
+        operatorJa: "東京臨海高速鉄道",
+        stationJa: station.stationJa,
+        lineJa: "りんかい線",
+        directionJa: weekday.directionJa,
+        times: weekday.times,
+        sourceUrl: url,
+      });
     }
   }
   return rows;
 }
 
-/** Keio, Odakyu, Seibu, Tokyu, Yurikamome, Tsukuba Express and Rinkai last departures for the stations whose Japanese name is in `wanted`. */
+/** Fetchers run one after another so requests to the operators stay one at a time. */
 export async function fetchPrivateRailways(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const rows: LastTrainRow[] = [];
   for (const [name, fetcher] of [

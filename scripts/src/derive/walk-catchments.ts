@@ -5,45 +5,31 @@ import type { PoolClient } from "pg";
 
 import { CATCHMENT_RADIUS_M, WALK_DETOUR_FACTOR } from "@tokyo/shared";
 
+import { inChunks } from "../lib/chunks.js";
 import {
   addOverpassElements,
   BoundedDijkstra,
   snapPois,
   walkCatchment,
+  WALK_DIR,
   WalkGraphBuilder,
 } from "../walk-network/graph.js";
 import type { OverpassWayElement, WalkGraph } from "../walk-network/graph.js";
-import { WALK_DIR } from "../walk-network/download.js";
 
-// A POI further than this from any street is not counted (it cannot be
-// walked to by a known route). The same limit applies to a sample point.
+// A POI or sample point further than this from any street is not counted.
 export const MAX_SNAP_M = 100;
-const INSERT_CHUNK = 20_000;
+const SAMPLES_PER_INSERT = 500;
 
-// The circle is 800 m as the crow flies, which is about 1,040 m of walking at
-// the detour factor the station walks already use. Walking exactly 800 m along
-// streets would shrink every count by about 45% (measured: ratio 0.55 across
-// categories) and drag every fixed sufficiency target with it, so the walk
-// budget is the circle's radius times the detour factor. What then differs from
-// the circle is the barriers, not a rescaling.
+// 800 m crow-flies is about 1,040 m of walking, so the walk budget is the radius times the detour factor.
 export const WALK_CATCHMENT_M = CATCHMENT_RADIUS_M * WALK_DETOUR_FACTOR;
-
-export interface WalkCatchmentResult {
-  readonly method: "network" | "circle";
-  readonly samples: number;
-  readonly networkSamples: number;
-  readonly poiLinks: number;
-  readonly skippedPois: number;
-  readonly graphNodes: number;
-  readonly graphEdges: number;
-}
 
 export async function loadWalkGraph(dir: string = WALK_DIR): Promise<WalkGraph | null> {
   let files: string[];
   try {
     files = (await readdir(dir)).filter((f) => f.startsWith("tile-") && f.endsWith(".json")).sort();
-  } catch {
-    return null;
+  } catch (err) {
+    if (err instanceof Error && "code" in err && err.code === "ENOENT") return null;
+    throw err;
   }
   if (files.length === 0) return null;
   const builder = new WalkGraphBuilder();
@@ -57,31 +43,19 @@ export async function loadWalkGraph(dir: string = WALK_DIR): Promise<WalkGraph |
 }
 
 /**
- * Walking-network catchments (D13). For every locality sample point, finds the
- * POIs reachable within the catchment radius along pedestrian streets and stores
- * their ids. The amenity query in derive/localities reads them instead of a
- * straight circle. Samples the network cannot serve (no street within 100 m, or
- * no downloaded network) have no rows, and the query falls back to the circle
- * for exactly those.
+ * For every locality sample point, stores the ids of the POIs reachable within the catchment
+ * radius along pedestrian streets. The amenity query in derive/localities reads them, and falls
+ * back to a straight circle for samples the network cannot serve.
  */
-export async function runWalkCatchments(client: PoolClient): Promise<WalkCatchmentResult> {
+export async function runWalkCatchments(client: PoolClient): Promise<void> {
   await client.query("DELETE FROM locality_sample_walk");
   const graph = await loadWalkGraph();
-  const empty: WalkCatchmentResult = {
-    method: "circle",
-    samples: 0,
-    networkSamples: 0,
-    poiLinks: 0,
-    skippedPois: 0,
-    graphNodes: 0,
-    graphEdges: 0,
-  };
   if (!graph) {
     console.warn(
       "derive/localities: no walking network in data/raw/osm-walk (run `pnpm walk:download`). " +
         "Amenity counts use straight 800 m circles.",
     );
-    return empty;
+    return;
   }
 
   const { rows: poiRows } = await client.query<{ id: string; lon: number; lat: number }>(
@@ -105,7 +79,8 @@ export async function runWalkCatchments(client: PoolClient): Promise<WalkCatchme
     const ids = walkCatchment(graph, dijkstra, snapped, s.lon, s.lat, WALK_CATCHMENT_M, MAX_SNAP_M);
     if (ids) served.push({ locality: s.locality_id, sample: s.sample_number, ids });
   }
-  // Marks first: the link rows reference them.
+
+  // The link rows reference these marks, so they go in first.
   await client.query(
     `INSERT INTO locality_sample_walk (locality_id, sample_number)
      SELECT * FROM unnest($1::text[], $2::smallint[])`,
@@ -113,38 +88,21 @@ export async function runWalkCatchments(client: PoolClient): Promise<WalkCatchme
   );
 
   let poiLinks = 0;
-  let linkLocality: string[] = [];
-  let linkSample: number[] = [];
-  let linkPoi: number[] = [];
-  const flushLinks = async (): Promise<void> => {
-    if (linkPoi.length === 0) return;
+  await inChunks(served, SAMPLES_PER_INSERT, async (chunk) => {
+    const links = chunk.flatMap((r) =>
+      r.ids.map((poi) => ({ locality: r.locality, sample: r.sample, poi })),
+    );
+    poiLinks += links.length;
     await client.query(
       `INSERT INTO locality_sample_walk_pois (locality_id, sample_number, poi_id)
        SELECT * FROM unnest($1::text[], $2::smallint[], $3::bigint[])`,
-      [linkLocality, linkSample, linkPoi],
+      [links.map((l) => l.locality), links.map((l) => l.sample), links.map((l) => l.poi)],
     );
-    linkLocality = [];
-    linkSample = [];
-    linkPoi = [];
-  };
-  for (const r of served) {
-    for (const id of r.ids) {
-      linkLocality.push(r.locality);
-      linkSample.push(r.sample);
-      linkPoi.push(id);
-      poiLinks++;
-      if (linkPoi.length >= INSERT_CHUNK) await flushLinks();
-    }
-  }
-  await flushLinks();
+  });
 
-  return {
-    method: served.length > 0 ? "network" : "circle",
-    samples: samples.length,
-    networkSamples: served.length,
-    poiLinks,
-    skippedPois: snapped.skipped,
-    graphNodes: graph.nodeCount,
-    graphEdges: graph.edgeCount,
-  };
+  console.log(
+    `derive/localities: walk catchments: ${String(served.length)}/${String(samples.length)} samples, ` +
+      `${String(poiLinks)} poi links, graph ${String(graph.nodeCount)} nodes / ${String(graph.edgeCount)} edges, ` +
+      `${String(snapped.skipped)} pois >${String(MAX_SNAP_M)} m from a street`,
+  );
 }

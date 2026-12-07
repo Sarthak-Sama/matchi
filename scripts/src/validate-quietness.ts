@@ -1,37 +1,32 @@
-// Checks the quietness features against hand-made labels (D14).
+// Checks the quietness features against hand-made labels: Spearman rho of each feature against
+// them, exiting 1 when the blended quietness_raw falls below MIN_RHO.
 //   pnpm validate:quietness --labels data/quiet-labels.csv
-// The labels CSV has `label` (1 = loud, 5 = quiet) and either `locality_id` or
-// `name_ja` + `ward_code`. Prints Spearman rho of each feature against the labels
-// and exits 1 when the blended quietness_raw falls below MIN_RHO.
+// The labels CSV has `label` (1 = loud, 5 = quiet) and either `locality_id` or `name_ja` + `ward_code`.
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 
-import { createPool } from "./lib/db.js";
-import { parseFlagValue } from "./lib/cli.js";
+import { wardNameKey } from "./import-localities.js";
+import { parseFlagValue, runIfMain } from "./lib/cli.js";
 import { parseCsvRecords } from "./lib/csv.js";
+import { withPool } from "./lib/db.js";
 
 export const MIN_RHO = 0.4;
 
-interface Feature {
-  readonly column: string;
-  // Noise measures rise as an area gets louder, so they are negated to point the
-  // same way as the label.
-  readonly sign: 1 | -1;
-}
-
-const FEATURES: readonly Feature[] = [
+// Noise measures rise as an area gets louder, so they are negated to point the same way as the label.
+const FEATURES = [
   { column: "residential_zoning_share", sign: 1 },
   { column: "road_rail_exposure_share", sign: -1 },
   { column: "bar_count", sign: -1 },
   { column: "quietness_raw", sign: 1 },
-];
+] as const;
 
-interface AreaRow {
+type Feature = (typeof FEATURES)[number];
+type FeatureColumn = Feature["column"];
+
+type AreaRow = {
   readonly locality_id: string;
   readonly name_ja: string;
   readonly ward_code: string;
-  readonly [column: string]: string | number | null;
-}
+} & Readonly<Record<FeatureColumn, number | null>>;
 
 interface Label {
   readonly localityId: string;
@@ -78,8 +73,8 @@ function resolveLabels(
   records: readonly Record<string, string>[],
   areas: readonly AreaRow[],
 ): Label[] {
-  const byId = new Map(areas.map((a) => [a.locality_id, a.locality_id]));
-  const byName = new Map(areas.map((a) => [`${a.ward_code}\u0000${a.name_ja}`, a.locality_id]));
+  const knownIds = new Set(areas.map((a) => a.locality_id));
+  const byName = new Map(areas.map((a) => [wardNameKey(a.ward_code, a.name_ja), a.locality_id]));
   return records.map((record, index) => {
     const label = Number(record["label"]);
     if (!Number.isInteger(label) || label < 1 || label > 5) {
@@ -87,9 +82,10 @@ function resolveLabels(
         `labels row ${String(index + 2)}: label must be 1-5, got "${String(record["label"])}"`,
       );
     }
-    const id =
-      byId.get(record["locality_id"] ?? "") ??
-      byName.get(`${record["ward_code"] ?? ""}\u0000${record["name_ja"] ?? ""}`);
+    const givenId = record["locality_id"] ?? "";
+    const id = knownIds.has(givenId)
+      ? givenId
+      : byName.get(wardNameKey(record["ward_code"] ?? "", record["name_ja"] ?? ""));
     if (id === undefined) {
       throw new Error(
         `labels row ${String(index + 2)}: no locality matches ${JSON.stringify(record)}`,
@@ -99,12 +95,16 @@ function resolveLabels(
   });
 }
 
-function rhoFor(feature: Feature, labels: readonly Label[], areas: ReadonlyMap<string, AreaRow>) {
+function rhoFor(
+  feature: Feature,
+  labels: readonly Label[],
+  areas: ReadonlyMap<string, AreaRow>,
+): { n: number; rho: number } {
   const xs: number[] = [];
   const ys: number[] = [];
   for (const { localityId, label } of labels) {
     const value = areas.get(localityId)?.[feature.column];
-    if (typeof value !== "number") continue;
+    if (value === null || value === undefined) continue;
     xs.push(feature.sign * value);
     ys.push(label);
   }
@@ -114,37 +114,32 @@ function rhoFor(feature: Feature, labels: readonly Label[], areas: ReadonlyMap<s
 async function main(): Promise<void> {
   const labelsPath = parseFlagValue(process.argv.slice(2), "--labels");
   if (!labelsPath) throw new Error("validate:quietness requires --labels <csv>");
-  if (!process.env["DATABASE_URL"]) throw new Error("DATABASE_URL is not set");
 
-  const pool = createPool();
-  try {
+  const rows = await withPool(async (pool) => {
     const columns = FEATURES.map((f) => f.column).join(", ");
-    const { rows } = await pool.query<AreaRow>(
+    const result = await pool.query<AreaRow>(
       `SELECT locality_id, name_ja, ward_code, ${columns} FROM agent.area_features`,
     );
-    const labels = resolveLabels(parseCsvRecords(await readFile(labelsPath, "utf8")), rows);
-    const areas = new Map(rows.map((r) => [r.locality_id, r]));
+    return result.rows;
+  });
+  const labels = resolveLabels(parseCsvRecords(await readFile(labelsPath, "utf8")), rows);
+  const areas = new Map(rows.map((r) => [r.locality_id, r]));
 
-    console.log(`validate:quietness — ${String(labels.length)} labelled localities`);
-    let blended = NaN;
-    for (const feature of FEATURES) {
-      const { n, rho } = rhoFor(feature, labels, areas);
-      console.log(`  ${feature.column.padEnd(26)} rho=${rho.toFixed(3)} (n=${String(n)})`);
-      if (feature.column === "quietness_raw") blended = rho;
-    }
-    // NaN fails too: a blend that cannot be correlated is not validated.
-    if (!(blended >= MIN_RHO)) {
-      console.error(`quietness_raw rho is below ${String(MIN_RHO)}`);
-      process.exitCode = 1;
-    }
-  } finally {
-    await pool.end();
+  console.log(`validate:quietness — ${String(labels.length)} labelled localities`);
+  const results = FEATURES.map((feature) => ({
+    column: feature.column,
+    ...rhoFor(feature, labels, areas),
+  }));
+  for (const { column, n, rho } of results) {
+    console.log(`  ${column.padEnd(26)} rho=${rho.toFixed(3)} (n=${String(n)})`);
+  }
+
+  // NaN fails too: a blend that cannot be correlated is not validated.
+  const blended = results.find((r) => r.column === "quietness_raw")?.rho ?? NaN;
+  if (!(blended >= MIN_RHO)) {
+    console.error(`quietness_raw rho is below ${String(MIN_RHO)}`);
+    process.exitCode = 1;
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, main);

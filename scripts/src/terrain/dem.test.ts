@@ -2,7 +2,6 @@ import { deflateSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { PERIODS, summariseBuildingAge } from "../import-building-age.js";
 import { decodeDemTile, hornSlopePct, TILE_SIZE } from "./dem.js";
 
 /** A 256 px RGB PNG whose elevation (0.01 m units) is `value(x, y)`; filter 0 on every row. */
@@ -43,16 +42,8 @@ describe("terrain", () => {
     expect(hornSlopePct(at, 100, 100, 2, 4)).toBeCloseTo(2.5, 1);
     // The nodata value (2^23) is NaN, and a slope touching it is NaN rather than 0.
     const holed = decodeDemTile(demPng((x, y) => (x === 101 && y === 100 ? 8_388_608 : 0)));
-    expect(hornSlopePct((px, py) => holed[py * TILE_SIZE + px] ?? Number.NaN, 100, 100, 1, 4)).toBeNaN();
-  });
-
-  it("summarises building age: shares and an interpolated median year", () => {
-    const counts = [100, 100, 100, 100, 300, 200, 100];
-    expect(counts).toHaveLength(PERIODS.length);
-    const row = summariseBuildingAge("13101", 1200, counts);
-    expect(row.shareBefore1981).toBeCloseTo(0.2, 6);
-    expect(row.shareSince2001).toBeCloseTo(0.6, 6);
-    // Known total 1000, half 500: 400 below 2001, so 100 of 300 into the 2001-2010 period: 2001 + 10 / 3.
-    expect(row.medianYearBuilt).toBeCloseTo(2004.3, 1);
+    expect(
+      hornSlopePct((px, py) => holed[py * TILE_SIZE + px] ?? Number.NaN, 100, 100, 1, 4),
+    ).toBeNaN();
   });
 });

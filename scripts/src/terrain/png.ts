@@ -1,5 +1,4 @@
-// Minimal PNG reader for GSI elevation tiles: 8-bit RGB or RGBA, not interlaced.
-// It avoids an image dependency for one tile format.
+// Minimal PNG reader for GSI elevation tiles (8-bit RGB or RGBA, not interlaced); avoids an image dependency.
 import { inflateSync } from "node:zlib";
 
 export interface DecodedPng {
@@ -40,7 +39,9 @@ export function decodePng(buf: Uint8Array): DecodedPng {
       const colorType = buf[pos + 17];
       const interlace = buf[pos + 20];
       if (depth !== 8 || (colorType !== 2 && colorType !== 6) || interlace !== 0) {
-        throw new Error(`decodePng: unsupported PNG (depth ${String(depth)}, color ${String(colorType)}, interlace ${String(interlace)})`);
+        throw new Error(
+          `decodePng: unsupported PNG (depth ${String(depth)}, color ${String(colorType)}, interlace ${String(interlace)})`,
+        );
       }
       channels = colorType === 2 ? 3 : 4;
     } else if (type === "IDAT") {
@@ -65,12 +66,23 @@ export function decodePng(buf: Uint8Array): DecodedPng {
       const v = raw[src + x]!;
       let r: number;
       switch (filter) {
-        case 0: r = v; break;
-        case 1: r = v + a; break;
-        case 2: r = v + b; break;
-        case 3: r = v + ((a + b) >> 1); break;
-        case 4: r = v + paeth(a, b, c); break;
-        default: throw new Error(`decodePng: bad filter ${String(filter)}`);
+        case 0:
+          r = v;
+          break;
+        case 1:
+          r = v + a;
+          break;
+        case 2:
+          r = v + b;
+          break;
+        case 3:
+          r = v + ((a + b) >> 1);
+          break;
+        case 4:
+          r = v + paeth(a, b, c);
+          break;
+        default:
+          throw new Error(`decodePng: bad filter ${String(filter)}`);
       }
       out[dst + x] = r & 0xff;
     }

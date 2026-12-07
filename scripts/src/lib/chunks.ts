@@ -1,3 +1,5 @@
+export const DEFAULT_WRITE_CHUNK = 500;
+
 export async function inChunks<T>(
   values: readonly T[],
   size: number,

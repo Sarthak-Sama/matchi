@@ -21,7 +21,6 @@ func dark(_ x: Int, _ y: Int) -> Bool {
   let l = (Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3
   return l < 100
 }
-// Dark (label) column: the x with the most dark pixels in a band of x.
 func darkCount(_ x: Int) -> Int { var n = 0; for y in stride(from: Int(Double(H) * 0.12), to: Int(Double(H) * 0.97), by: 2) where dark(x, y) { n += 1 }; return n }
 var bestX = 0, best = 0
 for x in stride(from: Int(Double(W) * 0.004), to: Int(Double(W) * 0.05), by: 2) { let n = darkCount(x); if n > best { best = n } }
@@ -30,7 +29,6 @@ var bestX2 = 0, best2 = 0
 for x in stride(from: Int(Double(W) * 0.40), to: Int(Double(W) * 0.60), by: 2) { let n = darkCount(x); if n > best2 { best2 = n } }
 for x in stride(from: Int(Double(W) * 0.40), to: Int(Double(W) * 0.60), by: 2) where darkCount(x) * 10 >= best2 * 9 { bestX2 = x; break }
 if best < 100 || best2 < 100 { print("{\"error\":\"layout\"}"); exit(0) }
-// Row runs along the label column.
 var runs: [(Int, Int)] = []
 var start = -1
 for y in Int(Double(H) * 0.12)..<Int(Double(H) * 0.97) {
@@ -40,7 +38,7 @@ if runs.count != 1 || runs[0].1 - runs[0].0 < Int(Double(H) * 0.3) { print("{\"e
 let labelRight = bestX + Int(Double(W) * 0.012)
 let panelRight = bestX2 - Int(Double(W) * 0.004)
 
-func recognize(_ rect: CGRect, scale: Int, digitsOnly: Bool, invert: Bool = false) -> [(String, Double)] {
+func recognize(_ rect: CGRect, scale: Int, invert: Bool = false) -> [(String, Double)] {
   guard let c = cg.cropping(to: rect) else { return [] }
   let w = c.width * scale, h = c.height * scale
   let cx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
@@ -78,7 +76,6 @@ let lastTwo = [(Int(Double(bottom) - 2 * pitch), Int(Double(bottom) - pitch)), (
 var result: [[String: Any]] = []
 for run in lastTwo {
   let rowH = run.1 - run.0
-  // Hour-1 marker: dark run on the row's centre line inside the panel.
   let cy = (run.0 + run.1) / 2
   var markerStart = -1, markerEnd = -1, ms = -1
   for x in labelRight..<panelRight {
@@ -89,7 +86,7 @@ for run in lastTwo {
   var readings: [[String: Any]] = []
   for scale in [3, 5] {
     var before: [Int] = [], after: [Int] = []
-    for (text, x) in recognize(band, scale: scale, digitsOnly: true) {
+    for (text, x) in recognize(band, scale: scale) {
       if markerStart >= 0 && Double(x) >= Double(markerStart) - 4 && Double(x) <= Double(markerEnd) { continue }
       for p in text.split(whereSeparator: { !$0.isNumber }) {
         guard let n = Int(String(p)), n < 60, p.count <= 2 else { continue }

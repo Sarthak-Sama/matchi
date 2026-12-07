@@ -1,8 +1,7 @@
-import { fileURLToPath } from "node:url";
-
 import type { Pool } from "pg";
 
-import { createPool } from "./lib/db.js";
+import { runIfMain } from "./lib/cli.js";
+import { withPool } from "./lib/db.js";
 import { recordDataRelease } from "./lib/data-release.js";
 import { runAmenitiesStep } from "./derive/amenities.js";
 import { runCatchmentsStep } from "./derive/catchments.js";
@@ -59,6 +58,8 @@ export async function runDerive(pool: Pool, options: RunDeriveOptions = {}): Pro
     const result = await step.run(pool);
     results.push(result);
   }
+  const releaseId = await recordDataRelease(pool);
+  console.log(`data release: ${releaseId}`);
   return results;
 }
 
@@ -96,20 +97,9 @@ async function main(): Promise<void> {
   }
 
   const only = parseOnlyFlag(process.argv.slice(2));
-  const pool = createPool();
-  try {
-    const results = await runDerive(pool, { only });
-    printSummary(results);
-    await recordDataRelease(pool);
-  } finally {
-    await pool.end();
-  }
-}
-
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
+  await withPool(async (pool) => {
+    printSummary(await runDerive(pool, { only }));
   });
 }
+
+runIfMain(import.meta.url, main);

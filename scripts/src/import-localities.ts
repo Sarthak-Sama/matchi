@@ -39,6 +39,10 @@ export function normalizeLocalityName(name: string): string {
     .trim();
 }
 
+export function wardNameKey(wardCode: string, name: string): string {
+  return `${wardCode}\u0000${name}`;
+}
+
 export function localityId(wardCode: string, nameJa: string): string {
   return `${wardCode}:${createHash("sha256").update(nameJa).digest("hex").slice(0, 16)}`;
 }
@@ -73,7 +77,7 @@ export function groupLocalityFeatures(
     if (!wardCode || !/^131(?:0[1-9]|1[0-9]|2[0-3])$/.test(wardCode) || !rawName) continue;
     const nameJa = normalizeLocalityName(rawName);
     if (!nameJa) continue;
-    const key = `${wardCode}\u0000${nameJa}`;
+    const key = wardNameKey(wardCode, nameJa);
     const entry = grouped.get(key) ?? {
       wardCode,
       nameJa,
@@ -140,7 +144,7 @@ export async function importLocalities(
     let written = 0;
     for (const entry of grouped.values()) {
       const id = localityId(entry.wardCode, entry.nameJa);
-      const key = `${entry.wardCode}\u0000${entry.nameJa}`;
+      const key = wardNameKey(entry.wardCode, entry.nameJa);
       const nameEn = nameEnByKey.get(key);
       if (nameEn === undefined) {
         throw new Error(
