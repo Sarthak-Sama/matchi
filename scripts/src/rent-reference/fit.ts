@@ -2,6 +2,7 @@
 // per-layout factor k_l such that  reference(w, l) ~ f_w * k_l * base(w, l),
 // where base(w, l) = survey rent per m2 * median land multiplier * layout area.
 // Fitted in log space by alternating medians (robust to one odd ward or layout).
+import { median } from "@tokyo/shared";
 import type { LayoutId } from "@tokyo/shared";
 
 export interface RatioCell {
@@ -11,20 +12,12 @@ export interface RatioCell {
   readonly ratio: number;
 }
 
-export function median(values: readonly number[]): number {
-  if (values.length === 0) return NaN;
-  const s = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
-}
-
 export interface TwoWayFit {
   readonly wardFactor: ReadonlyMap<string, number>;
   /** Normalised so the geometric mean over layouts is 1: the level lives in the ward factors. */
   readonly layoutFactor: ReadonlyMap<LayoutId, number>;
 }
 
-/** ln ratio = ln f_w + ln k_l, by alternating medians; k normalised to geometric mean 1. */
 export function fitTwoWay(cells: readonly RatioCell[], iterations = 50): TwoWayFit {
   const wards = [...new Set(cells.map((c) => c.ward))];
   const layouts = [...new Set(cells.map((c) => c.layout))];
@@ -55,6 +48,10 @@ export function wardFactorGiven(
   ward: string,
 ): number {
   return Math.exp(
-    median(cells.filter((c) => c.ward === ward).map((c) => Math.log(c.ratio / (layoutFactor.get(c.layout) ?? 1)))),
+    median(
+      cells
+        .filter((c) => c.ward === ward)
+        .map((c) => Math.log(c.ratio / (layoutFactor.get(c.layout) ?? 1))),
+    ),
   );
 }
