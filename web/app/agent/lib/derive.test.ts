@@ -49,7 +49,7 @@ describe("plain recommendation summaries", () => {
     expect(tradeoffLine(top, top)).toBe("");
   });
   it("uses stopReason and risk for the confidence meter", () => {
-    const rec = { riskYen: 5000, shouldStop: true };
+    const rec = { riskYen: 5000, shouldStop: true, priorDriven: false };
     expect(confidenceMeter({ ...rec, stopReason: "risk_below_threshold" })).toMatchObject({
       steps: 5,
       caption: "That’s enough to go on.",
@@ -66,7 +66,9 @@ describe("plain recommendation summaries", () => {
   it("uses monthly uncertainty boundaries while still asking", () => {
     expect(
       [299, 300, 999, 1000, 2999, 3000, 7999, 8000].map(
-        (riskYen) => confidenceMeter({ riskYen, shouldStop: false, stopReason: null }).steps,
+        (riskYen) =>
+          confidenceMeter({ riskYen, shouldStop: false, stopReason: null, priorDriven: false })
+            .steps,
       ),
     ).toEqual([5, 4, 4, 3, 3, 2, 2, 1]);
   });

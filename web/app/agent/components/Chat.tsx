@@ -7,15 +7,14 @@ import { cheaper, closer, quieter } from "../lib/evidence";
 import { hasBrief } from "../lib/derive";
 import { ExplanationBody } from "./ExplanationTurn";
 import { GuideReply } from "./GuideReply";
-import { showsInlineQuestion } from "../lib/reply";
+import { inlineQuestion } from "../lib/reply";
 import { btn, btnPrimary, linkBtn } from "./ui";
 
-// Starters fill the draft for the person to finish; they carry no invented specifics.
-const starters = [
-  "I work near ",
-  "My budget is about ¥",
-  "I get home late and I can’t stand ",
-  "I want a park nearby and ",
+const STARTERS = [
+  { label: "I work near…", draft: "I work near " },
+  { label: "My budget is about ¥…", draft: "My budget is about ¥" },
+  { label: "I get home late and I can’t stand…", draft: "I get home late and I can’t stand " },
+  { label: "I want a park nearby and…", draft: "I want a park nearby and " },
 ];
 export function GuideTurn({ children }: { children: ReactNode }) {
   return (
@@ -58,13 +57,16 @@ function TimelineEntry({
       </GuideTurn>
     );
   const m: ChatMessage = item.message;
+  const isLastReply = m.id === lastGuideId && agent.messages.at(-1)?.role === "assistant";
   return (
     <motion.div
       initial={reduced ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduced ? 0 : 0.24, ease: [0.22, 0.61, 0.36, 1] }}
       className={
-        m.role === "user" ? "ml-auto max-w-[85%] bg-sage/70 px-4 py-3 text-[14.5px] leading-relaxed" : ""
+        m.role === "user"
+          ? "ml-auto max-w-[85%] bg-sage/70 px-4 py-3 text-[14.5px] leading-relaxed"
+          : ""
       }
     >
       {m.role === "user" ? (
@@ -76,11 +78,7 @@ function TimelineEntry({
             choices={m.choices}
             selected={agent.messages.find((next) => next.id > m.id && next.role === "user")?.text}
             inactive={m.id !== lastGuideId || agent.messages.at(-1)?.role === "user"}
-            hasInlineQuestion={
-              m.id === lastGuideId &&
-              agent.messages.at(-1)?.role === "assistant" &&
-              showsInlineQuestion(agent.view)
-            }
+            hasInlineQuestion={isLastReply && inlineQuestion(agent.view) !== null}
             onChoose={onChoose}
             disabled={disabled}
           />
@@ -90,7 +88,6 @@ function TimelineEntry({
     </motion.div>
   );
 }
-/** A countdown that ends at zero; the resend button waits for it. */
 function useCountdown(seconds: number | undefined): number {
   const [left, setLeft] = useState(seconds ?? 0);
   useEffect(() => {
@@ -129,6 +126,12 @@ function ChatErrorNotice({
     </div>
   );
 }
+function placeholderFor(agent: AgentController): string {
+  if (!agent.sessionId) return "Connecting…";
+  if (agent.streaming) return "The guide is answering…";
+  return "Tell the guide about your week…";
+}
+
 export function Chat({
   agent,
   onDetails,
@@ -218,48 +221,47 @@ export function Chat({
         <div
           className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-7 py-7 sm:py-10 ${fresh ? "justify-center" : ""}`}
         >
-          {!agent.sessionId ? (
+          {!agent.sessionId && (
             <div role="status" aria-label="Connecting to the guide" className="space-y-5">
               <div className="skeleton h-9 w-3/4" />
               <div className="skeleton h-16 w-full" />
               <div className="skeleton h-20 w-full" />
             </div>
-          ) : (
-            fresh && (
-              <div>
-                <p className="label-utility text-vermilion-deep">Meet your Matchi</p>
-                <h2 className="mt-3 max-w-[15ch] font-serif text-4xl leading-[1.05] tracking-editorial sm:text-[44px]">
-                  Where does your week happen?
-                </h2>
-                <p className="mt-4 max-w-[52ch] text-sm leading-relaxed text-ink-muted">
-                  Tell me where you go, what you can spend and what you can’t stand. I’ll find the
-                  parts of Tokyo that fit, and show you the trade-offs.
-                </p>
-                {!off && (
-                  <div className="mt-7 grid gap-2">
-                    {starters.map((text) => (
-                      <button
-                        key={text}
-                        disabled={disabled}
-                        onClick={() => fillDraft(text)}
-                        className="flex min-h-14 items-center justify-between gap-4 border border-line bg-paper-soft px-4 py-3 text-left text-[13px] leading-relaxed hover:border-ink disabled:opacity-50"
-                      >
-                        <span>{text.trim()}…</span>
-                        <span aria-hidden="true" className="text-vermilion-deep">
-                          ↗
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <p className="mt-5 text-xs text-ink-muted">
-                  Prefer a form?{" "}
-                  <button className={`${linkBtn} min-h-11`} onClick={onDetails}>
-                    Fill in the basics
-                  </button>
-                </p>
-              </div>
-            )
+          )}
+          {agent.sessionId && fresh && (
+            <div>
+              <p className="label-utility text-vermilion-deep">Meet your Matchi</p>
+              <h2 className="mt-3 max-w-[15ch] font-serif text-4xl leading-[1.05] tracking-editorial sm:text-[44px]">
+                Where does your week happen?
+              </h2>
+              <p className="mt-4 max-w-[52ch] text-sm leading-relaxed text-ink-muted">
+                Tell me where you go, what you can spend and what you can’t stand. I’ll find the
+                parts of Tokyo that fit, and show you the trade-offs.
+              </p>
+              {!off && (
+                <div className="mt-7 grid gap-2">
+                  {STARTERS.map(({ label, draft }) => (
+                    <button
+                      key={label}
+                      disabled={disabled}
+                      onClick={() => fillDraft(draft)}
+                      className="flex min-h-14 items-center justify-between gap-4 border border-line bg-paper-soft px-4 py-3 text-left text-[13px] leading-relaxed hover:border-ink disabled:opacity-50"
+                    >
+                      <span>{label}</span>
+                      <span aria-hidden="true" className="text-vermilion-deep">
+                        ↗
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="mt-5 text-xs text-ink-muted">
+                Prefer a form?{" "}
+                <button className={`${linkBtn} min-h-11`} onClick={onDetails}>
+                  Fill in the basics
+                </button>
+              </p>
+            </div>
           )}
           {agent.timeline.map((item) => (
             <TimelineEntry
@@ -382,13 +384,7 @@ export function Chat({
                     }
                   }}
                   disabled={disabled}
-                  placeholder={
-                    !agent.sessionId
-                      ? "Connecting…"
-                      : agent.streaming
-                        ? "The guide is answering…"
-                        : "Tell the guide about your week…"
-                  }
+                  placeholder={placeholderFor(agent)}
                   className="field-control max-h-[132px] min-h-12 min-w-0 flex-1 resize-none px-3 py-3 text-base leading-[22px] disabled:opacity-60 sm:text-sm"
                 />
                 <button

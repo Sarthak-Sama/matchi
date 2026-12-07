@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { trackArea, trackAreaOnce } from "../lib/areaEvents";
 import { areaName, makeNameOf, preferOverNeighbour } from "../lib/evidence";
 import { chanceLabel, whyLine } from "../lib/derive";
+import { breakdownRows } from "../lib/explain";
 import { listingsSearchUrl, yen, yenSigned } from "../lib/format";
-import { FEATURE_KEY_LIST, termLabel, type BreakdownTerm, type ShortlistItem } from "../lib/types";
+import { termLabel, type ShortlistItem } from "../lib/types";
 import type { AgentController } from "../lib/useAgent";
 import { ExternalLinkIcon } from "../../components/icons";
 import { AreaMapLink } from "./AreaMapLink";
@@ -39,24 +40,15 @@ export function AreaSheet({
   const neighbour = list[index + 1] ?? list[index - 1];
   const disabled = agent.busy || agent.streaming;
   const b = current?.breakdown;
-  const rows = b
-    ? (
-        [
-          { term: "rent", value: b.rent },
-          { term: "timeCost", value: b.timeCost },
-          { term: "budgetPenalty", value: b.budgetPenalty },
-          { term: "capPenalty", value: b.capPenalty },
-          ...FEATURE_KEY_LIST.map((k) => ({ term: k, value: b.features[k] })),
-        ] as { term: BreakdownTerm; value: number }[]
-      )
-        .filter((r) => Math.round(r.value) !== 0)
-        .sort((a, c) => Math.abs(c.value) - Math.abs(a.value))
-    : [];
+  const rows = b ? breakdownRows(b) : [];
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
   const c = current?.confidence;
   const picked = !!current && selected.includes(current.localityId);
   return (
-    <Sheet open={!!item} onClose={onClose} title={current ? areaName(current) : "Area details"}
+    <Sheet
+      open={!!item}
+      onClose={onClose}
+      title={current ? areaName(current) : "Area details"}
       titleLang={current && current.nameJa === areaName(current) ? "ja" : undefined}
     >
       {current && c && (

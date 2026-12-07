@@ -8,21 +8,15 @@ import type {
 } from "./types";
 import { FEATURE_LABELS } from "./types";
 
-// Engine-only controls. Each returns an Evidence exactly as the contract's union
-// defines it; the engine assigns the id.
-
-/** "quieter": more residential calm. */
 export function quieter(strength: Strength = "normal"): Evidence {
   return { type: "direction", feature: "residential_calm", sign: 1, strength, quote: "quieter" };
 }
 
-// The evidence union has no direct "rent" term. "cheaper" and "closer" are the two
-// answers to the same time-for-money trade, so they use time_tradeoff. The 10,000 yen
-// and 10 minutes are the question put to the person, shown in the quote.
+// The evidence union has no "rent" term: "cheaper" and "closer" are the two answers to one
+// time-for-money trade, so both are time_tradeoff.
 const TRADE_YEN = 10_000;
 const TRADE_MINUTES = 10;
 
-/** "cheaper": would not pay 10,000 yen a month to save 10 minutes each way. */
 export function cheaper(strength: Strength = "normal"): Evidence {
   return {
     type: "time_tradeoff",
@@ -34,7 +28,6 @@ export function cheaper(strength: Strength = "normal"): Evidence {
   };
 }
 
-/** "closer": would pay 10,000 yen a month to save 10 minutes each way. */
 export function closer(strength: Strength = "normal"): Evidence {
   return {
     type: "time_tradeoff",
@@ -103,12 +96,10 @@ export function reasonEvidence(reason: Reason): Evidence {
   }
 }
 
-/** Hide: the same dislike, said firmly. The card is also hidden on the page. */
 export function hideArea(item: ShortlistItem): Evidence {
   return { ...dislikeArea(item), strength: "strong" };
 }
 
-/** Tapping a card: prefer it over the neighbouring card (the next one down; the last prefers over the one above). */
 export function preferOverNeighbour(
   list: readonly ShortlistItem[],
   index: number,
@@ -162,7 +153,6 @@ export function makeNameOf(list: readonly ShortlistItem[]): NameOf {
   return (id) => byId.get(id) ?? id;
 }
 
-/** A chip's wording. The person's own quote is shown separately and wins on the chip. */
 export function describeEvidence(e: Evidence, names: NameOf): string {
   switch (e.type) {
     case "prefer_area":
@@ -204,11 +194,11 @@ function householdLine(e: Extract<Evidence, { type: "household" }>): string {
   return `Household: ${parts.join(", ")}`;
 }
 
-/** Re-adding a removed chip: the same evidence, without the old id (the engine assigns a new one). */
+/** The same evidence without its id, so the engine assigns a new one when it is re-added. */
 export function withoutId(e: LoggedEvidence): Evidence {
-  const copy: LoggedEvidence = { ...e };
-  delete (copy as { id?: string }).id;
-  return copy as Evidence;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the rest pattern is how the id is dropped
+  const { id, ...evidence } = e;
+  return evidence;
 }
 
 function tradeoffAnswer(
@@ -225,7 +215,6 @@ function tradeoffAnswer(
   return { ...e, quote: describeEvidence(e, makeNameOf([])) };
 }
 
-/** Engine-only answers to the next question, where one is posed. */
 export function answersFor(
   q: NextQuestion,
   names: NameOf,
