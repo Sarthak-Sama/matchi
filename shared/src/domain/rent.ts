@@ -1,5 +1,5 @@
 import type { Confidence } from "../config/scoring.js";
-import type { ModelParams } from "../engine/types.js";
+import { isFiniteNumber, median } from "./stats.js";
 import {
   HIGH_ESTIMATE_FACTOR,
   LAND_PRICE_MULTIPLIER_EXPONENT,
@@ -46,23 +46,27 @@ export function computeLandPriceMultiplier(
   }
 
   const ratio = catchmentMedianLandPrice / wardMedianLandPrice;
-  const raw = ratio ** LAND_PRICE_MULTIPLIER_EXPONENT;
-  const multiplier = Math.min(LAND_PRICE_MULTIPLIER_MAX, Math.max(LAND_PRICE_MULTIPLIER_MIN, raw));
+  const multiplier = clampMultiplier(ratio, LAND_PRICE_MULTIPLIER_EXPONENT, DEFAULT_CLAMP);
 
   return { multiplier, usedFallback: false };
 }
 
-/** Within this distance of the nearest land price point the land multiplier is kept whole. */
-export const NEAR_PRICE_POINT_M = 300;
-/** D9: the land multiplier shrinks linearly to 1 between NEAR_PRICE_POINT_M and this distance to the nearest price point. */
-export const LAND_SHRINK_FAR_M = 1500;
+const DEFAULT_CLAMP: readonly [number, number] = [
+  LAND_PRICE_MULTIPLIER_MIN,
+  LAND_PRICE_MULTIPLIER_MAX,
+];
 
-function isFiniteNumber(v: number | null | undefined): v is number {
-  return typeof v === "number" && Number.isFinite(v);
+function clampMultiplier(ratio: number, exponent: number, [lo, hi]: readonly [number, number]) {
+  return Math.min(hi, Math.max(lo, ratio ** exponent));
 }
 
+/** Within this distance of the nearest land price point the land multiplier is kept whole. */
+export const NEAR_PRICE_POINT_M = 300;
+/** The land multiplier shrinks linearly to 1 between NEAR_PRICE_POINT_M and this distance to the nearest price point. */
+export const LAND_SHRINK_FAR_M = 1500;
+
 /**
- * D9: how much of the land multiplier to keep. 1 within NEAR_PRICE_POINT_M,
+ * How much of the land multiplier to keep. 1 within NEAR_PRICE_POINT_M,
  * linear to 0 at LAND_SHRINK_FAR_M: a point that far away says little about
  * this locality's land. Unknown distance keeps nothing.
  */
@@ -81,20 +85,29 @@ export interface LocalLandMultiplierInput {
   readonly usedFallback: boolean | null;
 }
 
+export interface LandMultiplierParams {
+  readonly rentElasticity: number;
+  readonly rentClamp?: readonly [number, number];
+}
+
 /**
  * m = clip((L / wardMedian)^eps, clamp), shrunk toward 1 by the distance to the
- * nearest price point (D9) and 1 when the land value is a fallback. Null land
+ * nearest price point and 1 when the land value is a fallback. Null land
  * value or ward median: m = 1. The one multiplier for /find and the engine.
  */
 export function localLandMultiplier(
   input: LocalLandMultiplierInput,
-  params: Pick<ModelParams, "rentElasticity" | "rentClamp">,
+  params: LandMultiplierParams,
 ): number {
-  const { landValueYenPerSqm: land, wardMedianLandValue: median } = input;
-  if (!(isFiniteNumber(land) && land > 0 && isFiniteNumber(median) && median > 0)) return 1;
-  const [lo, hi] = params.rentClamp ?? [LAND_PRICE_MULTIPLIER_MIN, LAND_PRICE_MULTIPLIER_MAX];
-  const m = Math.min(hi, Math.max(lo, Math.pow(land / median, params.rentElasticity)));
-  return input.usedFallback === true ? 1 : 1 + (m - 1) * landShrink(input.landValueNearestM);
+  const { landValueYenPerSqm: land, wardMedianLandValue: wardMedian } = input;
+  if (input.usedFallback) return 1;
+  if (!(isFiniteNumber(land) && land > 0 && isFiniteNumber(wardMedian) && wardMedian > 0)) return 1;
+  const m = clampMultiplier(
+    land / wardMedian,
+    params.rentElasticity,
+    params.rentClamp ?? DEFAULT_CLAMP,
+  );
+  return 1 + (m - 1) * landShrink(input.landValueNearestM);
 }
 
 /**
@@ -123,9 +136,9 @@ export const LAYOUT_RENT_FACTOR: Readonly<Record<LayoutId, number>> = {
 };
 
 /**
- * The layout's size factor for a floor area. Areas come from LAYOUTS (the
- * engine and /find both pass a layout midpoint); any other area takes the
- * layout whose midpoint is nearest in log terms.
+ * The layout's size factor for a floor area. The engine and /find pass a layout
+ * midpoint; the engine falls back to the median layout size when the profile has
+ * none, which takes the layout whose midpoint is nearest in log terms.
  */
 export function rentSizeFactor(layoutAreaSqm: number): number {
   let best: LayoutId = "1LDK";
@@ -140,29 +153,23 @@ export function rentSizeFactor(layoutAreaSqm: number): number {
   return LAYOUT_RENT_FACTOR[best];
 }
 
-/** Median land value per ward over non-null localities (E18: not a column). */
+/** Median land value per ward over the localities that have one. */
 export function wardMedianLandValues(
   areas: readonly {
     readonly ward_code: string;
     readonly land_value_yen_per_sqm: number | null;
   }[],
 ): Map<string, number> {
-  const byWard = new Map<string, number[]>();
-  for (const a of areas) {
-    if (!isFiniteNumber(a.land_value_yen_per_sqm)) continue;
-    const list = byWard.get(a.ward_code);
-    if (list) list.push(a.land_value_yen_per_sqm);
-    else byWard.set(a.ward_code, [a.land_value_yen_per_sqm]);
+  const valuesByWard = new Map<string, number[]>();
+  for (const area of areas) {
+    if (!isFiniteNumber(area.land_value_yen_per_sqm)) continue;
+    const values = valuesByWard.get(area.ward_code) ?? [];
+    values.push(area.land_value_yen_per_sqm);
+    valuesByWard.set(area.ward_code, values);
   }
-  const out = new Map<string, number>();
-  for (const [ward, list] of byWard) {
-    const v = list.sort((x, y) => x - y);
-    const pos = (v.length - 1) * 0.5;
-    const lo = Math.floor(pos);
-    const hi = Math.ceil(pos);
-    out.set(ward, v[lo]! + (v[hi]! - v[lo]!) * (pos - lo));
-  }
-  return out;
+  const medians = new Map<string, number>();
+  for (const [ward, values] of valuesByWard) medians.set(ward, median(values));
+  return medians;
 }
 
 export interface ModelledRentInput {
@@ -171,7 +178,7 @@ export interface ModelledRentInput {
   readonly landMultiplier: number;
   readonly layoutSqm: number;
 
-  /** Rent-per-m2 size curve factor; 1 when no curve is applied. */
+  /** Rent-per-m2 factor for the layout's size (rentSizeFactor). */
   readonly sizeFactor: number;
 }
 
@@ -197,7 +204,7 @@ export interface RentEstimateInput {
 
   readonly currentYear: number;
 
-  /** Rent size curve factor, applied to the median and to the low and high ends; defaults to 1. */
+  /** Rent-per-m2 factor for the layout's size, applied to the low, median and high ends; defaults to 1. */
   readonly sizeFactor?: number;
 }
 
@@ -236,23 +243,19 @@ export function estimateRent(input: RentEstimateInput): RentEstimateResult {
 
   const layoutDef = LAYOUTS[layout];
 
-  const medianYen = Math.round(
-    modelledRentYen({
-      rentPerSqmYen: wardRentPerSqmYen,
-      managementFeeYen,
-      landMultiplier: landPriceMultiplier,
-      layoutSqm: layoutDef.midSqm,
-      sizeFactor,
-    }),
-  );
-  const lowYen = Math.round(
-    wardRentPerSqmYen * layoutDef.minSqm * LOW_ESTIMATE_FACTOR * landPriceMultiplier * sizeFactor +
-      managementFeeYen,
-  );
-  const highYen = Math.round(
-    wardRentPerSqmYen * layoutDef.maxSqm * HIGH_ESTIMATE_FACTOR * landPriceMultiplier * sizeFactor +
-      managementFeeYen,
-  );
+  const rentAt = (layoutSqm: number) =>
+    Math.round(
+      modelledRentYen({
+        rentPerSqmYen: wardRentPerSqmYen,
+        managementFeeYen,
+        landMultiplier: landPriceMultiplier,
+        layoutSqm,
+        sizeFactor,
+      }),
+    );
+  const lowYen = rentAt(layoutDef.minSqm * LOW_ESTIMATE_FACTOR);
+  const medianYen = rentAt(layoutDef.midSqm);
+  const highYen = rentAt(layoutDef.maxSqm * HIGH_ESTIMATE_FACTOR);
 
   if (!(lowYen <= medianYen && medianYen <= highYen)) {
     throw new Error(

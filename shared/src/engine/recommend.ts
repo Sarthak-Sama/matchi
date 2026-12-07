@@ -13,12 +13,12 @@ import {
   itemEpsilon,
   preMoveEss,
   weightedMedian,
-} from './belief.js';
-import { haversineMeters } from '../domain/geo.js';
-import { likelihood, predictive } from './evidence.js';
-import { breakdownAt, medianFeasibleArea, subtractBreakdown } from './explain.js';
+} from "./belief.js";
+import { haversineMeters } from "../domain/geo.js";
+import { likelihood, predictive } from "./evidence.js";
+import { breakdownAt, medianFeasibleArea, subtractBreakdown } from "./explain.js";
+import { NEAR_PRICE_POINT_M } from "../domain/rent.js";
 import {
-  NEAR_PRICE_POINT_M,
   TRAVEL_NOISE_MIN_MINUTES,
   TRAVEL_NOISE_SHARE,
   areaTerms,
@@ -26,8 +26,8 @@ import {
   monthlyHours,
   travelHours,
   travelNoiseSd,
-} from './features.js';
-import { createRng } from './rng.js';
+} from "./features.js";
+import { createRng } from "./rng.js";
 import {
   FEATURE_KEYS,
   PARAM_COUNT,
@@ -52,12 +52,11 @@ import {
   type RiskOfSet,
   type ShortlistItem,
   type UtilityMatrix,
-} from './types.js';
-
-export { travelNoiseSd };
+} from "./types.js";
 
 /** Unreachable areas carry NaN minutes in the context; a shortlist item reports them as null. */
-const minutesOrNull = (v: number | undefined): number | null => (v !== undefined && Number.isFinite(v) ? v : null);
+const minutesOrNull = (v: number | undefined): number | null =>
+  v !== undefined && Number.isFinite(v) ? v : null;
 
 export const DEFAULTS: EngineDefaults = {
   samples: 4000,
@@ -132,7 +131,13 @@ export function expectedUtility(util: UtilityMatrix, weights: Float64Array): Flo
 }
 
 /** Feasible areas with the highest expected noise-free utility, at most `top`; `eu` when the caller already has it. */
-export function topFeasible(util: UtilityMatrix, weights: Float64Array, feasible: Uint8Array, top: number, eu = expectedUtility(util, weights)): number[] {
+export function topFeasible(
+  util: UtilityMatrix,
+  weights: Float64Array,
+  feasible: Uint8Array,
+  top: number,
+  eu = expectedUtility(util, weights),
+): number[] {
   const idx: number[] = [];
   for (let a = 0; a < util.nAreas; a++) if (feasible[a] && Number.isFinite(eu[a]!)) idx.push(a);
   idx.sort((x, y) => eu[y]! - eu[x]! || x - y);
@@ -228,7 +233,11 @@ export const noisyUtilities: NoisyUtilities = (belief, ctx, profile, seed, areaI
 };
 
 /** Noise-free utilities only; util.noisy is empty until attachNoisy. */
-export function noiseFreeUtilities(belief: Belief, ctx: AreaContext, profile: Profile): UtilityMatrix {
+export function noiseFreeUtilities(
+  belief: Belief,
+  ctx: AreaContext,
+  profile: Profile,
+): UtilityMatrix {
   return {
     u: noiseFreeU(belief, ctx, profile),
     nSamples: belief.n,
@@ -238,9 +247,16 @@ export function noiseFreeUtilities(belief: Belief, ctx: AreaContext, profile: Pr
 }
 
 /** C = the top NOISY_CANDIDATES feasible areas by expected utility, then any greedy pick not among them. */
-export function candidateSet(util: UtilityMatrix, weights: Float64Array, feasible: Uint8Array, k: number, shared?: Shared): number[] {
+export function candidateSet(
+  util: UtilityMatrix,
+  weights: Float64Array,
+  feasible: Uint8Array,
+  k: number,
+  shared?: Shared,
+): number[] {
   const c = topFeasible(util, weights, feasible, NOISY_CANDIDATES, shared?.eu);
-  for (const a of shared?.picks ?? greedyShortlist(util, weights, feasible, k)) if (!c.includes(a)) c.push(a);
+  for (const a of shared?.picks ?? greedyShortlist(util, weights, feasible, k))
+    if (!c.includes(a)) c.push(a);
   return c;
 }
 
@@ -255,7 +271,14 @@ interface Shared {
 const sharedByNoisy = new WeakMap<object, Shared>();
 
 /** util with util.noisy over C for the belief's weights and a shortlist of k (R5). */
-export function attachNoisy(util: UtilityMatrix, belief: Belief, ctx: AreaContext, profile: Profile, seed: number, k: number): UtilityMatrix {
+export function attachNoisy(
+  util: UtilityMatrix,
+  belief: Belief,
+  ctx: AreaContext,
+  profile: Profile,
+  seed: number,
+  k: number,
+): UtilityMatrix {
   const shared: Shared = {
     k,
     weights: belief.weights,
@@ -263,20 +286,38 @@ export function attachNoisy(util: UtilityMatrix, belief: Belief, ctx: AreaContex
     eu: expectedUtility(util, belief.weights),
     picks: greedyShortlist(util, belief.weights, ctx.feasible, k),
   };
-  const noisy = noisyUtilities(belief, ctx, profile, seed, candidateSet(util, belief.weights, ctx.feasible, k, shared));
+  const noisy = noisyUtilities(
+    belief,
+    ctx,
+    profile,
+    seed,
+    candidateSet(util, belief.weights, ctx.feasible, k, shared),
+  );
   sharedByNoisy.set(noisy, shared);
   return { ...util, noisy };
 }
 
 /** The shortlist picks and expected utilities of (weights, feasible, k) on this util, from attachNoisy when it made them for the same inputs. */
-function sharedFor(util: UtilityMatrix, weights: Float64Array, feasible: Uint8Array, k: number): Shared | undefined {
+function sharedFor(
+  util: UtilityMatrix,
+  weights: Float64Array,
+  feasible: Uint8Array,
+  k: number,
+): Shared | undefined {
   const s = sharedByNoisy.get(util.noisy);
   return s && s.weights === weights && s.feasible === feasible && s.k === k ? s : undefined;
 }
 
 /** Noise-free utilities plus the noisy matrix over C for the default shortlist size. */
 export const buildUtilities: BuildUtilities = (belief, ctx, profile, seed) =>
-  attachNoisy(noiseFreeUtilities(belief, ctx, profile), belief, ctx, profile, seed, DEFAULTS.shortlistSize);
+  attachNoisy(
+    noiseFreeUtilities(belief, ctx, profile),
+    belief,
+    ctx,
+    profile,
+    seed,
+    DEFAULTS.shortlistSize,
+  );
 
 /** Per-sample maximum of the noisy u over the feasible areas of C (-Infinity when none). */
 function maxOverCandidates(util: UtilityMatrix, feasible: Uint8Array): Float64Array {
@@ -285,7 +326,8 @@ function maxOverCandidates(util: UtilityMatrix, feasible: Uint8Array): Float64Ar
   const out = new Float64Array(util.nSamples).fill(-Infinity);
   for (let i = 0; i < util.nSamples; i++) {
     let m = -Infinity;
-    for (let c = 0; c < nC; c++) if (feasible[areaIdx[c]!] && u[i * nC + c]! > m) m = u[i * nC + c]!;
+    for (let c = 0; c < nC; c++)
+      if (feasible[areaIdx[c]!] && u[i * nC + c]! > m) m = u[i * nC + c]!;
     out[i] = m;
   }
   return out;
@@ -389,23 +431,27 @@ export function pABeatsB(util: UtilityMatrix, weights: Float64Array, a: number, 
 }
 
 /** Profile facts the engine still needs, in asking order. trips_per_week is required by the anchor schema. */
-export function missingFacts(profile: Profile, params?: { layoutAreaSqm: Readonly<Record<string, number>> }): ProfileResult['missing'] {
-  const missing: ProfileResult['missing'] = [];
-  if (profile.anchors.length === 0) missing.push('anchor');
-  if (profile.anchors.some((a) => !(a.tripsPerWeek > 0))) missing.push('trips_per_week');
-  if (!profile.layout || (params && params.layoutAreaSqm[profile.layout] === undefined)) missing.push('layout');
-  if (!profile.budget) missing.push('budget');
+export function missingFacts(
+  profile: Profile,
+  params?: { layoutAreaSqm: Readonly<Record<string, number>> },
+): ProfileResult["missing"] {
+  const missing: ProfileResult["missing"] = [];
+  if (profile.anchors.length === 0) missing.push("anchor");
+  if (profile.anchors.some((a) => !(a.tripsPerWeek > 0))) missing.push("trips_per_week");
+  if (!profile.layout || (params && params.layoutAreaSqm[profile.layout] === undefined))
+    missing.push("layout");
+  if (!profile.budget) missing.push("budget");
   return missing;
 }
 
 function confidenceOf(a: number, ctx: AreaContext, profile: Profile): AreaConfidence {
   const area = ctx.areas[a]!;
-  const rent: AreaConfidence['rent'] =
+  const rent: AreaConfidence["rent"] =
     area.land_value_yen_per_sqm == null || area.land_price_used_fallback === true
-      ? 'ward_fallback'
+      ? "ward_fallback"
       : area.land_value_nearest_m != null && area.land_value_nearest_m <= NEAR_PRICE_POINT_M
-        ? 'near_price_point'
-        : 'distant_price_point';
+        ? "near_price_point"
+        : "distant_price_point";
   const t1 = ctx.minutes[0]?.[a];
   return {
     rent,
@@ -434,19 +480,26 @@ function commuteRange(a: number, ctx: AreaContext): [number, number] | null {
 
 /** Tercile cut points of the known crime rates; areas rank against each other, so business districts do not distort the bands. */
 function crimeCuts(areas: readonly AreaFeatures[]): { low: number; high: number } | null {
-  const rates = areas.flatMap((a) => (a.crime_per_1k != null && Number.isFinite(a.crime_per_1k) ? [a.crime_per_1k] : []));
+  const rates = areas.flatMap((a) =>
+    a.crime_per_1k != null && Number.isFinite(a.crime_per_1k) ? [a.crime_per_1k] : [],
+  );
   if (rates.length < 3) return null;
   rates.sort((x, y) => x - y);
-  return { low: rates[Math.floor(rates.length / 3)]!, high: rates[Math.floor((2 * rates.length) / 3)]! };
+  return {
+    low: rates[Math.floor(rates.length / 3)]!,
+    high: rates[Math.floor((2 * rates.length) / 3)]!,
+  };
 }
 
 function safetyOf(area: AreaFeatures, cuts: ReturnType<typeof crimeCuts>): AreaSafety | null {
   const rate = area.crime_per_1k;
   const crimeBand: CrimeBand | null =
-    rate == null || !cuts ? null : rate < cuts.low ? 'low' : rate >= cuts.high ? 'high' : 'typical';
+    rate == null || !cuts ? null : rate < cuts.low ? "low" : rate >= cuts.high ? "high" : "typical";
   const quakeRank = area.quake_rank ?? null;
   const floodShare = area.flood_share ?? null;
-  return quakeRank === null && floodShare === null && crimeBand === null ? null : { quakeRank, floodShare, crimeBand };
+  return quakeRank === null && floodShare === null && crimeBand === null
+    ? null
+    : { quakeRank, floodShare, crimeBand };
 }
 
 /** R10: a like-for-like area is this close, in metres. */
@@ -473,7 +526,12 @@ function cosine(sat: Float64Array, a: number, b: number): number {
 }
 
 /** Feasible areas near `a`, off the shortlist, alike in what they offer and worth the same; nearest first (R10). */
-function similarNearby(a: number, picks: readonly number[], eu: Float64Array, ctx: AreaContext): string[] {
+function similarNearby(
+  a: number,
+  picks: readonly number[],
+  eu: Float64Array,
+  ctx: AreaContext,
+): string[] {
   const here = ctx.areas[a]!;
   const found: { id: string; d: number }[] = [];
   for (let b = 0; b < ctx.areas.length; b++) {
@@ -481,7 +539,8 @@ function similarNearby(a: number, picks: readonly number[], eu: Float64Array, ct
     if (Math.abs(eu[b]! - eu[a]!) > SIMILAR_VALUE_SHARE * ctx.scale) continue;
     const other = ctx.areas[b]!;
     const d = haversineMeters(here.lat, here.lon, other.lat, other.lon);
-    if (d <= SIMILAR_RADIUS_M && cosine(ctx.sat, a, b) >= SIMILAR_COSINE) found.push({ id: other.locality_id, d });
+    if (d <= SIMILAR_RADIUS_M && cosine(ctx.sat, a, b) >= SIMILAR_COSINE)
+      found.push({ id: other.locality_id, d });
   }
   found.sort((x, y) => x.d - y.d || (x.id < y.id ? -1 : 1));
   return found.slice(0, SIMILAR_MAX).map((f) => f.id);
@@ -492,7 +551,14 @@ function similarNearby(a: number, picks: readonly number[], eu: Float64Array, ct
  * cheapest and the closest that can still win (pBest > 0), and the best one
  * the shortlist left out. Ties go to the higher expected utility.
  */
-function paretoPicks(eu: Float64Array, pb: Float64Array, picks: readonly number[], ctx: AreaContext, hours: Float64Array, hasAnchors: boolean): Recommendation['pareto'] {
+function paretoPicks(
+  eu: Float64Array,
+  pb: Float64Array,
+  picks: readonly number[],
+  ctx: AreaContext,
+  hours: Float64Array,
+  hasAnchors: boolean,
+): Recommendation["pareto"] {
   const top = [...Array(ctx.areas.length).keys()]
     .filter((a) => ctx.feasible[a] && Number.isFinite(eu[a]!))
     .sort((x, y) => eu[y]! - eu[x]! || x - y)
@@ -550,7 +616,8 @@ export const recommend: Recommend = (belief, util, ctx, profile, opts) => {
     let regret = 0;
     if (col >= 0) {
       for (let i = 0; i < util.nSamples; i++) {
-        if (Number.isFinite(maxC[i]!)) regret += weights[i]! * Math.max(0, maxC[i]! - util.noisy.u[i * nC + col]!);
+        if (Number.isFinite(maxC[i]!))
+          regret += weights[i]! * Math.max(0, maxC[i]! - util.noisy.u[i * nC + col]!);
       }
     }
     const mask = new Uint8Array(util.nSamples);
@@ -582,7 +649,9 @@ export const recommend: Recommend = (belief, util, ctx, profile, opts) => {
       regretYen: regret,
       role: role ? { param: role.param, direction: role.direction } : null,
       breakdown,
-      vsMedian: medianBreakdown ? subtractBreakdown(breakdown, medianBreakdown) : subtractBreakdown(breakdown, breakdown),
+      vsMedian: medianBreakdown
+        ? subtractBreakdown(breakdown, medianBreakdown)
+        : subtractBreakdown(breakdown, breakdown),
       confidence: confidenceOf(a, ctx, profile),
       similarNearby: similarNearby(a, picks, eu, ctx),
     };
@@ -599,35 +668,40 @@ export const recommend: Recommend = (belief, util, ctx, profile, opts) => {
   // less than minEvoiShare of scale while the pre-move ESS is trustworthy.
   // riskYen only labels the limit stop and is reported unchanged.
   const missing = missingFacts(profile);
-  const best = ordered.length >= 2 ? bestQuestion(belief, util, ctx, profile, pb, opts.log ?? []) : null;
+  const best =
+    ordered.length >= 2 ? bestQuestion(belief, util, ctx, profile, pb, opts.log ?? []) : null;
   const canAsk = missing.length > 0 || best !== null;
   const riskLow = picks.length > 0 && riskYen < defaults.stopRiskShare * scale;
-  const evoiLow = (best === null || best.evoiYen < defaults.minEvoiShare * scale) && preMoveEss(belief) >= defaults.essFloor;
-  let stopReason: Recommendation['stopReason'] = null;
+  const evoiLow =
+    (best === null || best.evoiYen < defaults.minEvoiShare * scale) &&
+    preMoveEss(belief) >= defaults.essFloor;
+  let stopReason: Recommendation["stopReason"] = null;
   let shouldStop = false;
   if (missing.length > 0 || opts.conflict) {
     // A missing profile fact or an open conflict (R14) is always asked about: no stop rule applies.
   } else if (opts.questionsAsked >= defaults.maxQuestions) {
-    stopReason = riskLow ? 'risk_below_threshold' : 'question_limit';
+    stopReason = riskLow ? "risk_below_threshold" : "question_limit";
     shouldStop = true;
   } else if (evoiLow) {
-    stopReason = 'nothing_left_to_learn';
+    stopReason = "nothing_left_to_learn";
     shouldStop = true;
   } else if (!canAsk) {
-    stopReason = riskLow ? 'risk_below_threshold' : null;
+    stopReason = riskLow ? "risk_below_threshold" : null;
     shouldStop = true;
   }
 
   let nextQuestion: NextQuestion | null = null;
-  if (opts.conflict) nextQuestion = { kind: 'clarify_conflict', ...opts.conflict };
-  else if (missing.length > 0) nextQuestion = { kind: 'profile_fact', missing: missing[0]! };
+  if (opts.conflict) nextQuestion = { kind: "clarify_conflict", ...opts.conflict };
+  else if (missing.length > 0) nextQuestion = { kind: "profile_fact", missing: missing[0]! };
   else if (!shouldStop && best) {
     nextQuestion =
-      opts.questionsAsked === 0 ? { kind: 'pick_from_shortlist', set: ordered.map((a) => ctx.areas[a]!.locality_id) } : best.question;
+      opts.questionsAsked === 0
+        ? { kind: "pick_from_shortlist", set: ordered.map((a) => ctx.areas[a]!.locality_id) }
+        : best.question;
   }
 
   // "If I'm wrong about you": among samples where the top pick is not the best feasible area.
-  let alternative: Recommendation['alternative'] = null;
+  let alternative: Recommendation["alternative"] = null;
   const top = ordered[0];
   if (top !== undefined) {
     const wins = new Float64Array(nA);
@@ -654,7 +728,12 @@ export const recommend: Recommend = (belief, util, ctx, profile, opts) => {
       const mask = new Uint8Array(util.nSamples);
       for (let i = 0; i < util.nSamples; i++) mask[i] = winner[i] === alt ? 1 : 0;
       const d = distinguishingParam(belief, mask);
-      if (d) alternative = { localityId: ctx.areas[alt]!.locality_id, weight: wins[alt]!, param: d.param };
+      if (d)
+        alternative = {
+          localityId: ctx.areas[alt]!.locality_id,
+          weight: wins[alt]!,
+          param: d.param,
+        };
     }
   }
 
@@ -672,14 +751,14 @@ export const recommend: Recommend = (belief, util, ctx, profile, opts) => {
     informationShare: info,
     // One answer narrows one of ~17 parameters, so a width-share threshold would
     // call almost every real session prior-driven; "nothing stated yet" is the honest line.
-    priorDriven: !(opts.log ?? []).some((e) => e.source !== 'implicit'),
+    priorDriven: !(opts.log ?? []).some((e) => e.source !== "implicit"),
   };
 };
 
 /** Hypothetical answers are logged as the direct routes would log them (R2). */
-const TAP = { strength: 'normal', source: 'tap' } as const;
+const TAP = { strength: "normal", source: "tap" } as const;
 
-type AskableQuestion = Extract<NextQuestion, { kind: 'pair' | 'time_tradeoff' }>;
+type AskableQuestion = Extract<NextQuestion, { kind: "pair" | "time_tradeoff" }>;
 
 /** A question the engine could ask: its answers as hypothetical taps, and the question given its EVOI. */
 interface Probe {
@@ -702,7 +781,10 @@ function bestQuestion(
   let best: { probe: Probe; value: number } | null = null;
   for (const probe of candidateQuestions(belief, util, ctx, profile, pb, cols, log)) {
     // EVOI >= 0 in exact arithmetic; the clamp drops rounding residue.
-    const value = Math.max(0, valueAfterAnswer(probe.answers, belief, util, ctx, profile, cols) - now);
+    const value = Math.max(
+      0,
+      valueAfterAnswer(probe.answers, belief, util, ctx, profile, cols) - now,
+    );
     if (!best || value > best.value) best = { probe, value };
   }
   return best ? { question: best.probe.question(best.value), evoiYen: best.value } : null;
@@ -723,19 +805,28 @@ function candidateQuestions(
   log: readonly Evidence[],
 ): Probe[] {
   const asked = new Set<string>();
-  for (const e of log) if (e.type === 'prefer_area') asked.add([e.a, e.b].sort().join('|'));
+  for (const e of log) if (e.type === "prefer_area") asked.add([e.a, e.b].sort().join("|"));
   const pool = [...cols].sort((x, y) => pb[y]! - pb[x]! || x - y).slice(0, PAIR_POOL);
   const probes: Probe[] = [];
   for (let x = 0; x < pool.length; x++) {
     for (let y = x + 1; y < pool.length; y++) {
       const a = ctx.areas[pool[x]!]!.locality_id;
       const b = ctx.areas[pool[y]!]!.locality_id;
-      if (asked.has([a, b].sort().join('|'))) continue;
+      if (asked.has([a, b].sort().join("|"))) continue;
       const ia = pool[x]!;
       const ib = pool[y]!;
       probes.push({
-        answers: [{ ...TAP, type: 'prefer_area', a, b }, { ...TAP, type: 'prefer_area', a: b, b: a }],
-        question: (evoiYen) => ({ kind: 'pair', a, b, pABeatsB: pABeatsB(util, belief.weights, ia, ib), evoiYen }),
+        answers: [
+          { ...TAP, type: "prefer_area", a, b },
+          { ...TAP, type: "prefer_area", a: b, b: a },
+        ],
+        question: (evoiYen) => ({
+          kind: "pair",
+          a,
+          b,
+          pABeatsB: pABeatsB(util, belief.weights, ia, ib),
+          evoiYen,
+        }),
       });
     }
   }
@@ -743,15 +834,23 @@ function candidateQuestions(
   if (trips !== undefined && trips > 0) {
     const minutes = TRADEOFF_PROBE_MINUTES;
     const raw = weightedMedian(belief, C_T_INDEX) * monthlyHours(minutes, trips);
-    const yen = Math.max(TRADEOFF_PROBE_ROUND_YEN, Math.round(raw / TRADEOFF_PROBE_ROUND_YEN) * TRADEOFF_PROBE_ROUND_YEN);
+    const yen = Math.max(
+      TRADEOFF_PROBE_ROUND_YEN,
+      Math.round(raw / TRADEOFF_PROBE_ROUND_YEN) * TRADEOFF_PROBE_ROUND_YEN,
+    );
     probes.push({
-      answers: [true, false].map((accept): Evidence => ({ ...TAP, type: 'time_tradeoff', yen, minutes, accept })),
-      question: (evoiYen) => ({ kind: 'time_tradeoff', yen, minutes, evoiYen }),
+      answers: [true, false].map((accept): Evidence => ({
+        ...TAP,
+        type: "time_tradeoff",
+        yen,
+        minutes,
+        accept,
+      })),
+      question: (evoiYen) => ({ kind: "time_tradeoff", yen, minutes, evoiYen }),
     });
   }
   return probes;
 }
-
 
 /**
  * sum_ans P(ans) max_x E[U_x | ans], x over `cols`, noise-free u; EVOI is this
@@ -761,7 +860,14 @@ function candidateQuestions(
  * with the lapse floor the predictives of complementary answers sum to
  * 1 + eps, and normalising keeps sum_ans P(ans) pi(. | ans) = pi, so EVOI >= 0.
  */
-function valueAfterAnswer(answers: readonly Evidence[], belief: Belief, util: UtilityMatrix, ctx: AreaContext, profile: Profile, cols: readonly number[]): number {
+function valueAfterAnswer(
+  answers: readonly Evidence[],
+  belief: Belief,
+  util: UtilityMatrix,
+  ctx: AreaContext,
+  profile: Profile,
+  cols: readonly number[],
+): number {
   const n = belief.n;
   const L = new Float64Array(n);
   const post = new Float64Array(n);
@@ -784,7 +890,11 @@ function valueAfterAnswer(answers: readonly Evidence[], belief: Belief, util: Ut
 }
 
 /** max over `cols` of the weighted expected noise-free utility (weights summing to 1). */
-function bestExpectedUtility(util: UtilityMatrix, weights: Float64Array, cols: readonly number[]): number {
+function bestExpectedUtility(
+  util: UtilityMatrix,
+  weights: Float64Array,
+  cols: readonly number[],
+): number {
   const nA = util.nAreas;
   const eu = new Float64Array(cols.length);
   for (let i = 0; i < util.nSamples; i++) {

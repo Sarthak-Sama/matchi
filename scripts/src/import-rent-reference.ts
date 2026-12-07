@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { PoolClient } from "pg";
 
-import { LAYOUTS, pickRentStat, sizeFactor } from "@tokyo/shared";
+import { LAYOUTS, pickRentStat, rentSizeFactor } from "@tokyo/shared";
 import type { LayoutId, RentStatRow } from "@tokyo/shared";
 
 import { DATA_DIR } from "./data-catalog.js";
@@ -165,7 +165,7 @@ async function loadModelledRent(
     const { stat } = pickRentStat(stats, { currentYear });
     const sqm = LAYOUTS[layout].midSqm;
     return {
-      perSqmPart: stat.rent_per_sqm_yen * sizeFactor(sqm) * sqm,
+      perSqmPart: stat.rent_per_sqm_yen * rentSizeFactor(sqm) * sqm,
       feeYen: stat.management_fee_yen,
     };
   };

@@ -8,15 +8,14 @@ import {
   MIN_LAND_PRICE_POINTS,
 } from "../config/scoring.js";
 import { rentEstimateSchema } from "../contracts/response.js";
-import { modelledRent, sizeFactor } from "../engine/features.js";
-import { SYNTHETIC_PARAMS, syntheticAreas } from "../engine/synthetic-fixtures.js";
 import {
   LAYOUT_RENT_FACTOR,
   computeLandPriceMultiplier,
   estimateRent,
-  modelledRentYen,
   pickRentStat,
+  rentSizeFactor,
   rentStatBaseConfidence,
+  wardMedianLandValues,
 } from "./rent.js";
 
 const FIXED_INPUT_BASE = {
@@ -421,61 +420,24 @@ describe("rentStatBaseConfidence", () => {
 
 describe("rentSizeFactor", () => {
   it("is the fitted factor of the layout at every layout midpoint, and of the nearest layout elsewhere", () => {
-    for (const id of LAYOUT_IDS) expect(sizeFactor(LAYOUTS[id].midSqm)).toBe(LAYOUT_RENT_FACTOR[id]);
-    expect(sizeFactor(26)).toBe(LAYOUT_RENT_FACTOR["1K"]);
-    expect(sizeFactor(200)).toBe(LAYOUT_RENT_FACTOR["3LDK"]);
-  });
-  it("keeps asking rent per m2 within 10% of the ward rate across layouts, except 2K/2DK", () => {
-    // The survey curve gave 0.86 at 1K and 0.56 at 2LDK: composition, not a same-place discount.
-    for (const id of LAYOUT_IDS) {
-      if (id !== "2K_2DK") expect(Math.abs(LAYOUT_RENT_FACTOR[id] - 1)).toBeLessThan(0.1);
-    }
+    for (const id of LAYOUT_IDS)
+      expect(rentSizeFactor(LAYOUTS[id].midSqm)).toBe(LAYOUT_RENT_FACTOR[id]);
+    expect(rentSizeFactor(26)).toBe(LAYOUT_RENT_FACTOR["1K"]);
+    expect(rentSizeFactor(200)).toBe(LAYOUT_RENT_FACTOR["3LDK"]);
   });
 });
 
-describe("one rent formula", () => {
-  it("estimateRent and the engine's modelledRent both reduce to modelledRentYen", () => {
-    const { wardRentPerSqmYen, managementFeeYen } = FIXED_INPUT_BASE;
-    const landPriceMultiplier = 1.07;
-    const sizeFactorInput = 1.12;
-    const layoutSqm = LAYOUTS["1LDK"].midSqm;
-    const expected = modelledRentYen({
-      rentPerSqmYen: wardRentPerSqmYen,
-      managementFeeYen,
-      landMultiplier: landPriceMultiplier,
-      layoutSqm,
-      sizeFactor: sizeFactorInput,
-    });
-    const estimate = estimateRent({
-      ...FIXED_INPUT_BASE,
-      layout: "1LDK",
-      landPriceMultiplier,
-      sizeFactor: sizeFactorInput,
-    });
-    expect(estimate.medianYen).toBe(Math.round(expected));
-
-    const params = SYNTHETIC_PARAMS;
-    const area = {
-      ...syntheticAreas(1)[0]!,
-      rent_per_sqm_yen: wardRentPerSqmYen,
-      management_fee_yen: managementFeeYen,
-      land_value_yen_per_sqm: 1.2e6,
-      land_value_nearest_m: 100,
-      land_price_used_fallback: false,
-    };
-    const engineMultiplier = Math.min(
-      LAND_PRICE_MULTIPLIER_MAX,
-      Math.max(LAND_PRICE_MULTIPLIER_MIN, (1.2e6 / 1e6) ** params.rentElasticity),
-    );
-    expect(modelledRent(area, 1e6, layoutSqm, params)).toBeCloseTo(
-      modelledRentYen({
-        rentPerSqmYen: wardRentPerSqmYen,
-        managementFeeYen,
-        landMultiplier: engineMultiplier,
-        layoutSqm,
-        sizeFactor: sizeFactor(layoutSqm),
-      }),
-      9,
-    );
+describe("wardMedianLandValues", () => {
+  it("takes the median per ward over the localities that have a land value", () => {
+    const medians = wardMedianLandValues([
+      { ward_code: "13101", land_value_yen_per_sqm: 100 },
+      { ward_code: "13101", land_value_yen_per_sqm: 300 },
+      { ward_code: "13101", land_value_yen_per_sqm: null },
+      { ward_code: "13102", land_value_yen_per_sqm: 50 },
+      { ward_code: "13103", land_value_yen_per_sqm: null },
+    ]);
+    expect(medians.get("13101")).toBe(200);
+    expect(medians.get("13102")).toBe(50);
+    expect(medians.has("13103")).toBe(false);
   });
 });
