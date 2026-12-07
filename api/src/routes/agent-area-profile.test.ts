@@ -71,21 +71,21 @@ describe("GET /v1/agent/areas/:localityId/profile", () => {
   });
 
   it("adds the peak crowding of the nearest lines when the pool has it, and omits it when the lookup fails", async () => {
-    const rowsFor = (sql: string) =>
-      sql.includes("FROM near")
-        ? [{ localityId: "a", stationGroupId: "s1", walkMinutes: 5, stationJa: "木場" }]
-        : sql.includes("line_crowding")
-          ? [
-              {
-                stationGroupId: "s1",
-                operatorJa: "東京地下鉄",
-                lineJa: "5号線東西線",
-                peakPercent: 160,
-                sectionJa: "木場→門前仲町",
-                fiscalYear: 2025,
-              },
-            ]
-          : [];
+    const crowdingRow = {
+      stationGroupId: "s1",
+      operatorJa: "東京地下鉄",
+      lineJa: "5号線東西線",
+      peakPercent: 160,
+      sectionJa: "木場→門前仲町",
+      fiscalYear: 2025,
+    };
+    const rowsFor = (sql: string) => {
+      if (sql.includes("FROM near")) {
+        return [{ localityId: "a", stationGroupId: "s1", walkMinutes: 5, stationJa: "木場" }];
+      }
+      if (sql.includes("line_crowding")) return [crowdingRow];
+      return [];
+    };
     const ok = await build({
       query: async (sql: string) => ({ rows: rowsFor(sql) }),
     } as DbPool).inject({ method: "GET", url: "/v1/agent/areas/a/profile" });

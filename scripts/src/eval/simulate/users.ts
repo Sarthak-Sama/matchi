@@ -120,6 +120,10 @@ function drawArchetype(rng: Rng): HiddenArchetype {
   return "other";
 }
 
+function coinFlipSign(rng: Rng): 1 | -1 {
+  return rng.next() < 0.5 ? -1 : 1;
+}
+
 function drawUser(rng: Rng): HiddenUser {
   const archetype = drawArchetype(rng);
   const bundle = BUNDLES[archetype];
@@ -129,7 +133,7 @@ function drawUser(rng: Rng): HiddenUser {
     rng,
   );
   const pool = FEATURE_POOL_SHARE * incomeYen;
-  const barsSign = bundle.barsSign !== 0 ? bundle.barsSign : rng.next() < 0.5 ? -1 : 1;
+  const barsSign = bundle.barsSign !== 0 ? bundle.barsSign : coinFlipSign(rng);
   const theta = new Array<number>(PARAM_COUNT).fill(0);
   theta[0] =
     (incomeYen / PAID_HOURS_PER_MONTH) *
@@ -137,7 +141,9 @@ function drawUser(rng: Rng): HiddenUser {
     bundle.timeMultiplier *
     rng.lognormal(0, TIME_VALUE_SIGMA);
   FEATURE_KEYS.forEach((key, j) => {
-    const sign = NEGATIVE_FEATURES.has(key) ? -1 : key === "bars" ? barsSign : 1;
+    let sign = 1;
+    if (NEGATIVE_FEATURES.has(key)) sign = -1;
+    else if (key === "bars") sign = barsSign;
     theta[1 + j] = sign * pool * shares[j]!;
   });
   theta[1 + FEATURE_KEYS.length] = rng.lognormal(Math.log(1.2), 0.5); // lambda_b

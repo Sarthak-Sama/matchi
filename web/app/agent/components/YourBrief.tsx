@@ -61,10 +61,16 @@ export function YourBrief({ agent, onDetails }: { agent: AgentController; onDeta
                 </button>
               </div>
               {item.quote && item.quote !== reading && (
-                <p className="pb-1 pr-2 text-ink-muted">Read as: {reading.charAt(0).toLowerCase() + reading.slice(1)}</p>
+                <p className="pb-1 pr-2 text-ink-muted">
+                  Read as: {reading.charAt(0).toLowerCase() + reading.slice(1)}
+                </p>
               )}
               {count === 1 && (
-                <div role="group" aria-label={`How strongly: ${text}`} className="flex gap-1 pb-1 pr-2">
+                <div
+                  role="group"
+                  aria-label={`How strongly: ${text}`}
+                  className="flex gap-1 pb-1 pr-2"
+                >
                   {STRENGTHS.map((strength) => (
                     <button
                       key={strength}
@@ -76,7 +82,8 @@ export function YourBrief({ agent, onDetails }: { agent: AgentController; onDeta
                       aria-pressed={item.strength === strength}
                       disabled={locked}
                       onClick={() => {
-                        if (item.strength !== strength) void agent.setEvidenceStrength(item.id, strength);
+                        if (item.strength !== strength)
+                          void agent.setEvidenceStrength(item.id, strength);
                       }}
                     >
                       {strength}

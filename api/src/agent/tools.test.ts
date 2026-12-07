@@ -303,11 +303,9 @@ describe("agent tools", () => {
 
   it("looks up stations through the pool and labels station ids", async () => {
     const pool: AgentPool = {
-      query: vi
-        .fn()
-        .mockResolvedValue({
-          rows: [{ id: "S1", nameEn: "Shibuya", nameJa: "渋谷", lat: 35.658, lon: 139.7016 }],
-        }),
+      query: vi.fn().mockResolvedValue({
+        rows: [{ id: "S1", nameEn: "Shibuya", nameJa: "渋谷", lat: 35.658, lon: 139.7016 }],
+      }),
     };
     const { context } = ctx({ pool });
     const r = await tools.run("lookup", { kind: "station", query: "shib" }, context);
@@ -453,11 +451,9 @@ describe("agent tools", () => {
 
   it("set_profile resolves a place by name and rejects a budget above the cap", async () => {
     const pool: AgentPool = {
-      query: vi
-        .fn()
-        .mockResolvedValue({
-          rows: [{ id: "S9", nameEn: "Shinjuku", nameJa: "新宿", lat: 35.69, lon: 139.7 }],
-        }),
+      query: vi.fn().mockResolvedValue({
+        rows: [{ id: "S9", nameEn: "Shinjuku", nameJa: "新宿", lat: 35.69, lon: 139.7 }],
+      }),
     };
     const { context, engine } = ctx({ pool });
     const r = await tools.run(

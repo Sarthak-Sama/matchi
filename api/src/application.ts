@@ -128,11 +128,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
 
     if (err instanceof SessionOutdatedError) {
-      reply
-        .status(410)
-        .send({
-          error: { code: "SESSION_OUTDATED", message: err.message, details: { reset: err.reset } },
-        });
+      reply.status(410).send({
+        error: { code: "SESSION_OUTDATED", message: err.message, details: { reset: err.reset } },
+      });
       return;
     }
 

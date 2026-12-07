@@ -381,6 +381,12 @@ function formatProfile(p: Profile): Record<string, unknown> {
   };
 }
 
+function roundMiss(by: number, unit: string): number {
+  if (unit === "yen") return roundRent(by);
+  if (unit === "minutes") return roundMinutes(by);
+  return by;
+}
+
 function formatWhyNot(w: WhyNot, ctx: ToolContext): Record<string, unknown> {
   const base = areaRef(ctx, w.localityId);
   switch (w.kind) {
@@ -392,7 +398,7 @@ function formatWhyNot(w: WhyNot, ctx: ToolContext): Record<string, unknown> {
         kind: w.kind,
         ...base,
         limit: w.limit,
-        by: w.unit === "yen" ? roundRent(w.by) : w.unit === "minutes" ? roundMinutes(w.by) : w.by,
+        by: roundMiss(w.by, w.unit),
         unit: w.unit,
         label: "amount by which the area misses the limit",
       };

@@ -91,7 +91,9 @@ export default function AgentPage() {
       await navigator.clipboard.writeText(text);
       toast(done);
     } catch {
-      toast(`Copying failed. ${text.startsWith("http") ? text : "Your browser blocked the clipboard."}`);
+      toast(
+        `Copying failed. ${text.startsWith("http") ? text : "Your browser blocked the clipboard."}`,
+      );
     }
   }
   async function share() {

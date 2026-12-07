@@ -55,7 +55,9 @@ describe("guide choice presentation", () => {
   });
 
   it("keeps the trailing question when nothing else asks it", () => {
-    expect(presentReply("Budget noted.\n\nWhat is your monthly budget?", [], false).question).not.toBeNull();
+    expect(
+      presentReply("Budget noted.\n\nWhat is your monthly budget?", [], false).question,
+    ).not.toBeNull();
   });
 
   it("keeps ordinary free-text questions without an engine choice set", () => {

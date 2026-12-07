@@ -477,7 +477,6 @@ describe("POST /v1/optimize", () => {
       expect(near?.commute.railMinutes).toBe(10);
 
       expect(near?.commute.totalMinutes).toBe(14);
-
     });
 
     it("a point with no station in range -> 400 NO_ACCESS_STATIONS, not a 500 and not an empty ranked list", async () => {

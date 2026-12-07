@@ -176,6 +176,12 @@ interface ResultsMapProps {
   readonly detail?: (result: NeighborhoodResult) => string;
 }
 
+function shapeClasses(isHighlighted: boolean, isTop: boolean): string {
+  if (isHighlighted) return "fill-vermilion/25 stroke-vermilion";
+  if (isTop) return "fill-sage-deep/70 stroke-line-strong";
+  return "fill-paper/60 stroke-line-strong";
+}
+
 export function ResultsMap({
   results,
   destination,
@@ -250,13 +256,7 @@ export function ResultsMap({
                 d={d}
                 fillRule="evenodd"
                 vectorEffect="non-scaling-stroke"
-                className={`transition-colors duration-200 motion-reduce:transition-none ${
-                  isHighlighted
-                    ? "fill-vermilion/25 stroke-vermilion"
-                    : isTop
-                      ? "fill-sage-deep/70 stroke-line-strong"
-                      : "fill-paper/60 stroke-line-strong"
-                }`}
+                className={`transition-colors duration-200 motion-reduce:transition-none ${shapeClasses(isHighlighted, isTop)}`}
                 strokeWidth={isHighlighted ? 1.6 : 1}
                 initial={reducedMotion ? false : { opacity: 0, pathLength: 0 }}
                 animate={{ opacity: 1, pathLength: 1 }}

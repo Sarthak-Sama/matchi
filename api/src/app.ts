@@ -37,7 +37,10 @@ function getApp(): Promise<FastifyInstance> {
   return appPromise;
 }
 
-export default async function handler(request: IncomingMessage, response: ServerResponse): Promise<void> {
+export default async function handler(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   const app = await getApp();
   app.server.emit("request", request, response);
 }
