@@ -103,7 +103,10 @@ export function parseBlocks(source: string): Block[] {
           i++;
         } else if (lines[i]!.trim() !== "" && /^\s{2,}\S/.test(lines[i]!) && items.length > 0) {
           // Continuation line of the previous item.
-          items[items.length - 1]!.push({ kind: "text", text: " " }, ...parseInline(lines[i]!.trim()));
+          items[items.length - 1]!.push(
+            { kind: "text", text: " " },
+            ...parseInline(lines[i]!.trim()),
+          );
           i++;
         } else break;
       }
@@ -182,7 +185,9 @@ export function parseInline(source: string): Inline[] {
 }
 
 export function plainText(nodes: readonly Inline[]): string {
-  return nodes.map((n) => (n.kind === "text" || n.kind === "code" ? n.text : plainText(n.children))).join("");
+  return nodes
+    .map((n) => (n.kind === "text" || n.kind === "code" ? n.text : plainText(n.children)))
+    .join("");
 }
 
 // ---------- Figures inside table cells ----------
@@ -194,7 +199,8 @@ export interface CellFigure {
   unit: CellUnit;
 }
 
-const CELL_FIGURE = /^[~≈]?\s*(¥\s*)?(\d[\d,]*(?:\.\d+)?)\s*(万)?\s*(円|yen|jpy|min(?:ute)?s?|分|%|percent|h(?:ou)?rs?|hours?|時間)?/i;
+const CELL_FIGURE =
+  /^[~≈]?\s*(¥\s*)?(\d[\d,]*(?:\.\d+)?)\s*(万)?\s*(円|yen|jpy|min(?:ute)?s?|分|%|percent|h(?:ou)?rs?|hours?|時間)?/i;
 
 /** The figure a table cell leads with ("63,000 yen", "¥63,000", "24 min", "46%"), if any. */
 export function cellFigure(cell: string): CellFigure | null {
@@ -204,7 +210,8 @@ export function cellFigure(cell: string): CellFigure | null {
   const base = Number(digits!.replace(/,/g, ""));
   if (!Number.isFinite(base)) return null;
   const s = suffix?.toLowerCase();
-  if (yen || man || s === "円" || s === "yen" || s === "jpy") return { value: man ? base * 10_000 : base, unit: "yen" };
+  if (yen || man || s === "円" || s === "yen" || s === "jpy")
+    return { value: man ? base * 10_000 : base, unit: "yen" };
   if (s === "%" || s === "percent") return { value: base, unit: "percent" };
   if (s === "分" || s?.startsWith("min")) return { value: base, unit: "minutes" };
   if (s === "時間" || s?.startsWith("h")) return { value: base, unit: "hours" };
@@ -250,8 +257,10 @@ export function splitName(cell: string): [string, string | null] {
 /** The closing question: the last paragraph, when it ends in a question mark. */
 export function splitQuestion(blocks: readonly Block[]): { body: Block[]; question: Block | null } {
   const last = blocks[blocks.length - 1];
-  if (!last || (last.kind !== "paragraph" && last.kind !== "quote")) return { body: [...blocks], question: null };
-  if (!/[?？]\s*\**\s*$/.test(plainText(last.children))) return { body: [...blocks], question: null };
+  if (!last || (last.kind !== "paragraph" && last.kind !== "quote"))
+    return { body: [...blocks], question: null };
+  if (!/[?？]\s*\**\s*$/.test(plainText(last.children)))
+    return { body: [...blocks], question: null };
   if (last.kind === "paragraph") {
     // Prose that ends in a question: only the final sentence is the question.
     const cut = lastSentenceStart(last.raw);
@@ -259,7 +268,10 @@ export function splitQuestion(blocks: readonly Block[]): { body: Block[]; questi
       const lead = last.raw.slice(0, cut).trim();
       const ask = last.raw.slice(cut).trim();
       return {
-        body: [...blocks.slice(0, -1), { kind: "paragraph", children: parseInline(lead), raw: lead }],
+        body: [
+          ...blocks.slice(0, -1),
+          { kind: "paragraph", children: parseInline(lead), raw: lead },
+        ],
         question: { kind: "paragraph", children: parseInline(ask), raw: ask },
       };
     }
@@ -275,21 +287,4 @@ function lastSentenceStart(raw: string): number {
     if (end < raw.length) at = end;
   }
   return at;
-}
-
-// ---------- Japanese runs ----------
-
-const JAPANESE_RUN = /[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f][\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f・ー々]*/g;
-
-/** Splits text into Japanese and other runs, so the renderer can tag the Japanese ones with lang="ja". */
-export function splitJapanese(text: string): { text: string; ja: boolean }[] {
-  const parts: { text: string; ja: boolean }[] = [];
-  let last = 0;
-  for (const m of text.matchAll(JAPANESE_RUN)) {
-    if (m.index > last) parts.push({ text: text.slice(last, m.index), ja: false });
-    parts.push({ text: m[0], ja: true });
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) parts.push({ text: text.slice(last), ja: false });
-  return parts;
 }

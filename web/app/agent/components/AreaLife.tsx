@@ -1,6 +1,6 @@
 import type { AreaProfileState } from "../lib/useAreaProfile";
 import { areaLifeSections } from "../lib/areaLife";
-import { JaText } from "./JaText";
+import { JaText } from "../../components/JaText";
 
 export function AreaLife({ state }: { state: AreaProfileState }) {
   if (state.status === "idle") return null;

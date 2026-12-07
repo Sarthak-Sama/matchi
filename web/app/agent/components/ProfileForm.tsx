@@ -1,8 +1,8 @@
 "use client";
-import { JaText } from "./JaText";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { LAYOUT_IDS, LAYOUTS, type PlaceSuggestion, type PlacesResponse } from "@tokyo/shared";
 import { getJson } from "../../../lib/api";
+import { JaText } from "../../components/JaText";
 import {
   EMPTY_FORM,
   buildProfile,

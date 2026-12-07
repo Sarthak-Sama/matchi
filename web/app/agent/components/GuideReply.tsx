@@ -20,7 +20,7 @@ import {
 } from "../lib/markdown";
 
 import { aboutFigures, presentReply, type QuickChoice } from "../lib/reply";
-import { JaText } from "./JaText";
+import { JaText } from "../../components/JaText";
 
 // ---------- Inline ----------
 
@@ -529,7 +529,10 @@ export function GuideReply({
     body,
     question,
     choices: cards,
-  } = useMemo(() => presentReply(text, choices, hasInlineQuestion), [text, choices, hasInlineQuestion]);
+  } = useMemo(
+    () => presentReply(text, choices, hasInlineQuestion),
+    [text, choices, hasInlineQuestion],
+  );
   const headline = isHeadline(body[0]);
 
   return (
