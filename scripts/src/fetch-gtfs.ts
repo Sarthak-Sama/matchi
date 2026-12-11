@@ -7,7 +7,7 @@ import { isZip, writeFileAtomically } from "./lib/download.js";
 
 const RAW_GTFS_DIR = path.join(DATA_DIR, "raw", "gtfs");
 
-const GTFS_FEED_IDS = ["odpt-gtfs-tokyometro", "odpt-gtfs-toei"] as const;
+const GTFS_FEED_PREFIX = "odpt-gtfs-";
 
 const TOKEN_ENV = "ODPT_ACCESS_TOKEN";
 
@@ -23,11 +23,11 @@ interface GtfsFeed {
 async function loadGtfsFeeds(): Promise<readonly GtfsFeed[]> {
   const raw = await readFile(CATALOG_PATH, "utf8");
   const catalog = JSON.parse(raw) as { feeds?: readonly GtfsFeed[] };
-  return GTFS_FEED_IDS.map((id) => {
-    const feed = catalog.feeds?.find((entry) => entry.id === id);
-    if (!feed) throw new Error(`data/catalog.json has no "${id}" entry under "feeds".`);
-    return feed;
-  });
+  const feeds = (catalog.feeds ?? []).filter((feed) => feed.id.startsWith(GTFS_FEED_PREFIX));
+  if (feeds.length === 0) {
+    throw new Error(`data/catalog.json has no "${GTFS_FEED_PREFIX}*" entries under "feeds".`);
+  }
+  return feeds;
 }
 
 function requireToken(): string {

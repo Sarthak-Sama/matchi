@@ -36,6 +36,9 @@
   ],
   "feeds": [
     { "id": "odpt-gtfs-tokyometro", "url": "https://api.odpt.org/api/v4/files/TokyoMetro/data/TokyoMetro-Train-GTFS.zip", "archive": "TokyoMetro-Train-GTFS.zip" },
-    { "id": "odpt-gtfs-toei", "url": "https://api-public.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip", "archive": "Toei-Train-GTFS.zip" }
+    { "id": "odpt-gtfs-toei", "url": "https://api.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip", "archive": "Toei-Train-GTFS.zip" },
+    { "id": "odpt-gtfs-twr", "url": "https://api.odpt.org/api/v4/files/TWR/data/TWR-Train-GTFS.zip", "archive": "TWR-Train-GTFS.zip" },
+    { "id": "odpt-gtfs-mir", "url": "https://api.odpt.org/api/v4/files/MIR/data/MIR-Train-GTFS.zip", "archive": "MIR-Train-GTFS.zip" },
+    { "id": "odpt-gtfs-tamamonorail", "url": "https://api.odpt.org/api/v4/files/TamaMonorail/data/TamaMonorail-Train-GTFS.zip", "archive": "TamaMonorail-Train-GTFS.zip" }
   ]
 }
