@@ -52,7 +52,8 @@ export function computeAdjacentPairStats(
       const from = rows[i];
       const to = rows[i + 1];
       if (!from || !to) continue;
-      const travelMinutes = to.arrivalMinutes - from.departureMinutes;
+      // Departure to departure, so the dwell at each intermediate station counts towards the ride.
+      const travelMinutes = to.departureMinutes - from.departureMinutes;
       if (travelMinutes < 0) {
         throw new Error(
           `computeAdjacentPairStats: trip "${trip.tripId}" has a negative travel time between ` +

@@ -165,13 +165,30 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
       routeOverrides: await loadRouteOverrides(feed),
     });
 
-    const unmatchedShare =
-      plan.totalRefKeys > 0 ? plan.unmatchedRefKeys.length / plan.totalRefKeys : 0;
+    // Stops outside the imported coverage area (e.g. the far end of Tsukuba Express) cannot match
+    // a station_group, so only unmatched stops inside the station_groups' bounding box count
+    // towards the 20% sanity limit.
+    const lats = candidateGroups.map((g) => g.lat);
+    const lons = candidateGroups.map((g) => g.lon);
+    const [minLat, maxLat] = [Math.min(...lats), Math.max(...lats)];
+    const [minLon, maxLon] = [Math.min(...lons), Math.max(...lons)];
+    const stopByRefKey = new Map(stops.map((s) => [s.stopId, s]));
+    const isInCoverage = (refKey: string): boolean => {
+      const stop = stopByRefKey.get(refKey);
+      return (
+        stop === undefined ||
+        (stop.lat >= minLat && stop.lat <= maxLat && stop.lon >= minLon && stop.lon <= maxLon)
+      );
+    };
+    const unmatchedInCoverage = plan.unmatchedRefKeys.filter(isInCoverage);
+    const outOfCoverage = plan.unmatchedRefKeys.filter((k) => !isInCoverage(k));
+    const inCoverageTotal = plan.totalRefKeys - outOfCoverage.length;
+    const unmatchedShare = inCoverageTotal > 0 ? unmatchedInCoverage.length / inCoverageTotal : 0;
     if (unmatchedShare > 0.2) {
       throw new Error(
-        `import:transit — ${String(plan.unmatchedRefKeys.length)} of ${String(plan.totalRefKeys)} ` +
-          `GTFS stations in feed "${feed}" (${(unmatchedShare * 100).toFixed(1)}%) could not be ` +
-          `matched to an existing station_group, above the 20% limit: ${plan.unmatchedRefKeys.join(", ")}`,
+        `import:transit — ${String(unmatchedInCoverage.length)} of ${String(inCoverageTotal)} ` +
+          `in-coverage GTFS stations in feed "${feed}" (${(unmatchedShare * 100).toFixed(1)}%) could not be ` +
+          `matched to an existing station_group, above the 20% limit: ${unmatchedInCoverage.join(", ")}`,
       );
     }
 
@@ -179,7 +196,8 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
     if (plan.unmatchedRefKeys.length > 0) {
       warnings.push(
         `[${feed}] ${String(plan.unmatchedRefKeys.length)} GTFS station(s) could not be matched ` +
-          `to an existing station_group and were skipped: ${plan.unmatchedRefKeys.join(", ")}`,
+          `to an existing station_group and were skipped (${String(outOfCoverage.length)} outside ` +
+          `the station_groups' bounding box): ${plan.unmatchedRefKeys.join(", ")}`,
       );
     }
 

@@ -30,6 +30,30 @@ export interface GtfsPlan {
   readonly unmappedRouteIds: readonly string[];
 }
 
+// One (from, to, line) pair is served by several direction variants (full runs, short-turns,
+// expresses), each with its own headway. Keep the best of each figure rather than whichever
+// variant happened to come last, which inflated waits to the short-turn variant's headway.
+function bestEdgePerKey(edges: readonly NewRideEdge[]): NewRideEdge[] {
+  const byKey = new Map<string, NewRideEdge>();
+  for (const edge of edges) {
+    const key = `${edge.fromStationGroupId}\u0000${edge.toStationGroupId}\u0000${edge.railLineId}`;
+    const prev = byKey.get(key);
+    byKey.set(
+      key,
+      prev === undefined
+        ? edge
+        : {
+            ...edge,
+            peakTravelMinutes: Math.min(prev.peakTravelMinutes, edge.peakTravelMinutes),
+            offpeakTravelMinutes: Math.min(prev.offpeakTravelMinutes, edge.offpeakTravelMinutes),
+            peakWaitMinutes: Math.min(prev.peakWaitMinutes, edge.peakWaitMinutes),
+            offpeakWaitMinutes: Math.min(prev.offpeakWaitMinutes, edge.offpeakWaitMinutes),
+          },
+    );
+  }
+  return [...byKey.values()];
+}
+
 export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
   const {
     stops,
@@ -144,7 +168,7 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
   }
 
   return {
-    edges,
+    edges: bestEdgePerKey(edges),
     newRefs: matchResult.newRefs,
     warnings,
     unmatchedRefKeys: matchResult.unmatchedRefKeys,

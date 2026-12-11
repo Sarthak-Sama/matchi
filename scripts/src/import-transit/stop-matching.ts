@@ -1,7 +1,21 @@
-import { haversineMeters, STATION_MERGE_RADIUS_M } from "@tokyo/shared";
+import { haversineMeters } from "@tokyo/shared";
 
 import { normalizeStationName } from "../import-mlit/station-merge.js";
 import type { GtfsStop } from "./gtfs-static.js";
+
+// An exact (normalised) name match is already strong evidence, and operators place the same
+// station's stop up to a few hundred metres apart (e.g. Marunouchi-line Shinjuku, ~305 m).
+const NAME_MATCH_RADIUS_M = 600;
+
+// ODPT names differ from MLIT in small ways: ケ vs ヶ, 麴 vs 麹 and a "〈alias〉" suffix (明治神宮前〈原宿〉).
+function stopNameKey(name: string): string {
+  return normalizeStationName(
+    name
+      .replace(/〈.*〉$/u, "")
+      .replace(/[ケヶ]/gu, "ヶ")
+      .replace(/麴/gu, "麹"),
+  );
+}
 
 export interface CandidateStationGroup {
   readonly stationGroupId: string;
@@ -85,16 +99,13 @@ export function matchStops(
       continue;
     }
 
-    const normalizedName = normalizeStationName(group.name);
+    const normalizedName = stopNameKey(group.name);
     let best: { stationGroupId: string; distanceM: number } | undefined;
     for (const candidate of candidates) {
-      const candidateNames = [
-        normalizeStationName(candidate.nameJa),
-        normalizeStationName(candidate.nameEn),
-      ];
+      const candidateNames = [stopNameKey(candidate.nameJa), stopNameKey(candidate.nameEn)];
       if (!candidateNames.includes(normalizedName)) continue;
       const distanceM = haversineMeters(group.lat, group.lon, candidate.lat, candidate.lon);
-      if (distanceM > STATION_MERGE_RADIUS_M) continue;
+      if (distanceM > NAME_MATCH_RADIUS_M) continue;
       if (!best || distanceM < best.distanceM) {
         best = { stationGroupId: candidate.stationGroupId, distanceM };
       }
