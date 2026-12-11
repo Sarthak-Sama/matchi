@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseJrListLinks, parseJrTimetableTimes, toeiRows } from "./fetch-last-train.js";
+import { parseJrListLinks, parseJrTimetableTimes, odptRows } from "./fetch-last-train.js";
 import { lastDeparture } from "./last-train/common.js";
 
 describe("lastDeparture", () => {
@@ -30,35 +30,45 @@ describe("JR East pages", () => {
   });
 });
 
-describe("toeiRows", () => {
-  it("keeps weekday timetables only and names the station and line", () => {
-    const tt = (calendar: string, times: string[]) => ({
-      "odpt:railway": "odpt.Railway:Toei.Oedo",
-      "odpt:station": "odpt.Station:Toei.Oedo.Yoyogi",
-      "odpt:calendar": calendar,
-      "odpt:railDirection": "odpt.RailDirection:InnerLoop",
-      "odpt:stationTimetableObject": times.map((t) => ({ "odpt:departureTime": t })),
-    });
-    const rows = toeiRows(
-      [
-        tt("odpt.Calendar:Weekday", ["23:40", "00:31"]),
-        tt("odpt.Calendar:SaturdayHoliday", ["00:50"]),
-      ],
-      [{ "owl:sameAs": "odpt.Station:Toei.Oedo.Yoyogi", "odpt:stationTitle": { ja: "代々木" } }],
-      [{ "owl:sameAs": "odpt.Railway:Toei.Oedo", "odpt:railwayTitle": { ja: "都営大江戸線" } }],
-      [
-        {
-          "owl:sameAs": "odpt.RailDirection:InnerLoop",
-          "odpt:railDirectionTitle": { ja: "内回り" },
-        },
-      ],
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({
-      stationJa: "代々木",
-      lineJa: "都営大江戸線",
-      directionJa: "内回り",
-      lastDeparture: "00:31",
-    });
-  });
+describe("odptRows", () => {
+  it.each([
+    { operatorJa: "東京都", railway: "Toei.Oedo", station: "代々木", line: "都営大江戸線" },
+    { operatorJa: "東京地下鉄", railway: "TokyoMetro.Ginza", station: "渋谷", line: "銀座線" },
+  ])(
+    "keeps weekday timetables only and names the operator, station and line ($operatorJa)",
+    ({ operatorJa, railway, station, line }) => {
+      const stationId = `odpt.Station:${railway}.X`;
+      const tt = (calendar: string, times: string[]) => ({
+        "odpt:railway": `odpt.Railway:${railway}`,
+        "odpt:station": stationId,
+        "odpt:calendar": calendar,
+        "odpt:railDirection": "odpt.RailDirection:InnerLoop",
+        "odpt:stationTimetableObject": times.map((t) => ({ "odpt:departureTime": t })),
+      });
+      const rows = odptRows(
+        operatorJa,
+        [
+          tt("odpt.Calendar:Weekday", ["23:40", "00:31"]),
+          tt("odpt.Calendar:SaturdayHoliday", ["00:50"]),
+        ],
+        [{ "owl:sameAs": stationId, "odpt:stationTitle": { ja: station } }],
+        [{ "owl:sameAs": `odpt.Railway:${railway}`, "odpt:railwayTitle": { ja: line } }],
+        [
+          {
+            "owl:sameAs": "odpt.RailDirection:InnerLoop",
+            "odpt:railDirectionTitle": { ja: "内回り" },
+          },
+        ],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        operatorJa,
+        stationJa: station,
+        lineJa: line,
+        directionJa: "内回り",
+        lastDeparture: "00:31",
+        sourceUrl: `https://api.odpt.org/api/v4/odpt:StationTimetable?odpt:station=${stationId}`,
+      });
+    },
+  );
 });

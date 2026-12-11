@@ -309,7 +309,7 @@ const checks: readonly Check[] = [
     sql: "SELECT round(100.0 * count(DISTINCT t.station_group_id) / NULLIF((SELECT count(*) FROM station_groups), 0), 1)::float AS value FROM station_last_train t",
     expect: (n) => n >= MIN_LAST_TRAIN_COVERAGE_PERCENT,
     warnOnly:
-      "coverage is Toei and JR East by design: Metro and the private railways are not public",
+      "coverage is ODPT timetables (Tokyo Metro, Toei, Rinkai, Tsukuba Express, Yurikamome) plus JR East and private railways from their published timetables; lines without a public timetable stay empty",
     skipWhenEmpty: whenTableEmpty("station_last_train"),
   },
   {

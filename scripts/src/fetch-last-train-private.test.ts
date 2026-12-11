@@ -10,14 +10,9 @@ import {
   parseKeioTimes,
   parseOdakyuLinks,
   parseOdakyuPage,
-  parseRinkaiStationPages,
-  parseRinkaiWeekday,
   parseSeibuStationTable,
   parseSeibuTimes,
   parseTokyuPdfLinks,
-  parseTxStops,
-  parseYurikamomeStations,
-  parseYurikamomeTimes,
   tokyuLastFromOcr,
 } from "./fetch-last-train-private.js";
 import { lastDeparture } from "./last-train/common.js";
@@ -125,37 +120,5 @@ describe("Tokyu (PDF list and OCR of the last rows)", () => {
     expect(tokyuLastFromOcr(doc(row([], [], 800)))).toBeNull();
     expect(tokyuLastFromOcr(doc(row([2, 27], [2, 21], 800)))).toBeNull();
     expect(tokyuLastFromOcr(JSON.stringify({ error: "layout" }))).toBeNull();
-  });
-});
-
-describe("Yurikamome (JSON of its station pages)", () => {
-  it("reads station names and the weekday times, hour 24 being after midnight", () => {
-    expect(parseYurikamomeStations(fixture("yurikamome-names.json"))[0]).toEqual({
-      id: "1",
-      stationJa: "新橋",
-    });
-    const byDirection = parseYurikamomeTimes(fixture("yurikamome-diagram.json"));
-    const times = byDirection.get("1") ?? [];
-    expect(times).toContain("00:20");
-    expect(times).not.toContain("01:00");
-    expect(lastDeparture(times)).toBe("00:20");
-  });
-});
-
-describe("Tsukuba Express (NAVITIME train timetable JSON)", () => {
-  it("reads departure rows only, and the after-midnight times that carry no leading zero", () => {
-    const stops = parseTxStops(fixture("tx-timetable.json"));
-    expect(lastDeparture(stops.get("秋葉原") ?? [])).toBe("00:07");
-    expect(stops.get("八潮")).toEqual(["00:04", "00:16", "00:26"]);
-    expect(stops.has("つくば")).toBe(false);
-  });
-});
-
-describe("Rinkai (static station pages)", () => {
-  it("lists the station pages and reads the weekday table of each direction", () => {
-    expect(parseRinkaiStationPages(fixture("rinkai-route.html")).length).toBeGreaterThan(0);
-    const [weekday] = parseRinkaiWeekday(fixture("rinkai-station.html"));
-    expect(weekday?.directionJa).toBe("大崎・埼京線（渋谷・新宿・池袋）方面");
-    expect(lastDeparture(weekday?.times ?? [])).toBe("23:53");
   });
 });

@@ -10,6 +10,7 @@ import {
   lastDeparture,
   lastTrainCsv,
   LAST_TRAINS_CSV,
+  LAST_TRAINS_ODPT_CSV,
   parseJson,
   politeGet,
   RAW_LAST_TRAIN_DIR,
@@ -22,7 +23,15 @@ import { withPool } from "./lib/db.js";
 import { cachedJson } from "./lib/http.js";
 
 const JR_DIR = path.join(RAW_LAST_TRAIN_DIR, "jr-east");
-const ODPT = "https://api-public.odpt.org/api/v4";
+const ODPT = "https://api.odpt.org/api/v4";
+const ODPT_RESULT_CAP = 1000;
+const ODPT_OPERATORS: Readonly<Record<string, string>> = {
+  TokyoMetro: "東京地下鉄",
+  Toei: "東京都",
+  TWR: "東京臨海高速鉄道",
+  MIR: "首都圏新都市鉄道",
+  Yurikamome: "ゆりかもめ",
+};
 const JR_ORIGIN = "https://timetables.jreast.co.jp";
 const MAX_JR_CODE = 1800;
 const REQUEST_GAP_MS = 500;
@@ -85,7 +94,8 @@ interface OdptNamed {
   "odpt:railDirectionTitle"?: OdptTitle;
 }
 
-export function toeiRows(
+export function odptRows(
+  operatorJa: string,
   timetables: readonly OdptStationTimetable[],
   stations: readonly OdptNamed[],
   railways: readonly OdptNamed[],
@@ -105,7 +115,7 @@ export function toeiRows(
     const station = stationName.get(t["odpt:station"]);
     if (last === null || !station) continue;
     rows.push({
-      operatorJa: "東京都",
+      operatorJa,
       stationJa: station,
       lineJa: lineName.get(t["odpt:railway"]) ?? "",
       directionJa:
@@ -119,20 +129,38 @@ export function toeiRows(
   return rows;
 }
 
-async function odptList<T>(name: string, resource: string): Promise<T[]> {
-  const file = path.join(RAW_LAST_TRAIN_DIR, name);
-  const url = `${ODPT}/${resource}?odpt:operator=odpt.Operator:Toei`;
-  return parseJson<T[]>(await requiredPage(file, url, REQUEST_GAP_MS), url);
+async function odptList<T>(operator: string | null, resource: string): Promise<T[]> {
+  const consumerKey = process.env["ODPT_ACCESS_TOKEN"];
+  if (!consumerKey) throw new Error("ODPT_ACCESS_TOKEN is not set (see .env)");
+  const file = path.join(
+    RAW_LAST_TRAIN_DIR,
+    "odpt",
+    `${operator ?? "all"}-${resource.slice(5)}.json`,
+  );
+  const url =
+    operator === null
+      ? `${ODPT}/${resource}`
+      : `${ODPT}/${resource}?odpt:operator=odpt.Operator:${operator}`;
+  const page = await requiredPage(file, url, REQUEST_GAP_MS, { "acl:consumerKey": consumerKey });
+  const list = parseJson<T[]>(page, url);
+  if (list.length >= ODPT_RESULT_CAP) {
+    console.warn(
+      `fetch:last-train — ${url} returned ${String(list.length)} items, the API cap: results may be cut off`,
+    );
+  }
+  return list;
 }
 
-async function fetchToei(): Promise<LastTrainRow[]> {
+export async function fetchOdptLastTrains(operator: string): Promise<LastTrainRow[]> {
+  const operatorJa = ODPT_OPERATORS[operator];
+  if (operatorJa === undefined) throw new Error(`unknown ODPT operator ${operator}`);
   const [timetables, stations, railways, directions] = await Promise.all([
-    odptList<OdptStationTimetable>("toei-station-timetables.json", "odpt:StationTimetable"),
-    odptList<OdptNamed>("toei-Station.json", "odpt:Station"),
-    odptList<OdptNamed>("toei-Railway.json", "odpt:Railway"),
-    odptList<OdptNamed>("toei-RailDirection.json", "odpt:RailDirection"),
+    odptList<OdptStationTimetable>(operator, "odpt:StationTimetable"),
+    odptList<OdptNamed>(operator, "odpt:Station"),
+    odptList<OdptNamed>(operator, "odpt:Railway"),
+    odptList<OdptNamed>(null, "odpt:RailDirection"),
   ]);
-  return toeiRows(timetables, stations, railways, directions);
+  return odptRows(operatorJa, timetables, stations, railways, directions);
 }
 
 interface StationNames {
@@ -247,18 +275,27 @@ async function fetchJrEast(wanted: ReadonlySet<string>): Promise<LastTrainRow[]>
 }
 
 async function main(): Promise<void> {
-  const toeiOnly = process.argv.includes("--toei-only");
-  const withPrivate = !toeiOnly && !process.argv.includes("--no-private");
-
-  const rows = await fetchToei();
-  console.log(`fetch:last-train — Toei: ${String(rows.length)} station line directions`);
-  if (!toeiOnly) {
-    const stations = await withPool(loadStationNames);
-    rows.push(...(await fetchJrEast(stations.jrEast)));
-    if (withPrivate) rows.push(...(await fetchPrivateRailways(stations.all)));
-  }
-
+  const odptOnly = process.argv.includes("--odpt-only");
+  const withPrivate = !odptOnly && !process.argv.includes("--no-private");
   const fetchedOn = new Date().toISOString().slice(0, 10);
+
+  const odptRowsAll: LastTrainRow[] = [];
+  for (const operator of Object.keys(ODPT_OPERATORS)) {
+    const part = await fetchOdptLastTrains(operator);
+    console.log(
+      `fetch:last-train — ODPT ${operator}: ${String(part.length)} station line directions`,
+    );
+    odptRowsAll.push(...part);
+  }
+  await writeFile(LAST_TRAINS_ODPT_CSV, lastTrainCsv(odptRowsAll, fetchedOn));
+  console.log(
+    `fetch:last-train — wrote ${String(odptRowsAll.length)} rows to data/last-trains-odpt.csv`,
+  );
+  if (odptOnly) return;
+
+  const stations = await withPool(loadStationNames);
+  const rows = await fetchJrEast(stations.jrEast);
+  if (withPrivate) rows.push(...(await fetchPrivateRailways(stations.all)));
   await writeFile(LAST_TRAINS_CSV, lastTrainCsv(rows, fetchedOn));
   console.log(`fetch:last-train — wrote ${String(rows.length)} rows to data/last-trains.csv`);
 }

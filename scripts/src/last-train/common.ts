@@ -6,6 +6,7 @@ import { cachedFile, fetchWithRetry, sleep } from "../lib/http.js";
 
 export const RAW_LAST_TRAIN_DIR = path.join(DATA_DIR, "raw", "last-train");
 export const LAST_TRAINS_CSV = path.join(DATA_DIR, "last-trains.csv");
+export const LAST_TRAINS_ODPT_CSV = path.join(DATA_DIR, "last-trains-odpt.csv");
 
 const CSV_HEADER =
   "operator_ja,station_ja,line_ja,direction_ja,last_departure,source_url,fetched_on";
@@ -80,23 +81,42 @@ export function lastTrainCsv(rows: readonly LastTrainRow[], fetchedOn: string): 
 
 let lastRequestAt = 0;
 
-export async function politeGet(url: string, gapMs: number): Promise<Buffer | null> {
+export async function politeGet(
+  url: string,
+  gapMs: number,
+  secretParams?: Readonly<Record<string, string>>,
+): Promise<Buffer | null> {
   const wait = lastRequestAt + gapMs - Date.now();
   if (wait > 0) await sleep(wait);
   try {
-    return await fetchWithRetry(url, { attempts: MAX_ATTEMPTS, gapMs, userAgent: USER_AGENT });
+    return await fetchWithRetry(url, {
+      attempts: MAX_ATTEMPTS,
+      gapMs,
+      userAgent: USER_AGENT,
+      ...(secretParams && { secretParams }),
+    });
   } finally {
     lastRequestAt = Date.now();
   }
 }
 
-export async function cachedPage(file: string, url: string, gapMs: number): Promise<string | null> {
-  const bytes = await cachedFile(file, () => politeGet(url, gapMs));
+export async function cachedPage(
+  file: string,
+  url: string,
+  gapMs: number,
+  secretParams?: Readonly<Record<string, string>>,
+): Promise<string | null> {
+  const bytes = await cachedFile(file, () => politeGet(url, gapMs, secretParams));
   return bytes === null ? null : bytes.toString("utf8");
 }
 
-export async function requiredPage(file: string, url: string, gapMs: number): Promise<string> {
-  const page = await cachedPage(file, url, gapMs);
+export async function requiredPage(
+  file: string,
+  url: string,
+  gapMs: number,
+  secretParams?: Readonly<Record<string, string>>,
+): Promise<string> {
+  const page = await cachedPage(file, url, gapMs, secretParams);
   if (page === null) throw new Error(`${url}: not found`);
   return page;
 }

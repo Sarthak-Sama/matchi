@@ -10,17 +10,27 @@ export interface FetchRetryOptions {
   readonly attempts: number;
   readonly gapMs: number;
   readonly userAgent?: string;
+  /** Query parameters added to the request only; messages and errors name the bare url. */
+  readonly secretParams?: Readonly<Record<string, string>>;
+}
+
+function withParams(url: string, params: Readonly<Record<string, string>> | undefined): string {
+  if (params === undefined) return url;
+  const full = new URL(url);
+  for (const [key, value] of Object.entries(params)) full.searchParams.set(key, value);
+  return full.toString();
 }
 
 export async function fetchWithRetry(
   url: string,
-  { attempts, gapMs, userAgent }: FetchRetryOptions,
+  { attempts, gapMs, userAgent, secretParams }: FetchRetryOptions,
 ): Promise<Buffer | null> {
+  const requestUrl = withParams(url, secretParams);
   for (let attempt = 1; ; attempt++) {
     const isLastAttempt = attempt >= attempts;
     let response: Response | undefined;
     try {
-      response = await fetch(url, userAgent ? { headers: { "user-agent": userAgent } } : {});
+      response = await fetch(requestUrl, userAgent ? { headers: { "user-agent": userAgent } } : {});
     } catch (err) {
       if (isLastAttempt) throw err;
     }
