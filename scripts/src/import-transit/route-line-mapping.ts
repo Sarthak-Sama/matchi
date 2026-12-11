@@ -15,9 +15,12 @@ function normalize(value: string): string {
   return value.trim().toLowerCase();
 }
 
+// `overrides` maps a route_id to a rail_line_id and wins over the id/name rules. An override that
+// points at a rail_line_id we do not have leaves the route unmapped rather than guessing.
 export function mapRoutesToLines(
   routes: readonly GtfsRoute[],
   lines: readonly RailLineCandidate[],
+  overrides: Readonly<Record<string, string>> = {},
 ): RouteLineMapping {
   const lineIds = new Set(lines.map((l) => l.railLineId));
   const namesByLine = lines.map((l) => ({
@@ -31,6 +34,13 @@ export function mapRoutesToLines(
   const unmapped: string[] = [];
 
   for (const route of routes) {
+    const override = Object.hasOwn(overrides, route.routeId) ? overrides[route.routeId] : undefined;
+    if (override !== undefined) {
+      if (lineIds.has(override)) mapped.set(route.routeId, override);
+      else unmapped.push(route.routeId);
+      continue;
+    }
+
     if (lineIds.has(route.routeId)) {
       mapped.set(route.routeId, route.routeId);
       continue;

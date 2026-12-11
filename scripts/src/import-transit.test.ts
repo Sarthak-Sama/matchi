@@ -351,6 +351,16 @@ describe("mapRoutesToLines", () => {
     expect(mapped.get("R99")).toBe("rl-toyoko");
   });
 
+  it("maps a route through an override when its name matches no line", () => {
+    const { mapped, unmapped } = mapRoutesToLines(
+      [{ routeId: "1", shortName: undefined, longName: "銀座線" }],
+      [{ railLineId: "mlit-3", nameJa: "3号線銀座線", nameEn: null }],
+      { "1": "mlit-3" },
+    );
+    expect(mapped.get("1")).toBe("mlit-3");
+    expect(unmapped).toEqual([]);
+  });
+
   it("reports a route with no id or name match as unmapped, never fabricating a null-line mapping", () => {
     const { mapped, unmapped } = mapRoutesToLines(
       [{ routeId: "R-unknown", shortName: "???", longName: undefined }],
@@ -463,6 +473,7 @@ describe("buildGtfsPlan (fixture)", () => {
       existingRefs,
       candidateGroups,
       railLines,
+      routeOverrides: {},
     };
     return buildGtfsPlan(input);
   }

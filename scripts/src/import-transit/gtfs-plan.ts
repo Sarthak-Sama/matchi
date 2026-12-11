@@ -18,6 +18,7 @@ export interface GtfsPlanInput {
   readonly existingRefs: readonly ExistingGtfsRef[];
   readonly candidateGroups: readonly CandidateStationGroup[];
   readonly railLines: readonly RailLineCandidate[];
+  readonly routeOverrides: Readonly<Record<string, string>>;
 }
 
 export interface GtfsPlan {
@@ -30,10 +31,19 @@ export interface GtfsPlan {
 }
 
 export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
-  const { stops, routes, trips, stopTimesByTrip, existingRefs, candidateGroups, railLines } = input;
+  const {
+    stops,
+    routes,
+    trips,
+    stopTimesByTrip,
+    existingRefs,
+    candidateGroups,
+    railLines,
+    routeOverrides,
+  } = input;
 
   const matchResult = matchStops(stops, existingRefs, candidateGroups);
-  const routeMapping = mapRoutesToLines(routes, railLines);
+  const routeMapping = mapRoutesToLines(routes, railLines, routeOverrides);
   const pairStats = computeAdjacentPairStats(trips, stopTimesByTrip);
   const headwayStats = computeHeadways(trips, stopTimesByTrip);
   const headwayByKey = new Map(

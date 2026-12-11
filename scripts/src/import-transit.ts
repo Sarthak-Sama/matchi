@@ -3,6 +3,7 @@ import path from "node:path";
 
 import type { PoolClient } from "pg";
 
+import { DATA_DIR } from "./data-catalog.js";
 import { inChunks } from "./lib/chunks.js";
 import { readIfExists } from "./lib/files.js";
 import type { ImportResult } from "./lib/import-run.js";
@@ -86,6 +87,18 @@ function feedName(gtfsPath: string): string {
   return path.basename(gtfsPath).replace(/\.zip$/i, "");
 }
 
+// data/gtfs-route-lines.json maps "<feed>:<route_id>" to a rail_line_id, where <feed> is feedName().
+async function loadRouteOverrides(feed: string): Promise<Record<string, string>> {
+  const raw = await readFile(path.join(DATA_DIR, "gtfs-route-lines.json"), "utf8");
+  const all = JSON.parse(raw) as Record<string, string>;
+  const prefix = refPrefix(feed);
+  return Object.fromEntries(
+    Object.entries(all)
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, railLineId]) => [key.slice(prefix.length), railLineId]),
+  );
+}
+
 async function fetchRailLineCandidates(client: PoolClient): Promise<RailLineCandidate[]> {
   const { rows } = await client.query<{
     rail_line_id: string;
@@ -149,6 +162,7 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
       existingRefs,
       candidateGroups,
       railLines,
+      routeOverrides: await loadRouteOverrides(feed),
     });
 
     const unmatchedShare =

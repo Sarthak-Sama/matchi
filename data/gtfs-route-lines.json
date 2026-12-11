@@ -1,0 +1,19 @@
+{
+  "TokyoMetro-Train-GTFS:1": "mlit-東京地下鉄-3号線銀座線",
+  "TokyoMetro-Train-GTFS:2": "mlit-東京地下鉄-4号線丸ノ内線",
+  "TokyoMetro-Train-GTFS:3": "mlit-東京地下鉄-2号線日比谷線",
+  "TokyoMetro-Train-GTFS:4": "mlit-東京地下鉄-5号線東西線",
+  "TokyoMetro-Train-GTFS:5": "mlit-東京地下鉄-9号線千代田線",
+  "TokyoMetro-Train-GTFS:6": "mlit-東京地下鉄-8号線有楽町線",
+  "TokyoMetro-Train-GTFS:7": "mlit-東京地下鉄-11号線半蔵門線",
+  "TokyoMetro-Train-GTFS:8": "mlit-東京地下鉄-7号線南北線",
+  "TokyoMetro-Train-GTFS:9": "mlit-東京地下鉄-13号線副都心線",
+  "Toei-Train-GTFS:1": "mlit-東京都-1号線浅草線",
+  "Toei-Train-GTFS:2": "mlit-東京都-6号線三田線",
+  "Toei-Train-GTFS:3": "mlit-東京都-10号線新宿線",
+  "Toei-Train-GTFS:4": "mlit-東京都-12号線大江戸線",
+  "Toei-Train-GTFS:5": "mlit-東京都-日暮里-舎人ライナー",
+  "Toei-Train-GTFS:6": "mlit-東京都-荒川線",
+  "TWR-Train-GTFS:1": "mlit-東京臨海高速鉄道-臨海副都心線",
+  "MIR-Train-GTFS:1": "mlit-首都圏新都市鉄道-常磐新線"
+}

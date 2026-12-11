@@ -14,6 +14,7 @@ data/*
 !data/locality-aliases.csv
 !data/quiet-labels.example.csv
 !data/rail-topology-overrides.json
+!data/gtfs-route-lines.json
 coverage
 *.log
 .DS_Store
