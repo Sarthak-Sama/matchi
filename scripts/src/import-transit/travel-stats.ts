@@ -1,5 +1,6 @@
 import { MAX_EXPECTED_WAIT_MINUTES, MIN_EXPECTED_WAIT_MINUTES, PEAK_WINDOW } from "@tokyo/shared";
 
+import { median } from "../lib/stats.js";
 import type { GtfsTrip } from "./gtfs-static.js";
 import { minutesOfDay } from "./gtfs-time.js";
 import type { StopTimeRow } from "./gtfs-stop-times.js";
@@ -7,20 +8,6 @@ import type { StopTimeRow } from "./gtfs-stop-times.js";
 export function isPeakMinutesOfDay(rawMinutes: number): boolean {
   const m = minutesOfDay(rawMinutes);
   return m >= PEAK_WINDOW.startMinutes && m < PEAK_WINDOW.endMinutes;
-}
-
-export function median(values: readonly number[]): number {
-  if (values.length === 0) {
-    throw new Error("median: cannot compute the median of an empty array");
-  }
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) {
-    return sorted[mid] as number;
-  }
-  const lo = sorted[mid - 1] as number;
-  const hi = sorted[mid] as number;
-  return (lo + hi) / 2;
 }
 
 const KEY_SEPARATOR = "\u0001";

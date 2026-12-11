@@ -1,5 +1,5 @@
-import type { OptimizationRequest } from "@tokyo/shared";
-import { optimizeResponseSchema } from "@tokyo/shared";
+import type { OptimizationRequest, RailEdgeRow } from "@tokyo/shared";
+import { buildGraphs, optimizeResponseSchema } from "@tokyo/shared";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "../application.js";
 import type { DbPool } from "../db.js";
-import type { RailEdgeRow } from "../domain/transit/graph.js";
 import { emptyGraphs, graphsFromEdges, testConfig } from "../test-support/fixtures.js";
 
 function edge(
@@ -67,7 +66,8 @@ function makeCandidateRow(overrides: Record<string, unknown> = {}): Record<strin
     ],
     rentPerSqmYen: 3500,
     managementFeeYen: 5000,
-    landPriceMultiplier: 1.0,
+    landValueYenPerSqm: 1_000_000,
+    landValueNearestM: 100,
     landPricePointCount: 5,
     landPriceUsedFallback: false,
     rentSource: "reins",
@@ -114,6 +114,15 @@ function fakeOptimizePool(
     query: vi.fn((text: string) => {
       if (text.includes("localities l")) {
         return Promise.resolve({ rows: candidates });
+      }
+      if (text.includes("FROM agent.model_params")) {
+        return Promise.resolve({
+          rows: [
+            { key: "rent_land_elasticity", value: 0.3555 },
+            { key: "rent_local_multiplier_min", value: 0.85 },
+            { key: "rent_local_multiplier_max", value: 1.15 },
+          ],
+        });
       }
       if (text.includes("FROM public.rail_lines")) {
         return Promise.resolve({ rows: RAIL_LINE_NAME_ROWS });
@@ -467,7 +476,6 @@ describe("POST /v1/optimize", () => {
       expect(near?.commute.railMinutes).toBe(10);
 
       expect(near?.commute.totalMinutes).toBe(14);
-
     });
 
     it("a point with no station in range -> 400 NO_ACCESS_STATIONS, not a 500 and not an empty ranked list", async () => {
@@ -630,7 +638,6 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
 
   it("returns a non-empty locality-ranked list and labels every rent value", async () => {
     const { loadRailEdges } = await import("../domain/transit/loader.js");
-    const { buildGraphs } = await import("../domain/transit/graph.js");
     const edges = await loadRailEdges(pool);
     const graphs = buildGraphs(edges);
 
@@ -668,7 +675,6 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
 
   it("a destinationPoint near Shibuya produces real seeds and a non-zero itemized walk", async () => {
     const { loadRailEdges } = await import("../domain/transit/loader.js");
-    const { buildGraphs } = await import("../domain/transit/graph.js");
     const graphs = buildGraphs(await loadRailEdges(pool));
     const app = buildApp({ config: testConfig(), pool, graphs });
 
@@ -718,7 +724,6 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
 
   it("a point in the middle of the ocean -> 400 NO_ACCESS_STATIONS, not a 500 and not an empty ranked list", async () => {
     const { loadRailEdges } = await import("../domain/transit/loader.js");
-    const { buildGraphs } = await import("../domain/transit/graph.js");
     const graphs = buildGraphs(await loadRailEdges(pool));
     const app = buildApp({ config: testConfig(), pool, graphs });
 
@@ -748,7 +753,6 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
 
   it("a destinationStationGroupId request still works unchanged, with a zero destination walk", async () => {
     const { loadRailEdges } = await import("../domain/transit/loader.js");
-    const { buildGraphs } = await import("../domain/transit/graph.js");
     const graphs = buildGraphs(await loadRailEdges(pool));
     const app = buildApp({ config: testConfig(), pool, graphs });
 

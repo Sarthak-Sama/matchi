@@ -1,0 +1,52 @@
+import type { LayoutId } from "@tokyo/shared";
+
+import { median } from "../lib/stats.js";
+
+export interface RatioCell {
+  readonly ward: string;
+  readonly layout: LayoutId;
+  readonly ratio: number;
+}
+
+export interface TwoWayFit {
+  readonly wardFactor: ReadonlyMap<string, number>;
+  /** Normalised so the geometric mean over layouts is 1: the level lives in the ward factors. */
+  readonly layoutFactor: ReadonlyMap<LayoutId, number>;
+}
+
+export function fitTwoWay(cells: readonly RatioCell[], iterations = 50): TwoWayFit {
+  const wards = [...new Set(cells.map((c) => c.ward))];
+  const layouts = [...new Set(cells.map((c) => c.layout))];
+  const y = cells.map((c) => Math.log(c.ratio));
+  const lw = new Map(wards.map((w) => [w, 0]));
+  const lk = new Map(layouts.map((l) => [l, 0]));
+  for (let it = 0; it < iterations; it++) {
+    for (const w of wards) {
+      const r = cells.flatMap((c, i) => (c.ward === w ? [y[i]! - lk.get(c.layout)!] : []));
+      lw.set(w, median(r));
+    }
+    for (const l of layouts) {
+      const r = cells.flatMap((c, i) => (c.layout === l ? [y[i]! - lw.get(c.ward)!] : []));
+      lk.set(l, median(r));
+    }
+  }
+  const shift = [...lk.values()].reduce((a, b) => a + b, 0) / lk.size;
+  return {
+    wardFactor: new Map([...lw].map(([w, v]) => [w, Math.exp(v + shift)])),
+    layoutFactor: new Map([...lk].map(([l, v]) => [l, Math.exp(v - shift)])),
+  };
+}
+
+export function wardFactorGiven(
+  cells: readonly RatioCell[],
+  layoutFactor: ReadonlyMap<LayoutId, number>,
+  ward: string,
+): number {
+  return Math.exp(
+    median(
+      cells
+        .filter((c) => c.ward === ward)
+        .map((c) => Math.log(c.ratio / (layoutFactor.get(c.layout) ?? 1))),
+    ),
+  );
+}

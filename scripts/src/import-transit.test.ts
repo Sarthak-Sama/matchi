@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,7 @@ import {
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { multiLineStringWKT, pointWKT } from "./fixtures/seed/geo.js";
+import { pointWKT } from "./fixtures/seed/geo.js";
 import type { GtfsPlanInput } from "./import-transit/gtfs-plan.js";
 import { buildGtfsPlan } from "./import-transit/gtfs-plan.js";
 import { resolveGtfsSource } from "./import-transit/gtfs-source.js";
@@ -37,7 +37,6 @@ import {
   computeHeadways,
   directionKey,
   expectedWaitFromHeadway,
-  median,
 } from "./import-transit/travel-stats.js";
 import { validateGraph } from "./import-transit/validate-graph.js";
 import type { ImportTransitArgs, TransitImportResult } from "./import-transit.js";
@@ -61,18 +60,33 @@ function fixturePath(name: string): string {
 describe("parseArgs", () => {
   it("accepts --gtfs alone", () => {
     expect(parseArgs(["--gtfs", "/tmp/feed"])).toEqual({
-      gtfsPath: "/tmp/feed",
-      fromTopology: false,
+      gtfsPaths: ["/tmp/feed"],
       sourceDate: undefined,
     });
   });
 
   it("accepts --from-topology alone", () => {
     expect(parseArgs(["--from-topology"])).toEqual({
-      gtfsPath: undefined,
-      fromTopology: true,
+      gtfsPaths: [],
       sourceDate: undefined,
     });
+  });
+
+  it("accepts --gtfs repeated, one path per feed", () => {
+    expect(parseArgs(["--gtfs", "/tmp/metro.zip", "--gtfs", "/tmp/toei.zip"]).gtfsPaths).toEqual([
+      "/tmp/metro.zip",
+      "/tmp/toei.zip",
+    ]);
+  });
+
+  it("rejects two feeds with the same name, since station refs are stored per feed name", () => {
+    expect(() => parseArgs(["--gtfs", "/a/feed.zip", "--gtfs", "/b/feed"])).toThrow(
+      /distinct file or directory names/,
+    );
+  });
+
+  it("rejects --gtfs without a value", () => {
+    expect(() => parseArgs(["--gtfs", "/tmp/metro.zip", "--gtfs"])).toThrow(/requires a value/);
   });
 
   it("rejects both flags together", () => {
@@ -130,20 +144,6 @@ describe("selectWeekdayServiceIds", () => {
       [{ serviceId: "SPECIAL", date: "20260307", exceptionType: 1 }],
     );
     expect(ids.has("SPECIAL")).toBe(false);
-  });
-});
-
-describe("median", () => {
-  it("computes the middle value for an odd-length array", () => {
-    expect(median([6, 4, 5])).toBe(5);
-  });
-
-  it("averages the two middle values for an even-length array", () => {
-    expect(median([2, 3])).toBe(2.5);
-  });
-
-  it("throws on an empty array", () => {
-    expect(() => median([])).toThrow(/empty/);
   });
 });
 
@@ -556,56 +556,14 @@ describe("GTFS bulk tables are never persisted", () => {
 
 const databaseUrl = destructiveTestDatabaseUrl();
 
-async function buildLineGeometryFromEdges(pool: Pool, railLineId: string): Promise<void> {
-  const { rows: edgeRows } = await pool.query<{ from_id: string; to_id: string }>(
-    `SELECT DISTINCT from_station_group_id AS from_id, to_station_group_id AS to_id
-     FROM rail_edges WHERE rail_line_id = $1 AND edge_type = 'ride'`,
-    [railLineId],
-  );
-  if (edgeRows.length === 0) return;
-
-  const neighbors = new Map<string, Set<string>>();
-  for (const e of edgeRows) {
-    if (!neighbors.has(e.from_id)) neighbors.set(e.from_id, new Set());
-    if (!neighbors.has(e.to_id)) neighbors.set(e.to_id, new Set());
-    neighbors.get(e.from_id)?.add(e.to_id);
-    neighbors.get(e.to_id)?.add(e.from_id);
-  }
-
-  const endpoint = [...neighbors.entries()].find(([, n]) => n.size === 1)?.[0];
-  const start = endpoint ?? [...neighbors.keys()][0];
-  if (start === undefined) return;
-
-  const orderedIds: string[] = [start];
-  const visited = new Set([start]);
-  let current = start;
-  for (;;) {
-    const next = [...(neighbors.get(current) ?? [])].find((n) => !visited.has(n));
-    if (next === undefined) break;
-    orderedIds.push(next);
-    visited.add(next);
-    current = next;
-  }
-
-  const { rows: pointRows } = await pool.query<{
-    station_group_id: string;
-    lon: number;
-    lat: number;
-  }>(
-    `SELECT station_group_id, ST_X(point) AS lon, ST_Y(point) AS lat
-     FROM station_groups WHERE station_group_id = ANY($1::text[])`,
-    [orderedIds],
-  );
-  const byId = new Map(pointRows.map((r) => [r.station_group_id, [r.lon, r.lat] as const]));
-  const orderedPoints = orderedIds
-    .map((id) => byId.get(id))
-    .filter((p): p is readonly [number, number] => !!p);
-  if (orderedPoints.length < 2) return;
-
-  const wkt = multiLineStringWKT([orderedPoints]);
+async function addLineMembersFromEdges(pool: Pool, railLineId: string): Promise<void> {
   await pool.query(
-    `UPDATE rail_lines SET geom = ST_SetSRID(ST_GeomFromText($1), 4326) WHERE rail_line_id = $2`,
-    [wkt, railLineId],
+    `INSERT INTO station_line_members (station_group_id, rail_line_id)
+     SELECT DISTINCT station_group_id, $1
+     FROM rail_edges, LATERAL (VALUES (from_station_group_id), (to_station_group_id)) AS s(station_group_id)
+     WHERE rail_line_id = $1 AND edge_type = 'ride'
+     ON CONFLICT DO NOTHING`,
+    [railLineId],
   );
 }
 
@@ -640,7 +598,7 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
     );
     expect(Number(geomRows[0]?.count)).toBe(0);
 
-    const args: ImportTransitArgs = { fromTopology: true };
+    const args: ImportTransitArgs = { gtfsPaths: [] };
     await expect(
       runImport({ source: "mlit-topology", pool }, (client) => runTransitImport(client, args)),
     ).rejects.toThrow(/produced 0 ride edges/);
@@ -661,10 +619,10 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
       "rl-chuo",
       "rl-fukutoshin",
     ]) {
-      await buildLineGeometryFromEdges(pool, line);
+      await addLineMembersFromEdges(pool, line);
     }
 
-    const args: ImportTransitArgs = { fromTopology: true };
+    const args: ImportTransitArgs = { gtfsPaths: [] };
     const result = (await runImport({ source: "mlit-topology", pool }, (client) =>
       runTransitImport(client, args),
     )) as TransitImportResult;
@@ -743,7 +701,7 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
         "sg-test-interchange-b->sg-test-interchange-a",
       ]);
       for (const row of rows) {
-        expect(row.peak_travel_minutes).toBe(0);
+        expect(row.peak_travel_minutes).toBe(3);
         expect(row.confidence).toBe("medium");
         expect(row.rail_line_id).toBeNull();
       }
@@ -765,6 +723,120 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
       await pool.query(
         `DELETE FROM station_groups WHERE station_group_id IN ('sg-test-interchange-a', 'sg-test-interchange-b')`,
       );
+    }
+  });
+
+  it("imports two feeds in one run without one deleting the other's ride edges, even when their stop and trip ids collide", async () => {
+    // Both feeds reuse the stop ids "1"/"2" and trip ids "T1"/"T2" on purpose.
+    async function writeFeed(
+      dir: string,
+      routeId: string,
+      stops: readonly [string, number, number][],
+    ): Promise<string> {
+      const feedDir = await mkdtemp(path.join(dir, `${routeId}-`));
+      const rows = (lines: readonly string[]) => `${lines.join("\n")}\n`;
+      await writeFile(
+        path.join(feedDir, "stops.txt"),
+        rows([
+          "stop_id,stop_name,stop_lat,stop_lon,parent_station",
+          ...stops.map(
+            ([name, lat, lon], i) => `${String(i + 1)},${name},${String(lat)},${String(lon)},`,
+          ),
+        ]),
+      );
+      await writeFile(
+        path.join(feedDir, "routes.txt"),
+        rows(["route_id,route_short_name,route_long_name", `${routeId},,`]),
+      );
+      await writeFile(
+        path.join(feedDir, "trips.txt"),
+        rows(["trip_id,route_id,service_id", `T1,${routeId},WKDY`, `T2,${routeId},WKDY`]),
+      );
+      await writeFile(
+        path.join(feedDir, "calendar.txt"),
+        rows([
+          "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date",
+          "WKDY,1,1,1,1,1,0,0,20260101,20261231",
+        ]),
+      );
+      const stopTimes = (trip: string, startMinute: number) =>
+        stops.map(
+          (_, i) =>
+            `${trip},08:${String(startMinute + 5 * i).padStart(2, "0")}:00,` +
+            `08:${String(startMinute + 5 * i).padStart(2, "0")}:00,${String(i + 1)},${String(i + 1)}`,
+        );
+      await writeFile(
+        path.join(feedDir, "stop_times.txt"),
+        rows([
+          "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
+          ...stopTimes("T1", 0),
+          ...stopTimes("T2", 20),
+        ]),
+      );
+      return feedDir;
+    }
+
+    await addLineMembersFromEdges(pool, "rl-keio");
+    const dir = await mkdtemp(path.join(tmpdir(), "tokyo-two-feeds-"));
+    try {
+      const metro = await writeFeed(dir, "rl-toyoko", [
+        ["Shibuya", 35.658, 139.7016],
+        ["Daikanyama", 35.6486, 139.7031],
+        ["Nakameguro", 35.642, 139.696],
+        ["Yutenji", 35.6396, 139.6969],
+        ["Gakugei-daigaku", 35.6335, 139.6879],
+        ["Toritsu-daigaku", 35.6209, 139.6835],
+        ["Jiyugaoka", 35.6079, 139.6689],
+      ]);
+      const toei = await writeFeed(dir, "rl-yamanote", [
+        ["Shinjuku", 35.6896, 139.7006],
+        ["Yoyogi", 35.679, 139.704],
+      ]);
+
+      const args: ImportTransitArgs = { gtfsPaths: [metro, toei] };
+      await runImport({ source: "gtfs", pool }, (client) => runTransitImport(client, args));
+
+      const { rows: edges } = await pool.query<{ line: string; from_id: string; to_id: string }>(
+        `SELECT rail_line_id AS line, from_station_group_id AS from_id, to_station_group_id AS to_id
+         FROM rail_edges
+         WHERE source = 'gtfs' AND edge_type = 'ride' AND from_station_group_id <> to_station_group_id
+         ORDER BY line, from_id`,
+      );
+      expect(edges.map((e) => `${e.line}:${e.from_id}->${e.to_id}`)).toEqual(
+        [
+          "rl-toyoko:sg-shibuya->sg-daikanyama",
+          "rl-toyoko:sg-daikanyama->sg-nakameguro",
+          "rl-toyoko:sg-nakameguro->sg-yutenji",
+          "rl-toyoko:sg-yutenji->sg-gakugeidaigaku",
+          "rl-toyoko:sg-gakugeidaigaku->sg-toritsudaigaku",
+          "rl-toyoko:sg-toritsudaigaku->sg-jiyugaoka",
+          "rl-yamanote:sg-shinjuku->sg-yoyogi",
+        ].sort(),
+      );
+
+      const { rows: refs } = await pool.query<{ source_id: string; station_group_id: string }>(
+        `SELECT source_id, station_group_id FROM station_source_refs
+         WHERE source = 'gtfs' AND source_id LIKE ANY ($1)`,
+        [[`${path.basename(metro)}:%`, `${path.basename(toei)}:%`]],
+      );
+      const refOf = (feedDir: string, stopId: string) =>
+        refs.find((r) => r.source_id === `${path.basename(feedDir)}:${stopId}`)?.station_group_id;
+      expect(refs).toHaveLength(9);
+      expect(refOf(metro, "1")).toBe("sg-shibuya");
+      expect(refOf(toei, "1")).toBe("sg-shinjuku");
+
+      // The hybrid: lines covered by a feed get no topology edges, other lines keep theirs.
+      const { rows: topology } = await pool.query<{ rail_line_id: string }>(
+        `SELECT DISTINCT rail_line_id FROM rail_edges
+         WHERE source = 'mlit-topology' AND edge_type = 'ride'`,
+      );
+      const topologyLines = topology.map((r) => r.rail_line_id);
+      expect(topologyLines).not.toContain("rl-toyoko");
+      expect(topologyLines).not.toContain("rl-yamanote");
+      expect(topologyLines).toContain("rl-keio");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      await pool.query(`DELETE FROM station_source_refs WHERE source = 'gtfs'`);
     }
   });
 

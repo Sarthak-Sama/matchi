@@ -1,5 +1,6 @@
 import type { DbPool } from "../../db.js";
-import type { RailEdgeRow } from "./graph.js";
+import { buildGraphs } from "@tokyo/shared";
+import type { RailEdgeRow, TransitGraphs } from "@tokyo/shared";
 
 const LOAD_RAIL_EDGES_SQL = `
   SELECT
@@ -20,4 +21,15 @@ const LOAD_RAIL_EDGES_SQL = `
 export async function loadRailEdges(pool: DbPool): Promise<RailEdgeRow[]> {
   const result = (await pool.query(LOAD_RAIL_EDGES_SQL)) as { rows: RailEdgeRow[] };
   return result.rows;
+}
+
+export async function reloadGraph(pool: DbPool): Promise<TransitGraphs> {
+  const edges = await loadRailEdges(pool);
+  if (edges.length === 0) {
+    console.warn(
+      "reloadGraph: loaded zero rail_edges rows — the transit graph is empty. " +
+        "/v1/optimize will report 503 GRAPH_UNAVAILABLE until transit data is imported.",
+    );
+  }
+  return buildGraphs(edges);
 }

@@ -4,10 +4,9 @@ import { ROAD_RAIL_BUFFER_M } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
 import { assertCatchmentsDerived } from "./prerequisites.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
-export async function runZoningStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runZoningStep(pool: Pool): Promise<StepOutput> {
   await assertCatchmentsDerived(pool);
 
   const rowsWritten = await withTransaction(pool, async (client) => {
@@ -56,5 +55,5 @@ export async function runZoningStep(pool: Pool): Promise<StepResult> {
     return rowCount ?? 0;
   });
 
-  return { name: "zoning", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

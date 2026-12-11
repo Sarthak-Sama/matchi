@@ -16,7 +16,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import type { AppDeps } from "../application.js";
-import { ApiError } from "../application.js";
+import { ApiError } from "../errors.js";
 import { scoreLifestyle } from "../domain/scoring.js";
 import type { LifestyleMetricsInput } from "../domain/scoring.js";
 import { assertDevResponseShape } from "./lib/dev-response-check.js";

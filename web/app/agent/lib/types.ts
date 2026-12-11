@@ -1,14 +1,10 @@
-// Type-only re-exports of the agent contracts.
-//
-// NEEDS (P1/orchestrator): `@tokyo/shared` does not export `./engine/types.js`
-// from its index yet. Until it does, these are erased `import type`s straight
-// from the source file (nothing runs at build time, so zod is not bundled).
-// When shared/src/index.ts exports the engine types, change the one path below.
 export type {
   AgentStateView,
   AgentStreamEvent,
   Anchor,
   AreaConfidence,
+  AreaProfile,
+  AreaSafety,
   BeliefSummary,
   Breakdown,
   BreakdownTerm,
@@ -30,15 +26,10 @@ export type {
   ShortlistItem,
   Strength,
   WhyNot,
-} from "../../../../shared/src/engine/types";
+} from "@tokyo/shared";
 
-import type {
-  BreakdownTerm,
-  FeatureKey,
-  ParamKey,
-} from "../../../../shared/src/engine/types";
+import type { BreakdownTerm, FeatureKey, ParamKey } from "@tokyo/shared";
 
-/** Display labels. Exhaustive records so a contract change fails typecheck. */
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   supermarkets: "Supermarkets",
   dining: "Dining",
@@ -52,7 +43,13 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   bars: "Bars",
   dining_reach: "Dining within reach",
   connectedness: "Connectedness",
+  safety: "Safety",
+  station_walk: "Walk to station",
 };
+
+export function featureLabel(feature: string): string {
+  return Object.hasOwn(FEATURE_LABELS, feature) ? FEATURE_LABELS[feature as FeatureKey] : feature;
+}
 
 export const FEATURE_KEY_LIST = Object.keys(FEATURE_LABELS) as FeatureKey[];
 
@@ -61,6 +58,8 @@ export const PARAM_LABELS: Record<ParamKey, string> = {
   ...FEATURE_LABELS,
   lambda_b: "Extra cost over budget",
   gamma: "Extra cost past commute cap",
+  affluence: "Spending power",
+  appetite: "Appetite for amenities",
 };
 
 export function termLabel(term: BreakdownTerm): string {

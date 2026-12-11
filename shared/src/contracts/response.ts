@@ -167,5 +167,15 @@ export const dataStatusSchema = z.object({
       error: z.string().nullable(),
     }),
   ),
+  release: z.object({ id: z.string(), createdAt: z.string() }).nullable(),
+  stale: z.boolean(),
+  featureSources: z.array(
+    z.object({
+      feature: z.string(),
+      source: z.string(),
+      vintage: z.string().nullable(),
+      confidence: z.string().nullable(),
+    }),
+  ),
 });
 export type DataStatus = z.infer<typeof dataStatusSchema>;

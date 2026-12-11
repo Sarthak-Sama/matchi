@@ -1,0 +1,79 @@
+import { sha1 } from "../../lib/hash.js";
+import { importApiModule } from "../api-modules.js";
+import { catalogHash, gitSha } from "../repo.js";
+
+export type Target = "local" | "remote" | "prod";
+
+const KNOWN_PROD_HOSTS: readonly string[] = ["matchi-web-ten.vercel.app"];
+const LOCAL_HOSTS: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}
+
+export function targetOf(baseUrl: string, env: NodeJS.ProcessEnv = process.env): Target {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return "remote";
+  }
+  if ([...KNOWN_PROD_HOSTS, hostOf(env["AGENT_PROD_URL"] ?? "")].includes(url.host)) return "prod";
+  return LOCAL_HOSTS.includes(url.hostname) ? "local" : "remote";
+}
+
+export function assertMayTarget(
+  baseUrl: string,
+  allowProd: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (targetOf(baseUrl, env) === "prod" && !allowProd) {
+    throw new Error(
+      `${baseUrl} is production. Pass --allow-prod to run the personas against it (this spends the live model budget).`,
+    );
+  }
+}
+
+export interface RunInfo {
+  target: Target;
+  /** The script only sees the API over HTTP, so this is AGENT_MODEL in the script's own environment: set it to match the API. */
+  model: string;
+  /** Null: the API sends no temperature, so the provider's default applies. */
+  temperature: number | null;
+  promptHash: string;
+  gitSha: string;
+  dataRelease: string;
+}
+
+export async function promptHash(): Promise<string> {
+  const { buildSystemPrompt } = await importApiModule<{
+    buildSystemPrompt: (input: {
+      view: unknown;
+      questionsAsked: number;
+      columnComments: Record<string, string>;
+    }) => string;
+  }>("agent/prompt.ts");
+  const emptyView = {
+    profile: { anchors: [], enoughMultipliers: {} },
+    evidence: [],
+    belief: { params: [] },
+    recommendation: null,
+    riskYen: null,
+  };
+  return sha1(buildSystemPrompt({ view: emptyView, questionsAsked: 0, columnComments: {} }));
+}
+
+export async function collectRunInfo(baseUrl: string): Promise<RunInfo> {
+  return {
+    target: targetOf(baseUrl),
+    model: process.env["AGENT_MODEL"] || "unknown",
+    temperature: null,
+    promptHash: await promptHash(),
+    gitSha: gitSha(),
+    dataRelease: catalogHash(),
+  };
+}

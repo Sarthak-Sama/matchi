@@ -2,10 +2,9 @@ import { buildApp } from "./application.js";
 import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";
 import type { DbPool } from "./db.js";
-import { createPool } from "./db.js";
-import type { TransitGraphs } from "./domain/transit/graph.js";
-import { buildGraphs } from "./domain/transit/graph.js";
-import { loadRailEdges } from "./domain/transit/loader.js";
+import { createAgentReadPool, createPool } from "./db.js";
+import { reloadGraph } from "./domain/transit/loader.js";
+import type { TransitGraphs } from "@tokyo/shared";
 
 function loadConfigOrExit(): Config {
   try {
@@ -14,17 +13,6 @@ function loadConfigOrExit(): Config {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
-}
-
-export async function reloadGraph(pool: DbPool): Promise<TransitGraphs> {
-  const edges = await loadRailEdges(pool);
-  if (edges.length === 0) {
-    console.warn(
-      "reloadGraph: loaded zero rail_edges rows — the transit graph is empty. " +
-        "/v1/optimize will report 503 GRAPH_UNAVAILABLE until transit data is imported.",
-    );
-  }
-  return buildGraphs(edges);
 }
 
 async function reloadGraphOrExit(pool: DbPool): Promise<TransitGraphs> {
@@ -42,8 +30,9 @@ export async function main(): Promise<void> {
     maxConnections: config.DATABASE_POOL_MAX,
     idleTimeoutMs: config.DATABASE_POOL_IDLE_TIMEOUT_MS,
   });
+  const agentReadPool = createAgentReadPool(config);
   const graphs = await reloadGraphOrExit(pool);
-  const app = buildApp({ config, pool, graphs });
+  const app = buildApp({ config, pool, agentReadPool, graphs });
 
   let shuttingDown = false;
 
@@ -53,6 +42,7 @@ export async function main(): Promise<void> {
     app.log.info({ signal }, "shutting down");
     try {
       await app.close();
+      await agentReadPool?.end();
       await pool.end();
       process.exit(0);
     } catch (err) {

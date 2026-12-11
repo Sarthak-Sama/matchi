@@ -1,4 +1,5 @@
 import type { Confidence } from "../config/scoring.js";
+import { isFiniteNumber, median } from "./stats.js";
 import {
   HIGH_ESTIMATE_FACTOR,
   LAND_PRICE_MULTIPLIER_EXPONENT,
@@ -45,10 +46,110 @@ export function computeLandPriceMultiplier(
   }
 
   const ratio = catchmentMedianLandPrice / wardMedianLandPrice;
-  const raw = ratio ** LAND_PRICE_MULTIPLIER_EXPONENT;
-  const multiplier = Math.min(LAND_PRICE_MULTIPLIER_MAX, Math.max(LAND_PRICE_MULTIPLIER_MIN, raw));
+  const multiplier = clampMultiplier(ratio, LAND_PRICE_MULTIPLIER_EXPONENT, DEFAULT_CLAMP);
 
   return { multiplier, usedFallback: false };
+}
+
+const DEFAULT_CLAMP: readonly [number, number] = [
+  LAND_PRICE_MULTIPLIER_MIN,
+  LAND_PRICE_MULTIPLIER_MAX,
+];
+
+function clampMultiplier(ratio: number, exponent: number, [lo, hi]: readonly [number, number]) {
+  return Math.min(hi, Math.max(lo, ratio ** exponent));
+}
+
+export const NEAR_PRICE_POINT_M = 300;
+export const LAND_SHRINK_FAR_M = 1500;
+
+export function landShrink(nearestM: number | null): number {
+  if (!isFiniteNumber(nearestM)) return 0;
+  if (nearestM <= NEAR_PRICE_POINT_M) return 1;
+  return Math.max(0, (LAND_SHRINK_FAR_M - nearestM) / (LAND_SHRINK_FAR_M - NEAR_PRICE_POINT_M));
+}
+
+export interface LocalLandMultiplierInput {
+  readonly landValueYenPerSqm: number | null;
+  readonly wardMedianLandValue: number | null;
+  readonly landValueNearestM: number | null;
+  readonly usedFallback: boolean | null;
+}
+
+export interface LandMultiplierParams {
+  readonly rentElasticity: number;
+  readonly rentClamp?: readonly [number, number];
+}
+
+export function localLandMultiplier(
+  input: LocalLandMultiplierInput,
+  params: LandMultiplierParams,
+): number {
+  const { landValueYenPerSqm: land, wardMedianLandValue: wardMedian } = input;
+  if (input.usedFallback) return 1;
+  if (!(isFiniteNumber(land) && land > 0 && isFiniteNumber(wardMedian) && wardMedian > 0)) return 1;
+  const m = clampMultiplier(
+    land / wardMedian,
+    params.rentElasticity,
+    params.rentClamp ?? DEFAULT_CLAMP,
+  );
+  return 1 + (m - 1) * landShrink(input.landValueNearestM);
+}
+
+/** Fitted on listing averages (LIFULL HOME'S, 23 wards x 7 layouts) with scripts/src/rent-reference/evaluate.ts; geometric mean over layouts is 1. Replaces the survey's size curve, which compared different dwellings and misread habitable rooms as floor area (median error 2.8% against 9.0% on held-out wards). */
+export const LAYOUT_RENT_FACTOR: Readonly<Record<LayoutId, number>> = {
+  "1R": 1.084,
+  "1K": 1.015,
+  "1DK": 1.017,
+  "1LDK": 1.057,
+  "2K_2DK": 0.841,
+  "2LDK": 1.017,
+  "3LDK": 0.988,
+};
+
+export function rentSizeFactor(layoutAreaSqm: number): number {
+  let best: LayoutId = "1LDK";
+  let bestDistance = Infinity;
+  for (const id of LAYOUT_IDS) {
+    const distance = Math.abs(Math.log(layoutAreaSqm / LAYOUTS[id].midSqm));
+    if (distance < bestDistance) {
+      best = id;
+      bestDistance = distance;
+    }
+  }
+  return LAYOUT_RENT_FACTOR[best];
+}
+
+export function wardMedianLandValues(
+  areas: readonly {
+    readonly ward_code: string;
+    readonly land_value_yen_per_sqm: number | null;
+  }[],
+): Map<string, number> {
+  const valuesByWard = new Map<string, number[]>();
+  for (const area of areas) {
+    if (!isFiniteNumber(area.land_value_yen_per_sqm)) continue;
+    const values = valuesByWard.get(area.ward_code) ?? [];
+    values.push(area.land_value_yen_per_sqm);
+    valuesByWard.set(area.ward_code, values);
+  }
+  const medians = new Map<string, number>();
+  for (const [ward, values] of valuesByWard) medians.set(ward, median(values));
+  return medians;
+}
+
+export interface ModelledRentInput {
+  readonly rentPerSqmYen: number;
+  readonly managementFeeYen: number;
+  readonly landMultiplier: number;
+  readonly layoutSqm: number;
+
+  readonly sizeFactor: number;
+}
+
+export function modelledRentYen(input: ModelledRentInput): number {
+  const { rentPerSqmYen, managementFeeYen, landMultiplier, layoutSqm, sizeFactor } = input;
+  return rentPerSqmYen * landMultiplier * sizeFactor * layoutSqm + managementFeeYen;
 }
 
 export interface RentEstimateInput {
@@ -66,6 +167,8 @@ export interface RentEstimateInput {
   readonly baseConfidence: Confidence;
 
   readonly currentYear: number;
+
+  readonly sizeFactor?: number;
 }
 
 export interface RentEstimateResult {
@@ -98,21 +201,24 @@ export function estimateRent(input: RentEstimateInput): RentEstimateResult {
     sourcePeriod,
     baseConfidence,
     currentYear,
+    sizeFactor = 1,
   } = input;
 
   const layoutDef = LAYOUTS[layout];
 
-  const medianYen = Math.round(
-    wardRentPerSqmYen * layoutDef.midSqm * landPriceMultiplier + managementFeeYen,
-  );
-  const lowYen = Math.round(
-    wardRentPerSqmYen * layoutDef.minSqm * LOW_ESTIMATE_FACTOR * landPriceMultiplier +
-      managementFeeYen,
-  );
-  const highYen = Math.round(
-    wardRentPerSqmYen * layoutDef.maxSqm * HIGH_ESTIMATE_FACTOR * landPriceMultiplier +
-      managementFeeYen,
-  );
+  const rentAt = (layoutSqm: number) =>
+    Math.round(
+      modelledRentYen({
+        rentPerSqmYen: wardRentPerSqmYen,
+        managementFeeYen,
+        landMultiplier: landPriceMultiplier,
+        layoutSqm,
+        sizeFactor,
+      }),
+    );
+  const lowYen = rentAt(layoutDef.minSqm * LOW_ESTIMATE_FACTOR);
+  const medianYen = rentAt(layoutDef.midSqm);
+  const highYen = rentAt(layoutDef.maxSqm * HIGH_ESTIMATE_FACTOR);
 
   if (!(lowYen <= medianYen && medianYen <= highYen)) {
     throw new Error(

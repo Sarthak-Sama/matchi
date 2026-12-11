@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { requireDatabaseUrl, runIfMain } from "./lib/cli.js";
 import { createPool, withTransaction } from "./lib/db.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -78,22 +79,10 @@ export async function runMigrations(options: {
 }
 
 async function main(): Promise<void> {
-  if (!process.env["DATABASE_URL"]) {
-    console.error(
-      "DATABASE_URL is not set. Set it to a PostgreSQL connection string, e.g.\n" +
-        "  DATABASE_URL=postgresql://tokyo:tokyo@localhost:5432/tokyo pnpm db:migrate",
-    );
-    process.exit(1);
-  }
+  requireDatabaseUrl("pnpm db:migrate");
 
   const dryRun = process.argv.includes("--dry-run");
   await runMigrations({ dryRun });
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, main);

@@ -1,0 +1,139 @@
+import { readFile } from "node:fs/promises";
+
+import { wardNameKey } from "./import-localities.js";
+import { parseFlagValue, runIfMain } from "./lib/cli.js";
+import { parseCsvRecords } from "./lib/csv.js";
+import { withPool } from "./lib/db.js";
+
+export const MIN_RHO = 0.4;
+
+const FEATURES = [
+  { column: "residential_zoning_share", sign: 1 },
+  { column: "road_rail_exposure_share", sign: -1 },
+  { column: "bar_count", sign: -1 },
+  { column: "quietness_raw", sign: 1 },
+] as const;
+
+type Feature = (typeof FEATURES)[number];
+type FeatureColumn = Feature["column"];
+
+type AreaRow = {
+  readonly locality_id: string;
+  readonly name_ja: string;
+  readonly ward_code: string;
+} & Readonly<Record<FeatureColumn, number | null>>;
+
+interface Label {
+  readonly localityId: string;
+  readonly label: number;
+}
+
+function ranks(values: readonly number[]): number[] {
+  const order = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
+  const out = new Array<number>(values.length).fill(0);
+  let start = 0;
+  while (start < order.length) {
+    let end = start;
+    while (end + 1 < order.length && order[end + 1]?.v === order[start]?.v) end++;
+    const mean = (start + end) / 2 + 1;
+    for (let k = start; k <= end; k++) out[order[k]?.i ?? 0] = mean;
+    start = end + 1;
+  }
+  return out;
+}
+
+function pearson(xs: readonly number[], ys: readonly number[]): number {
+  const n = xs.length;
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = (xs[i] ?? 0) - mx;
+    const dy = (ys[i] ?? 0) - my;
+    sxy += dx * dy;
+    sxx += dx * dx;
+    syy += dy * dy;
+  }
+  return sxx === 0 || syy === 0 ? NaN : sxy / Math.sqrt(sxx * syy);
+}
+
+export function spearman(xs: readonly number[], ys: readonly number[]): number {
+  return pearson(ranks(xs), ranks(ys));
+}
+
+function resolveLabels(
+  records: readonly Record<string, string>[],
+  areas: readonly AreaRow[],
+): Label[] {
+  const knownIds = new Set(areas.map((a) => a.locality_id));
+  const byName = new Map(areas.map((a) => [wardNameKey(a.ward_code, a.name_ja), a.locality_id]));
+  return records.map((record, index) => {
+    const label = Number(record["label"]);
+    if (!Number.isInteger(label) || label < 1 || label > 5) {
+      throw new Error(
+        `labels row ${String(index + 2)}: label must be 1-5, got "${String(record["label"])}"`,
+      );
+    }
+    const givenId = record["locality_id"] ?? "";
+    const id = knownIds.has(givenId)
+      ? givenId
+      : byName.get(wardNameKey(record["ward_code"] ?? "", record["name_ja"] ?? ""));
+    if (id === undefined) {
+      throw new Error(
+        `labels row ${String(index + 2)}: no locality matches ${JSON.stringify(record)}`,
+      );
+    }
+    return { localityId: id, label };
+  });
+}
+
+function rhoFor(
+  feature: Feature,
+  labels: readonly Label[],
+  areas: ReadonlyMap<string, AreaRow>,
+): { n: number; rho: number } {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const { localityId, label } of labels) {
+    const value = areas.get(localityId)?.[feature.column];
+    if (value === null || value === undefined) continue;
+    xs.push(feature.sign * value);
+    ys.push(label);
+  }
+  return { n: xs.length, rho: xs.length >= 3 ? spearman(xs, ys) : NaN };
+}
+
+async function main(): Promise<void> {
+  const labelsPath = parseFlagValue(process.argv.slice(2), "--labels");
+  if (!labelsPath) throw new Error("validate:quietness requires --labels <csv>");
+
+  const rows = await withPool(async (pool) => {
+    const columns = FEATURES.map((f) => f.column).join(", ");
+    const result = await pool.query<AreaRow>(
+      `SELECT locality_id, name_ja, ward_code, ${columns} FROM agent.area_features`,
+    );
+    return result.rows;
+  });
+  const labels = resolveLabels(parseCsvRecords(await readFile(labelsPath, "utf8")), rows);
+  const areas = new Map(rows.map((r) => [r.locality_id, r]));
+
+  console.log(`validate:quietness — ${String(labels.length)} labelled localities`);
+  const results = FEATURES.map((feature) => ({
+    column: feature.column,
+    ...rhoFor(feature, labels, areas),
+  }));
+  for (const { column, n, rho } of results) {
+    console.log(`  ${column.padEnd(26)} rho=${rho.toFixed(3)} (n=${String(n)})`);
+  }
+
+  // NaN fails too: a blend that cannot be correlated is not validated.
+  const blended = results.find((r) => r.column === "quietness_raw")?.rho ?? NaN;
+  if (!(blended >= MIN_RHO)) {
+    console.error(`quietness_raw rho is below ${String(MIN_RHO)}`);
+    process.exitCode = 1;
+  }
+}
+
+runIfMain(import.meta.url, main);

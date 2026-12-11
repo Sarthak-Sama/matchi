@@ -1,178 +1,113 @@
 "use client";
-import { useState } from "react";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import type { AgentController } from "../lib/useAgent";
-import { confidenceMeter, hasBrief, plainParam } from "../lib/derive";
-import { makeNameOf } from "../lib/evidence";
-import { AreaCard } from "./AreaCard";
-import { YourBrief } from "./YourBrief";
-import { RelaxList } from "./Shortlist";
-import { btn, linkBtn } from "./ui";
+import { useEffect, useMemo } from "react";
+import { confidenceMeter, hasBrief } from "../lib/derive";
+import type { AgentStateView, ShortlistItem } from "../lib/types";
+import { useCompare } from "../lib/useCompare";
+import { ConfidenceMeter } from "./ConfidenceMeter";
+import { DataSources } from "./DataSources";
+import { ShareOutcome } from "./ShareOutcome";
+import { ShortlistBody, type ShortlistActions } from "./ShortlistBody";
+
+const NO_ITEMS: ShortlistItem[] = [];
+
 export function ShortlistPane({
-  agent,
+  view,
+  sessionId,
+  pinned,
+  hiddenIds,
+  engineBusy,
+  streaming,
+  actions,
   onDetails,
   onArea,
   deltas,
   summary,
 }: {
-  deltas: Record<string, number | "New">;
-  summary: string;
-  agent: AgentController;
+  view: AgentStateView | null;
+  sessionId: string | null;
+  pinned: ShortlistItem[];
+  hiddenIds: string[];
+  engineBusy: boolean;
+  /** A turn is running: the shortlist may change under the reader. */
+  streaming: boolean;
+  actions: ShortlistActions;
   onDetails: () => void;
   onArea: (id: string) => void;
+  deltas: Record<string, number | "New">;
+  summary: string;
 }) {
-  const reduced = useReducedMotion();
-  const [expanded, setExpanded] = useState(false);
-  const rec = agent.view?.recommendation;
-  const profile = agent.view?.profile;
+  const rec = view?.recommendation;
+  const profile = view?.profile;
   const ready = hasBrief(profile);
   const meter = rec ? confidenceMeter(rec) : null;
-  const names = makeNameOf(rec?.shortlist ?? []);
+  const shortlist = rec?.shortlist ?? NO_ITEMS;
+
+  // Picks that left the shortlist and the pins no longer count toward the cap; a new session starts empty.
+  const { retain, clear } = useCompare();
+  const shownIds = useMemo(
+    () => [...shortlist, ...pinned].map((s) => s.localityId),
+    [shortlist, pinned],
+  );
+  useEffect(() => retain(shownIds), [shownIds, retain]);
+  useEffect(() => clear(), [sessionId, clear]);
+
   return (
-    <div>
-      <p className="sr-only" aria-live="polite">
-        {summary}
-      </p>
+    <div
+      className={`transition-opacity motion-reduce:transition-none ${streaming ? "opacity-60" : ""}`}
+      aria-busy={streaming}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-serif text-[1.35rem]">Your shortlist</h2>
         {ready && rec && (
           <p className="tnum text-xs text-ink-muted">{rec.feasibleCount} areas fit</p>
         )}
       </div>
-      {ready && meter && (
-        <div className="mt-3 text-[11px] text-ink-muted">
-          <p>How well I know you</p>
-          <div className="mt-1.5 flex items-center gap-2">
-            <span role="img" aria-label={`${meter.steps} of 5`} className="flex gap-1">
-              {[0, 1, 2, 3, 4].map((i) => (
-                <span
-                  key={i}
-                  className={`h-1 w-2.5 transition-colors duration-300 motion-reduce:transition-none ${i < meter.steps ? "bg-moss" : "bg-line"}`}
-                />
-              ))}
-            </span>
-            {meter.caption}
-          </div>
-        </div>
+      {/* Always mounted so screen readers announce it when it fills; it is also what sighted readers see. */}
+      <p aria-live="polite" className="text-xs text-ink-muted empty:hidden">
+        {summary}
+      </p>
+      {ready && meter && <ConfidenceMeter steps={meter.steps} caption={meter.caption} />}
+      {ready && !profile?.anchors.length && (
+        <p className="mt-3 text-xs text-ink-muted">Ranked without a commute yet.</p>
       )}
-      {agent.busy && rec && (
+      {engineBusy && rec && (
         <div
           role="status"
           aria-label="Updating your shortlist"
           className="skeleton mt-3 h-0.5 w-full"
         />
       )}
-      {!agent.sessionId ? (
+      {sessionId ? (
+        <ShortlistBody
+          view={view}
+          sessionId={sessionId}
+          pinned={pinned}
+          hiddenIds={hiddenIds}
+          engineBusy={engineBusy}
+          disabled={engineBusy || streaming}
+          actions={actions}
+          deltas={deltas}
+          onDetails={onDetails}
+          onArea={onArea}
+        />
+      ) : (
         <div className="mt-6 space-y-3" role="status" aria-label="Loading shortlist">
           {[0, 1, 2].map((i) => (
             <div key={i} className="skeleton h-40" />
           ))}
         </div>
-      ) : !ready ? (
-        <div className="mt-12 border-t border-line pt-6">
-          <p className="font-serif text-2xl">A little about your week first.</p>
-          <ul className="my-5 space-y-4 text-sm text-ink-muted">
-            {[
-              [!!profile?.anchors.length, "Where you need to be"],
-              [!!(profile?.budget || profile?.commuteCap), "A budget or commute limit"],
-              [!!profile?.layout, "Your layout"],
-            ].map(([done, label]) => (
-              <li key={String(label)} className="flex gap-3">
-                <span aria-hidden="true">{done ? "✓" : "□"}</span>
-                {String(label)}
-              </li>
-            ))}
-          </ul>
-          <p className="text-sm leading-relaxed text-ink-muted">
-            Your shortlist appears here once I know these.
-          </p>
-          <button className={`${linkBtn} mt-3 min-h-11`} onClick={onDetails}>
-            Fill in the basics
-          </button>
-        </div>
-      ) : (
-        <>
-          <YourBrief agent={agent} onDetails={onDetails} />
-          {rec && rec.shortlist.length > 0 && (
-            <>
-              <LayoutGroup>
-                <ul
-                  aria-busy={agent.busy}
-                  className={`space-y-3 ${agent.busy ? "opacity-60" : ""}`}
-                >
-                  {rec.shortlist.map((item, i) => (
-                    <motion.li
-                      layout={reduced ? false : "position"}
-                      transition={{ duration: reduced ? 0 : 0.36, ease: [0.22, 0.61, 0.36, 1] }}
-                      hidden={!expanded && i >= 3}
-                      key={item.localityId}
-                      data-testid="shortlist-card"
-                      className={`border border-line bg-paper-soft p-4 ${i === 0 ? "border-t-2 border-t-ink" : ""}`}
-                    >
-                      <AreaCard
-                        item={item}
-                        index={i}
-                        list={rec.shortlist}
-                        agent={agent}
-                        onDetails={() => onArea(item.localityId)}
-                        delta={deltas[item.localityId]}
-                      />
-                    </motion.li>
-                  ))}
-                </ul>
-              </LayoutGroup>
-              {rec.shortlist.length > 3 && (
-                <button className={`${linkBtn} min-h-11`} onClick={() => setExpanded(!expanded)}>
-                  {expanded ? "Show fewer" : `Show ${rec.shortlist.length - 3} more`}
-                </button>
-              )}
-            </>
-          )}
-          {rec?.alternative && (
-            <p className="mt-4 text-xs leading-relaxed text-ink-muted">
-              Not sure?{" "}
-              <strong className="font-medium text-ink">{names(rec.alternative.localityId)}</strong>{" "}
-              can come out on top if your priorities around {plainParam(rec.alternative.param)}{" "}
-              change.
-            </p>
-          )}
-          {rec && (rec.shortlist.length === 0 || !!rec.relax?.length) && (
-            <div className="mt-5 border border-line bg-warning/40 p-4">
-              <p className="font-serif text-xl">Nothing fits every limit yet.</p>
-              <RelaxList
-                options={rec.relax ?? []}
-                disabled={agent.busy || agent.streaming}
-                onApply={(option) => {
-                  if (!profile) return;
-                  const updated =
-                    option.limit === "budget"
-                      ? {
-                          ...profile,
-                          budget: { value: option.newValue, firm: profile.budget?.firm ?? true },
-                        }
-                      : {
-                          ...profile,
-                          commuteCap: {
-                            value: option.newValue,
-                            firm: profile.commuteCap?.firm ?? true,
-                          },
-                        };
-                  void agent.saveProfile(updated);
-                }}
-              />
-              {rec.shortlist.length === 0 && (
-                <p className="mt-3 text-xs text-ink-muted">
-                  {rec.excluded.nullRent + rec.excluded.nullLifestyle + rec.excluded.missingAccess}{" "}
-                  areas have missing data.
-                </p>
-              )}
-              <button className={`${btn} mt-3`} onClick={onDetails}>
-                Edit details
-              </button>
-            </div>
-          )}
-        </>
       )}
+      {ready && rec && (
+        <ShareOutcome
+          key={sessionId}
+          sessionId={sessionId}
+          busy={engineBusy}
+          evidence={view?.evidence ?? []}
+          shortlist={shortlist}
+          pinned={pinned}
+        />
+      )}
+      <DataSources />
     </div>
   );
 }

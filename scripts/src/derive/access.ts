@@ -5,11 +5,14 @@ import {
   buildGraph,
   DIRECT_REACH_MINUTES,
   reverseDijkstra,
+  TRANSFER_PENALTY_MINUTES,
 } from "@tokyo/shared";
 import type { Confidence, RailEdgeRow, TransitGraph, TransitPeriod } from "@tokyo/shared";
 
+import { inChunks } from "../lib/chunks.js";
 import { withTransaction } from "../lib/db.js";
-import type { StepResult } from "./types.js";
+import { STATION_WALK_LIMIT_MINUTES } from "./locality-samples.js";
+import type { StepOutput } from "./types.js";
 
 const PERIODS: readonly TransitPeriod[] = ["peak", "offpeak"];
 const INSERT_CHUNK = 20_000;
@@ -23,12 +26,17 @@ export interface TravelTimeRow {
   readonly confidence: Confidence;
 }
 
-// One reverse search per destination yields the time from every origin to
-// it, so N searches per period fill the N x N matrix. Self pairs are 0.
-export function computeTravelTimes(graph: TransitGraph): TravelTimeRow[] {
+export function computeTravelTimes(
+  graph: TransitGraph,
+  transferPenaltyMinutes: number = TRANSFER_PENALTY_MINUTES,
+): TravelTimeRow[] {
   const rows: TravelTimeRow[] = [];
   for (const destination of [...graph.nodes].sort()) {
-    const result = reverseDijkstra(graph, [{ node: destination, walkMinutes: 0 }]);
+    const result = reverseDijkstra(
+      graph,
+      [{ node: destination, walkMinutes: 0 }],
+      transferPenaltyMinutes,
+    );
     for (const origin of graph.nodes) {
       const state = result.get(origin);
       if (!state) continue;
@@ -52,8 +60,6 @@ export interface StationAccessRow {
   readonly stationsWithin30Min: number;
 }
 
-// Stations reachable by staying on one line, counting ride minutes only (no
-// wait), within `limitMinutes`.
 function directReach(edges: readonly RailEdgeRow[], limitMinutes: number): Map<string, number> {
   const byLine = new Map<string, Map<string, { to: string; minutes: number }[]>>();
   for (const e of edges) {
@@ -145,9 +151,18 @@ async function loadEdges(client: PoolClient): Promise<RailEdgeRow[]> {
   return rows;
 }
 
-async function insertTravelTimes(client: PoolClient, rows: readonly TravelTimeRow[]): Promise<void> {
-  for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
-    const chunk = rows.slice(i, i + INSERT_CHUNK);
+async function loadTransferPenalty(client: PoolClient): Promise<number> {
+  const { rows } = await client.query<{ value: number }>(
+    `SELECT value FROM transit_params WHERE key = 'transfer_penalty_minutes'`,
+  );
+  return rows[0]?.value ?? TRANSFER_PENALTY_MINUTES;
+}
+
+async function insertTravelTimes(
+  client: PoolClient,
+  rows: readonly TravelTimeRow[],
+): Promise<void> {
+  await inChunks(rows, INSERT_CHUNK, async (chunk) => {
     await client.query(
       `INSERT INTO station_travel_times
          (from_station_group_id, to_station_group_id, period, minutes, transfers, confidence)
@@ -161,7 +176,7 @@ async function insertTravelTimes(client: PoolClient, rows: readonly TravelTimeRo
         chunk.map((r) => r.confidence),
       ],
     );
-  }
+  });
 }
 
 const LOCALITY_ACCESS_SQL = `
@@ -218,19 +233,24 @@ const LOCALITY_ACCESS_SQL = `
     direct_reach_stations, stations_within_30_min, nearest_station_walk_min, confidence)
   SELECT l.locality_id, COALESCE(h.hub_minutes, '{}'::jsonb), h.centrality_minutes, s.line_count,
     s.direct_reach_stations, s.stations_within_30_min, s.nearest_walk,
-    CASE h.confidence_rank WHEN 0 THEN 'low' WHEN 1 THEN 'medium' WHEN 2 THEN 'high' END
+    -- Walks beyond the normal station radius come from the fallback pass.
+    CASE WHEN s.nearest_walk > $3::double precision THEN 'low'
+      ELSE CASE h.confidence_rank WHEN 0 THEN 'low' WHEN 1 THEN 'medium' WHEN 2 THEN 'high' END
+    END
   FROM localities l
   LEFT JOIN hub_summary h ON h.locality_id = l.locality_id
   LEFT JOIN sample_summary s ON s.locality_id = l.locality_id`;
 
-export async function runAccessStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runAccessStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     const edges = await loadEdges(client);
     if (edges.length === 0) {
       throw new Error("derive/access: rail_edges is empty. Run `pnpm import:transit` first.");
     }
-    const times = PERIODS.flatMap((period) => computeTravelTimes(buildGraph(edges, period)));
+    const transferPenalty = await loadTransferPenalty(client);
+    const times = PERIODS.flatMap((period) =>
+      computeTravelTimes(buildGraph(edges, period), transferPenalty),
+    );
     const access = computeStationAccess(edges, times);
 
     await client.query("DELETE FROM locality_access");
@@ -251,8 +271,9 @@ export async function runAccessStep(pool: Pool): Promise<StepResult> {
     const { rowCount } = await client.query(LOCALITY_ACCESS_SQL, [
       ACCESS_HUBS.map((h) => h.key),
       ACCESS_HUBS.map((h) => h.nameJa),
+      STATION_WALK_LIMIT_MINUTES,
     ]);
     return times.length + access.length + (rowCount ?? 0);
   });
-  return { name: "access", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

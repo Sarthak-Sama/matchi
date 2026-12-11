@@ -1,0 +1,224 @@
+{
+ "station": {
+  "id": "4254",
+  "name": "新宿",
+  "ruby": "しんじゅく",
+  "english_name": "Shinjuku",
+  "numberings": [
+   {
+    "symbol": "KO01",
+    "color": "#ffffff",
+    "background_color": "#d5007f"
+   }
+  ]
+ },
+ "timetables": [
+  {
+   "target": "holiday",
+   "date": "2026-12-05",
+   "operations": [
+    {
+     "hour": 23,
+     "minutes": [
+      {
+       "time": "2026-12-05T23:00:00+09:00",
+       "type": "京王ライナー",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:01:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:06:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:10:00+09:00",
+       "type": "区間急行",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:16:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:21:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:31:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:33:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:39:00+09:00",
+       "type": "快速",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:45:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:48:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-05T23:53:00+09:00",
+       "type": "快速",
+       "is_departure": true
+      }
+     ]
+    },
+    {
+     "hour": 0,
+     "minutes": [
+      {
+       "time": "2026-12-06T00:01:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-06T00:05:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-06T00:11:00+09:00",
+       "type": "快速",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-06T00:14:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-06T00:18:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "target": "weekday",
+   "date": "2026-12-07",
+   "operations": [
+    {
+     "hour": 23,
+     "minutes": [
+      {
+       "time": "2026-12-07T23:00:00+09:00",
+       "type": "京王ライナー",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:01:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:05:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:10:00+09:00",
+       "type": "区間急行",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:16:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:20:00+09:00",
+       "type": "京王ライナー",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:21:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:30:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:32:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:34:00+09:00",
+       "type": "快速",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:45:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:48:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-07T23:53:00+09:00",
+       "type": "快速",
+       "is_departure": true
+      }
+     ]
+    },
+    {
+     "hour": 0,
+     "minutes": [
+      {
+       "time": "2026-12-08T00:01:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-08T00:05:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-08T00:11:00+09:00",
+       "type": "快速",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-08T00:14:00+09:00",
+       "type": "各駅停車",
+       "is_departure": true
+      },
+      {
+       "time": "2026-12-08T00:18:00+09:00",
+       "type": "特急",
+       "is_departure": true
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

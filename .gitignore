@@ -6,9 +6,19 @@ dist
 data/*
 !data/.gitkeep
 !data/catalog.json
+!data/line-crowding.csv
+!data/last-trains.csv
+!data/last-trains-*.csv
+!data/public-priors.csv
+!data/public-priors.json
+!data/locality-aliases.csv
+!data/quiet-labels.example.csv
+!data/rail-topology-overrides.json
 coverage
 *.log
 .DS_Store
 *.tsbuildinfo
 
 .superpowers/
+test-results/
+playwright-report/

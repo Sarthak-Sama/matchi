@@ -1,7 +1,6 @@
-import { fileURLToPath } from "node:url";
-
 import type { PoolClient } from "pg";
 
+import { runIfMain } from "./lib/cli.js";
 import { createPool, withTransaction } from "./lib/db.js";
 import {
   WARDS,
@@ -242,10 +241,4 @@ async function main(): Promise<void> {
   await runSeed();
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, main);

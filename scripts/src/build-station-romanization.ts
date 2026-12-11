@@ -23,8 +23,8 @@
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
+import { runIfMain } from "./lib/cli.js";
 import { normalizeForMatch, parseJapanPostCsv } from "./import-localities/romanization.js";
 
 const OUT = "scripts/src/import-mlit/station-romanization.ts";
@@ -43,7 +43,9 @@ function cleanEnglish(value: string): string {
     .trim();
 }
 
-function indexWikidata(pairs: readonly (readonly [string, readonly string[]])[]): Map<string, Set<string>> {
+function indexWikidata(
+  pairs: readonly (readonly [string, readonly string[]])[],
+): Map<string, Set<string>> {
   const index = new Map<string, Set<string>>();
   for (const [ja, ens] of pairs) {
     const key = normalizeForMatch(ja.replace(/駅$/u, ""));
@@ -103,11 +105,7 @@ export function buildStationRomanization(): { written: number; residual: string[
     const key = normalizeForMatch(ja);
     const fromModel = model.get(ja);
     const en =
-      only(tokyo.get(key)) ??
-      only(national.get(key)) ??
-      only(post.get(key)) ??
-      fromModel ??
-      null;
+      only(tokyo.get(key)) ?? only(national.get(key)) ?? only(post.get(key)) ?? fromModel ?? null;
     if (en === null) {
       residual.push(ja);
       continue;
@@ -148,7 +146,7 @@ export function buildStationRomanization(): { written: number; residual: string[
   return { written: resolved.length, residual };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+async function main(): Promise<void> {
   const { written, residual } = buildStationRomanization();
   const counts = new Map<string, number>();
   for (const line of readFileSync(OUT, "utf8").split("\n")) {
@@ -159,3 +157,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [source, n] of [...counts].sort()) console.log(`  ${source}: ${String(n)}`);
   console.log(`  unresolved (written to ${RESIDUAL_FILE}): ${String(residual.length)}`);
 }
+
+runIfMain(import.meta.url, main);

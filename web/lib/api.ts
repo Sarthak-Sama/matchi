@@ -2,7 +2,7 @@ const DEFAULT_API_BASE_URL = "http://localhost:4000";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
-function apiBaseUrl(): string {
+export function apiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
 }
 
@@ -34,48 +34,58 @@ export class ApiClientError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+interface ErrorMessages {
+  timeout: string;
+  network: string;
+}
+
+const DEFAULT_ERROR_MESSAGES: ErrorMessages = {
+  timeout: "The API took too long to respond. Please try again.",
+  network: "Could not reach the API. Check your connection and that the API server is running.",
+};
+
+export async function requestJson<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  messages: ErrorMessages = DEFAULT_ERROR_MESSAGES,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${apiBaseUrl()}${path}`, {
-      ...init,
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw new ApiClientError("TIMEOUT", "The API took too long to respond. Please try again.");
+      throw new ApiClientError("TIMEOUT", messages.timeout);
     }
-    throw new ApiClientError(
-      "NETWORK_ERROR",
-      "Could not reach the API. Check your connection and that the API server is running.",
-    );
+    throw new ApiClientError("NETWORK_ERROR", messages.network);
   }
 
-  let body: unknown;
+  let parsed: unknown;
   try {
-    body = await response.json();
+    parsed = await response.json();
   } catch {
-    body = undefined;
+    parsed = undefined;
   }
 
   if (!response.ok) {
-    if (isApiErrorBody(body)) {
-      throw new ApiClientError(body.error.code, body.error.message, body.error.details);
+    if (isApiErrorBody(parsed)) {
+      throw new ApiClientError(parsed.error.code, parsed.error.message, parsed.error.details);
     }
     throw new ApiClientError("UNKNOWN_ERROR", `Request failed with status ${response.status}`);
   }
 
-  return body as T;
+  return parsed as T;
 }
 
 export function getJson<T>(path: string): Promise<T> {
-  return request<T>(path, { method: "GET" });
+  return requestJson<T>("GET", path);
 }
 
 export function postJson<T>(path: string, body: unknown): Promise<T> {
-  return request<T>(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  return requestJson<T>("POST", path, body);
 }

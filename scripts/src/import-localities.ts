@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
 import {
@@ -8,6 +7,7 @@ import {
   parseJapanPostCsv,
   resolveLocalityNames,
 } from "./import-localities/romanization.js";
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 import { runImport } from "./lib/import-run.js";
 
@@ -39,6 +39,10 @@ export function normalizeLocalityName(name: string): string {
     .trim();
 }
 
+export function wardNameKey(wardCode: string, name: string): string {
+  return `${wardCode}\u0000${name}`;
+}
+
 export function localityId(wardCode: string, nameJa: string): string {
   return `${wardCode}:${createHash("sha256").update(nameJa).digest("hex").slice(0, 16)}`;
 }
@@ -57,9 +61,6 @@ function count(properties: Record<string, unknown> | undefined, key: string): nu
   return Number.isFinite(raw) ? raw : 0;
 }
 
-// Groups census town/chome polygons into localities. JINKO, SETAI and AREA
-// are summed: when one town code has several polygons the census puts the
-// counts on the first and zeros on the rest, so a plain sum is right.
 export function groupLocalityFeatures(
   features: readonly GeoJsonFeature[],
 ): Map<string, LocalityGroup> {
@@ -73,7 +74,7 @@ export function groupLocalityFeatures(
     if (!wardCode || !/^131(?:0[1-9]|1[0-9]|2[0-3])$/.test(wardCode) || !rawName) continue;
     const nameJa = normalizeLocalityName(rawName);
     if (!nameJa) continue;
-    const key = `${wardCode}\u0000${nameJa}`;
+    const key = wardNameKey(wardCode, nameJa);
     const entry = grouped.get(key) ?? {
       wardCode,
       nameJa,
@@ -107,8 +108,7 @@ export async function importLocalities(
   if (grouped.size === 0)
     throw new Error(`${path}: no Tokyo 23-ward town/chome features recognized`);
 
-  // The wards table must already be populated (import:mlit runs first in the refresh
-  // order) — ward-scoped romanization lookups and the clip CTE both depend on it.
+  // The wards table must already be populated (import:mlit runs first): ward-scoped romanization lookups and the clip CTE depend on it.
   const { rows: wardRows } = await pool.query<{ ward_code: string; name_ja: string }>(
     "SELECT ward_code, name_ja FROM wards",
   );
@@ -127,8 +127,7 @@ export async function importLocalities(
   const { nameEnByKey } = resolveLocalityNames({
     localities: Array.from(grouped.values(), (entry) => ({
       wardCode: entry.wardCode,
-      // Guaranteed present by the missingWardCodes check above; the fallback only
-      // keeps this expression typed under noUncheckedIndexedAccess.
+      // Guaranteed present by the missingWardCodes check above; the fallback only keeps this typed under noUncheckedIndexedAccess.
       wardNameJa: wardNameJaByCode.get(entry.wardCode) ?? "",
       nameJa: entry.nameJa,
     })),
@@ -140,7 +139,7 @@ export async function importLocalities(
     let written = 0;
     for (const entry of grouped.values()) {
       const id = localityId(entry.wardCode, entry.nameJa);
-      const key = `${entry.wardCode}\u0000${entry.nameJa}`;
+      const key = wardNameKey(entry.wardCode, entry.nameJa);
       const nameEn = nameEnByKey.get(key);
       if (nameEn === undefined) {
         throw new Error(
@@ -181,12 +180,18 @@ export async function importLocalities(
   return result.rowsImported;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (!process.env["DATABASE_URL"])
+async function main(): Promise<void> {
+  if (!process.env["DATABASE_URL"]) {
     throw new Error("DATABASE_URL is required for import:localities");
+  }
   const source = process.argv[2] ?? "data/localities.geojson";
   const pool = createPool();
-  importLocalities(pool, source)
-    .then((rows) => console.log(`import:localities — ${rows} localities`))
-    .finally(() => pool.end());
+  try {
+    const rows = await importLocalities(pool, source);
+    console.log(`import:localities — ${rows} localities`);
+  } finally {
+    await pool.end();
+  }
 }
+
+runIfMain(import.meta.url, main);

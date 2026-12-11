@@ -1,10 +1,10 @@
 import { Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { buildGraphs } from "../domain/transit/graph.js";
 import { loadRailEdges } from "../domain/transit/loader.js";
 import { createComputeAnchorTimes } from "./anchor-times.js";
 import { loadFeatureStore } from "./feature-store.js";
+import { buildGraphs } from "@tokyo/shared";
 
 // Read-only. Runs only when DATABASE_URL points at a local database.
 // The repo-wide vitest guard also requires ALLOW_DESTRUCTIVE_TESTS=1 for a non-_test database name.
@@ -33,7 +33,10 @@ describe.skipIf(!isLocal)("loadFeatureStore against the local database", () => {
     );
     const stationId = station.rows[0]?.station_group_id as string | undefined;
     expect(stationId).toBeTruthy();
-    const compute = createComputeAnchorTimes({ pool, graphs: buildGraphs(await loadRailEdges(pool)) });
+    const compute = createComputeAnchorTimes({
+      pool,
+      graphs: buildGraphs(await loadRailEdges(pool)),
+    });
     const { times, refused } = await compute(
       [{ id: "work", label: "Work", stationId: stationId!, tripsPerWeek: 5, period: "peak" }],
       store.areas,

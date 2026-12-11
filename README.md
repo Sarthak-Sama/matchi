@@ -185,6 +185,13 @@ files would be applied without running them:
 pnpm db:migrate --dry-run
 ```
 
+Rating persona replies by hand (E13): `pnpm judge:rate` serves a local page on
+`127.0.0.1:4173` with about 45 replies, planted labels and judge scores hidden,
+and saves your 1-5 scores to `scripts/src/eval/personas/judge-labels.human.jsonl`
+(keys 1-5 score and advance, Enter next reply; stop and rerun to resume). Then
+`pnpm eval:personas --calibrate scripts/src/eval/personas/judge-labels.human.jsonl`
+prints Cohen's kappa per criterion.
+
 ## Data sources
 
 - Map data: © OpenStreetMap contributors

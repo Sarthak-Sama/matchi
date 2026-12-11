@@ -11,6 +11,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/coverage/**",
       "data/**",
+      "scripts/src/fixtures/**",
       "**/next-env.d.ts",
     ],
   },

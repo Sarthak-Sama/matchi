@@ -3,15 +3,13 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Candidate, LifestyleMetricsInput } from "../../domain/scoring.js";
 import { percentile } from "../../domain/percentile.js";
 import { estimateCommute } from "../../domain/transit/commute.js";
-import type { DijkstraSeed } from "../../domain/transit/dijkstra.js";
-import type { reverseDijkstra } from "../../domain/transit/dijkstra.js";
-import type { Confidence, LayoutId } from "@tokyo/shared";
+import type { Confidence, DijkstraSeed, LayoutId, reverseDijkstra } from "@tokyo/shared";
 import { haversineMeters } from "@tokyo/shared";
 import { walkMinutesForMetres } from "./access-stations.js";
 import type { LifestyleMetricColumns } from "./lifestyle-columns.js";
 import { readLifestyleNormScores, readLifestyleRawCounts } from "./lifestyle-columns.js";
-import { readStoredRentInputs, recomputeRentForLayout } from "./rent.js";
-import type { StoredRentInputRow } from "./rent.js";
+import { readLocalityRentInputs, recomputeLocalityRent } from "./rent.js";
+import type { LocalityRentInputRow, RentModel } from "./rent.js";
 import type { NameLookups } from "./station-names.js";
 import { resolvePathNames } from "./station-names.js";
 
@@ -28,16 +26,17 @@ export const CANDIDATES_SQL = `
     ST_Y(l.centroid) AS lat, ST_X(l.centroid) AS lon,
     ST_AsGeoJSON(l.geom)::jsonb AS polygon,
     lm.rent_per_sqm_yen AS "rentPerSqmYen", lm.management_fee_yen AS "managementFeeYen",
-    lm.land_price_multiplier AS "landPriceMultiplier", lm.land_price_point_count AS "landPricePointCount",
+    lm.land_value_yen_per_sqm AS "landValueYenPerSqm", lm.land_value_nearest_m AS "landValueNearestM",
+    lm.land_price_point_count AS "landPricePointCount",
     lm.land_price_used_fallback AS "landPriceUsedFallback", lm.rent_source AS "rentSource",
     lm.rent_source_period AS "rentSourcePeriod",
     lm.norm_amenity_supermarket AS "normAmenitySupermarket", lm.norm_amenity_restaurant AS "normAmenityRestaurant",
     lm.norm_quietness AS "normQuietness", lm.norm_amenity_convenience AS "normAmenityConvenience",
     lm.norm_amenity_cuisine_variety AS "normAmenityCuisineVariety", lm.norm_green_space AS "normGreenSpace",
-    lm.norm_amenity_late_night AS "normAmenityLateNight", lm.norm_amenity_health AS "normAmenityHealth",
+    COALESCE(lm.norm_amenity_late_night, 0) AS "normAmenityLateNight", lm.norm_amenity_health AS "normAmenityHealth",
     lm.supermarket_count AS "supermarketCount", lm.restaurant_count AS "restaurantCount", lm.cafe_count AS "cafeCount",
     lm.convenience_count AS "convenienceCount", lm.cuisine_variety_count AS "cuisineVarietyCount",
-    lm.green_space_share AS "greenSpaceShare", lm.late_night_count AS "lateNightCount", lm.health_count AS "healthCount",
+    lm.green_space_share AS "greenSpaceShare", COALESCE(lm.late_night_count, 0) AS "lateNightCount", lm.health_count AS "healthCount",
     lm.derived_at AS "derivedAt",
     COALESCE(samples.samples, '[]'::jsonb) AS samples
   FROM public.locality_metrics lm JOIN public.localities l ON l.locality_id = lm.locality_id
@@ -55,7 +54,7 @@ export interface ExclusionCounts {
   missingLifestyleMetrics: number;
 }
 
-export interface CandidateRow extends LifestyleMetricColumns, StoredRentInputRow {
+export interface CandidateRow extends LifestyleMetricColumns, LocalityRentInputRow {
   readonly localityId: string;
   readonly nameEn: string | null;
   readonly nameJa: string;
@@ -195,6 +194,8 @@ export interface BuildCandidateContext {
   readonly dijkstraResult: ReturnType<typeof reverseDijkstra>;
   readonly destination: Destination;
   readonly layout: LayoutId;
+  /** The engine's elasticity, clamp, size curve and ward land medians. */
+  readonly rentModel: RentModel;
   readonly currentYear: number;
   readonly nameLookups: NameLookups;
   readonly log: FastifyBaseLogger;
@@ -205,8 +206,16 @@ export function buildCandidate(
   row: CandidateRow,
   context: BuildCandidateContext,
 ): Candidate | null {
-  const { dijkstraResult, destination, layout, currentYear, nameLookups, log, exclusionCounts } =
-    context;
+  const {
+    dijkstraResult,
+    destination,
+    layout,
+    rentModel,
+    currentYear,
+    nameLookups,
+    log,
+    exclusionCounts,
+  } = context;
 
   if (row.wardCode === null || row.wardNameEn === null || row.wardNameJa === null) {
     log.warn(
@@ -216,7 +225,7 @@ export function buildCandidate(
     return null;
   }
 
-  const rentInputs = readStoredRentInputs(row);
+  const rentInputs = readLocalityRentInputs(row);
   if (rentInputs === null) {
     log.warn(
       { localityId: row.localityId, wardCode: row.wardCode },
@@ -235,7 +244,7 @@ export function buildCandidate(
     return null;
   }
 
-  const rent = recomputeRentForLayout(rentInputs, layout, currentYear);
+  const rent = recomputeLocalityRent(rentInputs, row.wardCode, layout, currentYear, rentModel);
 
   const commute = localityCommute(row.samples, destination, dijkstraResult, nameLookups);
 
@@ -248,8 +257,6 @@ export function buildCandidate(
 
   return {
     localityId: row.localityId,
-    // The import and data:validate now guarantee a romanized name_en, so this
-    // fallback to nameJa should never fire in practice.
     nameEn: row.nameEn ?? row.nameJa,
     nameJa: row.nameJa,
     wardCode: row.wardCode,

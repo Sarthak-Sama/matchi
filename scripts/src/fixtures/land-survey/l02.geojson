@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "L02_001": "000", "L02_005": 2026, "L02_006": 780000 },
+      "geometry": { "type": "Point", "coordinates": [139.66, 35.66] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "L02_001": "000", "L02_005": 2026, "L02_006": "1,120,000" },
+      "geometry": { "type": "Point", "coordinates": [139.71, 35.64] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "L02_001": "005", "L02_005": 2026, "L02_006": 4300000 },
+      "geometry": { "type": "Point", "coordinates": [139.7, 35.69] }
+    }
+  ]
+}

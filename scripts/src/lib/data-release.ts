@@ -1,0 +1,54 @@
+import { readFile } from "node:fs/promises";
+
+import type { Pool, PoolClient } from "pg";
+
+import { CATALOG_PATH } from "../data-catalog.js";
+import { sha1 } from "./hash.js";
+
+interface ReleaseImportRun {
+  readonly id: string;
+  readonly source: string;
+  readonly status: string;
+  readonly sourceUpdatedAt: string | null;
+  readonly finishedAt: string | null;
+}
+
+// YYYYMMDD plus 8 hex of the hash: the date reads well in a log, the hash says whether the inputs changed.
+export function dataReleaseId(
+  runs: readonly Pick<ReleaseImportRun, "id">[],
+  catalogSha: string,
+  now: Date = new Date(),
+): string {
+  const ids = runs.map((run) => run.id).sort();
+  const hash = sha1(`${ids.join(",")}|${catalogSha}`).slice(0, 8);
+  return `${now.toISOString().slice(0, 10).replaceAll("-", "")}-${hash}`;
+}
+
+async function catalogSha(): Promise<string> {
+  return sha1(await readFile(CATALOG_PATH));
+}
+
+async function latestImportRuns(client: Pool | PoolClient): Promise<ReleaseImportRun[]> {
+  const { rows } = await client.query<ReleaseImportRun>(
+    `SELECT DISTINCT ON (source)
+       id::text AS id, source, status,
+       source_updated_at AS "sourceUpdatedAt", finished_at AS "finishedAt"
+     FROM import_runs
+     ORDER BY source, started_at DESC, id DESC`,
+  );
+  return rows;
+}
+
+// Same inputs on the same day give the same id, so a rerun is a no-op.
+export async function recordDataRelease(client: Pool | PoolClient): Promise<string> {
+  const [runs, sha] = await Promise.all([latestImportRuns(client), catalogSha()]);
+  const id = dataReleaseId(runs, sha);
+  await client.query(
+    `INSERT INTO data_releases (id, catalog_sha, import_runs)
+     VALUES ($1, $2, $3::jsonb)
+     ON CONFLICT (id) DO NOTHING`,
+    [id, sha, JSON.stringify(runs)],
+  );
+  console.log(`data release: ${id}`);
+  return id;
+}

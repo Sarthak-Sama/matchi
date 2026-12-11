@@ -1,12 +1,24 @@
 // SYNTHETIC test fixtures for the engine tests. Not real data: every area,
 // rent, count and travel time here is generated from a seed. Real data lives
 // in agent.area_features and is never read by the engine tests.
-import { createRng } from './rng.js';
-import type { AnchorTimes, AreaFeatures, ModelParams, Profile } from './types.js';
+import { createEngine } from "./index.js";
+import { createRng } from "./rng.js";
+import type { AnchorTimes, AreaFeatures, Engine, ModelParams, Profile } from "./types.js";
 
 export const SYNTHETIC_PARAMS: ModelParams = {
   rentElasticity: 0.356,
-  layoutAreaSqm: { '1R': 21, '1K': 24, '1DK': 30, '1LDK': 38, '2K_2DK': 43, '2LDK': 55, '3LDK': 70 },
+  layoutAreaSqm: {
+    "1R": 21,
+    "1K": 24,
+    "1DK": 30,
+    "1LDK": 38,
+    "2K_2DK": 43,
+    "2LDK": 55,
+    "3LDK": 70,
+  },
+  // Same values as the model_params rows evidence_beta_share / evidence_tau_share (migration 0025).
+  betaShare: 0.03,
+  tauShare: 0.01,
 };
 
 /** n synthetic areas over 3 synthetic wards, ids "syn-000"... */
@@ -16,7 +28,7 @@ export function syntheticAreas(n = 60, seed = 7): AreaFeatures[] {
   for (let i = 0; i < n; i++) {
     const ward = i % 3;
     out.push({
-      locality_id: `syn-${String(i).padStart(3, '0')}`,
+      locality_id: `syn-${String(i).padStart(3, "0")}`,
       name_en: null,
       name_ja: `合成${i}`,
       ward_code: `9990${ward}`,
@@ -43,24 +55,36 @@ export function syntheticAreas(n = 60, seed = 7): AreaFeatures[] {
       line_count: 1 + rng.int(6),
       reach_restaurant: rng.next() * 100,
       nearest_station_walk_min: 2 + rng.int(15),
-      access_confidence: 'low',
+      access_confidence: "low",
     });
   }
   return out;
 }
 
 /** Synthetic one-way minutes from one anchor to every area (10 to 70). */
-export function syntheticTimes(areas: readonly AreaFeatures[], anchorId = 'work', seed = 11): AnchorTimes {
+export function syntheticTimes(
+  areas: readonly AreaFeatures[],
+  anchorId = "work",
+  seed = 11,
+): AnchorTimes {
   const rng = createRng(seed);
   return { [anchorId]: areas.map(() => 10 + rng.next() * 60) };
 }
 
 export function syntheticProfile(overrides: Partial<Profile> = {}): Profile {
   return {
-    anchors: [{ id: 'work', label: 'Synthetic office', tripsPerWeek: 5, period: 'peak' }],
-    layout: '1K',
+    anchors: [{ id: "work", label: "Synthetic office", tripsPerWeek: 5, period: "peak" }],
+    layout: "1K",
     budget: { value: 100000, firm: false },
     enoughMultipliers: {},
     ...overrides,
   };
+}
+
+/** An engine over 60 synthetic areas with one anchor, its profile already set. */
+export function createSyntheticEngine(profile: Profile = syntheticProfile(), seed = 42): Engine {
+  const areas = syntheticAreas(60);
+  const engine = createEngine(areas, SYNTHETIC_PARAMS, seed);
+  engine.setProfile(profile, syntheticTimes(areas));
+  return engine;
 }

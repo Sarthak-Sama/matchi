@@ -1,0 +1,23 @@
+parameter,layout_class_or_scope,value,hand_set,households,source,note
+mix.student,one_room,0.1662,0.35,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)",single main earner under 25
+mix.young_professional,one_room,0.7142,0.4,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","single aged 25-64, less the remote share"
+mix.couple,one_room,0.0133,0.05,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","couple only, not elderly, less the remote share"
+mix.family,one_room,0.0101,0.02,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)",couple with children (any age)
+mix.remote_worker,one_room,0.0962,0.18,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","telework share (3+ days a week) of singles 25-64 and non-elderly couples; 65+ singles, elderly couples and other household types left out"
+mix.student,mid,0.0435,0.1,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)",single main earner under 25
+mix.young_professional,mid,0.5369,0.3,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","single aged 25-64, less the remote share"
+mix.couple,mid,0.1888,0.3,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","couple only, not elderly, less the remote share"
+mix.family,mid,0.1349,0.1,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)",couple with children (any age)
+mix.remote_worker,mid,0.0959,0.2,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","telework share (3+ days a week) of singles 25-64 and non-elderly couples; 65+ singles, elderly couples and other household types left out"
+mix.student,large,0.0235,0.03,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)",single main earner under 25
+mix.young_professional,large,0.2143,0.1,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","single aged 25-64, less the remote share"
+mix.couple,large,0.2141,0.3,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","couple only, not elderly, less the remote share"
+mix.family,large,0.4915,0.42,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)",couple with children (any age)
+mix.remote_worker,large,0.0566,0.15,,"e-Stat 住宅・土地統計調査 令和5年 0004021677 (借家, 特別区部)","telework share (3+ days a week) of singles 25-64 and non-elderly couples; 65+ singles, elderly couples and other household types left out"
+scaleShift.affluence,all,0.456,0,653000,"e-Stat 住宅・土地統計調査 令和5年 0004021497 (民営借家, 雇用者, 特別区部)",median rent/income 0.211 x budget-to-rent 1; engine assumes 0.333
+scaleShift.timeValue,all,0.162,0,,MLIT 鉄道プロジェクトの評価手法マニュアル 表1.10 (MHLW 毎月勤労統計調査 令和4年: 136.1 h/month),ln(160/136.1) only; the 0.4 share of the wage is kept (no public statistic identifies it)
+scaleShift.appetite,all,0,0,,none,no public statistic gives the yen scale of amenity weights; kept at the hand-set value
+telework.share_3plus_days,Tokyo area employees,0.1168,,,MLIT 令和5年度 テレワーク人口実態調査 (p.10 首都圏 28.0%; p.11 週3日以上 41.7% of teleworkers),national frequency split applied to the 首都圏 rate
+reference.median_commute_minutes,one_room,36.783,,176000,"e-Stat 住宅・土地統計調査 令和5年 0004021679 (民営借家, 2019年以降入居, 特別区部)",reference only; not read by the engine
+reference.median_commute_minutes,mid,38.427,,116700,"e-Stat 住宅・土地統計調査 令和5年 0004021679 (民営借家, 2019年以降入居, 特別区部)",reference only; not read by the engine
+reference.median_commute_minutes,large_50plus,41.805,,57200,"e-Stat 住宅・土地統計調査 令和5年 0004021679 (民営借家, 2019年以降入居, 特別区部)",reference only; not read by the engine

@@ -48,6 +48,18 @@ describe("guide choice presentation", () => {
     expect(reply.body[0]?.kind).toBe("table");
   });
 
+  it("drops the trailing question when the page asks it inline, but keeps the cards' reply", () => {
+    const reply = presentReply("Budget noted.\n\nWhat is your monthly budget?", [], true);
+    expect(reply.question).toBeNull();
+    expect(reply.body).toHaveLength(1);
+  });
+
+  it("keeps the trailing question when nothing else asks it", () => {
+    expect(
+      presentReply("Budget noted.\n\nWhat is your monthly budget?", [], false).question,
+    ).not.toBeNull();
+  });
+
   it("keeps ordinary free-text questions without an engine choice set", () => {
     const reply = presentReply("Which of these fits best?", []);
     expect(reply.question).not.toBeNull();
@@ -80,7 +92,7 @@ describe("guide choice presentation", () => {
       },
     } as unknown as AgentStateView;
     const result = choicesFor(view);
-    expect(result[0]?.metrics.map((m) => m.value)).toEqual(["¥62,000", "22 min"]);
+    expect(result[0]?.metrics.map((m) => m.value)).toEqual(["about ¥62k", "22 min"]);
     expect(result[1]?.metrics[1]?.value).toBe("Not set");
     view.recommendation!.shortlist.pop();
     expect(choicesFor(view)).toEqual([]);

@@ -4,14 +4,18 @@ import {
   LAND_PRICE_MULTIPLIER_MAX,
   LAND_PRICE_MULTIPLIER_MIN,
   LAYOUT_IDS,
+  LAYOUTS,
   MIN_LAND_PRICE_POINTS,
 } from "../config/scoring.js";
 import { rentEstimateSchema } from "../contracts/response.js";
 import {
+  LAYOUT_RENT_FACTOR,
   computeLandPriceMultiplier,
   estimateRent,
   pickRentStat,
+  rentSizeFactor,
   rentStatBaseConfidence,
+  wardMedianLandValues,
 } from "./rent.js";
 
 const FIXED_INPUT_BASE = {
@@ -411,5 +415,29 @@ describe("rentStatBaseConfidence", () => {
       rentStatBaseConfidence(reins2026Q2.source, reins2026Q2.period, 2026),
     );
     expect(result.baseConfidence).toBe("high");
+  });
+});
+
+describe("rentSizeFactor", () => {
+  it("is the fitted factor of the layout at every layout midpoint, and of the nearest layout elsewhere", () => {
+    for (const id of LAYOUT_IDS)
+      expect(rentSizeFactor(LAYOUTS[id].midSqm)).toBe(LAYOUT_RENT_FACTOR[id]);
+    expect(rentSizeFactor(26)).toBe(LAYOUT_RENT_FACTOR["1K"]);
+    expect(rentSizeFactor(200)).toBe(LAYOUT_RENT_FACTOR["3LDK"]);
+  });
+});
+
+describe("wardMedianLandValues", () => {
+  it("takes the median per ward over the localities that have a land value", () => {
+    const medians = wardMedianLandValues([
+      { ward_code: "13101", land_value_yen_per_sqm: 100 },
+      { ward_code: "13101", land_value_yen_per_sqm: 300 },
+      { ward_code: "13101", land_value_yen_per_sqm: null },
+      { ward_code: "13102", land_value_yen_per_sqm: 50 },
+      { ward_code: "13103", land_value_yen_per_sqm: null },
+    ]);
+    expect(medians.get("13101")).toBe(200);
+    expect(medians.get("13102")).toBe(50);
+    expect(medians.has("13103")).toBe(false);
   });
 });

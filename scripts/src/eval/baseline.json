@@ -1,0 +1,25 @@
+{
+  "kind": "matchi-eval-baseline",
+  "data": "synthetic",
+  "config": {
+    "people": 60,
+    "seeds": 5,
+    "questions": 6,
+    "seed": 20260117
+  },
+  "meanRegretAtLastQuestionYen": 2159.6258520507813,
+  "ece": 0.04049316282142129,
+  "formMeanRegretYen": 20862.25747192383,
+  "info": {
+    "gitSha": "c63d4e753cfa0f28476f882dfb89e6b56c9e1b0e",
+    "dataRelease": "acc0ccf93811e182bb3c698cf197f8c887a2e4ce",
+    "timestamp": "2026-12-04T22:03:32.836Z",
+    "data": "synthetic",
+    "forced": false
+  },
+  "gate": {
+    "regretFactor": 1.1,
+    "eceTolerance": 0.03,
+    "note": "CI fails if mean regret after the last question exceeds meanRegretAtLastQuestionYen x regretFactor, or ECE exceeds ece + eceTolerance (absolute). Rerecord with: pnpm eval:sim --synthetic --write-baseline"
+  }
+}

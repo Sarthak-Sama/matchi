@@ -1,11 +1,7 @@
-/**
- * Vercel's Fastify preset discovers this conventional entrypoint. It needs a
- * request handler (not the Fastify instance) as the default export.
- */
 import { buildApp } from "./application.js";
 import { loadConfig } from "./config.js";
-import { createPool } from "./db.js";
-import { reloadGraph } from "./server.js";
+import { createAgentReadPool, createPool } from "./db.js";
+import { reloadGraph } from "./domain/transit/loader.js";
 import type { FastifyInstance } from "fastify";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -18,15 +14,29 @@ function getApp(): Promise<FastifyInstance> {
       maxConnections: config.DATABASE_POOL_MAX,
       idleTimeoutMs: config.DATABASE_POOL_IDLE_TIMEOUT_MS,
     });
-    const graphs = await reloadGraph(pool);
-    const app = buildApp({ config, pool, graphs });
-    await app.ready();
-    return app;
-  })();
+    const agentReadPool = createAgentReadPool(config);
+    let app: FastifyInstance | undefined;
+    try {
+      const graphStarted = Date.now();
+      const graphs = await reloadGraph(pool);
+      app = buildApp({ config, pool, agentReadPool, graphs, graphMs: Date.now() - graphStarted });
+      await app.ready();
+      return app;
+    } catch (error) {
+      await Promise.allSettled([app?.close(), agentReadPool?.end(), pool.end()]);
+      throw error;
+    }
+  })().catch((error) => {
+    appPromise = undefined;
+    throw error;
+  });
   return appPromise;
 }
 
-export default async function handler(request: IncomingMessage, response: ServerResponse): Promise<void> {
+export default async function handler(
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   const app = await getApp();
   app.server.emit("request", request, response);
 }

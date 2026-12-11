@@ -4,16 +4,23 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
-import { ZodError } from "zod";
 
 import { createEngine } from "@tokyo/shared";
 
-import { createAgentRuntimeGetter } from "./agent/session.js";
+import { createAgentRuntimeGetter } from "./agent/agent-runtime.js";
+import { createModelClientFromEnv } from "./agent/model-client.js";
+import { RATE_LIMIT_WINDOW } from "./config.js";
 import type { Config } from "./config.js";
-import type { DbPool } from "./db.js";
-import type { TransitGraphs } from "./domain/transit/graph.js";
+import { warnIfPoolTooLarge } from "./db.js";
+import type { DbPool, ReadPool } from "./db.js";
+import { registerErrorHandler } from "./error-handler.js";
+import { ApiError } from "./errors.js";
 import { registerAgentRoute } from "./routes/agent.js";
+import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
 import { registerAgentDirectRoute } from "./routes/agent-direct.js";
+import { registerAgentOutcomeRoute } from "./routes/agent-outcome.js";
+import { registerAgentRetentionRoute } from "./routes/agent-retention.js";
+import { registerAgentEventsRoute } from "./routes/agent-events.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerNeighborhoodRoute } from "./routes/neighborhoods.js";
@@ -21,32 +28,20 @@ import { registerLocalityRoute } from "./routes/localities.js";
 import { registerOptimizeRoute } from "./routes/optimize.js";
 import { registerPlacesRoute } from "./routes/places.js";
 import { registerStationsRoute } from "./routes/stations.js";
+import type { TransitGraphs } from "@tokyo/shared";
 
 export interface AppDeps {
   config: Config;
   pool: DbPool;
+  agentReadPool?: ReadPool;
   graphs: TransitGraphs;
-}
-
-export class ApiError extends Error {
-  readonly statusCode: number;
-  readonly code: string;
-  readonly details?: unknown;
-
-  constructor(statusCode: number, code: string, message: string, details?: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.statusCode = statusCode;
-    this.code = code;
-    this.details = details;
-  }
+  graphMs?: number;
 }
 
 const REQUEST_ID_HEADER = "x-request-id";
 
-export const RATE_LIMIT_WINDOW = "1 minute";
-
 export function buildApp(deps: AppDeps): FastifyInstance {
+  warnIfPoolTooLarge(deps.config);
   const app = Fastify({
     logger: { level: deps.config.LOG_LEVEL },
 
@@ -79,34 +74,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return payload;
   });
 
-  app.setErrorHandler((err: Error, request, reply) => {
-    if (err instanceof ZodError) {
-      reply.status(400).send({
-        error: {
-          code: "VALIDATION_ERROR",
-          message: "Request validation failed",
-          details: err.flatten(),
-        },
-      });
-      return;
-    }
-
-    if (err instanceof ApiError) {
-      const body: { error: { code: string; message: string; details?: unknown } } = {
-        error: { code: err.code, message: err.message },
-      };
-      if (err.details !== undefined) {
-        body.error.details = err.details;
-      }
-      reply.status(err.statusCode).send(body);
-      return;
-    }
-
-    request.log.error({ err }, "unhandled error");
-    reply.status(500).send({
-      error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" },
-    });
-  });
+  registerErrorHandler(app);
 
   void app.register((instance, _opts, done) => {
     registerHealthRoute(instance, { pool: deps.pool });
@@ -116,9 +84,27 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerNeighborhoodRoute(instance, deps);
     registerLocalityRoute(instance, deps);
     registerDataStatusRoute(instance, deps);
-    const getAgentRuntime = createAgentRuntimeGetter(deps, createEngine);
-    registerAgentDirectRoute(instance, { getRuntime: getAgentRuntime });
-    registerAgentRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+    const getAgentRuntime = createAgentRuntimeGetter(deps, createEngine, {
+      log: app.log,
+      graphMs: deps.graphMs,
+    });
+    registerAgentDirectRoute(instance, {
+      getRuntime: getAgentRuntime,
+      pool: deps.pool,
+      limits: deps.config,
+    });
+    registerAgentOutcomeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+    registerAgentRetentionRoute(instance, { pool: deps.pool, cronSecret: deps.config.CRON_SECRET });
+    registerAgentRoute(instance, {
+      getRuntime: getAgentRuntime,
+      pool: deps.pool,
+      limits: deps.config,
+      model: createModelClientFromEnv(),
+      queryAreasEnabled: deps.config.AGENT_QUERY_AREAS && deps.agentReadPool !== undefined,
+      agentReadPool: deps.agentReadPool,
+    });
+    registerAgentEventsRoute(instance, { pool: deps.pool });
+    registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     done();
   });
 

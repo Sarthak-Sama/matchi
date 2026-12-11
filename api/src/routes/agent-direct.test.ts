@@ -10,28 +10,47 @@ import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, buildApp } from "../application.js";
+import { buildApp } from "../application.js";
+import { ApiError } from "../errors.js";
 import type { FeatureStore } from "../agent/feature-store.js";
-import { MemorySessionStore } from "../agent/session.js";
+import { MemorySessionStore } from "../test-support/memory-session-store.js";
 import type { DbPool } from "../db.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
 import { registerAgentDirectRoute } from "./agent-direct.js";
+
+// The usage counters need a real database.
+vi.mock("../agent/usage.js", () => ({
+  enforceDailyLimit: vi.fn(async () => undefined),
+  addTokens: vi.fn(async () => undefined),
+}));
 
 const areas = [{ locality_id: "a" }, { locality_id: "b" }] as AreaFeatures[];
 const features: FeatureStore = {
   areas,
   params: { rentElasticity: 0.36, layoutAreaSqm: {} },
   columnComments: {},
+  sources: {},
+  aliases: [],
+  release: null,
+  schemaVersion: null,
   areaIndex: new Map([
     ["a", 0],
     ["b", 1],
   ]),
 };
 const belief = { params: [], ess: 4000, lowConfidence: false, scale: 100000 } as BeliefSummary;
-const recommendation = { shortlist: [], feasibleCount: 2, riskYen: 1234, excluded: { nullRent: 0 } } as unknown as Recommendation;
+const recommendation = {
+  shortlist: [],
+  feasibleCount: 2,
+  riskYen: 1234,
+  excluded: { nullRent: 0 },
+} as unknown as Recommendation;
 
 function stubEngine(): Engine & { evidence: LoggedEvidence[]; profile: Profile } {
-  const state = { evidence: [] as LoggedEvidence[], profile: { anchors: [], enoughMultipliers: {} } as Profile };
+  const state = {
+    evidence: [] as LoggedEvidence[],
+    profile: { anchors: [], enoughMultipliers: {} } as Profile,
+  };
   let n = 0;
   return Object.assign(state, {
     setProfile: vi.fn((p: Profile, times: Record<string, unknown>) => {
@@ -61,26 +80,29 @@ function stubEngine(): Engine & { evidence: LoggedEvidence[]; profile: Profile }
     relax: vi.fn(() => []),
     compare: vi.fn((a: string, b: string) => ({ a, b, pABeatsB: 0.5 })),
     beliefSummary: vi.fn(() => belief),
-    snapshot: vi.fn(() => ({ profile: state.profile, evidence: state.evidence, seed: 1, questionsAsked: 0 })),
+    snapshot: vi.fn(() => ({
+      profile: state.profile,
+      evidence: state.evidence,
+      seed: 1,
+      questionsAsked: 0,
+    })),
     restore: vi.fn(),
   }) as unknown as Engine & { evidence: LoggedEvidence[]; profile: Profile };
 }
 
 function build() {
   const engines: ReturnType<typeof stubEngine>[] = [];
-  const sessions = new MemorySessionStore(
-    () => {
-      const e = stubEngine();
-      engines.push(e);
-      return e;
-    },
-    features,
-  );
+  const sessions = new MemorySessionStore(() => {
+    const e = stubEngine();
+    engines.push(e);
+    return e;
+  }, features);
   const computeAnchorTimes = vi.fn(async (anchors: readonly { id: string }[]) => {
     const times: Record<string, number[]> = {};
     const refused = [];
     for (const a of anchors) {
-      if (a.id === "bad") refused.push({ anchorId: a.id, reason: "unknown_station" as const, message: "nope" });
+      if (a.id === "bad")
+        refused.push({ anchorId: a.id, reason: "unknown_station" as const, message: "nope" });
       else times[a.id] = [10, 20];
     }
     return { times, refused };
@@ -88,13 +110,22 @@ function build() {
   const app = Fastify();
   app.setErrorHandler((err: Error, _req, reply) => {
     if (err instanceof ApiError) {
-      void reply.status(err.statusCode).send({ error: { code: err.code, message: err.message, details: err.details } });
+      void reply
+        .status(err.statusCode)
+        .send({ error: { code: err.code, message: err.message, details: err.details } });
       return;
     }
     void reply.status(500).send({ error: { code: "INTERNAL_ERROR", message: err.message } });
   });
   registerAgentDirectRoute(app, {
-    getRuntime: async () => ({ features, sessions, computeAnchorTimes }),
+    getRuntime: async () => ({
+      features,
+      sessions,
+      computeAnchorTimes,
+      computeRouteFacts: vi.fn(async () => new Map()),
+    }),
+    pool: { query: vi.fn() },
+    limits: testConfig(),
   });
   return { app, engines, computeAnchorTimes, sessions };
 }
@@ -109,7 +140,10 @@ describe("agent direct routes", () => {
     const { app } = build();
     const res = await app.inject({ method: "POST", url: "/v1/agent/session" });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { sessionId: string; view: { recommendation: unknown; riskYen: number; excluded: unknown } };
+    const body = res.json() as {
+      sessionId: string;
+      view: { recommendation: unknown; riskYen: number; excluded: unknown };
+    };
     expect(body.sessionId).toBeTruthy();
     expect(body.view.recommendation).toBeTruthy();
     expect(body.view.riskYen).toBe(1234);
@@ -127,7 +161,9 @@ describe("agent direct routes", () => {
       throw new Error("profile incomplete");
     });
     const res = await app.inject({ method: "GET", url: `/v1/agent/session/${id}` });
-    const view = (res.json() as { view: { recommendation: unknown; riskYen: unknown; excluded: unknown } }).view;
+    const view = (
+      res.json() as { view: { recommendation: unknown; riskYen: unknown; excluded: unknown } }
+    ).view;
     expect(view).toMatchObject({ recommendation: null, riskYen: null, excluded: null });
   });
 
@@ -170,10 +206,14 @@ describe("agent direct routes", () => {
       view: { profile: { anchors: { period: string }[] } };
     };
     // the engine's own "no_times" for "bad" is replaced by the real reason, not duplicated
-    expect(body.result.refusedAnchors).toEqual([{ anchorId: "bad", reason: "unknown_station", message: "nope" }]);
+    expect(body.result.refusedAnchors).toEqual([
+      { anchorId: "bad", reason: "unknown_station", message: "nope" },
+    ]);
     expect(body.view.profile.anchors[0]!.period).toBe("peak");
     expect(computeAnchorTimes).toHaveBeenCalledWith(expect.any(Array), features.areas);
     expect(engines[0]!.setProfile).toHaveBeenCalledWith(expect.anything(), { work: [10, 20] });
+    // the refused anchor never reaches the engine, so the stored profile holds only the good one
+    expect(engines[0]!.snapshot().profile.anchors.map((a) => a.id)).toEqual(["work"]);
     expect(sessions.saves).toBe(1);
   });
 
@@ -203,7 +243,10 @@ describe("agent direct routes", () => {
       },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { results: { ok: boolean; id?: string }[]; view: { evidence: { id: string; strength: string }[] } };
+    const body = res.json() as {
+      results: { ok: boolean; id?: string }[];
+      view: { evidence: { id: string; strength: string }[] };
+    };
     expect(body.results.map((r) => r.ok)).toEqual([true, false]);
     expect(body.view.evidence).toHaveLength(1);
     expect(body.view.evidence[0]!.strength).toBe("normal");
@@ -211,12 +254,18 @@ describe("agent direct routes", () => {
     expect(sessions.saves).toBe(1);
 
     const evId = body.results[0]!.id!;
-    const del = await app.inject({ method: "DELETE", url: `/v1/agent/evidence/${evId}?sessionId=${id}` });
+    const del = await app.inject({
+      method: "DELETE",
+      url: `/v1/agent/evidence/${evId}?sessionId=${id}`,
+    });
     expect(del.statusCode).toBe(200);
     expect(sessions.saves).toBe(2);
     expect((del.json() as { view: { evidence: unknown[] } }).view.evidence).toHaveLength(0);
 
-    const again = await app.inject({ method: "DELETE", url: `/v1/agent/evidence/${evId}?sessionId=${id}` });
+    const again = await app.inject({
+      method: "DELETE",
+      url: `/v1/agent/evidence/${evId}?sessionId=${id}`,
+    });
     expect(again.statusCode).toBe(404);
     expect((again.json() as { error: { code: string } }).error.code).toBe("EVIDENCE_NOT_FOUND");
 
@@ -224,11 +273,80 @@ describe("agent direct routes", () => {
     expect(noSession.statusCode).toBe(400);
   });
 
+  it("keeps an implicit source so viewed_area is accepted", async () => {
+    const { app, engines } = build();
+    const id = await newSession(app);
+    const res = await app.inject({
+      method: "POST",
+      url: `/v1/agent/session/${id}/evidence`,
+      payload: { items: [{ type: "viewed_area", area: "a", seconds: 12, source: "implicit" }] },
+    });
+    expect((res.json() as { results: { ok: boolean }[] }).results[0]!.ok).toBe(true);
+    expect(engines[0]!.evidence[0]).toMatchObject({ type: "viewed_area", source: "implicit" });
+  });
+
+  it("PUT evidence re-observes the same item with the new strength", async () => {
+    const { app, engines } = build();
+    const id = await newSession(app);
+    const added = await app.inject({
+      method: "POST",
+      url: `/v1/agent/session/${id}/evidence`,
+      payload: { items: [{ type: "like_area", area: "a" }] },
+    });
+    const evId = (added.json() as { results: { id: string }[] }).results[0]!.id;
+    const res = await app.inject({
+      method: "PUT",
+      url: `/v1/agent/session/${id}/evidence/${evId}`,
+      payload: { strength: "strong" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(engines[0]!.observe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: evId, type: "like_area", strength: "strong" }),
+    );
+    const missing = await app.inject({
+      method: "PUT",
+      url: `/v1/agent/session/${id}/evidence/nope`,
+      payload: { strength: "weak" },
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it("resolve-conflict keeps one item and removes the other", async () => {
+    const { app } = build();
+    const id = await newSession(app);
+    const added = await app.inject({
+      method: "POST",
+      url: `/v1/agent/session/${id}/evidence`,
+      payload: {
+        items: [
+          { type: "like_area", area: "a" },
+          { type: "dislike_area", area: "a" },
+        ],
+      },
+    });
+    const [keep, drop] = (added.json() as { results: { id: string }[] }).results.map(
+      (r) => r.id,
+    ) as [string, string];
+    const res = await app.inject({
+      method: "POST",
+      url: `/v1/agent/session/${id}/resolve-conflict`,
+      payload: { keepId: keep, dropId: drop },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(
+      (res.json() as { view: { evidence: { id: string }[] } }).view.evidence.map((e) => e.id),
+    ).toEqual([keep]);
+  });
+
   it("rejects malformed evidence with 400", async () => {
     const { app } = build();
     const id = await newSession(app);
     for (const payload of [{ items: [] }, { items: [{ type: "nonsense" }] }, {}]) {
-      const res = await app.inject({ method: "POST", url: `/v1/agent/session/${id}/evidence`, payload });
+      const res = await app.inject({
+        method: "POST",
+        url: `/v1/agent/session/${id}/evidence`,
+        payload,
+      });
       expect(res.statusCode).toBe(400);
     }
   });
@@ -237,10 +355,18 @@ describe("agent direct routes", () => {
     const { app, engines } = build();
     const id = await newSession(app);
     engines[0]!.recommend = vi.fn(() => recommendation);
-    const ok = await app.inject({ method: "POST", url: `/v1/agent/session/${id}/recommend`, payload: { k: 3 } });
+    const ok = await app.inject({
+      method: "POST",
+      url: `/v1/agent/session/${id}/recommend`,
+      payload: { k: 3 },
+    });
     expect(ok.statusCode).toBe(200);
     expect(engines[0]!.recommend).toHaveBeenLastCalledWith(3);
-    const bad = await app.inject({ method: "POST", url: `/v1/agent/session/${id}/recommend`, payload: { k: 0 } });
+    const bad = await app.inject({
+      method: "POST",
+      url: `/v1/agent/session/${id}/recommend`,
+      payload: { k: 0 },
+    });
     expect(bad.statusCode).toBe(400);
   });
 
@@ -248,11 +374,23 @@ describe("agent direct routes", () => {
     const { app, sessions } = build();
     const id = await newSession(app);
     const base = `/v1/agent/session/${id}`;
-    const why = await app.inject({ method: "POST", url: `${base}/why-not`, payload: { localityId: "b" } });
+    const why = await app.inject({
+      method: "POST",
+      url: `${base}/why-not`,
+      payload: { localityId: "b" },
+    });
     expect(why.json()).toEqual({ result: { kind: "is_top_pick", localityId: "b" } });
-    const cmp = await app.inject({ method: "POST", url: `${base}/compare`, payload: { a: "a", b: "b" } });
+    const cmp = await app.inject({
+      method: "POST",
+      url: `${base}/compare`,
+      payload: { a: "a", b: "b" },
+    });
     expect(cmp.json()).toEqual({ result: { a: "a", b: "b", pABeatsB: 0.5 } });
-    const missing = await app.inject({ method: "POST", url: `${base}/compare`, payload: { a: "a", b: "q" } });
+    const missing = await app.inject({
+      method: "POST",
+      url: `${base}/compare`,
+      payload: { a: "a", b: "q" },
+    });
     expect(missing.statusCode).toBe(404);
     expect((missing.json() as { error: { code: string } }).error.code).toBe("AREA_NOT_FOUND");
     const relax = await app.inject({ method: "POST", url: `${base}/relax`, payload: {} });
@@ -268,8 +406,10 @@ describe("buildApp wiring", () => {
   it("creates a session with the real createEngine from @tokyo/shared", async () => {
     const pool: DbPool = {
       query: vi.fn(async (text: string) => {
-        if (text.includes("ORDER BY locality_id")) return { rows: [{ locality_id: "a", name_ja: "a", lat: 1, lon: 1 }] };
-        if (text.includes("agent.model_params")) return { rows: [{ key: "rent_land_elasticity", value: 0.36 }] };
+        if (text.includes("ORDER BY locality_id"))
+          return { rows: [{ locality_id: "a", name_ja: "a", lat: 1, lon: 1 }] };
+        if (text.includes("agent.model_params"))
+          return { rows: [{ key: "rent_land_elasticity", value: 0.36 }] };
         return { rows: [] };
       }),
     };
@@ -279,6 +419,9 @@ describe("buildApp wiring", () => {
     expect(res.statusCode).toBe(200);
     expect(typeof (res.json() as { sessionId: unknown }).sessionId).toBe("string");
     // buildApp persists sessions in the database
-    expect(pool.query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO public.agent_sessions"), expect.any(Array));
+    expect(pool.query).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT INTO public.agent_sessions"),
+      expect.any(Array),
+    );
   });
 });

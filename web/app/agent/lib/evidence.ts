@@ -1,21 +1,21 @@
-import type { Evidence, FeatureKey, LoggedEvidence, NextQuestion, ShortlistItem, Strength } from "./types";
+import type {
+  Evidence,
+  FeatureKey,
+  LoggedEvidence,
+  NextQuestion,
+  ShortlistItem,
+  Strength,
+} from "./types";
 import { FEATURE_LABELS } from "./types";
 
-// Engine-only controls. Each returns an Evidence exactly as the contract's union
-// defines it; the engine assigns the id.
-
-/** "quieter": more residential calm. */
 export function quieter(strength: Strength = "normal"): Evidence {
   return { type: "direction", feature: "residential_calm", sign: 1, strength, quote: "quieter" };
 }
 
-// The evidence union has no direct "rent" term. "cheaper" and "closer" are the two
-// answers to the same time-for-money trade, so they use time_tradeoff. The 10,000 yen
-// and 10 minutes are the question put to the person, shown in the quote.
+// The evidence union has no "rent" term, so cheaper and closer are the two answers to one time-for-money trade.
 const TRADE_YEN = 10_000;
 const TRADE_MINUTES = 10;
 
-/** "cheaper": would not pay 10,000 yen a month to save 10 minutes each way. */
 export function cheaper(strength: Strength = "normal"): Evidence {
   return {
     type: "time_tradeoff",
@@ -27,7 +27,6 @@ export function cheaper(strength: Strength = "normal"): Evidence {
   };
 }
 
-/** "closer": would pay 10,000 yen a month to save 10 minutes each way. */
 export function closer(strength: Strength = "normal"): Evidence {
   return {
     type: "time_tradeoff",
@@ -39,7 +38,11 @@ export function closer(strength: Strength = "normal"): Evidence {
   };
 }
 
-export function featureDirection(feature: FeatureKey, sign: 1 | -1, strength: Strength = "normal"): Evidence {
+export function featureDirection(
+  feature: FeatureKey,
+  sign: 1 | -1,
+  strength: Strength = "normal",
+): Evidence {
   const label = FEATURE_LABELS[feature].toLowerCase();
   return {
     type: "direction",
@@ -51,15 +54,55 @@ export function featureDirection(feature: FeatureKey, sign: 1 | -1, strength: St
 }
 
 export function likeArea(item: ShortlistItem): Evidence {
-  return { type: "like_area", area: item.localityId, strength: "normal", quote: `like ${areaName(item)}` };
+  return {
+    type: "like_area",
+    area: item.localityId,
+    strength: "normal",
+    quote: `like ${areaName(item)}`,
+  };
 }
 
 export function dislikeArea(item: ShortlistItem): Evidence {
-  return { type: "dislike_area", area: item.localityId, strength: "normal", quote: `not ${areaName(item)}` };
+  return {
+    type: "dislike_area",
+    area: item.localityId,
+    strength: "normal",
+    quote: `not ${areaName(item)}`,
+  };
 }
 
-/** Tapping a card: prefer it over the neighbouring card (the next one down; the last prefers over the one above). */
-export function preferOverNeighbour(list: readonly ShortlistItem[], index: number): Evidence | null {
+export type Reason = "too_expensive" | "too_far" | "too_noisy" | "too_quiet";
+
+export type FeedbackKind = "like" | "not_for_me" | "hide" | "pin";
+
+export const REASON_LABELS: Record<Reason, string> = {
+  too_expensive: "Too expensive",
+  too_far: "Too far",
+  too_noisy: "Too noisy",
+  too_quiet: "Too quiet",
+};
+
+export function reasonEvidence(reason: Reason): Evidence {
+  switch (reason) {
+    case "too_expensive":
+      return cheaper();
+    case "too_far":
+      return closer();
+    case "too_noisy":
+      return quieter();
+    case "too_quiet":
+      return featureDirection("bars", 1);
+  }
+}
+
+export function hideArea(item: ShortlistItem): Evidence {
+  return { ...dislikeArea(item), strength: "strong" };
+}
+
+export function preferOverNeighbour(
+  list: readonly ShortlistItem[],
+  index: number,
+): Evidence | null {
   const item = list[index];
   const other = list[index + 1] ?? list[index - 1];
   if (!item || !other) return null;
@@ -72,7 +115,11 @@ export function preferOverNeighbour(list: readonly ShortlistItem[], index: numbe
   };
 }
 
-export function preferPair(a: ShortlistItem | string, b: ShortlistItem | string, names: NameOf): Evidence {
+export function preferPair(
+  a: ShortlistItem | string,
+  b: ShortlistItem | string,
+  names: NameOf,
+): Evidence {
   const idA = typeof a === "string" ? a : a.localityId;
   const idB = typeof b === "string" ? b : b.localityId;
   return {
@@ -105,7 +152,6 @@ export function makeNameOf(list: readonly ShortlistItem[]): NameOf {
   return (id) => byId.get(id) ?? id;
 }
 
-/** A chip's wording. The person's own quote is shown separately and wins on the chip. */
 export function describeEvidence(e: Evidence, names: NameOf): string {
   switch (e.type) {
     case "prefer_area":
@@ -126,18 +172,51 @@ export function describeEvidence(e: Evidence, names: NameOf): string {
       return `Likes ${names(e.area)}`;
     case "dislike_area":
       return `Dislikes ${names(e.area)}`;
+    case "no_preference":
+      return `No preference on ${FEATURE_LABELS[e.feature].toLowerCase()}`;
+    case "household":
+      return householdLine(e);
+    case "amenity_tradeoff":
+      return `${e.accept ? "Would" : "Would not"} pay ¥${e.yen.toLocaleString("en-US")} a month for more ${FEATURE_LABELS[e.feature].toLowerCase()}`;
+    case "rank_areas":
+      return `Ranked ${e.ranked.map(names).join(" > ")}`;
+    case "viewed_area":
+      return `Looked at ${names(e.area)}`;
   }
 }
 
-/** Re-adding a removed chip: the same evidence, without the old id (the engine assigns a new one). */
-export function withoutId(e: LoggedEvidence): Evidence {
-  const copy: LoggedEvidence = { ...e };
-  delete (copy as { id?: string }).id;
-  return copy as Evidence;
+function householdLine(e: Extract<Evidence, { type: "household" }>): string {
+  const parts: string[] = [];
+  if (e.kids !== undefined) parts.push(e.kids ? "kids" : "no kids");
+  if (e.pets !== undefined) parts.push(e.pets ? "pets" : "no pets");
+  if (e.car !== undefined) parts.push(e.car ? "a car" : "no car");
+  return `Household: ${parts.join(", ")}`;
 }
 
-/** Engine-only answers to the next question, where one is posed. */
-export function answersFor(q: NextQuestion, names: NameOf): { label: string; evidence: Evidence }[] {
+export function withoutId(e: LoggedEvidence): Evidence {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the rest pattern is how the id is dropped
+  const { id, ...evidence } = e;
+  return evidence;
+}
+
+function tradeoffAnswer(
+  q: Extract<NextQuestion, { kind: "time_tradeoff" }>,
+  accept: boolean,
+): Evidence {
+  const e: Evidence = {
+    type: "time_tradeoff",
+    yen: q.yen,
+    minutes: q.minutes,
+    accept,
+    strength: "normal",
+  };
+  return { ...e, quote: describeEvidence(e, makeNameOf([])) };
+}
+
+export function answersFor(
+  q: NextQuestion,
+  names: NameOf,
+): { label: string; evidence: Evidence }[] {
   if (q.kind === "pair") {
     return [
       { label: names(q.a), evidence: preferPair(q.a, q.b, names) },
@@ -146,6 +225,12 @@ export function answersFor(q: NextQuestion, names: NameOf): { label: string; evi
   }
   if (q.kind === "pick_from_shortlist") {
     return q.set.map((id) => ({ label: names(id), evidence: pickFromSet(id, q.set, names) }));
+  }
+  if (q.kind === "time_tradeoff") {
+    return [true, false].map((accept) => ({
+      label: accept ? "Yes" : "No",
+      evidence: tradeoffAnswer(q, accept),
+    }));
   }
   return [];
 }

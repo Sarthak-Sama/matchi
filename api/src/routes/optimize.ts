@@ -6,13 +6,14 @@ import {
   optimizationRequestSchema,
   optimizeResponseSchema,
   RESULTS_LIMIT,
+  reverseDijkstra,
 } from "@tokyo/shared";
 import type { FastifyInstance } from "fastify";
 
 import type { AppDeps } from "../application.js";
-import { ApiError, RATE_LIMIT_WINDOW } from "../application.js";
+import { RATE_LIMIT_WINDOW } from "../config.js";
+import { ApiError } from "../errors.js";
 import type { DbPool } from "../db.js";
-import { reverseDijkstra } from "../domain/transit/dijkstra.js";
 import { resolvePeriod } from "../domain/transit/period.js";
 import { findAccessStations } from "./lib/access-stations.js";
 import type {
@@ -23,6 +24,7 @@ import type {
 } from "./lib/candidates.js";
 import { buildCandidate, CANDIDATES_SQL } from "./lib/candidates.js";
 import { loadLatestSuccessfulImportRuns } from "./lib/data-vintages.js";
+import { buildRentModel, loadRentModelParams } from "./lib/rent.js";
 import { assertDevResponseShape } from "./lib/dev-response-check.js";
 import type { NameLookups } from "./lib/station-names.js";
 import { loadNameLookups } from "./lib/station-names.js";
@@ -96,12 +98,14 @@ export function registerOptimizeRoute(app: FastifyInstance, deps: AppDeps): void
       );
     }
 
-    const [nameLookups, candidateRowsResult] = await Promise.all([
+    const [nameLookups, candidateRowsResult, rentModelParams] = await Promise.all([
       loadNameLookups(deps.pool),
       deps.pool.query(CANDIDATES_SQL) as Promise<{
         rows: CandidateRow[];
       }>,
+      loadRentModelParams(deps.pool),
     ]);
+    const rentModel = buildRentModel(rentModelParams, candidateRowsResult.rows);
 
     const destination = await resolveDestinationSeeds(deps.pool, body, nameLookups);
 
@@ -114,6 +118,7 @@ export function registerOptimizeRoute(app: FastifyInstance, deps: AppDeps): void
       dijkstraResult,
       destination,
       layout: body.layout,
+      rentModel,
       currentYear: new Date().getFullYear(),
       nameLookups,
       log: request.log,

@@ -7,10 +7,9 @@ import {
   assertColumnsPopulated,
   assertRentSourcePopulatedForRankableStations,
 } from "./prerequisites.js";
-import type { StepResult } from "./types.js";
+import type { StepOutput } from "./types.js";
 
-export async function runNormalizationStep(pool: Pool): Promise<StepResult> {
-  const start = Date.now();
+export async function runNormalizationStep(pool: Pool): Promise<StepOutput> {
   await assertColumnsPopulated(
     pool,
     [
@@ -154,5 +153,5 @@ export async function runNormalizationStep(pool: Pool): Promise<StepResult> {
     return rowCount ?? 0;
   });
 
-  return { name: "normalization", rowsWritten, durationMs: Date.now() - start };
+  return { rowsWritten };
 }

@@ -6,7 +6,8 @@ export function parseCsv(text: string): string[][] {
   let sawAnyFieldThisRow = false;
 
   const n = text.length;
-  let i = 0;
+  const hasByteOrderMark = text.charCodeAt(0) === 0xfeff;
+  let i = hasByteOrderMark ? 1 : 0;
   while (i < n) {
     const ch = text[i] ?? "";
     if (inQuotes) {
@@ -104,4 +105,17 @@ export function parseNumericCell(raw: string | undefined, context: string): numb
     throw new Error(`${context}: "${raw}" is not a valid number`);
   }
   return value;
+}
+
+export function toCsvLine(cells: readonly (string | number)[]): string {
+  return cells.map(csvCell).join(",");
+}
+
+export function toCsv(header: string, rows: readonly (readonly (string | number)[])[]): string {
+  return `${header}\n${rows.map(toCsvLine).join("\n")}\n`;
+}
+
+function csvCell(cell: string | number): string {
+  const text = String(cell);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }

@@ -1,20 +1,22 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { linkBtn } from "./ui";
 
-/** Native modal dialogs supply inert background, nested focus containment and focus restoration. */
 export function Sheet({
   open,
   onClose,
   title,
+  titleLang,
   children,
   shortlist = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  titleLang?: string;
   children: ReactNode;
   shortlist?: boolean;
 }) {
@@ -22,14 +24,7 @@ export function Sheet({
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
   const reduced = useReducedMotion();
-  const [desktop, setDesktop] = useState(false);
-  useEffect(() => {
-    const query = matchMedia("(min-width: 1024px)");
-    const update = () => setDesktop(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
+  const desktop = useMediaQuery("(min-width: 1024px)");
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -75,7 +70,7 @@ export function Sheet({
         className="flex h-full flex-col border-l border-line bg-paper"
       >
         <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-4">
-          <h2 ref={heading} tabIndex={-1} id={id} className="font-serif text-2xl">
+          <h2 ref={heading} tabIndex={-1} id={id} lang={titleLang} className="font-serif text-2xl">
             {title}
           </h2>
           <button

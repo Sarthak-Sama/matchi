@@ -115,7 +115,11 @@ export function NeighborhoodDetail({ result, destinationLabel, onClose }: Neighb
                 >
                   {localityDisplayName(result.nameEn, result.nameJa)}
                 </h2>
-                <GoogleMapsLink result={result} />
+                <GoogleMapsLink
+                  lat={result.centroid.lat}
+                  lon={result.centroid.lon}
+                  name={localityDisplayName(result.nameEn, result.nameJa)}
+                />
               </div>
               <p className="mt-2 text-[14px] text-ink-muted">{localitySecondaryLabel(result)}</p>
               <p className="mt-1.5 font-mono text-[11px] text-ink-muted">
@@ -400,20 +404,18 @@ function CommuteLeg({
   );
 }
 
+const DIRECTION_STYLE: Record<
+  FactorEvidence["direction"],
+  { barClass: string; directionLabel: string }
+> = {
+  positive: { barClass: "bg-moss", directionLabel: "Strength" },
+  negative: { barClass: "bg-brick", directionLabel: "Weakness" },
+  neutral: { barClass: "bg-stone", directionLabel: "Neutral" },
+};
+
 function FactorRow({ factor }: { readonly factor: FactorEvidence }) {
   const score = Math.round(factor.componentScore);
-  const barClass =
-    factor.direction === "positive"
-      ? "bg-moss"
-      : factor.direction === "negative"
-        ? "bg-brick"
-        : "bg-stone";
-  const directionLabel =
-    factor.direction === "positive"
-      ? "Strength"
-      : factor.direction === "negative"
-        ? "Weakness"
-        : "Neutral";
+  const { barClass, directionLabel } = DIRECTION_STYLE[factor.direction];
 
   return (
     <li>

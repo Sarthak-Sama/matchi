@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { TOKYO_23_WARDS_BBOX } from "@tokyo/shared";
 
+import { runIfMain } from "./lib/cli.js";
 import { classifyRailMode } from "./stage-mlit/rail-mode.js";
 
 interface Feature {
@@ -340,10 +340,4 @@ async function main(): Promise<void> {
   }
 }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) {
-  main().catch((err: unknown) => {
-    console.error(err);
-    process.exitCode = 1;
-  });
-}
+runIfMain(import.meta.url, main);

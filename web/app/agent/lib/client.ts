@@ -1,76 +1,56 @@
-import { ApiClientError } from "../../../lib/api";
+import { apiBaseUrl, requestJson } from "../../../lib/api";
 import { SseParser } from "./sse";
 import type {
   AgentStateView,
   AgentStreamEvent,
+  AreaProfile,
   Comparison,
   Evidence,
   ObserveResult,
   Profile,
   ProfileResult,
   RelaxOption,
+  Strength,
   WhyNot,
 } from "./types";
 
-// Same base URL rule as web/lib/api.ts (NEXT_PUBLIC_API_BASE_URL, local default).
-const DEFAULT_API_BASE_URL = "http://localhost:4000";
-const REQUEST_TIMEOUT_MS = 30_000;
+const STREAM_INACTIVITY_MS = 45_000;
 
-function apiBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
-}
+const AGENT_ERROR_MESSAGES = {
+  timeout: "The API took too long to respond.",
+  network:
+    "Could not reach the API. Check that the API server is running (and that CORS allows this method).",
+};
 
-async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${apiBaseUrl()}${path}`, {
-      method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw new ApiClientError("TIMEOUT", "The API took too long to respond.");
-    }
-    throw new ApiClientError(
-      "NETWORK_ERROR",
-      "Could not reach the API. Check that the API server is running (and that CORS allows this method).",
-    );
-  }
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    parsed = undefined;
-  }
-  if (!response.ok) {
-    const err = (parsed as { error?: { code?: unknown; message?: unknown; details?: unknown } } | undefined)
-      ?.error;
-    if (err && typeof err.code === "string" && typeof err.message === "string") {
-      throw new ApiClientError(err.code, err.message, err.details);
-    }
-    throw new ApiClientError("UNKNOWN_ERROR", `Request failed with status ${response.status}`);
-  }
-  return parsed as T;
+function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return requestJson<T>(method, path, body, AGENT_ERROR_MESSAGES);
 }
 
 export interface SessionResponse {
   sessionId: string;
   view: AgentStateView;
 }
+
 export interface ViewResponse {
   view: AgentStateView;
 }
 
-/**
- * The direct (engine-only) routes, as fixed in the P3/P5 briefs. The bodies of
- * why-not, compare and relax are not specified beyond their inputs; they are
- * assumed to be `{ result, view? }` like the profile route.
- */
+export interface StoredTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface SessionStateResponse extends ViewResponse {
+  turns: StoredTurn[];
+}
+
 export const agentApi = {
   createSession: () => send<SessionResponse>("POST", "/v1/agent/session", {}),
-  getSession: (id: string) => send<ViewResponse>("GET", `/v1/agent/session/${encodeURIComponent(id)}`),
+  forkSession: (fromId: string) => send<SessionResponse>("POST", "/v1/agent/session", { fromId }),
+  getSession: (id: string) =>
+    send<SessionStateResponse>("GET", `/v1/agent/session/${encodeURIComponent(id)}`),
+  deleteSession: (id: string) =>
+    send<void>("DELETE", `/v1/agent/sessions/${encodeURIComponent(id)}`),
   putProfile: (id: string, profile: Profile) =>
     send<{ result: ProfileResult; view: AgentStateView }>(
       "PUT",
@@ -88,6 +68,17 @@ export const agentApi = {
       "DELETE",
       `/v1/agent/evidence/${encodeURIComponent(evidenceId)}?sessionId=${encodeURIComponent(id)}`,
     ),
+  setEvidenceStrength: (id: string, evidenceId: string, strength: Strength) =>
+    send<{ result: ObserveResult; view: AgentStateView }>(
+      "PUT",
+      `/v1/agent/session/${encodeURIComponent(id)}/evidence/${encodeURIComponent(evidenceId)}`,
+      { strength },
+    ),
+  resolveConflict: (id: string, keepId: string, dropId: string) =>
+    send<ViewResponse>("POST", `/v1/agent/session/${encodeURIComponent(id)}/resolve-conflict`, {
+      keepId,
+      dropId,
+    }),
   recommend: (id: string, k?: number) =>
     send<ViewResponse>(
       "POST",
@@ -106,6 +97,13 @@ export const agentApi = {
       `/v1/agent/session/${encodeURIComponent(id)}/compare`,
       { a, b },
     ),
+  areaProfile: (localityId: string) =>
+    send<AreaProfile>("GET", `/v1/agent/areas/${encodeURIComponent(localityId)}/profile`),
+  putOutcome: (id: string, consent: boolean, finalPick?: string) =>
+    send<{ stored: boolean }>("PUT", `/v1/agent/session/${encodeURIComponent(id)}/outcome`, {
+      consent,
+      finalPick,
+    }),
   relax: (id: string) =>
     send<{ result: RelaxOption[]; view?: AgentStateView }>(
       "POST",
@@ -114,60 +112,104 @@ export const agentApi = {
     ),
 };
 
-/**
- * POST /v1/agent/turn and yield the SSE events as they arrive. A non-2xx status,
- * a missing body or a dropped connection becomes a synthetic `error` event so
- * the caller has one path for "chat is not available".
- */
+function inactivityGuard(parent: AbortSignal | undefined, ms: number) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  parent?.addEventListener("abort", () => controller.abort(), { once: true });
+  const poke = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), ms);
+  };
+  return { signal: controller.signal, poke, stop: () => clearTimeout(timer) };
+}
+
+/** A resend of the same text keeps its turn id, so the server replays the stored reply. */
+export interface SentTurn {
+  message: string;
+  turnId: string;
+}
+
+function newTurnId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function turnIdFor(last: SentTurn | null, message: string, resend: boolean): SentTurn {
+  if (resend && last && last.message === message) return last;
+  return { message, turnId: newTurnId() };
+}
+
+/** Failures (bad status, no body, dropped or stalled connection) are yielded as `error` events. */
 export async function* streamTurn(
   sessionId: string,
   message: string,
+  turnId: string,
   signal?: AbortSignal,
 ): AsyncGenerator<AgentStreamEvent> {
-  let response: Response;
+  const guard = inactivityGuard(signal, STREAM_INACTIVITY_MS);
+  guard.poke();
   try {
-    response = await fetch(`${apiBaseUrl()}/v1/agent/turn`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify({ sessionId, message }),
-      signal,
-    });
-  } catch {
-    if (signal?.aborted) return;
-    yield { type: "error", message: "Could not reach the API.", code: "NETWORK_ERROR" };
-    return;
-  }
-
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
-    let message = `Chat is not available (status ${response.status}).`;
-    let code: string | undefined;
+    let response: Response;
     try {
-      const body = (await response.json()) as { error?: { code?: string; message?: string } };
-      if (body.error?.message) message = body.error.message;
-      code = body.error?.code;
+      response = await fetch(`${apiBaseUrl()}/v1/agent/turn`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify({ sessionId, message, turnId }),
+        signal: guard.signal,
+      });
     } catch {
-      // keep the default message
+      if (signal?.aborted) return;
+      const stalled = guard.signal.aborted;
+      yield {
+        type: "error",
+        message: stalled ? "The guide stopped responding." : "Could not reach the API.",
+        code: stalled ? "STREAM_INTERRUPTED" : "NETWORK_ERROR",
+      };
+      return;
     }
-    yield { type: "error", message, code };
-    return;
-  }
 
-  const parser = new SseParser();
-  const decoder = new TextDecoder();
-  const reader = response.body.getReader();
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      for (const event of parser.push(decoder.decode(value, { stream: true }))) yield event;
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
+      let message = `Chat is not available (status ${response.status}).`;
+      let code: string | undefined;
+      try {
+        const body = (await response.json()) as { error?: { code?: string; message?: string } };
+        if (body.error?.message) message = body.error.message;
+        code = body.error?.code;
+      } catch {
+        // The body is not JSON; the default message stands.
+      }
+      yield { type: "error", message, code };
+      return;
     }
-    for (const event of parser.push(decoder.decode())) yield event;
-    for (const event of parser.flush()) yield event;
-  } catch {
-    if (signal?.aborted) return;
-    yield { type: "error", message: "The chat stream was interrupted.", code: "STREAM_INTERRUPTED" };
+
+    const parser = new SseParser();
+    const decoder = new TextDecoder();
+    const reader = response.body.getReader();
+    try {
+      for (;;) {
+        guard.poke();
+        const { value, done } = await reader.read();
+        if (done) break;
+        for (const event of parser.push(decoder.decode(value, { stream: true }))) yield event;
+      }
+      for (const event of parser.push(decoder.decode())) yield event;
+      for (const event of parser.flush()) yield event;
+    } catch {
+      if (signal?.aborted) return;
+      yield {
+        type: "error",
+        message: "The chat stream was interrupted.",
+        code: "STREAM_INTERRUPTED",
+      };
+    } finally {
+      reader.releaseLock();
+    }
   } finally {
-    reader.releaseLock();
+    guard.stop();
   }
 }

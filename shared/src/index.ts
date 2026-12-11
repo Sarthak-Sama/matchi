@@ -1,11 +1,28 @@
 export * from "./config/lifestyle-axes.js";
 export * from "./config/scoring.js";
 export * from "./contracts/index.js";
+export * from "./domain/area-profile.js";
 export * from "./domain/geo.js";
 export * from "./domain/rent.js";
+export * from "./domain/stats.js";
+export * from "./domain/text-key.js";
 export * from "./domain/transit/graph.js";
 export * from "./domain/transit/dijkstra.js";
 export * from "./config/access.js";
-export * from './engine/types.js';
-export { createRng } from './engine/rng.js';
-export { createEngine, DEFAULTS } from './engine/index.js';
+export * from "./engine/types.js";
+export * from "./engine/priors.js";
+export { createRng } from "./engine/rng.js";
+export { createEngine } from "./engine/index.js";
+export { DEFAULTS } from "./engine/defaults.js";
+export { buildAreaContext } from "./engine/features.js";
+export { withAnchors } from "./engine/firm-limits.js";
+export { noisyUtilities } from "./engine/utility.js";
+export {
+  SYNTHETIC_PARAMS,
+  syntheticAreas,
+  syntheticProfile,
+  syntheticTimes,
+} from "./engine/synthetic-fixtures.js";
+export { AFFLUENCE_SIGMA, APPETITE_SIGMA, C_T_SIGMA, samplePrior } from "./engine/prior.js";
+export { proposalStats, sessionPosterior, simulateExactSession } from "./engine/fit.js";
+export type { FitSession, ProposalStats, SessionPosterior } from "./engine/fit.js";

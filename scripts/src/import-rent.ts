@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 
 import type { ImportResult } from "./lib/import-run.js";
-import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
+import { parseDateFlag, parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import { expectRowCount } from "./lib/validate.js";
 import type { ParsedRentStat } from "./import-rent/estat.js";
 import { decodeEstatCsv, ESTAT_SOURCE, mapEstatRows, parseEstatCsv } from "./import-rent/estat.js";
@@ -160,16 +160,6 @@ function parseRentUnitFlag(argv: readonly string[]): RentUnit | undefined {
     throw new Error(`--rent-unit "${raw}" must be "sqm" or "tsubo"`);
   }
   return raw;
-}
-
-function parseDateFlag(argv: readonly string[], flag: string): Date | undefined {
-  const raw = parseFlagValue(argv, flag);
-  if (raw === undefined) return undefined;
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new Error(`${flag} "${raw}" is not a valid date`);
-  }
-  return parsed;
 }
 
 export function parseArgs(argv: readonly string[]): ImportRentArgs {

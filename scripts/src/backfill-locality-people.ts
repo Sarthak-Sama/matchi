@@ -1,11 +1,7 @@
-import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
-import {
-  groupLocalityFeatures,
-  localityId,
-  readLocalityFeatures,
-} from "./import-localities.js";
+import { groupLocalityFeatures, localityId, readLocalityFeatures } from "./import-localities.js";
+import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 
 // Fills localities.population, households and area_sqm from the census
@@ -35,15 +31,19 @@ export async function backfillLocalityPeople(
   return { updated: rowCount ?? 0, unmatched: rows[0]?.n ?? 0 };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (!process.env["DATABASE_URL"])
+async function main(): Promise<void> {
+  if (!process.env["DATABASE_URL"]) {
     throw new Error("DATABASE_URL is required for backfill:locality-people");
+  }
   const pool = createPool();
-  backfillLocalityPeople(pool, process.argv[2])
-    .then(({ updated, unmatched }) =>
-      console.log(
-        `backfill:locality-people — ${updated} localities updated, ${unmatched} without census counts`,
-      ),
-    )
-    .finally(() => pool.end());
+  try {
+    const { updated, unmatched } = await backfillLocalityPeople(pool, process.argv[2]);
+    console.log(
+      `backfill:locality-people — ${updated} localities updated, ${unmatched} without census counts`,
+    );
+  } finally {
+    await pool.end();
+  }
 }
+
+runIfMain(import.meta.url, main);

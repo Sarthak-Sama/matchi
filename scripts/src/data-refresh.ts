@@ -4,7 +4,8 @@ import path from "node:path";
 import { runDataPrepare } from "./data-prepare.js";
 import { loadDataCatalog } from "./data-catalog.js";
 import { runDataValidation } from "./data-validate.js";
-import { createPool } from "./lib/db.js";
+import { runIfMain } from "./lib/cli.js";
+import { withPool } from "./lib/db.js";
 import { runDerive } from "./derive.js";
 
 export type RefreshSource = "all" | "mlit" | "rent" | "osm" | "localities";
@@ -57,21 +58,11 @@ export async function runDataRefresh(source: RefreshSource): Promise<void> {
   if (source === "all" || source === "rent") await runPnpm("import:rent");
   if (source === "all" || source === "osm") await runPnpm("import:osm", ["--download"]);
   if (source === "all" || source === "localities") await runPnpm("import:localities");
-  const pool = createPool();
-  try {
-    await runDerive(pool);
-  } finally {
-    await pool.end();
-  }
+  await withPool((pool) => runDerive(pool));
   await runDataValidation();
   console.log(
     "data:refresh complete — restart the API now; transit graph data is cached at startup.",
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  runDataRefresh(parseRefreshSource(process.argv.slice(2))).catch((error: unknown) => {
-    console.error(error);
-    process.exit(1);
-  });
-}
+runIfMain(import.meta.url, () => runDataRefresh(parseRefreshSource(process.argv.slice(2))));

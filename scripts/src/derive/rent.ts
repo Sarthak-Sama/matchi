@@ -7,11 +7,12 @@ import {
   LAND_PRICE_FALLBACK_WARN_SHARE,
   pickRentStat,
 } from "@tokyo/shared";
-import type { LayoutId, RentStatRow } from "@tokyo/shared";
+import type { LayoutId } from "@tokyo/shared";
 
 import { withTransaction } from "../lib/db.js";
 import { assertCatchmentsDerived } from "./prerequisites.js";
-import type { StepResult } from "./types.js";
+import { loadRentStatsByWard, loadWardMedianLandPrice } from "./rent-inputs.js";
+import type { StepOutput } from "./types.js";
 
 const BASELINE_LAYOUT: LayoutId = "1LDK";
 
@@ -22,23 +23,13 @@ interface CatchmentLandPriceRow {
   readonly point_count: string;
 }
 
-interface WardLandPriceRow {
-  readonly ward_code: string;
-  readonly ward_median: string | null;
-}
-
-interface RentStatDbRow extends RentStatRow {
-  readonly ward_code: string;
-}
-
-export interface RentStepResult extends StepResult {
+export interface RentStepOutput extends StepOutput {
   readonly skippedStationGroupIds: readonly string[];
 
   readonly usedFallbackCount: number;
 }
 
-export async function runRentStep(pool: Pool): Promise<RentStepResult> {
-  const start = Date.now();
+export async function runRentStep(pool: Pool): Promise<RentStepOutput> {
   await assertCatchmentsDerived(pool);
 
   const { written, skippedStationGroupIds, usedFallbackCount } = await withTransaction(
@@ -59,35 +50,8 @@ export async function runRentStep(pool: Pool): Promise<RentStepResult> {
       `,
         [CATCHMENT_RADIUS_M],
       );
-      const wardRes = await client.query<WardLandPriceRow>(`
-      SELECT
-        ward_code,
-        percentile_cont(0.5) WITHIN GROUP (ORDER BY price_yen_per_sqm)::text AS ward_median
-      FROM land_prices
-      WHERE use_category = 'residential'
-      GROUP BY ward_code
-    `);
-      const rentStatsRes = await client.query<RentStatDbRow>(`
-      SELECT ward_code, period, source, rent_per_sqm_yen, management_fee_yen
-      FROM rent_stats
-    `);
-
-      const wardMedianByWard = new Map<string, number | null>(
-        wardRes.rows.map((r) => [
-          r.ward_code,
-          r.ward_median === null ? null : Number(r.ward_median),
-        ]),
-      );
-
-      const rentStatsByWard = new Map<string, RentStatDbRow[]>();
-      for (const row of rentStatsRes.rows) {
-        const existing = rentStatsByWard.get(row.ward_code);
-        if (existing) {
-          existing.push(row);
-        } else {
-          rentStatsByWard.set(row.ward_code, [row]);
-        }
-      }
+      const wardMedianByWard = await loadWardMedianLandPrice(client);
+      const rentStatsByWard = await loadRentStatsByWard(client);
 
       const currentYear = new Date().getFullYear();
       let written = 0;
@@ -127,7 +91,7 @@ export async function runRentStep(pool: Pool): Promise<RentStepResult> {
 
         const rentResult = estimateRent({
           layout: BASELINE_LAYOUT,
-          wardRentPerSqmYen: stat.rent_per_sqm_yen,
+          wardRentPerSqmYen: stat.rent_per_sqm_yen * stat.market_factor,
           managementFeeYen: stat.management_fee_yen,
           landPriceMultiplier: multiplier,
           landPricePointCount: pointCount,
@@ -200,11 +164,5 @@ export async function runRentStep(pool: Pool): Promise<RentStepResult> {
     );
   }
 
-  return {
-    name: "rent",
-    rowsWritten: written,
-    durationMs: Date.now() - start,
-    skippedStationGroupIds,
-    usedFallbackCount,
-  };
+  return { rowsWritten: written, skippedStationGroupIds, usedFallbackCount };
 }

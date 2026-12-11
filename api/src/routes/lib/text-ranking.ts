@@ -2,8 +2,21 @@ export function escapeLikeWildcards(query: string): string {
   return query.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }
 
+const ACCENTED_VOWELS = "āáàâäīíìîïūúùûüēéèêëōóòôö";
+const PLAIN_VOWELS = "aaaaaiiiiiuuuuueeeeeooooo";
+
+export function romanizedKeySql(expression: string): string {
+  return (
+    `regexp_replace(regexp_replace(regexp_replace(` +
+    `translate(lower(${expression}), '${ACCENTED_VOWELS}', '${PLAIN_VOWELS}'), ` +
+    `'[^a-z0-9]', '', 'g'), 'ou|oo', 'o', 'g'), 'uu', 'u', 'g')`
+  );
+}
+
 export interface TextMatchColumns {
   readonly text: readonly string[];
+
+  readonly romanized?: readonly string[];
 
   readonly arrays?: readonly string[];
 }
@@ -15,6 +28,9 @@ function arrayElementAlias(index: number): string {
 export function similarityScoreSql(columns: TextMatchColumns, queryParam: string): string {
   const terms = [
     ...columns.text.map((column) => `similarity(lower(${column}), lower(${queryParam}))`),
+    ...(columns.romanized ?? []).map(
+      (column) => `similarity(${romanizedKeySql(column)}, ${romanizedKeySql(queryParam)})`,
+    ),
     ...(columns.arrays ?? []).map((column, index) => {
       const alias = arrayElementAlias(index);
       return (
@@ -32,6 +48,12 @@ export function similarityScoreSql(columns: TextMatchColumns, queryParam: string
 export function textMatchSql(columns: TextMatchColumns, queryParam: string): string {
   const predicates = [
     ...columns.text.map((column) => `${column} ILIKE '%' || ${queryParam} || '%'`),
+    // An empty key (a Japanese-only query) would match every row, so it must be excluded.
+    ...(columns.romanized ?? []).map(
+      (column) =>
+        `(${romanizedKeySql(queryParam)} <> '' AND ` +
+        `${romanizedKeySql(column)} LIKE '%' || ${romanizedKeySql(queryParam)} || '%')`,
+    ),
     ...(columns.arrays ?? []).map((column, index) => {
       const alias = arrayElementAlias(index);
       return (
@@ -48,5 +70,6 @@ export function textMatchSql(columns: TextMatchColumns, queryParam: string): str
 
 export const STATION_GROUP_MATCH_COLUMNS: TextMatchColumns = {
   text: ["sg.name_en", "sg.name_ja"],
+  romanized: ["sg.name_en"],
   arrays: ["sg.aliases"],
 };

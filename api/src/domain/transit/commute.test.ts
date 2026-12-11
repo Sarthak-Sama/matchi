@@ -1,10 +1,14 @@
-import { ACCESS_WALK_MINUTES, COMMUTE_LABEL, OFFPEAK_WAIT_MINUTES } from "@tokyo/shared";
+import {
+  ACCESS_WALK_MINUTES,
+  COMMUTE_LABEL,
+  OFFPEAK_WAIT_MINUTES,
+  buildGraph,
+  reverseDijkstra,
+} from "@tokyo/shared";
 import { describe, expect, it } from "vitest";
 
 import { estimateCommute } from "./commute.js";
-import { reverseDijkstra } from "./dijkstra.js";
-import { buildGraph } from "./graph.js";
-import type { RailEdgeRow } from "./graph.js";
+import type { RailEdgeRow } from "@tokyo/shared";
 
 const DIRECT_EDGE: RailEdgeRow[] = [
   {
