@@ -13,10 +13,13 @@ jobs:
       # Staging only. Never pass --allow-prod here, and never point this at production.
       AGENT_BASE_URL: ${{ secrets.STAGING_API_URL }}
     steps:
+      - if: env.AGENT_BASE_URL == ''
+        run: echo "::warning::STAGING_API_URL is not set, so the personas check was skipped"
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       # The personas script only talks to the staging API over HTTP; the model key lives there.
-      - run: pnpm eval:personas --repeat 5
+      - if: env.AGENT_BASE_URL != ''
+        run: pnpm eval:personas --repeat 5
       - uses: actions/upload-artifact@v4
         if: always()
         with:

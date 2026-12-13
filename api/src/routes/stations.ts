@@ -12,6 +12,7 @@ import {
   STATION_GROUP_MATCH_COLUMNS,
   textMatchSql,
 } from "./lib/text-ranking.js";
+import { railLineDisplayName, type RailLineRow } from "./lib/rail-line-names.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 const STATIONS_QUERY_MAX_LENGTH = 100;
@@ -31,15 +32,16 @@ const STATIONS_SQL = `
     sg.aliases,
     ST_Y(sg.point) AS lat,
     ST_X(sg.point) AS lon,
-    COALESCE(lines.names, ARRAY[]::text[]) AS lines,
+    COALESCE(lines.rows, '[]'::jsonb) AS lines,
     ${similarityScoreSql(STATION_GROUP_MATCH_COLUMNS, "$1")} AS score
   FROM public.station_groups sg
   LEFT JOIN LATERAL (
-    SELECT ARRAY_AGG(DISTINCT rl.name_en ORDER BY rl.name_en) AS names
+    SELECT jsonb_agg(DISTINCT jsonb_build_object(
+      'railLineId', rl.rail_line_id, 'nameEn', rl.name_en, 'nameJa', rl.name_ja
+    )) AS rows
     FROM public.rail_edges re
     JOIN public.rail_lines rl ON rl.rail_line_id = re.rail_line_id
-    WHERE (re.from_station_group_id = sg.station_group_id OR re.to_station_group_id = sg.station_group_id)
-      AND rl.name_en IS NOT NULL
+    WHERE re.from_station_group_id = sg.station_group_id OR re.to_station_group_id = sg.station_group_id
   ) lines ON true
   WHERE ${textMatchSql(STATION_GROUP_MATCH_COLUMNS, "$1")}
   ORDER BY score DESC, sg.name_en ASC
@@ -53,7 +55,7 @@ interface StationRow {
   readonly aliases: string[];
   readonly lat: number;
   readonly lon: number;
-  readonly lines: string[];
+  readonly lines: readonly RailLineRow[];
 }
 
 export function registerStationsRoute(app: FastifyInstance, deps: AppDeps): void {
@@ -71,7 +73,7 @@ export function registerStationsRoute(app: FastifyInstance, deps: AppDeps): void
       nameEn: row.nameEn,
       nameJa: row.nameJa,
       aliases: row.aliases,
-      lines: row.lines,
+      lines: row.lines.map(railLineDisplayName).sort(),
       lat: row.lat,
       lon: row.lon,
     }));

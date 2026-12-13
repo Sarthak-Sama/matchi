@@ -1,16 +1,12 @@
 import type { DbPool } from "../../db.js";
 import { rowsOf } from "../../db.js";
 import type { CommutePathHop } from "../../domain/transit/commute.js";
+import { railLineDisplayName, type RailLineRow } from "./rail-line-names.js";
 
 interface StationNameRow {
   readonly stationGroupId: string;
   readonly nameEn: string;
   readonly nameJa: string;
-}
-
-interface RailLineNameRow {
-  readonly railLineId: string;
-  readonly nameEn: string | null;
 }
 
 export interface StationName {
@@ -29,9 +25,9 @@ export async function loadNameLookups(pool: DbPool): Promise<NameLookups> {
       pool,
       `SELECT station_group_id AS "stationGroupId", name_en AS "nameEn", name_ja AS "nameJa" FROM public.station_groups`,
     ),
-    rowsOf<RailLineNameRow>(
+    rowsOf<RailLineRow>(
       pool,
-      `SELECT rail_line_id AS "railLineId", name_en AS "nameEn" FROM public.rail_lines`,
+      `SELECT rail_line_id AS "railLineId", name_en AS "nameEn", name_ja AS "nameJa" FROM public.rail_lines`,
     ),
   ]);
 
@@ -39,9 +35,7 @@ export async function loadNameLookups(pool: DbPool): Promise<NameLookups> {
     stationRows.map((row) => [row.stationGroupId, { nameEn: row.nameEn, nameJa: row.nameJa }]),
   );
   const lineNames = new Map<string, string>(
-    lineRows
-      .filter((row): row is RailLineNameRow & { nameEn: string } => row.nameEn !== null)
-      .map((row) => [row.railLineId, row.nameEn]),
+    lineRows.map((row) => [row.railLineId, railLineDisplayName(row)]),
   );
 
   return { stationNames, lineNames };

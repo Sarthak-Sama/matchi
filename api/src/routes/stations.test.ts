@@ -19,7 +19,10 @@ const SHIBUYA_ROW = {
   aliases: [],
   lat: 35.658,
   lon: 139.7016,
-  lines: ["JR Yamanote Line", "Tokyu Toyoko Line"],
+  lines: [
+    { railLineId: "mlit-東急電鉄-東横線", nameEn: null, nameJa: "東横線" },
+    { railLineId: "mlit-東日本旅客鉄道-山手線", nameEn: null, nameJa: "山手線" },
+  ],
 };
 
 describe("GET /v1/stations", () => {
@@ -52,8 +55,11 @@ describe("GET /v1/stations", () => {
     await app.close();
 
     expect(response.statusCode).toBe(200);
-    const body = response.json<{ results: { stationGroupId: string; nameEn: string }[] }>();
+    const body = response.json<{
+      results: { stationGroupId: string; nameEn: string; lines: string[] }[];
+    }>();
     expect(body.results).toHaveLength(1);
+    expect(body.results[0]?.lines).toEqual(["JR Yamanote Line", "Tokyu Toyoko Line"]);
     expect(body.results[0]?.stationGroupId).toBe("sg-shibuya");
     expect(body.results[0]?.nameEn).toBe("Shibuya");
   });
