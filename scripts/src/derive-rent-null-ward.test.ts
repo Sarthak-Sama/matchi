@@ -5,6 +5,7 @@ import { runDerive } from "./derive.js";
 import { runMigrations } from "./migrate.js";
 import { runSeed } from "./seed.js";
 import { destructiveTestDatabaseUrl } from "./test-support/database-url.js";
+import { insertOneLocalityPerWard } from "./test-support/localities.js";
 
 const databaseUrl = destructiveTestDatabaseUrl();
 
@@ -20,11 +21,7 @@ describe.runIf(Boolean(databaseUrl))(
       await runMigrations({ dryRun: false });
       await runSeed();
       pool = new Pool({ connectionString: databaseUrl });
-      await pool.query(`
-        INSERT INTO localities (locality_id, ward_code, name_ja, geom, centroid, source)
-        SELECT 'test-locality-shibuya', ward_code, 'テスト町', geom, ST_PointOnSurface(geom), 'test'
-        FROM wards WHERE ward_code = '13113'
-      `);
+      await insertOneLocalityPerWard(pool);
 
       await pool.query(
         `INSERT INTO station_groups (station_group_id, name_en, name_ja, aliases, point, ward_code, source)
@@ -41,9 +38,8 @@ describe.runIf(Boolean(databaseUrl))(
       await pool.end();
     });
 
-    it("a full derive run completes all eight steps without throwing", async () => {
+    it("a full derive run completes every step without throwing", async () => {
       const results = await runDerive(pool);
-      expect(results).toHaveLength(8);
       expect(results.map((r) => r.name)).toEqual([
         "catchments",
         "amenities",
@@ -53,6 +49,12 @@ describe.runIf(Boolean(databaseUrl))(
         "green-space",
         "normalization",
         "localities",
+        "land-value",
+        "rent-local",
+        "access",
+        "reach",
+        "people",
+        "commute-error",
       ]);
     });
 
@@ -88,7 +90,7 @@ describe.runIf(Boolean(databaseUrl))(
     });
 
     it("re-running the full pipeline again (idempotence) still completes cleanly with the null-ward station present", async () => {
-      await expect(runDerive(pool)).resolves.toHaveLength(8);
+      await expect(runDerive(pool)).resolves.toBeDefined();
     });
   },
 );

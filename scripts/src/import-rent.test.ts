@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,16 +16,13 @@ import { runImport } from "./lib/import-run.js";
 import { runMigrations } from "./migrate.js";
 import { runSeed } from "./seed.js";
 import { destructiveTestDatabaseUrl } from "./test-support/database-url.js";
+import { insertPlaceholderWards, placeholderWardsExcept } from "./test-support/tokyo-wards.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(__dirname, "fixtures/rent");
 
 function fixtureBuffer(name: string): Buffer {
   return readFileSync(path.join(FIXTURES_DIR, name));
-}
-
-function fixturePath(name: string): string {
-  return path.join(FIXTURES_DIR, name);
 }
 
 const SEED_WARDS = [
@@ -222,10 +218,24 @@ describe("rent-unit: convertToPerSqm + --rent-unit", () => {
 
 const databaseUrl = destructiveTestDatabaseUrl();
 
-const GOOD_ARGS: ImportRentArgs = {
-  estatPath: fixturePath("estat.csv"),
-  reinsPath: fixturePath("reins.csv"),
-};
+const PLACEHOLDER_WARDS = placeholderWardsExcept(SEED_WARDS.map((ward) => ward.wardCode));
+const PLACEHOLDER_RENT_PER_SQM_YEN = 3000;
+
+const UTF8_BOM = "\uFEFF";
+const tempDir = mkdtempSync(path.join(os.tmpdir(), "import-rent-"));
+const allWardsEstatPath = path.join(tempDir, "estat.csv");
+writeFileSync(
+  allWardsEstatPath,
+  `${UTF8_BOM}${[
+    decodeEstatCsv(fixtureBuffer("estat.csv")).trimEnd(),
+    ...PLACEHOLDER_WARDS.map(
+      (ward) => `${ward.wardCode},${ward.nameJa},${PLACEHOLDER_RENT_PER_SQM_YEN},5000,100`,
+    ),
+  ].join("\n")}`,
+);
+afterAll(() => rmSync(tempDir, { recursive: true, force: true }));
+
+const GOOD_ARGS: ImportRentArgs = { estatPath: allWardsEstatPath };
 
 async function rentStatsSnapshot(
   pool: Pool,
@@ -250,6 +260,7 @@ describe.runIf(Boolean(databaseUrl))("import:rent (DB integration)", () => {
     await runMigrations({ dryRun: false });
     await runSeed();
     pool = new Pool({ connectionString: databaseUrl });
+    await insertPlaceholderWards(pool, PLACEHOLDER_WARDS);
 
     await pool.query(`DELETE FROM import_runs WHERE source = 'rent'`);
   });
@@ -261,29 +272,30 @@ describe.runIf(Boolean(databaseUrl))("import:rent (DB integration)", () => {
     await pool.end();
   });
 
-  it("a full run writes the estat + reins rows and records one success import_runs row", async () => {
+  it("a full run writes one estat row per ward and records one success import_runs row", async () => {
     const result = (await runImport({ source: "rent", pool }, (client) =>
       runRentImport(client, GOOD_ARGS),
     )) as RentImportResult;
 
-    expect(result.estatRowsImported).toBe(4);
-    expect(result.reinsRowsImported).toBe(2);
-    expect(result.rowsImported).toBe(6);
+    expect(result.estatRowsImported).toBe(23);
+    expect(result.rowsImported).toBe(23);
 
     const { rows: runRows } = await pool.query<{ status: string; rows_imported: number | null }>(
       `SELECT status, rows_imported FROM import_runs WHERE source = 'rent'`,
     );
     expect(runRows).toHaveLength(1);
-    expect(runRows[0]).toMatchObject({ status: "success", rows_imported: 6 });
+    expect(runRows[0]).toMatchObject({ status: "success", rows_imported: 23 });
 
     const snapshot = await rentStatsSnapshot(pool);
-    expect(snapshot).toEqual([
+    expect(snapshot).toHaveLength(23);
+    const seedWardRows = snapshot.filter((row) =>
+      SEED_WARDS.some((ward) => ward.wardCode === row.ward_code),
+    );
+    expect(seedWardRows).toEqual([
       { ward_code: "13104", period: "2023", source: "estat", rent_per_sqm_yen: 3700 },
-      { ward_code: "13104", period: "2026Q2", source: "reins", rent_per_sqm_yen: 3900 },
       { ward_code: "13110", period: "2023", source: "estat", rent_per_sqm_yen: 3400 },
       { ward_code: "13112", period: "2023", source: "estat", rent_per_sqm_yen: 2700 },
       { ward_code: "13113", period: "2023", source: "estat", rent_per_sqm_yen: 4300 },
-      { ward_code: "13113", period: "2026Q2", source: "reins", rent_per_sqm_yen: 4500 },
     ]);
   });
 
@@ -294,7 +306,7 @@ describe.runIf(Boolean(databaseUrl))("import:rent (DB integration)", () => {
       runRentImport(client, GOOD_ARGS),
     )) as RentImportResult;
 
-    expect(result.rowsImported).toBe(6);
+    expect(result.rowsImported).toBe(23);
 
     const after = await rentStatsSnapshot(pool);
     expect(after).toEqual(before);
@@ -309,18 +321,14 @@ describe.runIf(Boolean(databaseUrl))("import:rent (DB integration)", () => {
   it("a deliberately bad fixture (out-of-range rent) writes one failed import_runs row and leaves rent_stats unchanged", async () => {
     const before = await rentStatsSnapshot(pool);
 
-    const badFile = await mkdtemp(path.join(os.tmpdir(), "import-rent-bad-"));
-    const badPath = path.join(badFile, "estat-bad.csv");
-
-    await writeFile(badPath, "ward_code,ward_name,rent_per_sqm_yen\n13113,Shibuya,999\n", "utf8");
+    const badPath = path.join(tempDir, "estat-bad.csv");
+    writeFileSync(badPath, "ward_code,ward_name,rent_per_sqm_yen\n13113,Shibuya,999\n");
 
     await expect(
       runImport({ source: "rent", pool }, (client) =>
         runRentImport(client, { estatPath: badPath }),
       ),
     ).rejects.toThrowError(/rent_per_sqm_yen 999 is outside the sane range \[1000, 20000\]/);
-
-    await rm(badFile, { recursive: true, force: true });
 
     const after = await rentStatsSnapshot(pool);
     expect(after).toEqual(before);

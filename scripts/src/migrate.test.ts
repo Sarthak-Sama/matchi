@@ -1,3 +1,6 @@
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -67,6 +70,8 @@ const EXPECTED_COLUMNS: Record<string, readonly string[]> = {
     "sample_count",
     "source_updated_at",
     "imported_at",
+    "market_factor",
+    "market_refs",
   ],
   land_prices: [
     "id",
@@ -169,16 +174,16 @@ const EXPECTED_GIST_INDEXES = [
 
   "green_spaces_geom_gist_idx",
   "station_groups_point_geog_gist_idx",
+
+  "localities_geom_gist_idx",
+  "localities_centroid_gist_idx",
+  "locality_samples_point_gist_idx",
 ];
 
-const EXPECTED_MIGRATION_FILENAMES = [
-  "0001_init.sql",
-  "0002_geography_indexes.sql",
-  "0003_land_price_used_fallback.sql",
-  "0004_lifestyle_metrics.sql",
-  "0005_poi_name_trigram_index.sql",
-  "0006_poi_name_en.sql",
-];
+const MIGRATIONS_DIR = fileURLToPath(new URL("../../db/migrations", import.meta.url));
+const EXPECTED_MIGRATION_FILENAMES = readdirSync(MIGRATIONS_DIR)
+  .filter((name) => name.endsWith(".sql"))
+  .sort();
 
 const EXPECTED_TRGM_INDEXES = [
   "station_groups_name_en_trgm_idx",
@@ -187,10 +192,13 @@ const EXPECTED_TRGM_INDEXES = [
   "pois_name_trgm_idx",
 
   "pois_name_en_trgm_idx",
+
+  "pois_cuisine_trgm_idx",
 ];
 
 describe.runIf(Boolean(databaseUrl))("migrate", () => {
   const scratchSchema = `migrate_test_${process.pid}_${Date.now()}`;
+  const scratchAgentSchema = `${scratchSchema}_agent`;
   let adminPool: Pool;
   let scratchDatabaseUrl: string;
   let originalDatabaseUrl: string | undefined;
@@ -208,14 +216,15 @@ describe.runIf(Boolean(databaseUrl))("migrate", () => {
 
   afterAll(async () => {
     if (!databaseUrl) return;
+    await adminPool.query(`DROP SCHEMA IF EXISTS "${scratchAgentSchema}" CASCADE`);
     await adminPool.query(`DROP SCHEMA IF EXISTS "${scratchSchema}" CASCADE`);
     await adminPool.end();
   });
 
-  it("applies 0001_init.sql: every table exists with the expected columns", async () => {
+  it("applies every migration: each core table has the expected columns", async () => {
     process.env["DATABASE_URL"] = scratchDatabaseUrl;
     try {
-      await runMigrations({ dryRun: false });
+      await runMigrations({ dryRun: false, agentSchema: scratchAgentSchema });
     } finally {
       process.env["DATABASE_URL"] = originalDatabaseUrl;
     }
@@ -288,7 +297,7 @@ describe.runIf(Boolean(databaseUrl))("migrate", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     process.env["DATABASE_URL"] = scratchDatabaseUrl;
     try {
-      await runMigrations({ dryRun: false });
+      await runMigrations({ dryRun: false, agentSchema: scratchAgentSchema });
     } finally {
       process.env["DATABASE_URL"] = originalDatabaseUrl;
     }

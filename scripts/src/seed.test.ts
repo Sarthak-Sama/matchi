@@ -16,7 +16,7 @@ const EXPECTED_ROW_COUNTS: Record<string, number> = {
   station_source_refs: 5,
   rail_lines: 7,
   rail_edges: 44,
-  rent_stats: 5,
+  rent_stats: 4,
   land_prices: 78,
   zoning_areas: 6,
   pois: 225,

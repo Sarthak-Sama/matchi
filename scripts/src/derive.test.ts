@@ -7,11 +7,19 @@ import { runDerive } from "./derive.js";
 import { runMigrations } from "./migrate.js";
 import { runSeed } from "./seed.js";
 import { destructiveTestDatabaseUrl } from "./test-support/database-url.js";
+import { insertOneLocalityPerWard } from "./test-support/localities.js";
 
 const databaseUrl = destructiveTestDatabaseUrl();
 
 const EXPECTED_CATCHMENT_AREA_SQM = Math.PI * CATCHMENT_RADIUS_M * CATCHMENT_RADIUS_M;
 const AREA_TOLERANCE_FRACTION = 0.01;
+
+const SEEDED_STATIONS = 21;
+const SEEDED_WARDS = 4;
+const CONNECTED_STATIONS = SEEDED_STATIONS - 1;
+const PERIODS = 2;
+const TRAVEL_TIME_ROWS = CONNECTED_STATIONS * CONNECTED_STATIONS * PERIODS;
+const ACCESS_ROWS = TRAVEL_TIME_ROWS + CONNECTED_STATIONS + SEEDED_WARDS;
 
 const CHECKSUM_QUERY = `
   SELECT md5(string_agg(row_to_json(x)::text, '|')) AS checksum FROM (
@@ -38,11 +46,7 @@ describe.runIf(Boolean(databaseUrl))("derive", () => {
     await runMigrations({ dryRun: false });
     await runSeed();
     pool = new Pool({ connectionString: databaseUrl });
-    await pool.query(`
-      INSERT INTO localities (locality_id, ward_code, name_ja, geom, centroid, source)
-      SELECT 'test-locality-shibuya', ward_code, 'テスト町', geom, ST_PointOnSurface(geom), 'test'
-      FROM wards WHERE ward_code = '13113'
-    `);
+    await insertOneLocalityPerWard(pool);
     await runDerive(pool);
   }, 60_000);
 
@@ -51,22 +55,25 @@ describe.runIf(Boolean(databaseUrl))("derive", () => {
     await pool.end();
   });
 
-  it("prints a StepResult for every step and covers every station plus the locality fixture", async () => {
+  it("prints a StepResult for every step and covers every station and locality", async () => {
     const results = await runDerive(pool);
-    expect(results.map((r) => r.name)).toEqual([
-      "catchments",
-      "amenities",
-      "zoning",
-      "quietness",
-      "rent",
-      "green-space",
-      "normalization",
-      "localities",
+    expect(results.map((r) => [r.name, r.rowsWritten])).toEqual([
+      ["catchments", SEEDED_STATIONS],
+      ["amenities", SEEDED_STATIONS],
+      ["zoning", SEEDED_STATIONS],
+      ["quietness", SEEDED_STATIONS],
+      ["rent", SEEDED_STATIONS],
+      ["green-space", SEEDED_STATIONS],
+      ["normalization", SEEDED_STATIONS],
+      ["localities", SEEDED_WARDS],
+      ["land-value", SEEDED_WARDS],
+      ["rent-local", SEEDED_WARDS],
+      ["access", ACCESS_ROWS],
+      ["reach", SEEDED_WARDS],
+      ["people", 0],
+      ["commute-error", 0],
     ]);
     for (const r of results) {
-      expect(r.rowsWritten, `rowsWritten for step "${r.name}"`).toBe(
-        r.name === "localities" ? 1 : 21,
-      );
       expect(r.durationMs, `durationMs for step "${r.name}"`).toBeGreaterThanOrEqual(0);
     }
   });

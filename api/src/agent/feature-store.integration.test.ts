@@ -6,11 +6,27 @@ import { createComputeAnchorTimes } from "./anchor-times.js";
 import { loadFeatureStore } from "./feature-store.js";
 import { buildGraphs } from "@tokyo/shared";
 
-// Read-only. Runs only when DATABASE_URL points at a local database.
+// Read-only. Runs only when DATABASE_URL points at a local database holding the real Tokyo data.
 const url = process.env["DATABASE_URL"] ?? "";
 const isLocal = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
 
-describe.skipIf(!isLocal)("loadFeatureStore against the local database", () => {
+const MIN_REAL_LOCALITIES = 100;
+
+async function holdsRealLocalities(): Promise<boolean> {
+  const probe = new Pool({ connectionString: url, max: 1 });
+  try {
+    const { rows } = await probe.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM public.localities",
+    );
+    return (rows[0]?.count ?? 0) >= MIN_REAL_LOCALITIES;
+  } finally {
+    await probe.end();
+  }
+}
+
+const hasRealData = isLocal && (await holdsRealLocalities());
+
+describe.skipIf(!hasRealData)("loadFeatureStore against the local database", () => {
   const pool = new Pool({ connectionString: url, max: 1 });
   afterAll(() => pool.end());
 

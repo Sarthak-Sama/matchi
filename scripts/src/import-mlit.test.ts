@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,11 +16,14 @@ import { MIN_WARDS_ROWS, parseWards } from "./import-mlit/wards.js";
 import { classifyZoningCategory, parseZoningAreas } from "./import-mlit/zoning.js";
 import type { ImportMlitArgs, MlitImportResult } from "./import-mlit.js";
 import { runMlitImport } from "./import-mlit.js";
+import { upsertWards } from "./import-mlit/write.js";
+import { withTransaction } from "./lib/db.js";
 import { runImport } from "./lib/import-run.js";
 import { expectRowCount } from "./lib/validate.js";
 import { runMigrations } from "./migrate.js";
 import { runSeed } from "./seed.js";
 import { destructiveTestDatabaseUrl } from "./test-support/database-url.js";
+import { placeholderWardFeature, placeholderWardsExcept } from "./test-support/tokyo-wards.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(__dirname, "fixtures/mlit");
@@ -195,8 +199,23 @@ describe("zoning parsing", () => {
 
 const databaseUrl = destructiveTestDatabaseUrl();
 
+const FIXTURE_WARD_CODES = ["13113", "13104", "13110"];
+
+const ALL_WARD_FEATURES = [
+  ...parseFeatureCollection(fixture("wards.geojson"), "wards"),
+  ...placeholderWardsExcept(FIXTURE_WARD_CODES).map(placeholderWardFeature),
+];
+
+const tempDir = mkdtempSync(path.join(os.tmpdir(), "import-mlit-"));
+const allWardsPath = path.join(tempDir, "wards.geojson");
+writeFileSync(
+  allWardsPath,
+  JSON.stringify({ type: "FeatureCollection", features: ALL_WARD_FEATURES }),
+);
+afterAll(() => rmSync(tempDir, { recursive: true, force: true }));
+
 const GOOD_ARGS: ImportMlitArgs = {
-  wardsPath: fixturePath("wards.geojson"),
+  wardsPath: allWardsPath,
   stationsPath: fixturePath("stations.geojson"),
   railLinesPath: fixturePath("rail-lines.geojson"),
   landPricesPath: fixturePath("land-prices.geojson"),
@@ -208,7 +227,7 @@ const CORRUPT_ARGS: ImportMlitArgs = {
   landPricesPath: fixturePath("land-prices.corrupt.geojson"),
 };
 
-const EXPECTED_ROWS_IMPORTED = 13;
+const EXPECTED_ROWS_IMPORTED = 33;
 
 const MLIT_SOURCED_TABLES = [
   "wards",
@@ -266,7 +285,7 @@ describe.runIf(Boolean(databaseUrl))("import:mlit (DB integration)", () => {
 
     const counts = await snapshotCounts(pool);
     expect(counts).toEqual({
-      wards: 3,
+      wards: 23,
       station_groups: 2,
       station_source_refs: 3,
       rail_lines: 2,
@@ -348,13 +367,12 @@ describe.runIf(Boolean(databaseUrl))("import:mlit (DB integration)", () => {
 
       const before = await snapshotCounts(pool);
 
-      const droppedArgs: ImportMlitArgs = {
-        ...GOOD_ARGS,
-        wardsPath: fixturePath("wards-dropped-shibuya.geojson"),
-      };
+      const wardsWithoutShibuya = parseWards(ALL_WARD_FEATURES).filter(
+        (ward) => ward.wardCode !== "13113",
+      );
 
       await expect(
-        runImport({ source: "mlit", pool }, (client) => runMlitImport(client, droppedArgs)),
+        withTransaction(pool, (client) => upsertWards(client, wardsWithoutShibuya, null)),
       ).rejects.toThrowError(
         new RegExp(`ward 13113 still has ${expectedCount} rent_stats row\\(s\\)`),
       );

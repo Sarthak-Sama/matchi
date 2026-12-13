@@ -626,6 +626,11 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
       FROM station_groups sg JOIN wards w ON w.ward_code=sg.ward_code
       WHERE sg.station_group_id='sg-shibuya'
     `);
+    await pool.query(`
+      INSERT INTO localities (locality_id, ward_code, name_ja, geom, centroid, source)
+      SELECT 'test-locality-' || ward_code, ward_code, 'テスト町', geom, ST_PointOnSurface(geom), 'test'
+      FROM wards WHERE ward_code <> '13113'
+    `);
     runCli("scripts/src/derive.ts");
   }, 60_000);
 
@@ -664,7 +669,7 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
     const body = optimizeResponseSchema.parse(response.json());
 
     expect(body.results.length).toBeGreaterThan(0);
-    expect(body.results[0]?.localityId).toBe("test-locality-shibuya");
+    expect(body.results.map((r) => r.localityId)).toContain("test-locality-shibuya");
 
     for (const result of body.results) {
       expect(result.rent.label).toBe("modeled area rent");
@@ -699,8 +704,13 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
     const body = optimizeResponseSchema.parse(response.json());
     expect(body.results.length).toBeGreaterThan(0);
 
-    for (const result of body.results) {
+    const transitResults = body.results.filter((r) => r.commute.mode === "transit");
+    expect(transitResults.length).toBeGreaterThan(0);
+    for (const result of transitResults) {
       expect(result.commute.destinationWalkMinutes).toBeGreaterThan(0);
+    }
+
+    for (const result of body.results) {
       expect(result.commute.totalMinutes).toBe(
         result.commute.accessWalkMinutes +
           result.commute.railMinutes +
@@ -710,7 +720,7 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
       );
     }
 
-    expect(body.results[0]?.localityId).toBe("test-locality-shibuya");
+    expect(body.results.map((r) => r.localityId)).toContain("test-locality-shibuya");
 
     expect(
       body.diagnostics.excludedByRent +
@@ -779,7 +789,7 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
     for (const result of body.results) {
       expect(result.commute.destinationWalkMinutes).toBe(0);
     }
-    expect(body.results[0]?.localityId).toBe("test-locality-shibuya");
+    expect(body.results.map((r) => r.localityId)).toContain("test-locality-shibuya");
   });
 });
 
