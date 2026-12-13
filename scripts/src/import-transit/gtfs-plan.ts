@@ -73,9 +73,7 @@ function mergeVariants(variants: readonly VariantEdge[]): NewRideEdge[] {
           },
     );
   }
-  return [...byKey.values()].map(
-    ({ peakSampleCount: _peak, offpeakSampleCount: _offpeak, ...edge }) => edge,
-  );
+  return [...byKey.values()];
 }
 
 export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {

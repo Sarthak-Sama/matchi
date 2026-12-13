@@ -1,6 +1,5 @@
 import { MAX_EXPECTED_WAIT_MINUTES, MIN_EXPECTED_WAIT_MINUTES, PEAK_WINDOW } from "@tokyo/shared";
 
-import { median } from "../lib/stats.js";
 import type { GtfsTrip } from "./gtfs-static.js";
 import { minutesOfDay } from "./gtfs-time.js";
 import type { StopTimeRow } from "./gtfs-stop-times.js";
