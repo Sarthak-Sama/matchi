@@ -3,6 +3,7 @@ import path from "node:path";
 
 import type { PoolClient } from "pg";
 
+import { DATA_DIR } from "./data-catalog.js";
 import { inChunks } from "./lib/chunks.js";
 import { readIfExists } from "./lib/files.js";
 import type { ImportResult } from "./lib/import-run.js";
@@ -86,6 +87,18 @@ function feedName(gtfsPath: string): string {
   return path.basename(gtfsPath).replace(/\.zip$/i, "");
 }
 
+// data/gtfs-route-lines.json maps "<feed>:<route_id>" to a rail_line_id, where <feed> is feedName().
+async function loadRouteOverrides(feed: string): Promise<Record<string, string>> {
+  const raw = await readFile(path.join(DATA_DIR, "gtfs-route-lines.json"), "utf8");
+  const all = JSON.parse(raw) as Record<string, string>;
+  const prefix = refPrefix(feed);
+  return Object.fromEntries(
+    Object.entries(all)
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, railLineId]) => [key.slice(prefix.length), railLineId]),
+  );
+}
+
 async function fetchRailLineCandidates(client: PoolClient): Promise<RailLineCandidate[]> {
   const { rows } = await client.query<{
     rail_line_id: string;
@@ -149,15 +162,33 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
       existingRefs,
       candidateGroups,
       railLines,
+      routeOverrides: await loadRouteOverrides(feed),
     });
 
-    const unmatchedShare =
-      plan.totalRefKeys > 0 ? plan.unmatchedRefKeys.length / plan.totalRefKeys : 0;
+    // Stops outside the imported coverage area (e.g. the far end of Tsukuba Express) cannot match
+    // a station_group, so only unmatched stops inside the station_groups' bounding box count
+    // towards the 20% sanity limit.
+    const lats = candidateGroups.map((g) => g.lat);
+    const lons = candidateGroups.map((g) => g.lon);
+    const [minLat, maxLat] = [Math.min(...lats), Math.max(...lats)];
+    const [minLon, maxLon] = [Math.min(...lons), Math.max(...lons)];
+    const stopByRefKey = new Map(stops.map((s) => [s.stopId, s]));
+    const isInCoverage = (refKey: string): boolean => {
+      const stop = stopByRefKey.get(refKey);
+      return (
+        stop === undefined ||
+        (stop.lat >= minLat && stop.lat <= maxLat && stop.lon >= minLon && stop.lon <= maxLon)
+      );
+    };
+    const unmatchedInCoverage = plan.unmatchedRefKeys.filter(isInCoverage);
+    const outOfCoverage = plan.unmatchedRefKeys.filter((k) => !isInCoverage(k));
+    const inCoverageTotal = plan.totalRefKeys - outOfCoverage.length;
+    const unmatchedShare = inCoverageTotal > 0 ? unmatchedInCoverage.length / inCoverageTotal : 0;
     if (unmatchedShare > 0.2) {
       throw new Error(
-        `import:transit — ${String(plan.unmatchedRefKeys.length)} of ${String(plan.totalRefKeys)} ` +
-          `GTFS stations in feed "${feed}" (${(unmatchedShare * 100).toFixed(1)}%) could not be ` +
-          `matched to an existing station_group, above the 20% limit: ${plan.unmatchedRefKeys.join(", ")}`,
+        `import:transit — ${String(unmatchedInCoverage.length)} of ${String(inCoverageTotal)} ` +
+          `in-coverage GTFS stations in feed "${feed}" (${(unmatchedShare * 100).toFixed(1)}%) could not be ` +
+          `matched to an existing station_group, above the 20% limit: ${unmatchedInCoverage.join(", ")}`,
       );
     }
 
@@ -165,7 +196,8 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
     if (plan.unmatchedRefKeys.length > 0) {
       warnings.push(
         `[${feed}] ${String(plan.unmatchedRefKeys.length)} GTFS station(s) could not be matched ` +
-          `to an existing station_group and were skipped: ${plan.unmatchedRefKeys.join(", ")}`,
+          `to an existing station_group and were skipped (${String(outOfCoverage.length)} outside ` +
+          `the station_groups' bounding box): ${plan.unmatchedRefKeys.join(", ")}`,
       );
     }
 

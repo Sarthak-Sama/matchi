@@ -14,7 +14,7 @@ doesn't have to rediscover the decision.
 | Train congestion | partly | R9 (medium round 3): `line_crowding` fact, migration `0037`, MLIT 令和7年度 peak rate of the busiest section of 55 lines; 866 of 937 localities carry it. Per line, not per station, and not in the score. |
 | Land-price trend | done | D20 (low round): `locality_land_trend`, migration `0050`, `pnpm import:land-trend`; change over 1, 5 and 10 years from the yearly prices on the L01 file. A fact, not scored. |
 | Earthquake and liquefaction hazard | partly | D10 (high round): `locality_safety`, migration `0022`: Tokyo earthquake risk survey rank (building collapse and fire), A31a flood share, crime band, and a `safety` score term. No J-SHIS shaking intensity and no liquefaction layer. |
-| Last train time | partly | R9 (medium round 3): `fetch:last-train` and `import:last-train`, migration `0037`. Toei and JR East only, 42% of station groups. Metro, private lines and the rest of JR wait for the ODPT token (D1). |
+| Last train time | done for the ODPT operators | R9 (medium round 3): `fetch:last-train` and `import:last-train`, migration `0037`. Tokyo Metro, Toei, Rinkai, Tsukuba Express and Yurikamome now come from the ODPT API (`data/last-trains-odpt.csv`); JR East, Keio, Odakyu, Seibu and Tokyu are unchanged. The value is the latest departure from the nearest station, not yet the last train home from a hub. |
 | Pedestrian routing isochrones | done | D13 (medium round 2): walking-network catchments, migration `0035`. Not an isochrone per station at derive time, but street-network walk catchments replace the 800 m circle. |
 | Line diversity and direct-ride reach | partly | `line_count` is loaded from `agent.area_features` and scores as "Connectedness". No direct-ride reach (how far on one train without changing). |
 | Two-sided preference weights | partly | The feature sign `either` exists (used by bars). Quietness is still one-sided (D14 proxy blend); there is no quiet-to-lively axis. |
@@ -22,7 +22,7 @@ doesn't have to rediscover the decision.
 
 ### What to build next, ranked against the review's data findings (D1 to D12)
 
-1. **Last train, the rest of the network.** Same blocker as D1 (ODPT token for Metro timetables); once D1 lands, the commute is still 2 to 3 times too long on some journeys (D3, D4), and a missed last train is a hard commute constraint that no score term captures.
+1. **Last train home from a hub.** The ODPT operators are covered, but the figure is the latest departure from the nearest station in any direction. The next step is a check that a person can get home from a hub (for example Shibuya after a 23:30 dinner), which needs the train timetables and a time-dependent search. A missed last train is a hard commute constraint that no score term captures. The commute is also still about 3 min slow on JR and private lines, which have no express services in the estimate (D1).
 2. **Direct-ride reach.** The graph exists (D2), so it costs no data; it bears on D3 (transfers), where the commute errors the review found are largest.
 3. **Liquefaction and shaking intensity (J-SHIS).** D10 covered rank, fire, flood and crime but the survey has no liquefaction, and ground failure is a different risk from collapse; new data, medium cost, high value for buyers of low-lying wards.
 4. **Crowding per station, and in the score.** R9 shows it as a fact per line; moving it into the cost needs per-station figures and the D4 calibration, otherwise a busiest-section rate overcharges the whole ride.
@@ -121,15 +121,15 @@ against published hazard maps.
 
 ## Last train time
 
-**Status: partly.** R9, Toei and JR East only, 42% of station groups.
+**Status: done for the ODPT operators.** Tokyo Metro, Toei, Rinkai, Tsukuba Express and Yurikamome from the ODPT API, plus the existing JR East crawl and private-line scrapers. Next: the last train home from a hub.
 
 **Proposed:** For each station, record the departure time of the last train home
 — a hard constraint on commute feasibility that affects real Tokyo commuters.
 
-**Why deferred:** Requires the full GTFS or ODPT transit import to be complete and
-stable. The system currently falls back to MLIT rail-network topology if GTFS is
-unavailable. Last train time is meaningless without dense, real schedule data, so
-this is explicitly gated on ODPT integration maturity.
+**Why deferred:** It was gated on the ODPT integration. That is in for Tokyo
+Metro, Toei, Rinkai, Tsukuba Express and Yurikamome. What is left is the check
+from a hub toward the person's station, which needs the train timetables and a
+time-dependent search, not one latest departure per station.
 
 **Rough cost:** Depends on GTFS/ODPT being wired in production. Once available,
 parse and aggregate departure times; add to station schema; expose in API.

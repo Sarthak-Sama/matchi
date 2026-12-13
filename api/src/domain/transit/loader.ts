@@ -23,6 +23,14 @@ export async function loadRailEdges(pool: DbPool): Promise<RailEdgeRow[]> {
   return result.rows;
 }
 
+// Fitted by calibrate:transit; undefined leaves the default in shared/src/config/scoring.ts.
+async function loadTransferPenalty(pool: DbPool): Promise<number | undefined> {
+  const result = (await pool.query(
+    `SELECT value FROM public.transit_params WHERE key = 'transfer_penalty_minutes'`,
+  )) as { rows: { value?: number }[] };
+  return result.rows[0]?.value;
+}
+
 export async function reloadGraph(pool: DbPool): Promise<TransitGraphs> {
   const edges = await loadRailEdges(pool);
   if (edges.length === 0) {
@@ -31,5 +39,5 @@ export async function reloadGraph(pool: DbPool): Promise<TransitGraphs> {
         "/v1/optimize will report 503 GRAPH_UNAVAILABLE until transit data is imported.",
     );
   }
-  return buildGraphs(edges);
+  return buildGraphs(edges, await loadTransferPenalty(pool));
 }

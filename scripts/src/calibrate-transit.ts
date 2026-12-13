@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import {
   buildGraph,
   FALLBACK_SPEEDS_KMH,
+  firstWaitMinutes,
   haversineMeters,
   PEAK_WINDOW,
   reverseDijkstra,
@@ -20,7 +21,9 @@ type Mode = keyof typeof FALLBACK_SPEEDS_KMH;
 
 const MIN_REFERENCES = 10;
 const SPEED_SCALES = Array.from({ length: 21 }, (_, i) => 0.6 + i * 0.05);
-const PENALTY_GRID_MINUTES = Array.from({ length: 25 }, (_, i) => i * 0.5);
+// Starts at 2: changing trains is never instant, and few reference journeys change within one
+// station, so the fit alone would let that cost fall to 0.
+const PENALTY_GRID_MINUTES = Array.from({ length: 21 }, (_, i) => 2 + i * 0.5);
 const MAX_ROUNDS = 5;
 
 interface RideEdge {
@@ -164,7 +167,8 @@ function candidateRows(edges: readonly RideEdge[], speeds: Params["speeds"]): Ra
   });
 }
 
-// Fastest origin/destination pair among stations that share a name, as derive/commute-error does.
+// Fastest origin/destination pair among stations that share a name, as derive/commute-error does,
+// but without the first wait: journey planners start the clock when the first train leaves.
 function predict(
   edges: readonly RideEdge[],
   references: readonly Reference[],
@@ -185,9 +189,11 @@ function predict(
       );
       searches.set(key, search);
     }
-    const reached = reference.originIds
-      .map((id) => search.get(id)?.totalMinutes)
-      .filter((m): m is number => m !== undefined);
+    const found = search;
+    const reached = reference.originIds.flatMap((id) => {
+      const total = found.get(id)?.totalMinutes;
+      return total === undefined ? [] : [total - firstWaitMinutes(found, id)];
+    });
     return reached.length > 0 ? Math.min(...reached) : undefined;
   });
 }
@@ -207,11 +213,9 @@ function score(
   };
 }
 
-// The median is flat across many candidates, so the mean breaks ties.
+// The mean, which data:validate also checks. The median is flat across many candidates, and
+// fitting it did worse on held-out journeys.
 function isBetter(candidate: Score, best: Score): boolean {
-  if (candidate.medianAbsError !== best.medianAbsError) {
-    return candidate.medianAbsError < best.medianAbsError;
-  }
   return candidate.meanAbsError < best.meanAbsError;
 }
 
@@ -321,7 +325,7 @@ export async function runTransitCalibration(client: PoolClient): Promise<ImportR
   console.log(describe("after", result.score));
   console.log(
     `calibrate:transit — fitted ${JSON.stringify(result.params)}. Re-run ` +
-      "`pnpm import:transit --from-topology` and then `pnpm derive` to apply them.",
+      "`pnpm import:transit` with the same flags as before, then `pnpm derive`, to apply them.",
   );
 
   return { rowsImported: await writeParams(client, result.params) };

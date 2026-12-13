@@ -82,6 +82,10 @@ export async function streamRelevantStopTimes(
       throw new Error(`${context}: stop_sequence "${stopSequenceRaw}" is not a number`);
     }
 
+    // Pass-through stops (no pickup/drop-off) carry blank times in ODPT feeds; the train does not
+    // stop there, so they are not part of the adjacent-stop sequence.
+    if (arrivalTimeRaw.trim() === "" && departureTimeRaw.trim() === "") continue;
+
     const row: StopTimeRow = {
       tripId,
       stopId,

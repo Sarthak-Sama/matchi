@@ -1,5 +1,4 @@
 import type { Confidence } from "../../config/scoring.js";
-import { TRANSFER_PENALTY_MINUTES } from "../../config/scoring.js";
 
 import type { EdgeType, GraphEdge, GraphNode, TransitGraph } from "./graph.js";
 
@@ -216,7 +215,7 @@ function normalizeSeeds(seeds: readonly DijkstraSeed[]): DijkstraSeed[] {
 export function reverseDijkstra(
   graph: TransitGraph,
   seeds: readonly DijkstraSeed[],
-  transferPenaltyMinutes: number = TRANSFER_PENALTY_MINUTES,
+  transferPenaltyMinutes: number = graph.transferPenaltyMinutes,
 ): DijkstraResult {
   if (seeds.length === 0) {
     throw new Error(
@@ -276,6 +275,19 @@ export function reverseDijkstra(
   }
 
   return new DijkstraResult(byNode, byState);
+}
+
+/** Wait for the first train of the fastest path from a station; 0 when the path boards none. */
+export function firstWaitMinutes(result: DijkstraResult, fromStationGroupId: GraphNode): number {
+  let state = result.get(fromStationGroupId);
+  while (state?.previous) {
+    const { node, previousLineId } = state.previous;
+    const next = result.getState(stateKey(node, previousLineId));
+    if (!next) return 0;
+    if (next.waitMinutes < state.waitMinutes) return state.waitMinutes - next.waitMinutes;
+    state = next;
+  }
+  return 0;
 }
 
 export interface PathHop {

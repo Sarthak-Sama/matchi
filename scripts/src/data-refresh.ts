@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
+import { readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { runDataPrepare } from "./data-prepare.js";
-import { loadDataCatalog } from "./data-catalog.js";
+import { DATA_DIR, loadDataCatalog } from "./data-catalog.js";
 import { runDataValidation } from "./data-validate.js";
 import { runIfMain } from "./lib/cli.js";
 import { withPool } from "./lib/db.js";
@@ -17,6 +18,20 @@ export function parseRefreshSource(argv: readonly string[]): RefreshSource {
     throw new Error("data:refresh --source must be all, mlit, rent, osm, or localities");
   }
   return raw;
+}
+
+// import:transit takes either GTFS feeds (it adds topology edges for lines no feed covers) or
+// --from-topology alone, which means estimated timings for every line.
+async function transitInputArgs(): Promise<string[]> {
+  const gtfsDir = path.join(DATA_DIR, "raw", "gtfs");
+  const zips = (await readdir(gtfsDir).catch(() => [])).filter((f) => f.endsWith(".zip")).sort();
+  if (zips.length === 0) {
+    console.warn(
+      `data:refresh — no GTFS zips in ${gtfsDir} (run fetch:gtfs); using estimated topology edges only.`,
+    );
+    return ["--from-topology"];
+  }
+  return zips.flatMap((zip) => ["--gtfs", path.join(gtfsDir, zip)]);
 }
 
 function runPnpm(script: string, args: readonly string[] = []): Promise<void> {
@@ -53,7 +68,11 @@ export async function runDataRefresh(source: RefreshSource): Promise<void> {
       "--a55-source-date",
       sourceDate("a55-13101"),
     ]);
-    await runPnpm("import:transit", ["--from-topology", "--source-date", sourceDate("n02")]);
+    await runPnpm("import:transit", [
+      ...(await transitInputArgs()),
+      "--source-date",
+      sourceDate("n02"),
+    ]);
   }
   if (source === "all" || source === "rent") await runPnpm("import:rent");
   if (source === "all" || source === "osm") await runPnpm("import:osm", ["--download"]);

@@ -4,6 +4,7 @@ import {
   ACCESS_HUBS,
   buildGraph,
   DIRECT_REACH_MINUTES,
+  firstWaitMinutes,
   reverseDijkstra,
   TRANSFER_PENALTY_MINUTES,
 } from "@tokyo/shared";
@@ -22,6 +23,7 @@ export interface TravelTimeRow {
   readonly to: string;
   readonly period: TransitPeriod;
   readonly minutes: number;
+  readonly firstWaitMinutes: number;
   readonly transfers: number;
   readonly confidence: Confidence;
 }
@@ -45,6 +47,7 @@ export function computeTravelTimes(
         to: destination,
         period: graph.period,
         minutes: Math.round(state.totalMinutes * 10) / 10,
+        firstWaitMinutes: Math.round(firstWaitMinutes(result, origin) * 10) / 10,
         transfers: state.transferCount,
         confidence: state.confidence,
       });
@@ -165,13 +168,16 @@ async function insertTravelTimes(
   await inChunks(rows, INSERT_CHUNK, async (chunk) => {
     await client.query(
       `INSERT INTO station_travel_times
-         (from_station_group_id, to_station_group_id, period, minutes, transfers, confidence)
-       SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::float8[], $5::int2[], $6::text[])`,
+         (from_station_group_id, to_station_group_id, period, minutes, first_wait_minutes,
+          transfers, confidence)
+       SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::float8[], $5::float8[],
+         $6::int2[], $7::text[])`,
       [
         chunk.map((r) => r.from),
         chunk.map((r) => r.to),
         chunk.map((r) => r.period),
         chunk.map((r) => r.minutes),
+        chunk.map((r) => r.firstWaitMinutes),
         chunk.map((r) => r.transfers),
         chunk.map((r) => r.confidence),
       ],

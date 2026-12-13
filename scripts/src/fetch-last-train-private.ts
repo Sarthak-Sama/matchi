@@ -1,4 +1,4 @@
-// Not covered, nothing is guessed: Tokyo Metro (Akamai denies non-browser clients), Tobu (links only to NAVITIME, 403 to scripts), Keisei and Keikyu (ekitan disallows ClaudeBot) and Tokyo Monorail (a Nuxt app).
+// Not covered, nothing is guessed: Tobu (links only to NAVITIME, 403 to scripts), Keisei and Keikyu (ekitan disallows ClaudeBot) and Tokyo Monorail (a Nuxt app).
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -24,8 +24,6 @@ const ODAKYU_PAGE = "https://transfer.navitime.biz/odakyu-transit/smart/diagram/
 const SEIBU_JS = "https://seibu.ekitan.com/build/assets/time1.js";
 const SEIBU_PAGE = "https://seibu.ekitan.com/norikae/timetable/station";
 const TOKYU_LIST = "https://www.tokyu.co.jp/railway/timetable/";
-const YKM_MASTER = "https://ykm.jcld.jp/YKM_DATA/Route/PRD/master";
-const RINKAI_ORIGIN = "https://www.twr.co.jp";
 
 const ODAKYU_LINES: Record<string, string> = {
   "00000686": "小田原線",
@@ -151,66 +149,6 @@ export function parseSeibuTimes(html: string): string[] {
     }
   }
   return times;
-}
-
-export function parseYurikamomeStations(json: string): { id: string; stationJa: string }[] {
-  const stations = parseJson<{ ID: string; N: string }[]>(json, "Yurikamome stations");
-  return stations.map((s) => ({ id: s.ID, stationJa: s.N }));
-}
-
-export function parseYurikamomeTimes(json: string): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const e of parseJson<{ S: string; D: string; T: string }[]>(json, "Yurikamome diagram")) {
-    if (e.S !== "0" || !/^\d{3,4}$/.test(e.T)) continue;
-    const hour = Number(e.T.slice(0, -2)) % 24;
-    const times = out.get(e.D) ?? [];
-    times.push(`${pad2(String(hour))}:${e.T.slice(-2)}`);
-    out.set(e.D, times);
-  }
-  return out;
-}
-
-interface TxStop {
-  name: string;
-  dep_or_arv: string;
-  times: (string | null)[];
-}
-
-export function parseTxStops(json: string): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const stop of parseJson<{ stops: TxStop[] }>(json, "Tsukuba Express timetable").stops) {
-    if (stop.dep_or_arv !== "発") continue;
-    const times = stop.times
-      .filter((t): t is string => t !== null && /^\d{1,2}:\d{2}$/.test(t))
-      .map((t) => t.padStart(5, "0"));
-    out.set(stop.name, times);
-  }
-  return out;
-}
-
-export function parseRinkaiStationPages(html: string): { stationJa: string; tabId: string }[] {
-  return [...html.matchAll(/tabid\/(\d+)\/Default\.aspx"[^>]*>([^<]+?)駅 標準時刻表/g)].flatMap(
-    (m) => (m[1] && m[2] ? [{ stationJa: m[2], tabId: m[1] }] : []),
-  );
-}
-
-export function parseRinkaiWeekday(html: string): { directionJa: string; times: string[] }[] {
-  const out: { directionJa: string; times: string[] }[] = [];
-  for (const block of html.split(/<h3>平日[\s\u3000]+/).slice(1)) {
-    const directionJa = /^([^<]+)<\/h3>/.exec(block)?.[1]?.trim();
-    const table = /<table[\s\S]*?<\/table>/.exec(block)?.[0];
-    if (!directionJa || !table) continue;
-    const times: string[] = [];
-    for (const row of table.split(/<tr>/).slice(1)) {
-      const hour = /<th[^>]*>(\d+)<\/th>/.exec(row)?.[1];
-      if (hour === undefined) continue;
-      for (const m of row.matchAll(/<a [^>]*>(\d{1,2})<\/a>/g)) {
-        if (m[1]) times.push(`${pad2(String(Number(hour) % 24))}:${pad2(m[1])}`);
-      }
-    }
-    out.push({ directionJa, times });
-  }
-  return out;
 }
 
 export interface TokyuPdfLink {
@@ -494,82 +432,6 @@ async function fetchTokyu(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> 
   return rows;
 }
 
-async function fetchYurikamome(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(RAW_LAST_TRAIN_DIR, "yurikamome");
-  const namesFile = path.join(dir, "station_names.json");
-  const namesJson = await cachedPage(namesFile, `${YKM_MASTER}/station_names.json`, GAP_MS);
-  if (namesJson === null) return [];
-  const directionNames: Record<string, string> = { "0": "新橋方面", "1": "豊洲方面" };
-  const rows: LastTrainRow[] = [];
-  for (const station of parseYurikamomeStations(namesJson)) {
-    if (!wanted.has(station.stationJa)) continue;
-    const url = `${YKM_MASTER}/diagrams/${station.id}.json`;
-    const json = await cachedPage(path.join(dir, `diagrams-${station.id}.json`), url, GAP_MS);
-    if (json === null) continue;
-    for (const [direction, times] of parseYurikamomeTimes(json)) {
-      addRow(rows, {
-        operatorJa: "ゆりかもめ",
-        stationJa: station.stationJa,
-        lineJa: "ゆりかもめ",
-        directionJa: directionNames[direction] ?? direction,
-        times,
-        sourceUrl: url,
-      });
-    }
-  }
-  return rows;
-}
-
-async function fetchTsukubaExpress(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(RAW_LAST_TRAIN_DIR, "tx");
-  const rows: LastTrainRow[] = [];
-  for (const [direction, directionJa] of [
-    ["1", "つくば方面"],
-    ["0", "秋葉原方面"],
-  ] as const) {
-    const url = `https://transfer-train.navitime.biz/api/tx/trains/timetable/weekday/${direction}?lang=ja`;
-    const json = await cachedPage(path.join(dir, `weekday-${direction}.json`), url, GAP_MS);
-    if (json === null) continue;
-    for (const [stationJa, times] of parseTxStops(json)) {
-      if (!wanted.has(stationJa)) continue;
-      addRow(rows, {
-        operatorJa: "首都圏新都市鉄道",
-        stationJa,
-        lineJa: "つくばエクスプレス",
-        directionJa,
-        times,
-        sourceUrl: url,
-      });
-    }
-  }
-  return rows;
-}
-
-async function fetchRinkai(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
-  const dir = path.join(RAW_LAST_TRAIN_DIR, "rinkai");
-  const routeUrl = `${RINKAI_ORIGIN}/route/tabid/102/Default.aspx`;
-  const list = await cachedPage(path.join(dir, "route.html.gz"), routeUrl, GAP_MS);
-  if (list === null) return [];
-  const rows: LastTrainRow[] = [];
-  for (const station of parseRinkaiStationPages(list)) {
-    if (!wanted.has(station.stationJa)) continue;
-    const url = `${RINKAI_ORIGIN}/route/tabid/${station.tabId}/Default.aspx`;
-    const html = await cachedPage(path.join(dir, `tabid-${station.tabId}.html.gz`), url, GAP_MS);
-    if (html === null) continue;
-    for (const weekday of parseRinkaiWeekday(html)) {
-      addRow(rows, {
-        operatorJa: "東京臨海高速鉄道",
-        stationJa: station.stationJa,
-        lineJa: "りんかい線",
-        directionJa: weekday.directionJa,
-        times: weekday.times,
-        sourceUrl: url,
-      });
-    }
-  }
-  return rows;
-}
-
 export async function fetchPrivateRailways(wanted: ReadonlySet<string>): Promise<LastTrainRow[]> {
   const rows: LastTrainRow[] = [];
   for (const [name, fetcher] of [
@@ -577,9 +439,6 @@ export async function fetchPrivateRailways(wanted: ReadonlySet<string>): Promise
     ["Odakyu", fetchOdakyu],
     ["Seibu", fetchSeibu],
     ["Tokyu", fetchTokyu],
-    ["Yurikamome", fetchYurikamome],
-    ["Tsukuba Express", fetchTsukubaExpress],
-    ["Rinkai", fetchRinkai],
   ] as const) {
     const part = await fetcher(wanted);
     console.log(`fetch:last-train — ${name}: ${String(part.length)} station line directions`);

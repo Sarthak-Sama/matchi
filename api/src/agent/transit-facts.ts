@@ -211,7 +211,7 @@ const crowdingLabel = (fiscalYear: number): string =>
   `MLIT ${String(fiscalYear)} weekday morning peak hour, load as percent of capacity on the busiest section of each line; 100 is full seats and straps, 150 is shoulder to shoulder, 180 is hard to move. A line's busiest section is usually near the centre, so the part of the line you ride may be quieter.`;
 
 const LAST_TRAIN_LABEL =
-  "latest weekday departure from the nearest station that has timetable data, any direction (away from the centre it is usually the last train home). Times after 24:00 are shown as 00:xx. Only Toei and JR East timetables are covered; other lines are unknown, which does not mean there is no late train.";
+  "latest weekday departure from the nearest station that has timetable data, any direction (away from the centre it is usually the last train home). Times after 24:00 are shown as 00:xx. Timetables come from ODPT for Tokyo Metro, Toei, Rinkai, Tsukuba Express and Yurikamome, and from the published timetables of JR East and some private railways; other lines are unknown, which does not mean there is no late train.";
 
 export function formatAreaTransitFacts(
   facts: AreaTransitFacts | undefined,

@@ -3,6 +3,7 @@ import {
   PEAK_WAIT_MINUTES,
   TRANSFER_PENALTY_MINUTES,
   buildGraph,
+  firstWaitMinutes,
   reconstructPath,
   reverseDijkstra,
 } from "@tokyo/shared";
@@ -531,5 +532,31 @@ describe("reverseDijkstra rejects seed lists it cannot search correctly", () => 
         { node: "sg-stn-b", walkMinutes: Number.NaN },
       ]),
     ).toThrow(/sg-stn-b/);
+  });
+});
+
+describe("firstWaitMinutes", () => {
+  it("returns only the first train's wait on a journey with a change", () => {
+    const ride = (from: string, to: string, line: string, wait: number): RailEdgeRow => ({
+      fromStationGroupId: from,
+      toStationGroupId: to,
+      railLineId: line,
+      railLineName: line,
+      edgeType: "ride",
+      peakTravelMinutes: 5,
+      offpeakTravelMinutes: 5,
+      peakWaitMinutes: wait,
+      offpeakWaitMinutes: wait,
+      confidence: "high",
+    });
+    const graph = buildGraph(
+      [ride("a", "b", "x", 3), ride("b", "c", "x", 3), ride("c", "d", "y", 7)],
+      "peak",
+    );
+    const result = reverseDijkstra(graph, [{ node: "d", walkMinutes: 0 }]);
+
+    expect(result.get("a")?.waitMinutes).toBe(10);
+    expect(firstWaitMinutes(result, "a")).toBe(3);
+    expect(firstWaitMinutes(result, "d")).toBe(0);
   });
 });

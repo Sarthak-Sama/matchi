@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgis/postgis:16
+        image: postgis/postgis:16-3.4
         env:
           POSTGRES_USER: tokyo
           POSTGRES_PASSWORD: tokyo

@@ -7,9 +7,8 @@ import type { StepOutput } from "./types.js";
 
 // Compares hand-collected reference journeys with station_travel_times and
 // summarises the error per path confidence. Station names match every
-// station group with that name_ja and take the fastest pair. The matrix
-// includes the first wait at the origin, which journey planners usually do
-// not; mean_error_minutes shows that bias rather than hiding it.
+// station group with that name_ja and take the fastest pair. Journey planners
+// start the clock when the first train leaves, so the first wait is left out.
 export async function runCommuteErrorStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     await client.query(
@@ -24,13 +23,14 @@ export async function runCommuteErrorStep(pool: Pool): Promise<StepOutput> {
              THEN 'peak' ELSE 'offpeak' END AS period
          FROM commute_reference
        ), best AS (
-         SELECT DISTINCT ON (ref.id) ref.id, stt.minutes, stt.confidence
+         SELECT DISTINCT ON (ref.id) ref.id, stt.minutes - stt.first_wait_minutes AS minutes,
+           stt.confidence
          FROM ref
          JOIN station_groups o ON o.name_ja = ref.origin_name_ja
          JOIN station_groups d ON d.name_ja = ref.destination_name_ja
          JOIN station_travel_times stt ON stt.from_station_group_id = o.station_group_id
            AND stt.to_station_group_id = d.station_group_id AND stt.period = ref.period
-         ORDER BY ref.id, stt.minutes
+         ORDER BY ref.id, stt.minutes - stt.first_wait_minutes
        )
        UPDATE commute_reference cr
        SET model_minutes = best.minutes, model_confidence = best.confidence

@@ -18,6 +18,7 @@ export interface GtfsPlanInput {
   readonly existingRefs: readonly ExistingGtfsRef[];
   readonly candidateGroups: readonly CandidateStationGroup[];
   readonly railLines: readonly RailLineCandidate[];
+  readonly routeOverrides: Readonly<Record<string, string>>;
 }
 
 export interface GtfsPlan {
@@ -29,11 +30,91 @@ export interface GtfsPlan {
   readonly unmappedRouteIds: readonly string[];
 }
 
+interface VariantEdge extends NewRideEdge {
+  readonly peakSampleCount: number;
+  readonly offpeakSampleCount: number;
+}
+
+function pooledMean(a: number, aCount: number, b: number, bCount: number): number {
+  const count = aCount + bCount;
+  return count === 0 ? a : (a * aCount + b * bCount) / count;
+}
+
+// One (from, to, line) pair is served by several direction variants (full runs, short-turns), each
+// with its own headway. Ride time is the mean over every train on the pair; the wait is the most
+// frequent variant's, since a short-turn's own headway says nothing about the trains between them.
+function mergeVariants(variants: readonly VariantEdge[]): VariantEdge[] {
+  const byKey = new Map<string, VariantEdge>();
+  for (const edge of variants) {
+    const key = `${edge.fromStationGroupId}\u0000${edge.toStationGroupId}\u0000${edge.railLineId}`;
+    const prev = byKey.get(key);
+    byKey.set(
+      key,
+      prev === undefined
+        ? edge
+        : {
+            ...edge,
+            peakTravelMinutes: pooledMean(
+              prev.peakTravelMinutes,
+              prev.peakSampleCount,
+              edge.peakTravelMinutes,
+              edge.peakSampleCount,
+            ),
+            offpeakTravelMinutes: pooledMean(
+              prev.offpeakTravelMinutes,
+              prev.offpeakSampleCount,
+              edge.offpeakTravelMinutes,
+              edge.offpeakSampleCount,
+            ),
+            peakWaitMinutes: Math.min(prev.peakWaitMinutes, edge.peakWaitMinutes),
+            offpeakWaitMinutes: Math.min(prev.offpeakWaitMinutes, edge.offpeakWaitMinutes),
+            peakSampleCount: prev.peakSampleCount + edge.peakSampleCount,
+            offpeakSampleCount: prev.offpeakSampleCount + edge.offpeakSampleCount,
+          },
+    );
+  }
+  return [...byKey.values()];
+}
+
+// Less than one train per half hour over the 2.5-hour peak window. In the 2026 ODPT feeds reserved-seat
+// and other rare trains run at most 3 times in it, and real commuter expresses at least 8.
+const MIN_REGULAR_PEAK_TRAINS = 5;
+
+// Reserved-seat trains (Romancecar, S-TRAIN, TH Liner) share a commuter line a few times a day and
+// skip most stops. Their hops are no ordinary commute, so drop them where regular trains also call.
+function withoutOccasionalExpresses(edges: readonly VariantEdge[]): VariantEdge[] {
+  const isRegular = (e: VariantEdge): boolean => e.peakSampleCount >= MIN_REGULAR_PEAK_TRAINS;
+  const stopKey = (line: string, station: string): string => `${line}\u0000${station}`;
+  const regularStops = new Set(
+    edges
+      .filter(isRegular)
+      .flatMap((e) => [
+        stopKey(e.railLineId, e.fromStationGroupId),
+        stopKey(e.railLineId, e.toStationGroupId),
+      ]),
+  );
+  return edges.filter(
+    (e) =>
+      isRegular(e) ||
+      !regularStops.has(stopKey(e.railLineId, e.fromStationGroupId)) ||
+      !regularStops.has(stopKey(e.railLineId, e.toStationGroupId)),
+  );
+}
+
 export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
-  const { stops, routes, trips, stopTimesByTrip, existingRefs, candidateGroups, railLines } = input;
+  const {
+    stops,
+    routes,
+    trips,
+    stopTimesByTrip,
+    existingRefs,
+    candidateGroups,
+    railLines,
+    routeOverrides,
+  } = input;
 
   const matchResult = matchStops(stops, existingRefs, candidateGroups);
-  const routeMapping = mapRoutesToLines(routes, railLines);
+  const routeMapping = mapRoutesToLines(routes, railLines, routeOverrides);
   const pairStats = computeAdjacentPairStats(trips, stopTimesByTrip);
   const headwayStats = computeHeadways(trips, stopTimesByTrip);
   const headwayByKey = new Map(
@@ -51,7 +132,7 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
     );
   }
 
-  const edges: NewRideEdge[] = [];
+  const edges: VariantEdge[] = [];
   let skippedUnmatchedStopEdges = 0;
   let skippedSelfLoopEdges = 0;
 
@@ -76,13 +157,13 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
       peakMinutes = offpeakMinutes;
       warnings.push(
         `route ${pair.routeId} ${pair.fromStopId}->${pair.toStopId}: no peak-window samples; ` +
-          `using the off-peak median (${String(offpeakMinutes)} min) for both periods.`,
+          `using the off-peak mean (${String(offpeakMinutes)} min) for both periods.`,
       );
     } else if (offpeakMinutes === undefined && peakMinutes !== undefined) {
       offpeakMinutes = peakMinutes;
       warnings.push(
         `route ${pair.routeId} ${pair.fromStopId}->${pair.toStopId}: no off-peak samples; ` +
-          `using the peak median (${String(peakMinutes)} min) for both periods.`,
+          `using the peak mean (${String(peakMinutes)} min) for both periods.`,
       );
     }
     if (peakMinutes === undefined || offpeakMinutes === undefined) {
@@ -117,6 +198,8 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
       peakWaitMinutes,
       offpeakWaitMinutes,
       confidence: "high",
+      peakSampleCount: pair.peakSampleCount,
+      offpeakSampleCount: pair.offpeakSampleCount,
     });
   }
 
@@ -134,7 +217,7 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
   }
 
   return {
-    edges,
+    edges: withoutOccasionalExpresses(mergeVariants(edges)),
     newRefs: matchResult.newRefs,
     warnings,
     unmatchedRefKeys: matchResult.unmatchedRefKeys,
