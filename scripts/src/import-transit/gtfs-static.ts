@@ -6,7 +6,6 @@ export interface GtfsStop {
   readonly name: string;
   readonly lat: number;
   readonly lon: number;
-
   readonly parentStation: string | undefined;
 }
 

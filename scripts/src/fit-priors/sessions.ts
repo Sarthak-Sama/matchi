@@ -16,12 +16,7 @@ import type { FitOptions, FitReport, SessionPosteriorInBlock } from "./em.js";
 const FIT_SEED = 20261205;
 export const FIT_SAMPLES = 3000;
 
-/**
- * Sessions are replayed on FIT_BLOCKS independent sets of prior samples (a
- * session uses set index mod FIT_BLOCKS). One shared set would let the fit chase
- * the noise of that set: a reweighting of 3,000 fixed samples can favour the few
- * that happen to explain many sessions at once.
- */
+// Independent sample sets per session: one shared set would let the fit chase its noise.
 const FIT_BLOCKS = 40;
 
 export const fitBlocks = (samples = FIT_SAMPLES): ProposalStats[] =>

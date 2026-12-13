@@ -53,7 +53,6 @@ describe("featureTable", () => {
 
 describe("modelledRent", () => {
   const base = syntheticAreas(1)[0]!;
-  // The 24 m2 layout (1K) carries its fitted layout factor.
   const k = rentSizeFactor(24);
   it("is r * m * A + f with m clamped to the fallback [0.85, 1.15]", () => {
     const a: AreaFeatures = {

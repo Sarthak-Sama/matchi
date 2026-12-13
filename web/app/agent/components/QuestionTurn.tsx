@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { LAYOUT_IDS, LAYOUTS } from "@tokyo/shared";
 import { answersFor, describeEvidence, makeNameOf, type NameOf } from "../lib/evidence";
 import { buildProfile, formFromProfile, type ProfileForm } from "../lib/profile";
@@ -51,90 +51,114 @@ function patchApplied(view: AgentStateView, patch: Partial<ProfileForm>): boolea
   return Object.entries(patch).every(([key, value]) => form[key as keyof ProfileForm] === value);
 }
 
-function ProfileFactQuestion({
-  q,
-  disabled,
-  pendingLabel,
-  error,
-  onSave,
-  onDetails,
-}: {
-  q: ProfileFact;
+interface ProfileFactAnswersProps {
   disabled: boolean;
   pendingLabel: string | null;
-  error: string;
   onSave: (patch: Partial<ProfileForm>, label: string) => void;
   onDetails: () => void;
-}) {
+}
+
+const gotItOr = (pendingLabel: string | null, label: string, idle: ReactNode) =>
+  pendingLabel === label ? "Got it…" : idle;
+
+function LayoutAnswers({ disabled, pendingLabel, onSave, onDetails }: ProfileFactAnswersProps) {
+  return (
+    <>
+      {LAYOUT_IDS.map((id) => {
+        const label = `Your layout: ${LAYOUTS[id].label}`;
+        return (
+          <button
+            key={id}
+            className={btn}
+            disabled={disabled}
+            onClick={() => onSave({ layout: id }, label)}
+          >
+            {gotItOr(pendingLabel, label, LAYOUTS[id].label)}
+          </button>
+        );
+      })}
+      <button className={btn} onClick={onDetails}>
+        Other…
+      </button>
+    </>
+  );
+}
+
+function BudgetAnswer({ disabled, pendingLabel, onSave }: ProfileFactAnswersProps) {
   const [budget, setBudget] = useState("");
+  return (
+    <form
+      className="flex min-w-0 gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave({ budget }, `Your budget: ${yen(Number(budget))}`);
+      }}
+    >
+      <label className="sr-only" htmlFor="question-budget">
+        Monthly budget in yen
+      </label>
+      <input
+        id="question-budget"
+        type="number"
+        min={1}
+        required
+        value={budget}
+        onChange={(e) => setBudget(e.target.value)}
+        className="field-control min-h-11 min-w-0 w-40 px-3 text-base"
+      />
+      <button className={btnPrimary} disabled={disabled}>
+        {pendingLabel ? "Got it…" : "Set"}
+      </button>
+    </form>
+  );
+}
+
+function TripDayAnswers({ disabled, pendingLabel, onSave }: ProfileFactAnswersProps) {
+  return TRIP_DAYS.map((n) => {
+    const label = `You travel ${n} days a week`;
+    return (
+      <button
+        key={n}
+        className={btn}
+        disabled={disabled}
+        onClick={() => onSave({ tripsPerWeek: String(n) }, label)}
+      >
+        {gotItOr(pendingLabel, label, n)}
+      </button>
+    );
+  });
+}
+
+function ProfileFactAnswers({
+  missing,
+  ...answers
+}: ProfileFactAnswersProps & { missing: ProfileFact["missing"] }) {
+  switch (missing) {
+    case "layout":
+      return <LayoutAnswers {...answers} />;
+    case "budget":
+      return <BudgetAnswer {...answers} />;
+    case "trips_per_week":
+      return <TripDayAnswers {...answers} />;
+    case "anchor":
+      return (
+        <button className={btnPrimary} onClick={answers.onDetails}>
+          Choose a place
+        </button>
+      );
+  }
+}
+
+function ProfileFactQuestion({
+  q,
+  error,
+  ...answers
+}: ProfileFactAnswersProps & { q: ProfileFact; error: string }) {
   return (
     <>
       <p>{profileFactPrompt(q.missing)}</p>
       <div className="mt-3 flex flex-wrap gap-2 font-sans">
-        {q.missing === "layout" && (
-          <>
-            {LAYOUT_IDS.map((id) => {
-              const label = `Your layout: ${LAYOUTS[id].label}`;
-              return (
-                <button
-                  key={id}
-                  className={btn}
-                  disabled={disabled}
-                  onClick={() => onSave({ layout: id }, label)}
-                >
-                  {pendingLabel === label ? "Got it…" : LAYOUTS[id].label}
-                </button>
-              );
-            })}
-            <button className={btn} onClick={onDetails}>
-              Other…
-            </button>
-          </>
-        )}
-        {q.missing === "budget" && (
-          <form
-            className="flex min-w-0 gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              onSave({ budget }, `Your budget: ${yen(Number(budget))}`);
-            }}
-          >
-            <label className="sr-only" htmlFor="question-budget">
-              Monthly budget in yen
-            </label>
-            <input
-              id="question-budget"
-              type="number"
-              min={1}
-              required
-              value={budget}
-              onChange={(e) => setBudget(e.target.value)}
-              className="field-control min-h-11 min-w-0 w-40 px-3 text-base"
-            />
-            <button className={btnPrimary} disabled={disabled}>
-              {pendingLabel ? "Got it…" : "Set"}
-            </button>
-          </form>
-        )}
-        {q.missing === "trips_per_week" &&
-          TRIP_DAYS.map((n) => {
-            const label = `You travel ${n} days a week`;
-            return (
-              <button
-                key={n}
-                className={btn}
-                disabled={disabled}
-                onClick={() => onSave({ tripsPerWeek: String(n) }, label)}
-              >
-                {pendingLabel === label ? "Got it…" : n}
-              </button>
-            );
-          })}
-        {q.missing === "anchor" && (
-          <button className={btnPrimary} onClick={onDetails}>
-            Choose a place
-          </button>
-        )}
+        <ProfileFactAnswers missing={q.missing} {...answers} />
       </div>
       {error && (
         <p role="alert" className="mt-2 font-sans text-sm text-brick">
@@ -167,7 +191,7 @@ function ConflictQuestionView({
       <p>Those two don’t quite fit together. Which did you mean?</p>
       <div className="mt-3 grid gap-2 font-sans">
         {options.map(({ keepId, dropId }) => {
-          const kept = view?.evidence.find((e) => e.id === keepId);
+          const kept = view?.evidence.find((item) => item.id === keepId);
           return (
             <button
               key={keepId}
@@ -230,6 +254,51 @@ function ChoiceQuestionView({
   );
 }
 
+const isFinished = (rec: Recommendation) => rec.shortlist.length === 0 || rec.shouldStop;
+
+function ClosingNote({ rec }: { rec: Recommendation }) {
+  const text =
+    rec.shortlist.length === 0
+      ? "Your shortlist shows which limit to loosen."
+      : `${confidenceMeter(rec).caption} Love or reject a few to fine-tune, or open any area for the details.`;
+  return (
+    <GuideTurn>
+      <p>{text}</p>
+    </GuideTurn>
+  );
+}
+
+function useQuestionAnswers(
+  view: AgentStateView | null,
+  onSaveProfile: SaveProfile,
+  onReceipt: (label: string) => void,
+) {
+  const [pendingLabel, setPendingLabel] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  async function answer(label: string, command: () => Promise<boolean>) {
+    setPendingLabel(label);
+    if (await command()) onReceipt(label);
+    setPendingLabel(null);
+  }
+
+  function saveProfilePatch(patch: Partial<ProfileForm>, label: string) {
+    if (!view) return;
+    const built = buildProfile({ ...formFromProfile(view.profile), ...patch }, view.profile);
+    if (!built.ok) {
+      setError(built.error);
+      return;
+    }
+    setError("");
+    void answer(label, async () => {
+      const saved = await onSaveProfile(built.profile);
+      return saved !== null && patchApplied(saved.view, patch);
+    });
+  }
+
+  return { pendingLabel, error, answer, saveProfilePatch };
+}
+
 export function QuestionTurn({
   view,
   busy,
@@ -256,49 +325,16 @@ export function QuestionTurn({
   const rec = view?.recommendation;
   const q = rec?.nextQuestion;
   const names = makeNameOf(rec?.shortlist ?? []);
-  const [pendingLabel, setPendingLabel] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const { pendingLabel, error, answer, saveProfilePatch } = useQuestionAnswers(
+    view,
+    onSaveProfile,
+    onReceipt,
+  );
   const disabled = busy || streaming || pendingLabel !== null;
-
-  async function answer(label: string, command: () => Promise<boolean>) {
-    setPendingLabel(label);
-    if (await command()) onReceipt(label);
-    setPendingLabel(null);
-  }
-
-  function saveProfilePatch(patch: Partial<ProfileForm>, label: string) {
-    if (!view) return;
-    const built = buildProfile({ ...formFromProfile(view.profile), ...patch }, view.profile);
-    if (!built.ok) {
-      setError(built.error);
-      return;
-    }
-    setError("");
-    void answer(label, async () => {
-      const saved = await onSaveProfile(built.profile);
-      return saved !== null && patchApplied(saved.view, patch);
-    });
-  }
 
   if (!hasBrief(view?.profile) && chatStatus !== "off") return null;
 
-  if (rec?.shortlist.length === 0) {
-    return (
-      <GuideTurn>
-        <p>Your shortlist shows which limit to loosen.</p>
-      </GuideTurn>
-    );
-  }
-  if (rec?.shouldStop) {
-    return (
-      <GuideTurn>
-        <p>
-          {confidenceMeter(rec).caption} Love or reject a few to fine-tune, or open any area for the
-          details.
-        </p>
-      </GuideTurn>
-    );
-  }
+  if (rec && isFinished(rec)) return <ClosingNote rec={rec} />;
   if (!rec || !q) return null;
 
   if (q.kind === "profile_fact") {

@@ -25,21 +25,7 @@ export function IndexBand() {
         </p>
       </div>
 
-      {reducedMotion ? (
-        <ul className="mx-auto mt-6 flex max-w-[1360px] flex-wrap gap-x-6 gap-y-2 px-5 pb-9 sm:px-8">
-          {INDEX_NAMES.map((name) => (
-            <li key={name} lang="ja" className="font-serif text-[17px] text-ink">
-              {name}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="mt-6 space-y-2 overflow-hidden pb-9">
-          {ROWS.map((row) => (
-            <MarqueeRow key={row.seconds} {...row} />
-          ))}
-        </div>
-      )}
+      {reducedMotion ? <StaticIndex /> : <DriftingIndex />}
     </section>
   );
 }
@@ -58,7 +44,6 @@ function MarqueeRow({
   return (
     <div
       className="index-row relative flex overflow-hidden"
-
       tabIndex={0}
       role="group"
       aria-label="Drifting index of neighborhood names. Focus this row to stop it."
@@ -78,6 +63,28 @@ function MarqueeRow({
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function StaticIndex() {
+  return (
+    <ul className="mx-auto mt-6 flex max-w-[1360px] flex-wrap gap-x-6 gap-y-2 px-5 pb-9 sm:px-8">
+      {INDEX_NAMES.map((name) => (
+        <li key={name} lang="ja" className="font-serif text-[17px] text-ink">
+          {name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function DriftingIndex() {
+  return (
+    <div className="mt-6 space-y-2 overflow-hidden pb-9">
+      {ROWS.map((row) => (
+        <MarqueeRow key={row.seconds} {...row} />
+      ))}
     </div>
   );
 }

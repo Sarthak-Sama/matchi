@@ -20,7 +20,7 @@ export function DataSources() {
         setFeatures(status.featureSources);
         setStale(status.stale);
       })
-      .catch(() => undefined); // The footer is informational; hide it when unavailable.
+      .catch(() => undefined);
     return () => {
       active = false;
     };

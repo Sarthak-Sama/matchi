@@ -3,11 +3,8 @@ import type { Anchor, RailEdgeRow } from "@tokyo/shared";
 import { describe, expect, it } from "vitest";
 
 import type { DbPool } from "../db.js";
-import {
-  areaTransitFacts,
-  createComputeRouteFacts,
-  formatAreaTransitFacts,
-} from "./transit-facts.js";
+import { createComputeRouteFacts } from "./route-facts.js";
+import { areaTransitFacts, formatAreaTransitFacts } from "./transit-facts.js";
 
 const ride = (from: string, to: string, line: string, minutes: number): RailEdgeRow => ({
   fromStationGroupId: from,

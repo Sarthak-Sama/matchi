@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import type { AppDeps } from "../application.js";
+import { rowsOf } from "../db.js";
 import { assertDevResponseShape } from "./lib/dev-response-check.js";
 import {
   escapeLikeWildcards,
@@ -47,12 +48,6 @@ const PLACES_SQL = `
     SELECT
       'poi' AS kind,
       'poi:' || p.id AS id,
-      -- Prefer the English name for display, falling back to the OSM
-      -- name tag when name:en is absent (roughly half of real landmarks).
-      -- nameJa then carries the Japanese original, but only when it is
-      -- genuinely a *second* name: when name_en is null the fallback
-      -- already shows the Japanese name, and repeating it would render
-      -- the same string twice.
       COALESCE(p.name_en, p.name) AS name,
       CASE WHEN p.name_en IS NOT NULL THEN p.name END AS "nameJa",
       p.category AS category,
@@ -68,36 +63,14 @@ const PLACES_SQL = `
   LIMIT $2
 `;
 
-interface PlaceRow {
-  readonly kind: "station" | "poi";
-  readonly id: string;
-  readonly name: string;
-  readonly nameJa: string | null;
-  readonly category: string | null;
-  readonly lat: number;
-  readonly lon: number;
-}
-
 export function registerPlacesRoute(app: FastifyInstance, deps: AppDeps): void {
   app.get("/v1/places", async (request, reply) => {
     const { query } = parseOrThrow(placesQuerySchema, request.query);
 
-    const result = (await deps.pool.query(PLACES_SQL, [
+    const results = await rowsOf<PlaceSuggestion>(deps.pool, PLACES_SQL, [
       escapeLikeWildcards(query),
       PLACES_LIMIT,
-    ])) as {
-      rows: PlaceRow[];
-    };
-
-    const results: PlaceSuggestion[] = result.rows.map((row) => ({
-      kind: row.kind,
-      id: row.id,
-      name: row.name,
-      nameJa: row.nameJa,
-      category: row.category,
-      lat: row.lat,
-      lon: row.lon,
-    }));
+    ]);
 
     const body = { results };
     assertDevResponseShape(deps.config, request.log, placesResponseSchema, body, "GET /v1/places");

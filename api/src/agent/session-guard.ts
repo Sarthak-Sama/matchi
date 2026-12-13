@@ -13,7 +13,6 @@ export async function requireSession(sessions: SessionStore, id: string): Promis
   return session;
 }
 
-/** Takes the session's lease, or throws 404 for an unknown session and 409 SESSION_BUSY for a busy one. */
 export async function acquireLease(
   sessions: SessionStore,
   id: string,
@@ -26,7 +25,6 @@ export async function acquireLease(
   throw new ApiError(409, "SESSION_BUSY", BUSY_MESSAGE);
 }
 
-/** A failure is not worth failing the request: the lease expires on its own. */
 export async function releaseLease(
   sessions: SessionStore,
   id: string,

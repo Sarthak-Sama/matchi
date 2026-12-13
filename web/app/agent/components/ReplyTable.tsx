@@ -25,95 +25,119 @@ function headerClass(index: number, numericIndexes: ReadonlyMap<number, NumericC
   return "px-2 text-left";
 }
 
-export function ReplyTable({ table }: { table: Extract<Block, { kind: "table" }> }) {
+type Table = Extract<Block, { kind: "table" }>;
+
+function TableHeader({
+  header,
+  numericIndexes,
+}: {
+  header: string[];
+  numericIndexes: ReadonlyMap<number, NumericColumn>;
+}) {
+  return (
+    <thead>
+      <tr className="border-b border-ink/70">
+        {header.map((h, c) => (
+          <th
+            key={c}
+            scope="col"
+            className={`label-utility pb-1.5 text-xs font-semibold text-ink-muted ${headerClass(c, numericIndexes)}`}
+          >
+            {h}
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+}
+
+function NameCell({ cell, lead }: { cell: string; lead: boolean }) {
+  const [primary, secondary] = splitName(cell);
+  return (
+    <th scope="row" className="relative py-2 pr-3 text-left align-top font-normal">
+      {lead && (
+        <span aria-hidden className="absolute top-2 bottom-2 -left-1 w-[2px] bg-vermilion" />
+      )}
+      <span className="block font-serif text-[15px] leading-tight text-ink">
+        <JaText text={primary} />
+      </span>
+      {secondary && <span className="block text-xs leading-tight text-ink-muted">{secondary}</span>}
+      {lead && <span className="sr-only"> (leading)</span>}
+    </th>
+  );
+}
+
+function TextCell({ cell, cellKey }: { cell: string; cellKey: string }) {
+  return (
+    <td className="px-2 py-2 align-top text-ink-muted">
+      <InlineNodes nodes={parseInline(cell)} k={cellKey} />
+    </td>
+  );
+}
+
+function FigureCell({
+  cell,
+  column,
+  value,
+}: {
+  cell: string;
+  column: NumericColumn;
+  value: number;
+}) {
+  const isBest = column.max !== column.min && value === column.best;
+  const width = column.max === 0 ? 0 : Math.max(6, (value / column.max) * 100);
+  return (
+    <td className="px-2 py-2 text-right align-top">
+      <span className={`tnum whitespace-nowrap ${isBest ? "font-semibold text-moss" : "text-ink"}`}>
+        {aboutFigures(cell.replace(/\*\*/g, ""))}
+      </span>
+      <span aria-hidden className="mt-1 ml-auto block h-[3px] w-full max-w-24 bg-line/70">
+        <span
+          className={`ml-auto block h-full ${isBest ? "bg-moss" : "bg-stone"}`}
+          style={{ width: `${width}%` }}
+        />
+      </span>
+      {isBest && <span className="sr-only"> ({UNIT_LABEL[column.unit]})</span>}
+    </td>
+  );
+}
+
+function TableRow({
+  row,
+  rowIndex,
+  byIndex,
+}: {
+  row: string[];
+  rowIndex: number;
+  byIndex: ReadonlyMap<number, NumericColumn>;
+}) {
+  const lead = isLeadRow(row);
+  return (
+    <tr className={`border-b border-line last:border-b-0 ${lead ? "bg-vermilion/[0.05]" : ""}`}>
+      {row.map((cell, c) => {
+        if (c === 0) return <NameCell key={c} cell={cell} lead={lead} />;
+        const column = byIndex.get(c);
+        const value = column?.values[rowIndex] ?? null;
+        if (!column || value === null)
+          return <TextCell key={c} cell={cell} cellKey={`c${rowIndex}.${c}`} />;
+        return <FigureCell key={c} cell={cell} column={column} value={value} />;
+      })}
+    </tr>
+  );
+}
+
+export function ReplyTable({ table }: { table: Table }) {
   const numeric = useMemo(() => numericColumns(table), [table]);
   const byIndex = new Map(numeric.map((c) => [c.index, c]));
 
   return (
     <div className="-mx-1 overflow-x-auto px-1">
       <table className="w-full border-collapse text-[13px]">
-        <thead>
-          <tr className="border-b border-ink/70">
-            {table.header.map((h, c) => (
-              <th
-                key={c}
-                scope="col"
-                className={`label-utility pb-1.5 text-xs font-semibold text-ink-muted ${headerClass(c, byIndex)}`}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
+        <TableHeader header={table.header} numericIndexes={byIndex} />
         <tbody>
-          {table.rows.map((row, r) => {
-            const lead = isLeadRow(row);
-            return (
-              <tr
-                key={r}
-                className={`border-b border-line last:border-b-0 ${lead ? "bg-vermilion/[0.05]" : ""}`}
-              >
-                {row.map((cell, c) => {
-                  if (c === 0) {
-                    const [primary, secondary] = splitName(cell);
-                    return (
-                      <th
-                        key={c}
-                        scope="row"
-                        className="relative py-2 pr-3 text-left align-top font-normal"
-                      >
-                        {lead && (
-                          <span
-                            aria-hidden
-                            className="absolute top-2 bottom-2 -left-1 w-[2px] bg-vermilion"
-                          />
-                        )}
-                        <span className="block font-serif text-[15px] leading-tight text-ink">
-                          <JaText text={primary} />
-                        </span>
-                        {secondary && (
-                          <span className="block text-xs leading-tight text-ink-muted">
-                            {secondary}
-                          </span>
-                        )}
-                        {lead && <span className="sr-only"> (leading)</span>}
-                      </th>
-                    );
-                  }
-                  const col = byIndex.get(c);
-                  const value = col?.values[r] ?? null;
-                  if (!col || value === null) {
-                    return (
-                      <td key={c} className="px-2 py-2 align-top text-ink-muted">
-                        <InlineNodes nodes={parseInline(cell)} k={`c${r}.${c}`} />
-                      </td>
-                    );
-                  }
-                  const isBest = col.max !== col.min && value === col.best;
-                  const width = col.max === 0 ? 0 : Math.max(6, (value / col.max) * 100);
-                  return (
-                    <td key={c} className="px-2 py-2 text-right align-top">
-                      <span
-                        className={`tnum whitespace-nowrap ${isBest ? "font-semibold text-moss" : "text-ink"}`}
-                      >
-                        {aboutFigures(cell.replace(/\*\*/g, ""))}
-                      </span>
-                      <span
-                        aria-hidden
-                        className="mt-1 ml-auto block h-[3px] w-full max-w-24 bg-line/70"
-                      >
-                        <span
-                          className={`ml-auto block h-full ${isBest ? "bg-moss" : "bg-stone"}`}
-                          style={{ width: `${width}%` }}
-                        />
-                      </span>
-                      {isBest && <span className="sr-only"> ({UNIT_LABEL[col.unit]})</span>}
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })}
+          {table.rows.map((row, r) => (
+            <TableRow key={r} row={row} rowIndex={r} byIndex={byIndex} />
+          ))}
         </tbody>
       </table>
     </div>

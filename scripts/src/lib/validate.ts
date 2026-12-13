@@ -15,7 +15,6 @@ export function expectColumns(
 export interface ExpectRowCountOptions {
   readonly min?: number;
   readonly max?: number;
-
   readonly label: string;
 }
 

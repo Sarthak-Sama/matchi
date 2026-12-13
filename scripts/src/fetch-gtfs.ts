@@ -11,9 +11,6 @@ const GTFS_FEED_PREFIX = "odpt-gtfs-";
 
 const TOKEN_ENV = "ODPT_ACCESS_TOKEN";
 
-// Feeds are a rolling download with no fixed checksum, so they sit under
-// `feeds` in catalog.json, apart from the pinned `datasets` that data:prepare
-// verifies.
 interface GtfsFeed {
   readonly id: string;
   readonly url: string;

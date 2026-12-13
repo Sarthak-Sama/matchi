@@ -17,7 +17,6 @@ import { expectColumns } from "./lib/validate.js";
 const RUN_SOURCE = "rent-reference";
 const DEFAULT_CSV_PATH = path.join(DATA_DIR, "rent-reference.csv");
 
-// Asking rents sit about 1.6 to 1.8 times the survey rent; the clamp only guards a bad reference row.
 export const MARKET_FACTOR_MIN = 0.8;
 export const MARKET_FACTOR_MAX = 2.5;
 
@@ -81,7 +80,6 @@ function clampFactor(factor: number): number {
   return Math.min(MARKET_FACTOR_MAX, Math.max(MARKET_FACTOR_MIN, factor));
 }
 
-// The market factor scales perSqmPart only, never the fee.
 export interface ModelledRent {
   readonly perSqmPart: number;
   readonly feeYen: number;
@@ -89,11 +87,6 @@ export interface ModelledRent {
 
 type ModelledRentLookup = (wardCode: string, layout: LayoutId) => ModelledRent;
 
-/**
- * Per ward: median(reference / perSqmPart) over its references, clamped. The reference is an asking
- * rent without the management fee, the same basis as the survey rent per m2, so the fee is not part
- * of the ratio. Wards without references get the median of the fitted wards' factors.
- */
 export function fitMarketFactors(
   references: readonly RentReference[],
   modelledRent: ModelledRentLookup,
@@ -118,8 +111,6 @@ export function fitMarketFactors(
   );
 }
 
-// The per-sqm rent includes the layout factor, as the engine does; leaving it out would make the
-// fitted market factor absorb the layout premium the engine adds again.
 async function loadModelledRent(client: PoolClient): Promise<ModelledRentLookup> {
   const byWard = await loadRentStatsByWard(client);
   const currentYear = new Date().getFullYear();
@@ -132,16 +123,14 @@ async function loadModelledRent(client: PoolClient): Promise<ModelledRentLookup>
     }
     const { stat } = pickRentStat(stats, { currentYear });
     const sqm = LAYOUTS[layout].midSqm;
-    return {
-      perSqmPart: modelledRentYen({
-        rentPerSqmYen: stat.rent_per_sqm_yen,
-        managementFeeYen: 0,
-        landMultiplier: 1,
-        layoutSqm: sqm,
-        sizeFactor: rentSizeFactor(sqm),
-      }),
-      feeYen: stat.management_fee_yen,
-    };
+    const perSqmPartWithLayoutFactor = modelledRentYen({
+      rentPerSqmYen: stat.rent_per_sqm_yen,
+      managementFeeYen: 0,
+      landMultiplier: 1,
+      layoutSqm: sqm,
+      sizeFactor: rentSizeFactor(sqm),
+    });
+    return { perSqmPart: perSqmPartWithLayoutFactor, feeYen: stat.management_fee_yen };
   };
 }
 

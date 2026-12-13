@@ -3,9 +3,7 @@ import { showsInlineQuestion } from "./reply";
 import type { AgentStateView } from "./types";
 
 export interface ReplyState {
-  /** The person's answer to this reply's choice cards, if they gave one. */
   selected: string | undefined;
-  /** Only the latest reply, while the person is not mid-message, takes new choices. */
   inactive: boolean;
   hasInlineQuestion: boolean;
 }

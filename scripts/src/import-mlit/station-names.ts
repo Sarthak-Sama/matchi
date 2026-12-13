@@ -14,8 +14,6 @@ export interface RomanizedStationGroups {
   readonly missing: string[];
 }
 
-// Applied at write time, after merging, so stationGroupId (slugged from the merge-time nameEn)
-// stays stable across imports.
 export function applyStationRomanization(
   groups: readonly MergedStationGroup[],
 ): RomanizedStationGroups {

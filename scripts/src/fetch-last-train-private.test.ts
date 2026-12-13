@@ -4,18 +4,11 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  parseKeioLines,
-  parseKeioStationIds,
-  parseKeioTimes,
-  parseOdakyuLinks,
-  parseOdakyuPage,
-  parseSeibuStationTable,
-  parseSeibuTimes,
-  parseTokyuPdfLinks,
-  tokyuLastFromOcr,
-} from "./fetch-last-train-private.js";
 import { lastDeparture } from "./last-train/common.js";
+import { parseKeioLines, parseKeioStationIds, parseKeioTimes } from "./last-train/keio.js";
+import { parseOdakyuLinks, parseOdakyuPage } from "./last-train/odakyu.js";
+import { parseSeibuStationTable, parseSeibuTimes } from "./last-train/seibu.js";
+import { parseTokyuPdfLinks, tokyuLastFromOcr } from "./last-train/tokyu.js";
 
 const fixture = (name: string): string =>
   readFileSync(

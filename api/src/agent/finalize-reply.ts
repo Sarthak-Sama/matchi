@@ -9,7 +9,6 @@ import type { ToolPhase } from "./tool-phase.js";
 import { groundingRecord } from "./turn.js";
 import type { Turn } from "./turn.js";
 
-/** Reply text, with the extra figures grounding must accept for it (the fallback quotes its own). */
 interface Reply {
   text: string;
   figures: unknown[];
@@ -17,16 +16,10 @@ interface Reply {
 
 export interface FinalReply {
   text: string;
-  /** The text `check` ran on; `text` is that with failing clauses cut. */
   checkedText: string;
   check: GroundingResult;
 }
 
-/**
- * Ground the model's reply, ask once for a rewrite if it fails, then cut what
- * still fails, then fall back to a reply built from the state. A fallback that
- * quotes its own figures is not retried or re-asked.
- */
 export async function finalizeReply(
   turn: Turn,
   phase: ToolPhase,
@@ -56,7 +49,6 @@ export async function finalizeReply(
   const leaks = systemPrompt !== undefined && systemPromptLeak(text, systemPrompt) !== null;
   if (text !== "" && !leaks) return { text, checkedText: reply.text, check };
 
-  // Never store or send an empty reply: the state-built fallback, checked again.
   if (reply.figures.length === 0) {
     const state = useFallback();
     const stateCheck = ground(state);
@@ -105,7 +97,6 @@ function groundingCheck(
   const { input } = turn;
   const { features, session } = input.toolContext;
   const knownAreas = knownAreaNames(features.areas);
-  // Areas on the shortlist or named in the person's evidence (a liked area, a dislike) may be named again.
   const shortlist = [
     ...(view.recommendation?.shortlist.map((s) => s.localityId) ?? []),
     ...view.evidence.flatMap((e) => ("area" in e && typeof e.area === "string" ? [e.area] : [])),

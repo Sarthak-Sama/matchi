@@ -10,11 +10,16 @@ export interface LandPriceFixture {
   readonly ward_code: string;
 }
 
+const SHIBUYA = "13113";
+const SHINJUKU = "13104";
+const MEGURO = "13110";
+const SETAGAYA = "13112";
+
 const WARD_BASE_PRICE: Record<string, number> = {
-  "13113": 1_650_000, // Shibuya
-  "13104": 1_350_000, // Shinjuku
-  "13110": 900_000, // Meguro
-  "13112": 620_000, // Setagaya
+  [SHIBUYA]: 1_650_000,
+  [SHINJUKU]: 1_350_000,
+  [MEGURO]: 900_000,
+  [SETAGAYA]: 620_000,
 };
 
 const USE_CATEGORIES = ["residential", "commercial", "residential", "residential"] as const;
@@ -52,14 +57,14 @@ const pinnedSparse: LandPriceFixture[] = [
     price_yen_per_sqm: 875_000,
     year: YEAR,
     use_category: "residential",
-    ward_code: "13110",
+    ward_code: MEGURO,
   },
   {
     point: [toritsudaigaku.point[0] - 0.0004, toritsudaigaku.point[1] - 0.0003],
     price_yen_per_sqm: 910_000,
     year: YEAR,
     use_category: "residential",
-    ward_code: "13110",
+    ward_code: MEGURO,
   },
 ];
 

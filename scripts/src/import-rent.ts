@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import type { PoolClient } from "pg";
 
 import type { ImportResult } from "./lib/import-run.js";
@@ -6,6 +8,7 @@ import { expectRowCount } from "./lib/validate.js";
 import type { ParsedRentStat } from "./import-rent/estat.js";
 import { decodeEstatCsv, ESTAT_SOURCE, mapEstatRows, parseEstatCsv } from "./import-rent/estat.js";
 import { ESTAT_SOURCE_UPDATED_AT, fetchLiveEstat } from "./import-rent/estat-api.js";
+import type { EstatApiResponse } from "./import-rent/estat-api.js";
 import type { RentUnit } from "./import-rent/rent-unit.js";
 import { DEFAULT_RENT_UNIT } from "./import-rent/rent-unit.js";
 import { assertRentRanges } from "./import-rent/validate-ranges.js";
@@ -16,20 +19,14 @@ const RUN_SOURCE = "rent";
 export interface ImportRentArgs {
   readonly estatPath?: string;
   readonly estatSourceDate?: Date;
-
   readonly reinsPath?: string;
-
   readonly reinsSourceDate?: Date;
-
   readonly rentUnit?: RentUnit;
 }
 
 async function loadEstat(localPath: string | undefined): Promise<string> {
   if (!localPath) throw new Error("loadEstat requires a local file");
-  const { readFile } = await import("node:fs/promises");
-  const raw = (await readFile(localPath)).toString("latin1");
-
-  return decodeEstatCsv(Buffer.from(raw, "latin1"));
+  return decodeEstatCsv(await readFile(localPath));
 }
 
 async function loadWards(client: PoolClient): Promise<WardLookupEntry[]> {
@@ -82,14 +79,10 @@ async function upsertRentStats(
 
 export interface RentImportResult extends ImportResult {
   readonly estatRowsImported: number;
-
   readonly reinsRowsImported: number;
 }
 
-function mergeLiveEstatRows(
-  rent: Awaited<ReturnType<typeof fetchLiveEstat>>["rent"],
-  fee: Awaited<ReturnType<typeof fetchLiveEstat>>["fee"],
-): ParsedRentStat[] {
+function mergeLiveEstatRows(rent: EstatApiResponse, fee: EstatApiResponse): ParsedRentStat[] {
   const feeByWard = new Map(fee.values.map((value) => [value.area, value.value]));
   return rent.values.map((value) => {
     const managementFeeYen = feeByWard.get(value.area) ?? Number.NaN;

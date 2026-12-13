@@ -1,4 +1,3 @@
-// Synthetic data only (the engine's fixtures with the imposed urban/quiet trade-off): no database, no network.
 import { describe, expect, it } from "vitest";
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticProfile, syntheticTimes } from "@tokyo/shared";
 

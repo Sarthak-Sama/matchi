@@ -7,12 +7,15 @@ import {
   parseJapanPostCsv,
   resolveLocalityNames,
 } from "./import-localities/romanization.js";
+import { wardNameKey } from "./import-localities/ward-name-key.js";
 import { runIfMain } from "./lib/cli.js";
-import { createPool } from "./lib/db.js";
+import { withPool } from "./lib/db.js";
 import { runImport } from "./lib/import-run.js";
 
 const SOURCE = "estat-boundaries";
 const SOURCE_UPDATED_AT = new Date("2022-06-24T00:00:00Z");
+
+export { wardNameKey };
 
 export type GeoJsonFeature = {
   readonly properties?: Record<string, unknown>;
@@ -39,8 +42,8 @@ export function normalizeLocalityName(name: string): string {
     .trim();
 }
 
-export function wardNameKey(wardCode: string, name: string): string {
-  return `${wardCode}\u0000${name}`;
+export function localityKey(wardCode: string, rawName: string): string {
+  return wardNameKey(wardCode, normalizeLocalityName(rawName));
 }
 
 export function localityId(wardCode: string, nameJa: string): string {
@@ -108,7 +111,6 @@ export async function importLocalities(
   if (grouped.size === 0)
     throw new Error(`${path}: no Tokyo 23-ward town/chome features recognized`);
 
-  // The wards table must already be populated (import:mlit runs first): ward-scoped romanization lookups and the clip CTE depend on it.
   const { rows: wardRows } = await pool.query<{ ward_code: string; name_ja: string }>(
     "SELECT ward_code, name_ja FROM wards",
   );
@@ -127,7 +129,6 @@ export async function importLocalities(
   const { nameEnByKey } = resolveLocalityNames({
     localities: Array.from(grouped.values(), (entry) => ({
       wardCode: entry.wardCode,
-      // Guaranteed present by the missingWardCodes check above; the fallback only keeps this typed under noUncheckedIndexedAccess.
       wardNameJa: wardNameJaByCode.get(entry.wardCode) ?? "",
       nameJa: entry.nameJa,
     })),
@@ -185,13 +186,10 @@ async function main(): Promise<void> {
     throw new Error("DATABASE_URL is required for import:localities");
   }
   const source = process.argv[2] ?? "data/localities.geojson";
-  const pool = createPool();
-  try {
+  await withPool(async (pool) => {
     const rows = await importLocalities(pool, source);
     console.log(`import:localities — ${rows} localities`);
-  } finally {
-    await pool.end();
-  }
+  });
 }
 
 runIfMain(import.meta.url, main);

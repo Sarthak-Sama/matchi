@@ -116,7 +116,8 @@ function nameOf(area: NamedArea): string {
 
 function profileLines(profile: ProfileFacts): string[] {
   const { budget, commute_cap: commuteCap, anchors = [] } = profile;
-  const budgetText = budget ? `${money(budget.yen)} yen${budget.firm ? " (firm)" : ""}` : "none";
+  const firmness = budget?.firm ? " (firm)" : "";
+  const budgetText = budget ? `${money(budget.yen)} yen${firmness}` : "none";
   const capText = commuteCap ? JSON.stringify(commuteCap) : "none";
   const lines = [
     `Profile: layout ${profile.layout ?? "none"}, budget ${budgetText}, commute cap ${capText}, ${anchors.length} anchor(s)`,
@@ -215,6 +216,15 @@ const readBody = (req: IncomingMessage): Promise<string> =>
     req.on("error", reject);
   });
 
+// Blocks DNS rebinding: the server binds 127.0.0.1 and only answers local hosts and origins.
+function isLocalRequest(req: IncomingMessage): boolean {
+  const hostIsLocal = /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? "");
+  const originIsLocal =
+    req.headers.origin === undefined ||
+    /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.origin);
+  return hostIsLocal && originIsLocal;
+}
+
 function main(argv: readonly string[]): void {
   const port = Number(parseFlagValue(argv, "--port") ?? DEFAULT_PORT);
   const html = readFileSync(personaFile("rate.html"), "utf8");
@@ -232,12 +242,7 @@ function main(argv: readonly string[]): void {
     reply: r.reply,
   }));
   const server = createServer((req, res) => {
-    // Bound to 127.0.0.1, and a request must name a local host (blocks DNS rebinding) and, for POST, a local origin.
-    const hostOk = /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? "");
-    const originOk =
-      req.headers.origin === undefined ||
-      /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.origin);
-    if (!hostOk || !originOk) return void res.writeHead(403).end("local only");
+    if (!isLocalRequest(req)) return void res.writeHead(403).end("local only");
     if (req.method === "GET" && req.url === "/")
       return void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
     if (req.method === "GET" && req.url === "/api/items") {

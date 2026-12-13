@@ -1,4 +1,3 @@
-// One Overpass request for every street of Tokyo times out on the public instance, so the area is split into tiles.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";

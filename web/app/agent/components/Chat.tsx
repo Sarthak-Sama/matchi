@@ -16,6 +16,36 @@ import { StreamingIndicator } from "./StreamingIndicator";
 import { Welcome } from "./Welcome";
 import { btn } from "./ui";
 
+type StickyScroll = ReturnType<typeof useStickyScroll>;
+
+function MessageBody({
+  message,
+  replyState,
+  disabled,
+  onChoose,
+}: {
+  message: ChatMessage;
+  replyState: ReplyState | undefined;
+  disabled: boolean;
+  onChoose: (text: string) => void;
+}) {
+  if (message.role === "user") return <p className="whitespace-pre-wrap">{message.text}</p>;
+  return (
+    <GuideTurn>
+      <GuideReply
+        text={message.text}
+        choices={message.choices}
+        selected={replyState?.selected}
+        inactive={replyState?.inactive}
+        hasInlineQuestion={replyState?.hasInlineQuestion}
+        onChoose={onChoose}
+        disabled={disabled}
+      />
+      {message.grounding && <GroundingNote pass={message.grounding.pass} />}
+    </GuideTurn>
+  );
+}
+
 function TimelineEntry({
   item,
   replyState,
@@ -47,22 +77,12 @@ function TimelineEntry({
         isUser ? "ml-auto max-w-[85%] bg-sage/70 px-4 py-3 text-[14.5px] leading-relaxed" : ""
       }
     >
-      {isUser ? (
-        <p className="whitespace-pre-wrap">{message.text}</p>
-      ) : (
-        <GuideTurn>
-          <GuideReply
-            text={message.text}
-            choices={message.choices}
-            selected={replyState?.selected}
-            inactive={replyState?.inactive}
-            hasInlineQuestion={replyState?.hasInlineQuestion}
-            onChoose={onChoose}
-            disabled={disabled}
-          />
-          {message.grounding && <GroundingNote pass={message.grounding.pass} />}
-        </GuideTurn>
-      )}
+      <MessageBody
+        message={message}
+        replyState={replyState}
+        disabled={disabled}
+        onChoose={onChoose}
+      />
     </motion.div>
   );
 }
@@ -107,58 +127,49 @@ function ChatErrorNotice({
   );
 }
 
-export function Chat({
-  sessionId,
-  view,
-  timeline,
-  messages,
-  chatStatus,
-  chatError,
-  busy,
-  turn,
-  onAddEvidence,
-  onRetryChat,
-  onContinueInNewChat,
-  onDetails,
-  children,
+function ComposerDock({
   mobileShortlist,
-  mobileSummary,
+  children,
 }: {
-  sessionId: string | null;
-  view: AgentStateView | null;
-  timeline: TimelineItem[];
-  messages: ChatMessage[];
-  chatStatus: ChatStatus;
-  chatError: ChatErrorInfo | null;
-  busy: boolean;
-  turn: ChatTurn;
-  onAddEvidence: (items: Evidence[]) => Promise<boolean>;
-  onRetryChat: () => void;
-  onContinueInNewChat: () => Promise<void>;
-  onDetails: () => void;
-  children?: ReactNode;
-  mobileShortlist?: ReactNode;
-  /** Top of the shortlist for phones, shown under the latest reply. */
-  mobileSummary?: ReactNode;
+  mobileShortlist: ReactNode;
+  children: ReactNode;
 }) {
-  const [draft, setDraft] = useState("");
+  return (
+    <div className="shrink-0 border-t border-line bg-paper px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8">
+      <div className="mx-auto max-w-[68ch]">
+        {mobileShortlist}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ConnectingSkeleton() {
+  return (
+    <div role="status" aria-label="Connecting to the guide" className="space-y-5">
+      <div className="skeleton h-9 w-3/4" />
+      <div className="skeleton h-16 w-full" />
+      <div className="skeleton h-20 w-full" />
+    </div>
+  );
+}
+
+function useFinishedReplyAnnouncement(streaming: boolean, messages: ChatMessage[]): string {
+  const lastGuideText = messages.filter((m) => m.role === "assistant").at(-1)?.text ?? "";
   const [announcement, setAnnouncement] = useState("");
   const wasStreaming = useRef(false);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const recommendation = view?.recommendation;
-  const scroll = useStickyScroll(timeline, recommendation, chatError);
-  // Only errors that make chat unusable (no model, daily limit) turn it off.
-  const chatOff = chatStatus === "off";
-  const disabled = !sessionId || turn.streaming || busy || chatOff;
-  const fresh = messages.length === 0 && !hasBrief(view?.profile);
-  const replyStates = useMemo(() => replyStatesFor(messages, view), [messages, view]);
-  const lastGuideText = messages.filter((m) => m.role === "assistant").at(-1)?.text ?? "";
 
   useEffect(() => {
-    // Screen readers hear one finished reply, not every streamed fragment of the log.
-    if (wasStreaming.current && !turn.streaming) setAnnouncement(lastGuideText);
-    wasStreaming.current = turn.streaming;
-  }, [turn.streaming, lastGuideText]);
+    if (wasStreaming.current && !streaming) setAnnouncement(lastGuideText);
+    wasStreaming.current = streaming;
+  }, [streaming, lastGuideText]);
+
+  return announcement;
+}
+
+function useChatDraft(disabled: boolean, scroll: StickyScroll, turn: ChatTurn) {
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   function send(text: string) {
     if (disabled || !text.trim()) return;
@@ -176,9 +187,144 @@ export function Chat({
     setDraft(text);
     const input = inputRef.current;
     input?.focus();
-    // The caret goes after the starter once React has put the text in the box.
-    requestAnimationFrame(() => input?.setSelectionRange(text.length, text.length));
+    const placeCaretAtEnd = () => input?.setSelectionRange(text.length, text.length);
+    requestAnimationFrame(placeCaretAtEnd);
   }
+
+  return { draft, setDraft, inputRef, send, submitDraft, fillDraft };
+}
+
+interface ChatLogProps {
+  scroll: StickyScroll;
+  fresh: boolean;
+  sessionId: string | null;
+  disabled: boolean;
+  chatOff: boolean;
+  chatError: ChatErrorInfo | null;
+  timeline: TimelineItem[];
+  replyStates: Map<number, ReplyState>;
+  turn: ChatTurn;
+  onStarter: (text: string) => void;
+  onChoose: (text: string) => void;
+  onDetails: () => void;
+  onNewChat: () => void;
+  mobileSummary: ReactNode;
+  children: ReactNode;
+}
+
+function ChatLog({
+  scroll,
+  fresh,
+  sessionId,
+  disabled,
+  chatOff,
+  chatError,
+  timeline,
+  replyStates,
+  turn,
+  onStarter,
+  onChoose,
+  onDetails,
+  onNewChat,
+  mobileSummary,
+  children,
+}: ChatLogProps) {
+  return (
+    <div
+      ref={scroll.logRef}
+      onScroll={scroll.onScroll}
+      data-testid="chat-log"
+      aria-label="Conversation messages"
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-8"
+    >
+      <div
+        className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-7 py-7 sm:py-10 ${fresh ? "justify-center" : ""}`}
+      >
+        {!sessionId && <ConnectingSkeleton />}
+        {sessionId && fresh && (
+          <Welcome
+            disabled={disabled}
+            chatOff={chatOff}
+            onStarter={onStarter}
+            onDetails={onDetails}
+          />
+        )}
+        {timeline.map((item) => (
+          <TimelineEntry
+            key={item.seq}
+            item={item}
+            replyState={item.kind === "message" ? replyStates.get(item.message.id) : undefined}
+            disabled={disabled}
+            onChoose={onChoose}
+          />
+        ))}
+        {!turn.streaming && mobileSummary}
+        {children}
+        {turn.streaming && <StreamingIndicator step={turn.step} onStop={turn.stop} />}
+        {chatError && !chatOff && (
+          <ChatErrorNotice
+            error={chatError}
+            disabled={disabled}
+            onResend={() => {
+              scroll.pinToBottom();
+              void turn.resend();
+            }}
+            onNewChat={onNewChat}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface ChatProps {
+  sessionId: string | null;
+  view: AgentStateView | null;
+  timeline: TimelineItem[];
+  messages: ChatMessage[];
+  chatStatus: ChatStatus;
+  chatError: ChatErrorInfo | null;
+  busy: boolean;
+  turn: ChatTurn;
+  onAddEvidence: (items: Evidence[]) => Promise<boolean>;
+  onRetryChat: () => void;
+  onContinueInNewChat: () => Promise<void>;
+  onDetails: () => void;
+  children?: ReactNode;
+  mobileShortlist?: ReactNode;
+  mobileSummary?: ReactNode;
+}
+
+export function Chat({
+  sessionId,
+  view,
+  timeline,
+  messages,
+  chatStatus,
+  chatError,
+  busy,
+  turn,
+  onAddEvidence,
+  onRetryChat,
+  onContinueInNewChat,
+  onDetails,
+  children,
+  mobileShortlist,
+  mobileSummary,
+}: ChatProps) {
+  const recommendation = view?.recommendation;
+  const scroll = useStickyScroll(timeline, recommendation, chatError);
+  const chatOff = chatStatus === "off";
+  const disabled = !sessionId || turn.streaming || busy || chatOff;
+  const briefed = hasBrief(view?.profile);
+  const fresh = messages.length === 0 && !briefed;
+  const replyStates = useMemo(() => replyStatesFor(messages, view), [messages, view]);
+  const announcement = useFinishedReplyAnnouncement(turn.streaming, messages);
+  const { draft, setDraft, inputRef, send, submitDraft, fillDraft } = useChatDraft(
+    disabled,
+    scroll,
+    turn,
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -186,81 +332,46 @@ export function Chat({
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
-      <div
-        ref={scroll.logRef}
-        onScroll={scroll.onScroll}
-        data-testid="chat-log"
-        aria-label="Conversation messages"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-8"
+      <ChatLog
+        scroll={scroll}
+        fresh={fresh}
+        sessionId={sessionId}
+        disabled={disabled}
+        chatOff={chatOff}
+        chatError={chatError}
+        timeline={timeline}
+        replyStates={replyStates}
+        turn={turn}
+        onStarter={fillDraft}
+        onChoose={send}
+        onDetails={onDetails}
+        onNewChat={() => void onContinueInNewChat()}
+        mobileSummary={mobileSummary}
       >
-        <div
-          className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-7 py-7 sm:py-10 ${fresh ? "justify-center" : ""}`}
-        >
-          {!sessionId && (
-            <div role="status" aria-label="Connecting to the guide" className="space-y-5">
-              <div className="skeleton h-9 w-3/4" />
-              <div className="skeleton h-16 w-full" />
-              <div className="skeleton h-20 w-full" />
-            </div>
-          )}
-          {sessionId && fresh && (
-            <Welcome
-              disabled={disabled}
-              chatOff={chatOff}
-              onStarter={fillDraft}
-              onDetails={onDetails}
-            />
-          )}
-          {timeline.map((item) => (
-            <TimelineEntry
-              key={item.seq}
-              item={item}
-              replyState={item.kind === "message" ? replyStates.get(item.message.id) : undefined}
-              disabled={disabled}
-              onChoose={send}
-            />
-          ))}
-          {!turn.streaming && mobileSummary}
-          {children}
-          {turn.streaming && <StreamingIndicator step={turn.step} onStop={turn.stop} />}
-          {chatError && !chatOff && (
-            <ChatErrorNotice
-              error={chatError}
-              disabled={disabled}
-              onResend={() => {
-                scroll.pinToBottom();
-                void turn.resend();
-              }}
-              onNewChat={() => void onContinueInNewChat()}
-            />
-          )}
-        </div>
-      </div>
+        {children}
+      </ChatLog>
       {scroll.newReply && (
         <button className={`${btn} mx-auto mb-2`} onClick={scroll.scrollToBottom}>
           ↓ New reply
         </button>
       )}
-      <div className="shrink-0 border-t border-line bg-paper px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8">
-        <div className="mx-auto max-w-[68ch]">
-          {mobileShortlist}
-          <Composer
-            draft={draft}
-            onDraftChange={setDraft}
-            inputRef={inputRef}
-            onSubmit={submitDraft}
-            disabled={disabled}
-            connecting={!sessionId}
-            streaming={turn.streaming}
-            showAdjustments={hasBrief(view?.profile) && !!recommendation?.shortlist.length}
-            onAdjust={(evidence) => void onAddEvidence([evidence])}
-            chatOff={chatOff}
-            chatOffMessage={chatError?.message}
-            onDetails={onDetails}
-            onRetryChat={onRetryChat}
-          />
-        </div>
-      </div>
+      <ComposerDock mobileShortlist={mobileShortlist}>
+        <Composer
+          draft={draft}
+          onDraftChange={setDraft}
+          inputRef={inputRef}
+          onSubmit={submitDraft}
+          disabled={disabled}
+          connecting={!sessionId}
+          streaming={turn.streaming}
+          showAdjustments={briefed && !!recommendation?.shortlist.length}
+          onAdjust={(evidence) => void onAddEvidence([evidence])}
+          chatOff={chatOff}
+          chatOffMessage={chatError?.message}
+          onDetails={onDetails}
+          onRetryChat={onRetryChat}
+        />
+      </ComposerDock>
     </div>
   );
 }

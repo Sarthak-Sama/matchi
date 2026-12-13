@@ -7,38 +7,39 @@ import type { SimConfig } from "./simulation.js";
 
 const BASELINE_PATH = evalPath("baseline.json");
 
-/** The gate: mean regret at the last question may rise 10% over the baseline, and ECE by 0.03 (3 points of calibration, absolute). */
 const GATE = { regretFactor: 1.1, eceTolerance: 0.03 } as const;
 
-/** What a sim result needs in order to be compared with another one. */
 export interface SimInfo {
   gitSha: string;
-  /** sha1 of data/catalog.json, the pinned source releases. */
   dataRelease: string;
   timestamp: string;
   data: Dataset["label"];
-  /** True when the engine's stop rule was ignored (--no-stop). */
   forced: boolean;
 }
 
-export function collectSimInfo(data: Dataset["label"], forced: boolean): SimInfo {
-  let dataRelease = "unknown";
+function catalogHashOrUnknown(): string {
   try {
-    dataRelease = catalogHash();
+    return catalogHash();
   } catch {
-    // No catalog next to the script.
+    return "unknown";
   }
-  return { gitSha: gitSha(), dataRelease, timestamp: new Date().toISOString(), data, forced };
+}
+
+export function collectSimInfo(data: Dataset["label"], forced: boolean): SimInfo {
+  return {
+    gitSha: gitSha(),
+    dataRelease: catalogHashOrUnknown(),
+    timestamp: new Date().toISOString(),
+    data,
+    forced,
+  };
 }
 
 export interface SimBaseline {
   kind: "matchi-eval-baseline";
-  /** The CI run: synthetic fixtures. Real-data numbers are reported, never gated. */
   data: "synthetic";
   config: SimConfig;
-  /** Mean regret of the agent after the last question, yen per month. */
   meanRegretAtLastQuestionYen: number;
-  /** Expected calibration error of pBest. */
   ece: number;
   formMeanRegretYen: number;
   info?: SimInfo;

@@ -23,7 +23,6 @@ describe("whyNot", () => {
         expect(w.limit).toBe("budget");
         expect(w.by).toBeGreaterThan(0);
       }
-      // A weight must grow (factor > 1); a rent must fall to that share of itself (factor < 1).
       if (w.kind === "needs_weight_change")
         expect(w.term === "rent" ? w.factor < 1 : w.factor > 1).toBe(true);
     }

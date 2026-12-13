@@ -1,6 +1,3 @@
-// Resample-move: when the replayed weights have collapsed, resample the prior
-// samples and move them with Metropolis-Hastings steps that leave the
-// posterior invariant. Deterministic in (seed, log length).
 import { addLogLikelihood, effectiveSampleSize } from "./belief.js";
 import { bindLikelihood } from "./evidence.js";
 import { logPriorDensity } from "./prior.js";
@@ -18,13 +15,10 @@ import {
   type UtilityMatrix,
 } from "./types.js";
 
-/** Rejuvenate when ESS falls below this share of n. */
 const REJUVENATE_ESS_SHARE = 0.25;
 const MH_STEPS = 2;
-/** Random-walk step per parameter, as a share of its weighted sd in walk coordinates. */
 const MH_STEP_SHARE = 0.3;
 
-/** The resampled samples with their utility rows, log-likelihoods and log prior densities; accepted moves overwrite them in place. */
 interface Chain {
   belief: Belief;
   u: Float32Array;
@@ -32,22 +26,6 @@ interface Chain {
   logPrior: Float64Array;
 }
 
-/**
- * `belief` is replay(prior, log) and `util` the noise-free utility of the
- * prior samples, left untouched. Returns the moved belief (uniform weights)
- * with its own noise-free utilities, or the inputs unchanged when ESS is fine.
- * `priorLikelihood` stands in for the likelihood bound to util on the prior
- * samples, so a caller that keeps those rows does not recompute them; the
- * proposals' own likelihoods are always computed.
- *
- * Target: the posterior density over the original parameters theta given the
- * fixed archetype, pi(theta) = p(theta | k) * prod_e ((1 - eps_e) L_e + eps_e)^alpha_e,
- * the same product replay weights by. The proposal is a Gaussian random walk
- * on log|theta_p| (sign kept) for every parameter but bars, and on theta
- * itself for bars. That walk is symmetric in log space, not in theta, so the
- * Hastings ratio carries the Jacobian prod_p |theta'_p| / |theta_p|:
- * log a = log pi(theta') - log pi(theta) + sum_p (log|theta'_p| - log|theta_p|).
- */
 export function rejuvenate(
   belief: Belief,
   prior: Belief,
@@ -58,13 +36,15 @@ export function rejuvenate(
   seed: number,
   priorLikelihood?: BoundLikelihood,
 ): { belief: Belief; util: UtilityMatrix } {
-  const n = belief.n;
+  const sampleCount = belief.n;
   const essBeforeMove = effectiveSampleSize(belief.weights);
-  if (n === 0 || essBeforeMove >= REJUVENATE_ESS_SHARE * n) return { belief, util };
+  if (sampleCount === 0 || essBeforeMove >= REJUVENATE_ESS_SHARE * sampleCount) {
+    return { belief, util };
+  }
 
   const rng = createRng(moveSeed(seed, log.length));
   const step = walkSd(belief).map((sd) => MH_STEP_SHARE * sd);
-  const priorLogLik = new Float64Array(n);
+  const priorLogLik = new Float64Array(sampleCount);
   addLogLikelihood(priorLogLik, prior, log, priorLikelihood ?? bindLikelihood(util, ctx, profile));
 
   const chain = resample(
@@ -74,40 +54,37 @@ export function rejuvenate(
     systematicResample(belief.weights, rng.next()),
     essBeforeMove,
   );
-  for (let s = 0; s < MH_STEPS; s++) {
-    const { proposal, logJacobian } = proposeMove(chain.belief.theta, step, n, rng);
+  for (let move = 0; move < MH_STEPS; move++) {
+    const { proposal, logJacobian } = proposeMove(chain.belief.theta, step, sampleCount, rng);
     const { archetype, weights, scale, priors } = chain.belief;
-    const proposed: Belief = { n, theta: proposal, archetype, weights, scale, priors };
-    const propUtil = noiseFreeUtilities(proposed, ctx, profile);
-    const propLogLik = new Float64Array(n);
-    addLogLikelihood(propLogLik, proposed, log, bindLikelihood(propUtil, ctx, profile));
-    acceptMoves(chain, proposed, propUtil, propLogLik, logJacobian, rng);
+    const proposed: Belief = { n: sampleCount, theta: proposal, archetype, weights, scale, priors };
+    const proposedUtil = noiseFreeUtilities(proposed, ctx, profile);
+    const proposedLogLik = new Float64Array(sampleCount);
+    addLogLikelihood(proposedLogLik, proposed, log, bindLikelihood(proposedUtil, ctx, profile));
+    acceptMoves(chain, proposed, proposedUtil, proposedLogLik, logJacobian, rng);
   }
-  return { belief: chain.belief, util: utilityMatrix(chain.u, n, util.nAreas) };
+  return { belief: chain.belief, util: utilityMatrix(chain.u, sampleCount, util.nAreas) };
 }
 
-/** Seed of the resampling and move stream: one per (session seed, log length). */
 function moveSeed(seed: number, logLength: number): number {
   return (Math.imul(seed ^ 0x2545f491, 0x9e3779b1) ^ Math.imul(logLength + 1, 0x85ebca6b)) >>> 0;
 }
 
-/** Indices of n draws by systematic resampling: one uniform offset u0 in [0, 1), points (k + u0) / n. */
 function systematicResample(weights: Float64Array, u0: number): Uint32Array {
-  const n = weights.length;
+  const count = weights.length;
   let total = 0;
-  for (let i = 0; i < n; i++) total += weights[i]!;
-  const picks = new Uint32Array(n);
-  let cum = weights[0]! / total;
-  let src = 0;
-  for (let k = 0; k < n; k++) {
-    const point = (k + u0) / n;
-    while (cum < point && src < n - 1) cum += weights[++src]! / total;
-    picks[k] = src;
+  for (let i = 0; i < count; i++) total += weights[i]!;
+  const picks = new Uint32Array(count);
+  let cumulative = weights[0]! / total;
+  let source = 0;
+  for (let k = 0; k < count; k++) {
+    const point = (k + u0) / count;
+    while (cumulative < point && source < count - 1) cumulative += weights[++source]! / total;
+    picks[k] = source;
   }
   return picks;
 }
 
-/** Copies of the picked prior samples carry their utility rows and log-likelihoods. */
 function resample(
   prior: Belief,
   util: UtilityMatrix,
@@ -115,22 +92,23 @@ function resample(
   picks: Uint32Array,
   essBeforeMove: number,
 ): Chain {
-  const n = prior.n;
-  const nA = util.nAreas;
-  const theta = new Float64Array(n * PARAM_COUNT);
-  const archetype = new Uint8Array(n);
-  const u = new Float32Array(n * nA);
-  const chainLogLik = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const src = picks[i]!;
-    theta.set(prior.theta.subarray(src * PARAM_COUNT, (src + 1) * PARAM_COUNT), i * PARAM_COUNT);
-    archetype[i] = prior.archetype[src]!;
-    u.set(util.u.subarray(src * nA, (src + 1) * nA), i * nA);
-    chainLogLik[i] = logLik[src]!;
+  const sampleCount = prior.n;
+  const areaCount = util.nAreas;
+  const theta = new Float64Array(sampleCount * PARAM_COUNT);
+  const archetype = new Uint8Array(sampleCount);
+  const u = new Float32Array(sampleCount * areaCount);
+  const chainLogLik = new Float64Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
+    const source = picks[i]!;
+    const thetaRow = prior.theta.subarray(source * PARAM_COUNT, (source + 1) * PARAM_COUNT);
+    theta.set(thetaRow, i * PARAM_COUNT);
+    archetype[i] = prior.archetype[source]!;
+    u.set(util.u.subarray(source * areaCount, (source + 1) * areaCount), i * areaCount);
+    chainLogLik[i] = logLik[source]!;
   }
-  const weights = new Float64Array(n).fill(1 / n);
+  const weights = new Float64Array(sampleCount).fill(1 / sampleCount);
   const belief: Belief = {
-    n,
+    n: sampleCount,
     theta,
     archetype,
     weights,
@@ -139,51 +117,50 @@ function resample(
     essBeforeMove,
     priors: prior.priors,
   };
-  const logPrior = new Float64Array(n);
-  for (let i = 0; i < n; i++) logPrior[i] = logPriorDensity(belief, i);
+  const logPrior = new Float64Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) logPrior[i] = logPriorDensity(belief, i);
   return { belief, u, logLik: chainLogLik, logPrior };
 }
 
-/** Weighted sd of each parameter in the random walk's coordinates: log|theta| except bars. */
 function walkSd(belief: Belief): number[] {
-  const mean = new Float64Array(PARAM_COUNT);
-  const sq = new Float64Array(PARAM_COUNT);
+  const sums = new Float64Array(PARAM_COUNT);
+  const squareSums = new Float64Array(PARAM_COUNT);
   let total = 0;
   for (let i = 0; i < belief.n; i++) {
-    const w = belief.weights[i]!;
-    total += w;
-    for (let p = 0; p < PARAM_COUNT; p++) {
-      const v = belief.theta[i * PARAM_COUNT + p]!;
-      const x = p === BARS_INDEX ? v : Math.log(Math.abs(v));
-      mean[p] = mean[p]! + w * x;
-      sq[p] = sq[p]! + w * x * x;
+    const weight = belief.weights[i]!;
+    total += weight;
+    for (let param = 0; param < PARAM_COUNT; param++) {
+      const theta = belief.theta[i * PARAM_COUNT + param]!;
+      const coordinate = param === BARS_INDEX ? theta : Math.log(Math.abs(theta));
+      sums[param] = sums[param]! + weight * coordinate;
+      squareSums[param] = squareSums[param]! + weight * coordinate * coordinate;
     }
   }
-  return Array.from(mean, (m, p) => {
-    const mu = m / total;
-    return Math.sqrt(Math.max(0, sq[p]! / total - mu * mu));
+  return Array.from(sums, (sum, param) => {
+    const mean = sum / total;
+    return Math.sqrt(Math.max(0, squareSums[param]! / total - mean * mean));
   });
 }
 
-/** A random-walk proposal for every sample, with log prod_p |theta'_p| / |theta_p| per sample. */
 function proposeMove(
   theta: Float64Array,
   step: readonly number[],
-  n: number,
+  sampleCount: number,
   rng: Rng,
 ): { proposal: Float64Array; logJacobian: Float64Array } {
-  const proposal = new Float64Array(n * PARAM_COUNT);
-  const logJacobian = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
+  const proposal = new Float64Array(sampleCount * PARAM_COUNT);
+  const logJacobian = new Float64Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
     const row = i * PARAM_COUNT;
-    for (let p = 0; p < PARAM_COUNT; p++) {
-      const v = theta[row + p]!;
-      const dz = step[p]! * rng.normal();
-      if (p === BARS_INDEX) {
-        proposal[row + p] = v + dz;
+    for (let param = 0; param < PARAM_COUNT; param++) {
+      const current = theta[row + param]!;
+      const logStep = step[param]! * rng.normal();
+      if (param === BARS_INDEX) {
+        proposal[row + param] = current + logStep;
       } else {
-        proposal[row + p] = v * Math.exp(dz); // log|v'| = log|v| + dz, sign kept
-        logJacobian[i] = logJacobian[i]! + dz;
+        // The walk is symmetric in log space, not in theta: acceptMoves adds this Jacobian.
+        proposal[row + param] = current * Math.exp(logStep);
+        logJacobian[i] = logJacobian[i]! + logStep;
       }
     }
   }
@@ -193,21 +170,27 @@ function proposeMove(
 function acceptMoves(
   chain: Chain,
   proposed: Belief,
-  propUtil: UtilityMatrix,
-  propLogLik: Float64Array,
+  proposedUtil: UtilityMatrix,
+  proposedLogLik: Float64Array,
   logJacobian: Float64Array,
   rng: Rng,
 ): void {
   const { theta } = chain.belief;
-  const nA = propUtil.nAreas;
+  const areaCount = proposedUtil.nAreas;
   for (let i = 0; i < proposed.n; i++) {
-    const propLogPrior = logPriorDensity(proposed, i);
-    const logA =
-      propLogLik[i]! + propLogPrior - chain.logLik[i]! - chain.logPrior[i]! + logJacobian[i]!;
-    if (!(Math.log(rng.next()) < logA)) continue; // NaN rejects
-    theta.set(proposed.theta.subarray(i * PARAM_COUNT, (i + 1) * PARAM_COUNT), i * PARAM_COUNT);
-    chain.u.set(propUtil.u.subarray(i * nA, (i + 1) * nA), i * nA);
-    chain.logLik[i] = propLogLik[i]!;
-    chain.logPrior[i] = propLogPrior;
+    const proposedLogPrior = logPriorDensity(proposed, i);
+    const logAcceptance =
+      proposedLogLik[i]! +
+      proposedLogPrior -
+      chain.logLik[i]! -
+      chain.logPrior[i]! +
+      logJacobian[i]!;
+    const accepted = Math.log(rng.next()) < logAcceptance;
+    if (!accepted) continue;
+    const thetaRow = proposed.theta.subarray(i * PARAM_COUNT, (i + 1) * PARAM_COUNT);
+    theta.set(thetaRow, i * PARAM_COUNT);
+    chain.u.set(proposedUtil.u.subarray(i * areaCount, (i + 1) * areaCount), i * areaCount);
+    chain.logLik[i] = proposedLogLik[i]!;
+    chain.logPrior[i] = proposedLogPrior;
   }
 }

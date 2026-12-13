@@ -1,5 +1,17 @@
 import type { OptimizeResponse } from "@tokyo/shared";
 
+const RENT_TIP = "Raise the monthly budget, or try a smaller layout.";
+const COMMUTE_TIP = "Increase the maximum commute — even 10 minutes opens new ground.";
+const PRIORITY_TIP = "Lower an “Essential” priority to “High” so more areas can qualify.";
+
+function wideningAdjustments(diagnostics: OptimizeResponse["diagnostics"]): string[] {
+  const rentExcludesMost = diagnostics.excludedByRent >= diagnostics.excludedByCommute;
+  const rentTips = diagnostics.excludedByRent > 0 ? [RENT_TIP] : [];
+  const commuteTips = diagnostics.excludedByCommute > 0 ? [COMMUTE_TIP] : [];
+  const ordered = rentExcludesMost ? [...rentTips, ...commuteTips] : [...commuteTips, ...rentTips];
+  return [...ordered, PRIORITY_TIP];
+}
+
 export function EmptyResults({
   response,
   headingRef,
@@ -8,15 +20,7 @@ export function EmptyResults({
   readonly headingRef: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const { diagnostics } = response;
-
-  const adjustments: string[] = [];
-  const rentTip = "Raise the monthly budget, or try a smaller layout.";
-  const commuteTip = "Increase the maximum commute — even 10 minutes opens new ground.";
-  const rentFirst = diagnostics.excludedByRent >= diagnostics.excludedByCommute;
-  if (rentFirst && diagnostics.excludedByRent > 0) adjustments.push(rentTip);
-  if (diagnostics.excludedByCommute > 0) adjustments.push(commuteTip);
-  if (!rentFirst && diagnostics.excludedByRent > 0) adjustments.push(rentTip);
-  adjustments.push("Lower an “Essential” priority to “High” so more areas can qualify.");
+  const adjustments = wideningAdjustments(diagnostics);
 
   return (
     <section aria-labelledby="results-heading" className="mt-14">

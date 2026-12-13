@@ -17,14 +17,7 @@ describe("normalizeLocalityName", () => {
   });
 });
 
-/**
- * Builds a fake Japan Post romanized-address CSV as Shift-JIS bytes, matching the
- * 7-column shape `parseJapanPostCsv` parses: [postalCode, prefJa, cityJa, townJa,
- * prefRo, cityRo, townRo].
- */
-function japanPostCsv(
-  rows: readonly { cityJa: string; townJa: string; townRo: string }[],
-): Buffer {
+function japanPostCsv(rows: readonly { cityJa: string; townJa: string; townRo: string }[]): Buffer {
   const text = rows
     .map((row) =>
       ["1000000", "東京都", row.cityJa, row.townJa, "TOKYO TO", "SHIBUYA KU", row.townRo]
@@ -35,9 +28,6 @@ function japanPostCsv(
   return iconv.encode(text, "Shift_JIS");
 }
 
-// Mirrors import-localities.ts's grouped-map / resolveLocalityNames key: wardCode and
-// nameJa joined by NUL, built with fromCodePoint rather than a literal NUL byte in
-// this source file.
 const NUL = String.fromCodePoint(0);
 function localityKey(wardCode: string, nameJa: string): string {
   return wardCode + NUL + nameJa;
@@ -45,8 +35,6 @@ function localityKey(wardCode: string, nameJa: string): string {
 
 describe("import-localities romanization join (Task 3 wiring)", () => {
   it("resolves Hatsudai/初台, Hatagaya/幡ケ谷 and Yoyogi/代々木 for real Shibuya ward rows, end to end through the exported Task 2 functions", () => {
-    // In-memory Shift-JIS fixture standing in for data/locality-romanization.csv —
-    // no filesystem or database access.
     const bytes = japanPostCsv([
       { cityJa: "渋谷区", townJa: "初台", townRo: "HATSUDAI" },
       { cityJa: "渋谷区", townJa: "幡ヶ谷", townRo: "HATAGAYA" },
@@ -54,8 +42,6 @@ describe("import-localities romanization join (Task 3 wiring)", () => {
     ]);
     const index = buildRomanizationIndex(parseJapanPostCsv(bytes));
 
-    // Stands in for the grouped e-Stat localities import-localities.ts builds, joined
-    // with the ward_code -> name_ja row a SELECT against `wards` would return.
     const { nameEnByKey } = resolveLocalityNames({
       localities: [
         { wardCode: "13113", wardNameJa: "渋谷区", nameJa: "初台" },

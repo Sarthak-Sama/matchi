@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { effectiveSampleSize, replay, summarizeBelief } from "./belief.js";
+import { effectiveSampleSize, replay } from "./belief.js";
+import { summarizeBelief } from "./belief-summary.js";
 import { bindLikelihood } from "./evidence.js";
 import { buildAreaContext } from "./features.js";
 import { logPriorDensity, samplePrior } from "./prior.js";

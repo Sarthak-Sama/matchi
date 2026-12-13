@@ -1,8 +1,6 @@
-// The fixed form (/v1/optimize) filled in by a hidden person, and scored by the API's own scoring code.
-// The form asks for importance levels on up to five of eight lifestyle axes; a person's level for an axis
-// comes from where the weight they put on it sits among everyone's weights.
 import {
   FEATURE_KEYS,
+  FEATURE_OFFSET,
   LIFESTYLE_AXIS_IDS,
   LIFESTYLE_SUFFICIENCY_TARGETS,
   MAX_SELECTED_LIFESTYLE_AXES,
@@ -64,7 +62,6 @@ const AXIS_FEATURES: Record<LifestyleAxisId, readonly FeatureKey[]> = {
   health: ["health"],
 };
 
-/** Importance by quantile of the weight among everyone's: below the median low, then medium, high, and the top 10% essential. */
 const LEVEL_QUANTILES: readonly [number, Exclude<Importance, undefined>][] = [
   [0.5, "low"],
   [0.75, "medium"],
@@ -75,7 +72,7 @@ type AxisShares = Record<LifestyleAxisId, number>;
 
 function axisShares(user: HiddenUser): AxisShares {
   const magnitude = (key: FeatureKey): number =>
-    Math.abs(user.theta[1 + FEATURE_KEYS.indexOf(key)]!);
+    Math.abs(user.theta[FEATURE_OFFSET + FEATURE_KEYS.indexOf(key)]!);
   const total = FEATURE_KEYS.reduce((s, key) => s + magnitude(key), 0);
   const shares = {} as AxisShares;
   for (const axis of LIFESTYLE_AXIS_IDS)
@@ -83,7 +80,6 @@ function axisShares(user: HiddenUser): AxisShares {
   return shares;
 }
 
-/** The preferences each person would fill in, with importance levels cut at quantiles of everyone's axis weights. */
 export function createFormPreferences(
   users: readonly HiddenUser[],
 ): (user: HiddenUser) => OptimizationRequest["preferences"] {
@@ -105,22 +101,25 @@ export function createFormPreferences(
 const cap100 = (x: number): number => Math.min(100, Math.max(0, x));
 
 function lifestyleOf(area: AreaFeatures): FormCandidate["lifestyle"] {
-  const t = LIFESTYLE_SUFFICIENCY_TARGETS;
+  const targets = LIFESTYLE_SUFFICIENCY_TARGETS;
   const against = (count: number, target: number): number => cap100((100 * count) / target);
   const quiet =
     QUIETNESS_WEIGHTS.residentialZoningShare * (area.residential_zoning_share ?? 0) +
     QUIETNESS_WEIGHTS.inverseRoadRailExposure * (1 - (area.road_rail_exposure_share ?? 0)) +
     QUIETNESS_WEIGHTS.inverseNightlifeDensity *
-      (1 - Math.min(1, (area.bar_count ?? 0) / t.nightlifeForQuietness));
+      (1 - Math.min(1, (area.bar_count ?? 0) / targets.nightlifeForQuietness));
   return {
-    normAmenitySupermarket: against(area.supermarket_count, t.supermarketEquivalent),
-    normAmenityRestaurant: against(area.restaurant_count + area.cafe_count, t.restaurantsAndCafes),
+    normAmenitySupermarket: against(area.supermarket_count, targets.supermarketEquivalent),
+    normAmenityRestaurant: against(
+      area.restaurant_count + area.cafe_count,
+      targets.restaurantsAndCafes,
+    ),
     normQuietness: cap100(100 * quiet),
-    normAmenityConvenience: against(area.convenience_count, t.convenience),
-    normAmenityCuisineVariety: against(area.cuisine_variety_count, t.cuisineTypes),
-    normGreenSpace: against(area.green_space_share, t.greenSpaceShare),
-    normAmenityLateNight: against(area.late_night_count, t.lateNight),
-    normAmenityHealth: against(area.health_count, t.health),
+    normAmenityConvenience: against(area.convenience_count, targets.convenience),
+    normAmenityCuisineVariety: against(area.cuisine_variety_count, targets.cuisineTypes),
+    normGreenSpace: against(area.green_space_share, targets.greenSpaceShare),
+    normAmenityLateNight: against(area.late_night_count, targets.lateNight),
+    normAmenityHealth: against(area.health_count, targets.health),
     supermarketCount: area.supermarket_count,
     restaurantCount: area.restaurant_count,
     cafeCount: area.cafe_count,
@@ -134,7 +133,6 @@ function lifestyleOf(area: AreaFeatures): FormCandidate["lifestyle"] {
   };
 }
 
-/** One form candidate per feasible area, with the engine's modelled rent and the main anchor's minutes. confidence and sourcePeriod are placeholders: the ranking does not read them. */
 export function formCandidates(ctx: AreaContext, layout: string): FormCandidate[] {
   return ctx.areas.flatMap((area, a) => {
     if (!ctx.feasible[a]) return [];
@@ -158,7 +156,7 @@ export function formCandidates(ctx: AreaContext, layout: string): FormCandidate[
 export function formTopPick(
   scoring: FormScoring,
   candidates: readonly FormCandidate[],
-  request: Pick<OptimizationRequest, "monthlyBudgetYen" | "maxCommuteMinutes" | "preferences">,
+  request: FormRequest,
 ): string | null {
   const { feasible } = scoring.applyHardFilters(candidates, request);
   const ranked = scoring.rankCandidates(

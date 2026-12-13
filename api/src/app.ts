@@ -1,6 +1,6 @@
 import { buildApp } from "./application.js";
 import { loadConfig } from "./config.js";
-import { createAgentReadPool, createPool } from "./db.js";
+import { createDatabasePools } from "./database-pools.js";
 import { reloadGraph } from "./domain/transit/loader.js";
 import type { FastifyInstance } from "fastify";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -10,11 +10,7 @@ let appPromise: Promise<FastifyInstance> | undefined;
 function getApp(): Promise<FastifyInstance> {
   appPromise ??= (async () => {
     const config = loadConfig();
-    const pool = createPool(config.DATABASE_URL, {
-      maxConnections: config.DATABASE_POOL_MAX,
-      idleTimeoutMs: config.DATABASE_POOL_IDLE_TIMEOUT_MS,
-    });
-    const agentReadPool = createAgentReadPool(config);
+    const { pool, agentReadPool } = createDatabasePools(config);
     let app: FastifyInstance | undefined;
     try {
       const graphStarted = Date.now();

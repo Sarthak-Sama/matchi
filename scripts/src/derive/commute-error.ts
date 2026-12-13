@@ -5,10 +5,6 @@ import { PEAK_WINDOW } from "@tokyo/shared";
 import { withTransaction } from "../lib/db.js";
 import type { StepOutput } from "./types.js";
 
-// Compares hand-collected reference journeys with station_travel_times and
-// summarises the error per path confidence. Station names match every
-// station group with that name_ja and take the fastest pair. Journey planners
-// start the clock when the first train leaves, so the first wait is left out.
 export async function runCommuteErrorStep(pool: Pool): Promise<StepOutput> {
   const rowsWritten = await withTransaction(pool, async (client) => {
     await client.query(

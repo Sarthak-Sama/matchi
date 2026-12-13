@@ -1,7 +1,8 @@
 import type { DbPool } from "../../db.js";
 import { rowsOf, rowsOrEmptyIfMissing } from "../../db.js";
 
-const LATEST_IMPORT_RUNS_SQL = `
+function latestImportRunsSql(whereClause: string): string {
+  return `
   SELECT DISTINCT ON (source)
     source,
     status,
@@ -11,22 +12,13 @@ const LATEST_IMPORT_RUNS_SQL = `
     rows_imported AS "rowsImported",
     error
   FROM public.import_runs
+  ${whereClause}
   ORDER BY source, started_at DESC
 `;
+}
 
-const LATEST_SUCCESSFUL_IMPORT_RUNS_SQL = `
-  SELECT DISTINCT ON (source)
-    source,
-    status,
-    source_updated_at AS "sourceUpdatedAt",
-    started_at AS "startedAt",
-    finished_at AS "finishedAt",
-    rows_imported AS "rowsImported",
-    error
-  FROM public.import_runs
-  WHERE status = 'success'
-  ORDER BY source, started_at DESC
-`;
+const LATEST_IMPORT_RUNS_SQL = latestImportRunsSql("");
+const LATEST_SUCCESSFUL_IMPORT_RUNS_SQL = latestImportRunsSql("WHERE status = 'success'");
 
 interface LatestImportRunRow {
   readonly source: string;
@@ -42,7 +34,6 @@ export interface LatestImportRun {
   readonly source: string;
   readonly status: string;
   readonly sourceUpdatedAt: string | null;
-
   readonly importedAt: string | null;
   readonly rowsImported: number | null;
   readonly error: string | null;
@@ -69,7 +60,6 @@ export async function loadLatestSuccessfulImportRuns(pool: DbPool): Promise<Late
   return rows.map(mapRow);
 }
 
-// Census and land-survey data are annual: a release older than a year plus slack for a late refresh is stale.
 export const DATA_STALE_DAYS = 400;
 
 export interface DataReleaseInfo {

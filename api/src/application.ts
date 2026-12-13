@@ -44,7 +44,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   warnIfPoolTooLarge(deps.config);
   const app = Fastify({
     logger: { level: deps.config.LOG_LEVEL },
-
     requestIdHeader: REQUEST_ID_HEADER,
     genReqId: () => randomUUID(),
     trustProxy: deps.config.TRUST_PROXY,
@@ -52,7 +51,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   void app.register(helmet, {
     crossOriginResourcePolicy: { policy: "cross-origin" },
-
     contentSecurityPolicy: false,
   });
 

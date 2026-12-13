@@ -12,19 +12,20 @@ import {
   rentEstimateSchema,
   STATION_CATCHMENT_LABEL,
 } from "@tokyo/shared";
-import type { FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import type { AppDeps } from "../application.js";
+import type { Config } from "../config.js";
+import { rowsOf } from "../db.js";
 import { ApiError } from "../errors.js";
 import { scoreLifestyle } from "../domain/scoring.js";
-import type { LifestyleMetricsInput } from "../domain/scoring.js";
 import { assertDevResponseShape } from "./lib/dev-response-check.js";
 import type { LifestyleMetricColumns } from "./lib/lifestyle-columns.js";
 import {
   LIFESTYLE_SELECT_SQL,
+  lifestyleMetricsOf,
   readLifestyleNormScores,
-  readLifestyleRawCounts,
 } from "./lib/lifestyle-columns.js";
 import { readStoredRentInputs, recomputeRentForLayout } from "./lib/rent.js";
 import type { StoredRentInputRow } from "./lib/rent.js";
@@ -97,14 +98,81 @@ interface NeighborhoodDetailResponse {
   readonly catchment: {
     readonly radiusM: number | null;
     readonly label: string;
-
     readonly geoJson: unknown | null;
   };
-
   readonly rent: RentEstimateResult | null;
   readonly factors: readonly FactorEvidence[];
   readonly sourceDates: Record<string, string>;
   readonly derivedAt: string;
+}
+
+interface DerivedNeighborhood {
+  readonly row: NeighborhoodRow;
+  readonly derivedAt: Date;
+  readonly normScores: NonNullable<ReturnType<typeof readLifestyleNormScores>>;
+}
+
+function requireDerivedNeighborhood(
+  row: NeighborhoodRow | undefined,
+  stationGroupId: string,
+  log: FastifyBaseLogger,
+): DerivedNeighborhood {
+  const normScores = row === undefined ? null : readLifestyleNormScores(row);
+  if (row !== undefined && normScores === null) {
+    log.warn(
+      { stationGroupId },
+      "GET /v1/neighborhoods: excluding station with incomplete normalized lifestyle metrics — has `pnpm derive` been run since the last schema migration?",
+    );
+  }
+  if (row === undefined || row.derivedAt === null || normScores === null) {
+    throw new ApiError(
+      404,
+      "NEIGHBORHOOD_NOT_FOUND",
+      `No derived neighborhood data for station "${stationGroupId}"`,
+    );
+  }
+  return { row, derivedAt: row.derivedAt, normScores };
+}
+
+function wardOf(row: NeighborhoodRow): NeighborhoodDetailResponse["ward"] {
+  if (row.wardCode === null || row.wardNameEn === null || row.wardNameJa === null) return null;
+  return { wardCode: row.wardCode, nameEn: row.wardNameEn, nameJa: row.wardNameJa };
+}
+
+function catchmentOf(row: NeighborhoodRow): NeighborhoodDetailResponse["catchment"] {
+  return {
+    radiusM: row.catchmentRadiusM,
+    label: STATION_CATCHMENT_LABEL,
+    geoJson: row.catchmentGeoJson ? (JSON.parse(row.catchmentGeoJson) as unknown) : null,
+  };
+}
+
+function neighborhoodFactors(derived: DerivedNeighborhood): readonly FactorEvidence[] {
+  const lifestyle = lifestyleMetricsOf(derived.row, derived.normScores, derived.derivedAt);
+  return scoreLifestyle(lifestyle, NEUTRAL_PREFERENCES).factors;
+}
+
+function assertDetailShape(
+  config: Config,
+  log: FastifyBaseLogger,
+  body: NeighborhoodDetailResponse,
+): void {
+  assertDevResponseShape(
+    config,
+    log,
+    z.array(factorEvidenceSchema),
+    body.factors,
+    "GET /v1/neighborhoods/:stationGroupId (factors)",
+  );
+  if (body.rent !== null) {
+    assertDevResponseShape(
+      config,
+      log,
+      rentEstimateSchema,
+      body.rent,
+      "GET /v1/neighborhoods/:stationGroupId (rent)",
+    );
+  }
 }
 
 export function registerNeighborhoodRoute(app: FastifyInstance, deps: AppDeps): void {
@@ -112,25 +180,9 @@ export function registerNeighborhoodRoute(app: FastifyInstance, deps: AppDeps): 
     const { stationGroupId } = parseOrThrow(paramsSchema, request.params);
     const { layout } = parseOrThrow(querySchema, request.query);
 
-    const result = (await deps.pool.query(NEIGHBORHOOD_SQL, [stationGroupId])) as {
-      rows: NeighborhoodRow[];
-    };
-    const row = result.rows[0];
-    const normScores = row ? readLifestyleNormScores(row) : null;
-
-    if (!row || row.derivedAt === null || normScores === null) {
-      if (row && normScores === null) {
-        request.log.warn(
-          { stationGroupId },
-          "GET /v1/neighborhoods: excluding station with incomplete normalized lifestyle metrics — has `pnpm derive` been run since the last schema migration?",
-        );
-      }
-      throw new ApiError(
-        404,
-        "NEIGHBORHOOD_NOT_FOUND",
-        `No derived neighborhood data for station "${stationGroupId}"`,
-      );
-    }
+    const rows = await rowsOf<NeighborhoodRow>(deps.pool, NEIGHBORHOOD_SQL, [stationGroupId]);
+    const derived = requireDerivedNeighborhood(rows[0], stationGroupId, request.log);
+    const { row } = derived;
 
     const rentInputs = readStoredRentInputs(row);
     const rent =
@@ -144,55 +196,21 @@ export function registerNeighborhoodRoute(app: FastifyInstance, deps: AppDeps): 
       );
     }
 
-    const lifestyle: LifestyleMetricsInput = {
-      ...normScores,
-      ...readLifestyleRawCounts(row),
-      sourceDate: row.derivedAt.toISOString(),
-      confidence: "medium",
-    };
-    const { factors } = scoreLifestyle(lifestyle, NEUTRAL_PREFERENCES);
-
-    const ward =
-      row.wardCode !== null && row.wardNameEn !== null && row.wardNameJa !== null
-        ? { wardCode: row.wardCode, nameEn: row.wardNameEn, nameJa: row.wardNameJa }
-        : null;
-
     const body: NeighborhoodDetailResponse = {
       stationGroupId: row.stationGroupId,
       nameEn: row.nameEn,
       nameJa: row.nameJa,
       aliases: row.aliases,
-      ward,
+      ward: wardOf(row),
       centroid: { lat: row.lat, lon: row.lon },
-      catchment: {
-        radiusM: row.catchmentRadiusM,
-        label: STATION_CATCHMENT_LABEL,
-        geoJson: row.catchmentGeoJson ? (JSON.parse(row.catchmentGeoJson) as unknown) : null,
-      },
+      catchment: catchmentOf(row),
       rent,
-      factors,
+      factors: neighborhoodFactors(derived),
       sourceDates: row.sourceDates ?? {},
-      derivedAt: row.derivedAt.toISOString(),
+      derivedAt: derived.derivedAt.toISOString(),
     };
 
-    if (deps.config.NODE_ENV !== "production") {
-      assertDevResponseShape(
-        deps.config,
-        request.log,
-        z.array(factorEvidenceSchema),
-        body.factors,
-        "GET /v1/neighborhoods/:stationGroupId (factors)",
-      );
-      if (body.rent !== null) {
-        assertDevResponseShape(
-          deps.config,
-          request.log,
-          rentEstimateSchema,
-          body.rent,
-          "GET /v1/neighborhoods/:stationGroupId (rent)",
-        );
-      }
-    }
+    assertDetailShape(deps.config, request.log, body);
 
     reply.status(200).send(body);
   });

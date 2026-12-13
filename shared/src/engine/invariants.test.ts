@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { summarizeBelief } from "./belief.js";
+import { summarizeBelief } from "./belief-summary.js";
 import { samplePrior } from "./prior.js";
 import { buildAreaContext } from "./features.js";
 import { buildUtilities, greedyShortlist, riskOfSet } from "./recommend.js";

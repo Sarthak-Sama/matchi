@@ -8,7 +8,6 @@ const execFileAsync = promisify(execFile);
 
 export interface ResolvedGtfsSource {
   readonly dir: string;
-
   readonly cleanup: () => Promise<void>;
 }
 

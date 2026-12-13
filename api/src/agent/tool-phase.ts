@@ -6,25 +6,26 @@ import { MUTATING_TOOLS } from "./tools.js";
 import { MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN, turnTokens } from "./turn.js";
 import type { Turn } from "./turn.js";
 
-/** One model call is kept back for the grounding retry. */
 const TOOL_PHASE_MODEL_CALLS = MAX_MODEL_CALLS_PER_TURN - 1;
 
+const BUDGET_EXCEEDED: ToolResult = {
+  ok: false,
+  error: {
+    code: "budget_exceeded",
+    message: `At most ${String(MAX_TOOL_CALLS_PER_TURN)} tool calls per turn; answer now.`,
+  },
+};
+
 export interface ToolPhase {
-  /** The reply of the model call that asked for no tools. */
   finalText: string | null;
-  /** A model call failed after tools had run. */
   failed: boolean;
-  /** The last model call allowed still asked for tools; they were not run. */
   exhausted: boolean;
-  /** The state event already went out after a change. */
   stateSent: boolean;
   toolResults: unknown[];
-  /** Budgeted tool calls made so far; the harness's own recommend is not counted. */
   callsUsed: number;
   harnessCalls: number;
 }
 
-/** Tools are always offered; the phase ends when the model answers in text. */
 export async function runToolPhase(turn: Turn): Promise<ToolPhase> {
   const { input, messages } = turn;
   const phase: ToolPhase = {
@@ -49,18 +50,18 @@ export async function runToolPhase(turn: Turn): Promise<ToolPhase> {
         phase.finalText = response.text;
         break;
       }
-      if (
+      const outOfBudget =
         modelCalls >= TOOL_PHASE_MODEL_CALLS ||
-        turnTokens(turn.record) >= turn.limits.maxTokensPerTurn
-      ) {
+        turnTokens(turn.record) >= turn.limits.maxTokensPerTurn;
+      if (outOfBudget) {
         phase.exhausted = true;
         break;
       }
       await runToolRound(turn, phase, response);
     }
   } catch (err) {
-    // Before any tool ran, keep the plain error path; after, answer from the state.
-    if (turn.record.toolCalls.length === 0) throw err;
+    const noToolRan = turn.record.toolCalls.length === 0;
+    if (noToolRan) throw err;
     phase.failed = true;
   }
   return phase;
@@ -82,7 +83,6 @@ async function runToolRound(turn: Turn, phase: ToolPhase, response: ModelRespons
   const toolMessages = calls.map((call, i) => toolMessage(call, results[i]!));
   const { changed, stale } = stateChange(calls, results);
   if (stale) {
-    // A changed belief with a stale shortlist must never reach the page.
     const call: ModelToolCall = {
       id: `harness_recommend_${String(++phase.harnessCalls)}`,
       name: "recommend",
@@ -101,8 +101,7 @@ async function runToolRound(turn: Turn, phase: ToolPhase, response: ModelRespons
   messages.push(assistant, ...toolMessages);
 }
 
-// Calls keep the order the model wrote them. A run of read-only calls is one
-// concurrent batch; a mutating call is a batch of its own, so a later read sees its change.
+// A mutating call is a batch of its own, so a later read sees its change.
 function batchCalls(calls: readonly ModelToolCall[]): ModelToolCall[][] {
   const batches: ModelToolCall[][] = [];
   for (const call of calls) {
@@ -120,7 +119,6 @@ function batchCalls(calls: readonly ModelToolCall[]): ModelToolCall[][] {
   return batches;
 }
 
-/** `changed`: a mutating call succeeded. `stale`: and no recommend succeeded after it. */
 function stateChange(
   calls: readonly ModelToolCall[],
   results: readonly ToolResult[],
@@ -148,19 +146,11 @@ async function runModelCall(
   call: ModelToolCall,
 ): Promise<ToolResult> {
   const startedAt = startCall(turn, call);
-  let result: ToolResult;
   if (phase.callsUsed >= MAX_TOOL_CALLS_PER_TURN) {
-    result = {
-      ok: false,
-      error: {
-        code: "budget_exceeded",
-        message: `At most ${String(MAX_TOOL_CALLS_PER_TURN)} tool calls per turn; answer now.`,
-      },
-    };
-  } else {
-    phase.callsUsed++;
-    result = await turn.input.tools.run(call.name, call.arguments, turn.input.toolContext);
+    return finishCall(turn, phase, call, BUDGET_EXCEEDED, startedAt);
   }
+  phase.callsUsed++;
+  const result = await turn.input.tools.run(call.name, call.arguments, turn.input.toolContext);
   return finishCall(turn, phase, call, result, startedAt);
 }
 
@@ -174,13 +164,16 @@ async function runHarnessRecommend(
   return finishCall(turn, phase, call, result, startedAt);
 }
 
-function startCall(turn: Turn, call: ModelToolCall): number {
-  let input: unknown = call.arguments;
+function parseOrRaw(text: string): unknown {
   try {
-    input = JSON.parse(call.arguments);
+    return JSON.parse(text);
   } catch {
-    // Passed through raw; the tool reports invalid_input.
+    return text;
   }
+}
+
+function startCall(turn: Turn, call: ModelToolCall): number {
+  const input = parseOrRaw(call.arguments);
   turn.input.emit({ type: "tool_call", id: call.id, name: call.name, input });
   return Date.now();
 }

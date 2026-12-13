@@ -11,7 +11,6 @@ import { aboutYen, yen } from "./format";
 import { hasBrief } from "./derive";
 
 export interface QuickChoice {
-  /** Japanese name. Also the key that matches a row in the model's comparison table. */
   label: string;
   title?: string;
   sublabel: string | null;
@@ -27,23 +26,33 @@ export function choicesFor(view: AgentStateView | null): QuickChoice[] {
   if (q.kind === "time_tradeoff") return tradeoffChoices(q);
   const ids = q.kind === "pair" ? [q.a, q.b] : q.set;
   const items = ids.flatMap((id) => rec.shortlist.find((s) => s.localityId === id) ?? []);
-  // A partial choice set would misrepresent the question.
-  if (items.length !== ids.length) return [];
-  return items.map(areaChoice);
+  const hasEveryChoice = items.length === ids.length;
+  return hasEveryChoice ? items.map(areaChoice) : [];
+}
+
+function commuteLabel(minutes: number | null): string {
+  if (minutes === null || !Number.isFinite(minutes)) return "Not set";
+  return `${Math.round(minutes)} min`;
+}
+
+function distinctNamesLabel(names: (string | null)[]): string | null {
+  return [...new Set(names.filter(Boolean))].join(" · ") || null;
+}
+
+function pickMessage(item: ShortlistItem, english: string | null): string {
+  const englishPart = english ? ` (${english})` : "";
+  const wardPart = item.wardNameEn ? `, ${item.wardNameEn}` : "";
+  return `I'd pick ${item.nameJa}${englishPart}${wardPart}.`;
 }
 
 function areaChoice(item: ShortlistItem): QuickChoice {
   const english = item.nameEn && item.nameEn !== item.nameJa ? item.nameEn : null;
-  const commute =
-    item.commuteMinutes !== null && Number.isFinite(item.commuteMinutes)
-      ? `${Math.round(item.commuteMinutes)} min`
-      : "Not set";
+  const commute = commuteLabel(item.commuteMinutes);
   return {
     label: item.nameJa,
     title: item.nameJa,
-    // Names like 本町 exist in several wards, so the romanization and ward are shown; Nerima · Nerima is not.
-    sublabel: [...new Set([english, item.wardNameEn].filter(Boolean))].join(" · ") || null,
-    message: `I'd pick ${item.nameJa}${english ? ` (${english})` : ""}${item.wardNameEn ? `, ${item.wardNameEn}` : ""}.`,
+    sublabel: distinctNamesLabel([english, item.wardNameEn]),
+    message: pickMessage(item, english),
     metrics: [
       { label: "Rent / month", value: aboutYen(item.rentYen) },
       { label: "One-way trip", value: commute },
@@ -72,8 +81,7 @@ export function showsInlineQuestion(view: AgentStateView | null): boolean {
 
 const YEN_FIGURE =
   /(?:(?:about|around|roughly|approximately)\s+|[~≈]\s*)?(¥\s*)?(\d[\d,]*)(?:\s*[–-]\s*(?:¥\s*)?(\d[\d,]*))?(\s*(?:yen\b|円))?/gi;
-/** Rent-sized amounts only; smaller yen figures (trade-offs, fees) stay exact. */
-const ROUNDING_FLOOR = 10_000;
+const RENT_SIZED_YEN = 10_000;
 
 const PROSE_FIGURE = new RegExp(
   [
@@ -85,7 +93,6 @@ const PROSE_FIGURE = new RegExp(
   "gi",
 );
 
-/** Splits prose into plain runs and the money, time and percent figures the renderer sets in heavier ink. */
 export function splitProseFigures(text: string): { text: string; figure: boolean }[] {
   const parts: { text: string; figure: boolean }[] = [];
   let last = 0;
@@ -98,7 +105,6 @@ export function splitProseFigures(text: string): { text: string; figure: boolean
   return parts;
 }
 
-/** Display only: "63,000 yen" becomes "about ¥63k", as on the cards. */
 export function aboutFigures(text: string): string {
   return text.replace(
     YEN_FIGURE,
@@ -106,7 +112,7 @@ export function aboutFigures(text: string): string {
       if (!mark && !unit) return match;
       const low = Number(lo.replace(/,/g, ""));
       const high = hi ? Number(hi.replace(/,/g, "")) : null;
-      if (Math.max(low, high ?? 0) < ROUNDING_FLOOR) return match;
+      if (Math.max(low, high ?? 0) < RENT_SIZED_YEN) return match;
       if (high === null) return aboutYen(low);
       return `${aboutYen(low)}–${Math.round(high / 1000).toLocaleString("en-US")}k`;
     },
@@ -121,13 +127,9 @@ export interface PresentedReply {
 
 type TableBlock = Extract<Block, { kind: "table" }>;
 
+const ENGINE_OWNED_COLUMN = /rent|commute|one.way|to campus|trip/i;
 const GENERIC_CHOICE_QUESTION = /^(which (?:of these|area|one)|where would you|どの)/i;
 
-/**
- * Consolidate only a matching comparison; unrelated tables and extra facts survive.
- * With an inline question on the page, the model's trailing question is dropped so
- * the turn asks one thing (unless the reply carries the choice cards itself).
- */
 export function presentReply(
   text: string,
   choices: QuickChoice[] = [],
@@ -138,17 +140,18 @@ export function presentReply(
   const questionText = questionNodes ? plainText(questionNodes) : "";
   const asksAboutChoices = choices.some((c) => questionText.includes(c.label));
   const genericChoice = GENERIC_CHOICE_QUESTION.test(questionText);
+  const questionIsAboutChoices = asksAboutChoices || genericChoice;
   const isChoiceTable = (b: Block): b is TableBlock =>
     b.kind === "table" && matchingTable(b, choices);
   const choiceTables = body.filter(isChoiceTable);
+  const tableAnswersQuestion = !!question && choiceTables.length > 0;
   const showChoices =
-    choices.length > 0 &&
-    (asksAboutChoices || genericChoice || (!!question && choiceTables.length > 0) || !question);
+    choices.length > 0 && (questionIsAboutChoices || tableAnswersQuestion || !question);
   if (!showChoices)
     return { body, question: hasInlineQuestion ? null : questionNodes, choices: [] };
   return {
     body: body.filter((b) => !isChoiceTable(b)),
-    question: asksAboutChoices || genericChoice ? null : questionNodes,
+    question: questionIsAboutChoices ? null : questionNodes,
     choices: choiceTables.reduce(addTableMetrics, choices),
   };
 }
@@ -158,8 +161,7 @@ function addTableMetrics(choices: QuickChoice[], table: TableBlock): QuickChoice
     const row = table.rows.find((r) => splitName(r[0] ?? "")[0] === choice.label);
     if (!row) return choice;
     const extra = table.header.slice(1).flatMap((label, i) => {
-      // The engine owns rent and travel values; keep any other comparison facts.
-      if (/rent|commute|one.way|to campus|trip/i.test(label)) return [];
+      if (ENGINE_OWNED_COLUMN.test(label)) return [];
       return [{ label, value: (row[i + 1] ?? "").replace(/\*\*/g, "") }];
     });
     return { ...choice, metrics: [...choice.metrics, ...extra] };

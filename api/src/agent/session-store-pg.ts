@@ -33,35 +33,35 @@ const SESSION_CACHE_SIZE = 64;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** JSON has no NaN: unreachable minutes are stored as null and read back as NaN. */
+const minutesToJson = (minutes: number): number | null =>
+  Number.isFinite(minutes) ? minutes : null;
+
+const minutesFromJson = (value: unknown): number =>
+  typeof value === "number" ? value : Number.NaN;
+
 export function encodeAnchorTimes(times: AnchorTimes): Record<string, (number | null)[]> {
   const out: Record<string, (number | null)[]> = {};
-  for (const [id, v] of Object.entries(times))
-    out[id] = Array.from(v, (x) => (Number.isFinite(x) ? x : null));
+  for (const [id, minutes] of Object.entries(times)) out[id] = Array.from(minutes, minutesToJson);
   return out;
 }
 
 function decodeAnchorTimes(raw: unknown): AnchorTimes {
   const out: AnchorTimes = {};
   if (raw === null || typeof raw !== "object") return out;
-  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (Array.isArray(v))
-      out[id] = Float64Array.from(v, (x) => (typeof x === "number" ? x : Number.NaN));
+  for (const [id, minutes] of Object.entries(raw)) {
+    if (Array.isArray(minutes)) out[id] = Float64Array.from(minutes, minutesFromJson);
   }
   return out;
 }
 
-function decodeTurns(raw: unknown): ChatTurn[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (t): t is ChatTurn =>
-      t !== null &&
-      typeof t === "object" &&
-      ((t as { role?: unknown }).role === "user" ||
-        (t as { role?: unknown }).role === "assistant") &&
-      typeof (t as { content?: unknown }).content === "string",
-  );
+function isChatTurn(value: unknown): value is ChatTurn {
+  if (value === null || typeof value !== "object") return false;
+  if (!("role" in value) || !("content" in value)) return false;
+  return (value.role === "user" || value.role === "assistant") && typeof value.content === "string";
 }
+
+const decodeTurns = (raw: unknown): ChatTurn[] =>
+  Array.isArray(raw) ? raw.filter(isChatTurn) : [];
 
 interface SessionRow {
   state: unknown;
@@ -70,24 +70,21 @@ interface SessionRow {
   version: number;
   schema_version: number;
   data_release: string | null;
-  /** bigint: node-postgres returns it as a string. */
+  /** node-postgres returns bigint as a string. */
   tokens_used: string;
 }
 
 interface CacheEntry {
   version: number;
   session: AgentSession;
-  /** The engine's snapshot when cached: a different one means someone changed the engine without saving. */
   fingerprint: string;
 }
 
 const fingerprint = (engine: Engine): string => JSON.stringify(engine.snapshot());
 
-/** Least recently used first out; a Map keeps insertion order, so a touched key moves to the end. */
-class SessionCache {
+class LruSessionCache {
   private readonly entries = new Map<string, CacheEntry>();
 
-  /** A copy of the cached session when it is at `version` and its engine was not changed since; the engine itself is shared on purpose, that is the saving. */
   getCurrent(id: string, version: number): AgentSession | undefined {
     const entry = this.entries.get(id);
     if (entry === undefined) return undefined;
@@ -105,8 +102,10 @@ class SessionCache {
       session: copySession(session),
       fingerprint: fingerprint(session.engine),
     });
-    if (this.entries.size > SESSION_CACHE_SIZE)
-      this.entries.delete(this.entries.keys().next().value as string);
+    if (this.entries.size > SESSION_CACHE_SIZE) {
+      const leastRecentlyUsed = this.entries.keys().next();
+      if (!leastRecentlyUsed.done) this.entries.delete(leastRecentlyUsed.value);
+    }
   }
 
   delete(id: string): void {
@@ -114,14 +113,10 @@ class SessionCache {
   }
 }
 
-/**
- * Deletes the session, its consented outcome and its events in one statement,
- * so a failure cannot leave the outcome behind. Nothing is deleted while a turn
- * holds the session's lease: its final save and event would land after the delete.
- */
 export async function deleteSessionData(pool: DbPool, id: string): Promise<"deleted" | "busy"> {
   const [row] = await rowsOf<{ busy: boolean }>(
     pool,
+    // One statement, and nothing is deleted while a turn holds the lease: its final save and event would land after the delete.
     `WITH busy AS (SELECT 1 FROM public.agent_sessions WHERE id = $1 AND lease_until >= now()),
           s AS (DELETE FROM public.agent_sessions WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM busy)),
           o AS (DELETE FROM public.session_outcomes WHERE session_id = $1 AND NOT EXISTS (SELECT 1 FROM busy)),
@@ -132,11 +127,6 @@ export async function deleteSessionData(pool: DbPool, id: string): Promise<"dele
   return row?.busy === true ? "busy" : "deleted";
 }
 
-/**
- * Deletes sessions untouched for the TTL and returns how many. Outcomes and
- * events stay: a consented outcome outlives its session by design, and events
- * carry no chat text.
- */
 export async function deleteExpiredSessions(pool: DbPool): Promise<number> {
   const [row] = await rowsOf<{ deleted: number }>(
     pool,
@@ -148,23 +138,14 @@ export async function deleteExpiredSessions(pool: DbPool): Promise<number> {
 }
 
 export interface PgSessionStoreOptions extends SessionStoreOptions {
-  /** Rebuilds anchor travel times when the stored ones belong to other data. Without it stored times are used as they are. */
   computeAnchorTimes?: ComputeAnchorTimes;
 }
 
-/**
- * Sessions in public.agent_sessions, so a chat survives across serverless
- * instances. A `get` whose row is at the version this process last saw or
- * loaded returns that session with its warm engine; otherwise it builds an
- * engine from the stored seed and replays the stored state. `save` writes the
- * engine snapshot back. The lease keeps concurrent requests off one session;
- * the version check catches a lease that expired mid-request.
- */
 export class PgSessionStore implements SessionStore {
   private readonly makeSeed: () => number;
   private readonly makeId: () => string;
   private readonly computeAnchorTimes: ComputeAnchorTimes | undefined;
-  private readonly cache = new SessionCache();
+  private readonly cache = new LruSessionCache();
 
   constructor(
     private readonly pool: DbPool,
@@ -190,15 +171,10 @@ export class PgSessionStore implements SessionStore {
         this.features.release ?? null,
       ],
     );
-    try {
-      await deleteExpiredSessions(this.pool);
-    } catch {
-      // Cleanup is opportunistic; the next create tries again.
-    }
+    await deleteExpiredSessions(this.pool).catch(() => undefined);
     return session;
   }
 
-  /** Throws SessionOutdatedError for a row written in a shape this API cannot read. */
   async get(id: string): Promise<AgentSession | undefined> {
     if (!UUID.test(id)) return undefined;
     const [row] = await rowsOf<SessionRow>(
@@ -218,7 +194,7 @@ export class PgSessionStore implements SessionStore {
     const cached = this.cache.getCurrent(id, row.version);
     if (cached !== undefined) return cached;
 
-    // A fresh engine, never the cached one restored in place: a request in flight may still be using that.
+    // Never restore the cached engine in place: a request in flight may still be using it.
     const anchorTimes = await this.anchorTimesFor(
       state.data,
       decodeAnchorTimes(row.anchor_times),
@@ -239,29 +215,28 @@ export class PgSessionStore implements SessionStore {
     return session;
   }
 
-  /** The stored travel times, or fresh ones when they were made for other data: a new release, or vectors that no longer line up with the areas. */
   private async anchorTimesFor(
     state: SessionState,
     stored: AnchorTimes,
     savedRelease: string | null,
   ): Promise<AnchorTimes> {
     const { areas, release } = this.features;
-    const stale =
+    const madeForOtherData =
       savedRelease !== (release ?? null) ||
-      Object.values(stored).some((v) => v.length !== areas.length);
-    if (!stale || this.computeAnchorTimes === undefined || state.profile.anchors.length === 0)
+      Object.values(stored).some((minutes) => minutes.length !== areas.length);
+    const { anchors } = state.profile;
+    if (!madeForOtherData || this.computeAnchorTimes === undefined || anchors.length === 0)
       return stored;
     try {
-      return (await this.computeAnchorTimes(state.profile.anchors, areas)).times;
+      return (await this.computeAnchorTimes(anchors, areas)).times;
     } catch {
-      // The engine then ignores anchors it has no times for; the next save tries again.
       return stored;
     }
   }
 
   async acquire(id: string, ttlMs: number): Promise<Lease | null> {
     if (!UUID.test(id)) return null;
-    // clock_timestamp() rather than now(): two acquires in one transaction would share now().
+    // clock_timestamp(), not now(): acquires within one transaction would otherwise share a timestamp.
     const [row] = await rowsOf<{ version: number; token: string }>(
       this.pool,
       `UPDATE public.agent_sessions

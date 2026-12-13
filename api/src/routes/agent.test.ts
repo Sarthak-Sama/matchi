@@ -14,7 +14,6 @@ import { createScriptedModel } from "../test-support/scripted-model.js";
 import type { ScriptedStep } from "../test-support/scripted-model.js";
 import { registerAgentRoute } from "./agent.js";
 
-// The usage counters need a real database.
 vi.mock("../agent/usage.js", () => ({
   enforceDailyLimit: vi.fn(async () => undefined),
   addTokens: vi.fn(async () => undefined),
@@ -161,7 +160,6 @@ describe("POST /v1/agent/turn", () => {
       payload: { sessionId: "s1", message: "parks" },
     });
     await app.close();
-    // Once after the mutating round, once at the end.
     expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenCalledWith(session);
     expect(turnsAtSave).toBe(2);
@@ -198,7 +196,6 @@ describe("POST /v1/agent/turn", () => {
     await app.close();
     expect(res.statusCode).toBe(200);
     const events = parseSse(res.body);
-    // The mid-turn save failed: one error, and no second save attempt at the end.
     expect(events.filter((e) => e.type === "error")).toEqual([
       expect.objectContaining({ code: "SESSION_SAVE_FAILED" }),
     ]);
@@ -296,7 +293,7 @@ describe("POST /v1/agent/turn", () => {
     await app.close();
 
     expect(second.statusCode).toBe(409);
-    expect((second.json() as { error: { code: string } }).error.code).toBe("SESSION_BUSY");
+    expect(second.json<{ error: { code: string } }>().error.code).toBe("SESSION_BUSY");
     expect(firstDone.statusCode).toBe(200);
     expect(third.statusCode).toBe(200);
   });

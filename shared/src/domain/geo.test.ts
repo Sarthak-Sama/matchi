@@ -17,7 +17,6 @@ describe("haversineMeters", () => {
   });
 
   it("matches the known distance between Tokyo Station and Shibuya Station", () => {
-    // Tokyo Station and Shibuya Station are roughly 6.5km apart.
     const tokyoStation = { lat: 35.681236, lon: 139.767125 };
     const shibuyaStation = { lat: 35.658034, lon: 139.701636 };
     const metres = haversineMeters(

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { PlaceSuggestion } from "@tokyo/shared";
 import {
   EMPTY_FORM,
@@ -13,7 +13,6 @@ import { usePlaceSearch } from "../lib/usePlaceSearch";
 import { LayoutFields, LimitFields, WhereFields } from "./ProfileFields";
 import { btnPrimary, linkBtn } from "./ui";
 
-/** Why an anchor was refused, in plain words; the server message names coordinates and ids. Coverage is the 23 wards. */
 const REFUSAL_WHY: Record<ProfileResult["refusedAnchors"][number]["reason"], string> = {
   outside_coverage:
     "It is outside Tokyo’s 23 wards, the area we cover, or no area can reach it by rail or on foot.",
@@ -53,6 +52,95 @@ function ProfileResultNotes({
   );
 }
 
+function anchorFromPlace(place: PlaceSuggestion): Form["anchor"] {
+  const label =
+    place.nameJa && place.nameJa !== place.name ? `${place.name} (${place.nameJa})` : place.name;
+  return place.kind === "station"
+    ? { label, stationId: place.id }
+    : { label, point: { lat: place.lat, lon: place.lon } };
+}
+
+function useHydratedForm(profile: Profile | undefined, clearSearch: () => void) {
+  const [form, setForm] = useState<Form>(EMPTY_FORM);
+  const dirty = useRef(false);
+
+  function update(patch: Partial<Form>) {
+    dirty.current = true;
+    setForm((f) => ({ ...f, ...patch }));
+  }
+
+  function clear() {
+    dirty.current = true;
+    setForm(EMPTY_FORM);
+    clearSearch();
+  }
+
+  useEffect(() => {
+    if (profile && !dirty.current) {
+      setForm(formFromProfile(profile));
+      clearSearch();
+    }
+  }, [profile, clearSearch]);
+
+  return { form, dirty, update, clear };
+}
+
+function ProfileFields({
+  form,
+  search,
+  destinationId,
+  onChange,
+  onChoose,
+}: {
+  form: Form;
+  search: ReturnType<typeof usePlaceSearch>;
+  destinationId: string;
+  onChange: (patch: Partial<Form>) => void;
+  onChoose: (place: PlaceSuggestion) => void;
+}) {
+  return (
+    <>
+      <WhereFields
+        form={form}
+        search={search}
+        destinationId={destinationId}
+        onChange={onChange}
+        onChoose={onChoose}
+      />
+      <LimitFields
+        legend="Money"
+        label="Monthly budget (yen)"
+        value={form.budget}
+        firm={form.budgetFirm}
+        onValue={(budget) => onChange({ budget })}
+        onFirm={(budgetFirm) => onChange({ budgetFirm })}
+      />
+      <LimitFields
+        legend="Time"
+        label="Commute cap (minutes, one way)"
+        value={form.commuteCap}
+        firm={form.commuteCapFirm}
+        onValue={(commuteCap) => onChange({ commuteCap })}
+        onFirm={(commuteCapFirm) => onChange({ commuteCapFirm })}
+      />
+      <LayoutFields layout={form.layout} onChange={(layout) => onChange({ layout })} />
+    </>
+  );
+}
+
+function FormActions({ disabled, onClear }: { disabled: boolean; onClear: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <button type="submit" disabled={disabled} className={btnPrimary}>
+        Update my shortlist
+      </button>
+      <button type="button" className={`${linkBtn} min-h-11`} onClick={onClear}>
+        Clear
+      </button>
+    </div>
+  );
+}
+
 export function ProfileForm({
   profile,
   profileResult,
@@ -66,38 +154,17 @@ export function ProfileForm({
   onSave: SaveProfile;
   onSaved: (result: ProfileResult) => void;
 }) {
-  const [form, setForm] = useState<Form>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const search = usePlaceSearch();
-  const dirty = useRef(false);
-  // The refusal names an anchor id, not the place; the label last sent is what the person typed.
+  const { setQuery } = search;
+  const clearSearch = useCallback(() => setQuery(""), [setQuery]);
+  const { form, dirty, update, clear } = useHydratedForm(profile, clearSearch);
   const submittedLabel = useRef("");
   const destinationId = `${useId()}-destination`;
 
-  function update(patch: Partial<Form>) {
-    dirty.current = true;
-    setForm((f) => ({ ...f, ...patch }));
-  }
-
-  // Hydrate from the server while clean. Closing the sheet keeps both edits and search state mounted.
-  const { setQuery } = search;
-  useEffect(() => {
-    if (profile && !dirty.current) {
-      setForm(formFromProfile(profile));
-      setQuery("");
-    }
-  }, [profile, setQuery]);
-
   function choose(place: PlaceSuggestion) {
-    const label =
-      place.nameJa && place.nameJa !== place.name ? `${place.name} (${place.nameJa})` : place.name;
-    update({
-      anchor:
-        place.kind === "station"
-          ? { label, stationId: place.id }
-          : { label, point: { lat: place.lat, lon: place.lon } },
-    });
-    setQuery("");
+    update({ anchor: anchorFromPlace(place) });
+    clearSearch();
   }
 
   async function submit(e: FormEvent) {
@@ -119,52 +186,25 @@ export function ProfileForm({
   return (
     <section aria-label="Your details form">
       <form onSubmit={submit} className="space-y-6">
-        <WhereFields
+        <ProfileFields
           form={form}
           search={search}
           destinationId={destinationId}
           onChange={update}
           onChoose={choose}
         />
-        <LimitFields
-          legend="Money"
-          label="Monthly budget (yen)"
-          value={form.budget}
-          firm={form.budgetFirm}
-          onValue={(budget) => update({ budget })}
-          onFirm={(budgetFirm) => update({ budgetFirm })}
-        />
-        <LimitFields
-          legend="Time"
-          label="Commute cap (minutes, one way)"
-          value={form.commuteCap}
-          firm={form.commuteCapFirm}
-          onValue={(commuteCap) => update({ commuteCap })}
-          onFirm={(commuteCapFirm) => update({ commuteCapFirm })}
-        />
-        <LayoutFields layout={form.layout} onChange={(layout) => update({ layout })} />
         {error && (
           <p role="alert" className="text-sm text-brick">
             {error}
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-4">
-          <button type="submit" disabled={disabled} className={btnPrimary}>
-            Update my shortlist
-          </button>
-          <button
-            type="button"
-            className={`${linkBtn} min-h-11`}
-            onClick={() => {
-              dirty.current = true;
-              setForm(EMPTY_FORM);
-              setQuery("");
-              setError(null);
-            }}
-          >
-            Clear
-          </button>
-        </div>
+        <FormActions
+          disabled={disabled}
+          onClear={() => {
+            clear();
+            setError(null);
+          }}
+        />
       </form>
       <div data-testid="profile-result" aria-live="polite" className="mt-4 space-y-2 text-sm">
         {profileResult && (

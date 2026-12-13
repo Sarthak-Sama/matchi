@@ -1,20 +1,18 @@
 import { AnchorSchema, FeatureKeySchema, LimitSchema, ProfileSchema } from "@tokyo/shared";
-import type { Anchor, ProfileResult } from "@tokyo/shared";
+import type { Anchor, Profile, ProfileResult } from "@tokyo/shared";
 import { z } from "zod";
 
 import { omit } from "../lib/omit.js";
 import { applyProfile, assignAnchorIds } from "./profile.js";
-import { formatProfile } from "./tool-format.js";
+import { formatProfile, optionalFields } from "./tool-format.js";
 import { resolvePlace } from "./tool-lookup.js";
 import type { ResolvedPlace } from "./tool-lookup.js";
 import { ToolFailure, ok } from "./tool-types.js";
 import type { ToolContext, ToolDef } from "./tool-types.js";
 
-/** Monthly rent budgets above this are rejected as a likely slip. */
-const BUDGET_CAP_YEN = 2_000_000;
+const MAX_BUDGET_YEN = 2_000_000;
 const MAX_ANCHORS = 5;
 
-// `place` is free text (English or Japanese) that set_profile resolves to a station or place.
 const ProfileAnchorInputSchema = AnchorSchema.extend({
   id: z.string().min(1).optional(),
   place: z.string().min(1).max(100).optional(),
@@ -32,8 +30,8 @@ const SetProfileInputSchema = z
     enoughMultipliers: z.partialRecord(FeatureKeySchema, z.number().positive()).optional(),
   })
   .strict();
+type SetProfileInput = z.output<typeof SetProfileInputSchema>;
 
-/** Replaces each anchor's `place` with the station id or point it resolves to. */
 async function withLocations(
   ctx: ToolContext,
   anchors: readonly AnchorInput[],
@@ -62,7 +60,6 @@ async function withLocations(
   };
 }
 
-/** Replace, remove, then add; added anchors get ids that do not collide with the ones kept. */
 async function composeAnchors(
   ctx: ToolContext,
   input: { anchors?: AnchorInput[]; add_anchors?: AnchorInput[]; remove_anchor_ids?: string[] },
@@ -79,15 +76,9 @@ async function composeAnchors(
     });
   }
   kept = kept.filter((a) => !input.remove_anchor_ids?.includes(a.id));
-  const anchors = [
-    ...kept,
-    ...(added
-      ? assignAnchorIds(
-          added.anchors,
-          kept.map((a) => a.id),
-        )
-      : []),
-  ];
+  const keptIds = kept.map((a) => a.id);
+  const addedAnchors = added ? assignAnchorIds(added.anchors, keptIds) : [];
+  const anchors = [...kept, ...addedAnchors];
   if (anchors.length > MAX_ANCHORS) {
     throw new ToolFailure(
       "invalid_input",
@@ -95,6 +86,39 @@ async function composeAnchors(
     );
   }
   return { anchors, resolved: [...(replaced?.resolved ?? []), ...(added?.resolved ?? [])] };
+}
+
+function assertKnownLayout(layout: string | undefined, ctx: ToolContext): void {
+  const layouts = Object.keys(ctx.features.params.layoutAreaSqm);
+  if (layout !== undefined && !layouts.includes(layout)) {
+    throw new ToolFailure("unknown_layout", `Unknown layout "${layout}".`, { allowed: layouts });
+  }
+}
+
+function assertBudgetWithinCap(budget: SetProfileInput["budget"]): void {
+  if (budget && budget.value > MAX_BUDGET_YEN) {
+    throw new ToolFailure(
+      "invalid_input",
+      `A monthly budget above ${String(MAX_BUDGET_YEN)} yen is not accepted; check the figure with the person.`,
+      { max_yen: MAX_BUDGET_YEN },
+    );
+  }
+}
+
+function candidateProfile(
+  current: Profile,
+  input: SetProfileInput,
+  anchorUpdate: { anchors: Anchor[] } | null,
+): Profile {
+  const candidate = { ...current };
+  if (anchorUpdate) candidate.anchors = anchorUpdate.anchors;
+  if (input.layout !== undefined) candidate.layout = input.layout;
+  if (input.budget) candidate.budget = input.budget;
+  if (input.commuteCap) candidate.commuteCap = input.commuteCap;
+  if (input.enoughMultipliers) {
+    candidate.enoughMultipliers = { ...current.enoughMultipliers, ...input.enoughMultipliers };
+  }
+  return candidate;
 }
 
 export const setProfile: ToolDef<typeof SetProfileInputSchema> = {
@@ -110,32 +134,13 @@ export const setProfile: ToolDef<typeof SetProfileInputSchema> = {
   schema: SetProfileInputSchema,
   async run(input, ctx) {
     const current = ctx.session.engine.snapshot().profile;
-    const layouts = Object.keys(ctx.features.params.layoutAreaSqm);
-    if (input.layout !== undefined && !layouts.includes(input.layout)) {
-      throw new ToolFailure("unknown_layout", `Unknown layout "${input.layout}".`, {
-        allowed: layouts,
-      });
-    }
-    if (input.budget && input.budget.value > BUDGET_CAP_YEN) {
-      throw new ToolFailure(
-        "invalid_input",
-        `A monthly budget above ${String(BUDGET_CAP_YEN)} yen is not accepted; check the figure with the person.`,
-        { max_yen: BUDGET_CAP_YEN },
-      );
-    }
+    assertKnownLayout(input.layout, ctx);
+    assertBudgetWithinCap(input.budget);
 
     const changesAnchors = input.anchors || input.add_anchors || input.remove_anchor_ids;
     const anchorUpdate = changesAnchors ? await composeAnchors(ctx, input, current.anchors) : null;
 
-    const candidate = { ...current };
-    if (anchorUpdate) candidate.anchors = anchorUpdate.anchors;
-    if (input.layout !== undefined) candidate.layout = input.layout;
-    if (input.budget) candidate.budget = input.budget;
-    if (input.commuteCap) candidate.commuteCap = input.commuteCap;
-    if (input.enoughMultipliers) {
-      candidate.enoughMultipliers = { ...current.enoughMultipliers, ...input.enoughMultipliers };
-    }
-    const merged = ProfileSchema.safeParse(candidate);
+    const merged = ProfileSchema.safeParse(candidateProfile(current, input, anchorUpdate));
     if (!merged.success)
       throw new ToolFailure(
         "invalid_input",
@@ -157,12 +162,11 @@ export const setProfile: ToolDef<typeof SetProfileInputSchema> = {
         "Travel times could not be computed right now; the profile was not changed.",
       );
     }
+    const resolvedPlaces = anchorUpdate?.resolved ?? [];
     return ok({
       profile: formatProfile(result.profile),
       refused_anchors: result.refusedAnchors,
-      ...(anchorUpdate && anchorUpdate.resolved.length > 0
-        ? { resolved: anchorUpdate.resolved }
-        : {}),
+      ...optionalFields(resolvedPlaces.length > 0 && resolvedPlaces, (resolved) => ({ resolved })),
       feasible_count: {
         count: result.feasibleCount,
         unit: "areas",

@@ -47,7 +47,6 @@ export function zeroCountCheck(spec: ZeroCountSpec): Check {
 
 const GOLDEN_REFERENCE_MAX_MAE_MINUTES = 4;
 
-// 2020 census, resident population of the 23 special wards (Statistics Bureau of Japan).
 const CENSUS_2020_TOTAL_POPULATION = 9_733_276;
 const CENSUS_TOLERANCE = 0.05;
 // Same horizon as DATA_STALE_DAYS in api/src/routes/lib/data-vintages.ts.

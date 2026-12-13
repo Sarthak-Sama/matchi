@@ -15,7 +15,6 @@ function distanceM(a: ParsedPoi, b: ParsedPoi): number {
   return haversineMeters(a.lat, a.lon, b.lat, b.lon);
 }
 
-// OSM often maps one building as both a node and a way; the node is kept. Unnamed POIs are never merged.
 export function dedupePois(pois: readonly ParsedPoi[]): {
   readonly pois: readonly ParsedPoi[];
   readonly removed: number;

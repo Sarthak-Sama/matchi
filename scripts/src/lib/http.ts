@@ -2,6 +2,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
+import { isFileNotFound } from "./files.js";
+
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -10,7 +12,6 @@ export interface FetchRetryOptions {
   readonly attempts: number;
   readonly gapMs: number;
   readonly userAgent?: string;
-  /** Query parameters added to the request only; messages and errors name the bare url. */
   readonly secretParams?: Readonly<Record<string, string>>;
 }
 
@@ -88,7 +89,7 @@ async function readCached(file: string): Promise<Buffer | null> {
     const stored = await readFile(file);
     return file.endsWith(".gz") ? gunzipSync(stored) : stored;
   } catch (err) {
-    if (err instanceof Error && "code" in err && err.code === "ENOENT") return null;
+    if (isFileNotFound(err)) return null;
     throw err;
   }
 }

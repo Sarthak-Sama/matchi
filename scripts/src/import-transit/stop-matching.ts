@@ -3,11 +3,9 @@ import { haversineMeters } from "@tokyo/shared";
 import { normalizeStationName } from "../import-mlit/station-merge.js";
 import type { GtfsStop } from "./gtfs-static.js";
 
-// An exact (normalised) name match is already strong evidence, and operators place the same
-// station's stop up to a few hundred metres apart (e.g. Marunouchi-line Shinjuku, ~305 m).
 const NAME_MATCH_RADIUS_M = 600;
 
-// ODPT names differ from MLIT in small ways: ケ vs ヶ, 麴 vs 麹 and a "〈alias〉" suffix (明治神宮前〈原宿〉).
+// ODPT spells ケ/ヶ and 麴/麹 differently from MLIT and appends a 〈alias〉 suffix.
 function stopNameKey(name: string): string {
   return normalizeStationName(
     name
@@ -37,11 +35,8 @@ export interface NewGtfsRef {
 
 export interface StopMatchResult {
   readonly matchedStopToGroup: ReadonlyMap<string, string>;
-
   readonly newRefs: readonly NewGtfsRef[];
-
   readonly unmatchedRefKeys: readonly string[];
-
   readonly totalRefKeys: number;
 }
 
@@ -50,7 +45,6 @@ interface RefKeyInfo {
   readonly name: string;
   readonly lon: number;
   readonly lat: number;
-
   readonly stopIds: string[];
 }
 

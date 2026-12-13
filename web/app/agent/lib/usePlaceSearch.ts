@@ -5,7 +5,6 @@ import { getJson } from "../../../lib/api";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-/** Debounced place search; a response that arrives after a newer query started is ignored. */
 export function usePlaceSearch() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceSuggestion[]>([]);

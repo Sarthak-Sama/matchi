@@ -80,13 +80,12 @@ export async function runDataPrepare(): Promise<void> {
     path.join(DATA_DIR, "localities.geojson"),
   );
   const jpPostEntry = catalogEntry(entries, "japanpost-rome");
-  // Written as raw Shift-JIS bytes (no encoding option): a later stage decodes with iconv-lite.
-  const romanizationCsv = execFileSync(
+  const romanizationCsvShiftJisBytes = execFileSync(
     "unzip",
     ["-p", path.join(RAW_JP_POST_DIR, jpPostEntry.archive), "KEN_ALL_ROME.CSV"],
     { maxBuffer: 32 * 1024 * 1024 },
   );
-  writeFileSync(path.join(DATA_DIR, "locality-romanization.csv"), romanizationCsv);
+  writeFileSync(path.join(DATA_DIR, "locality-romanization.csv"), romanizationCsvShiftJisBytes);
   const stationsRaw = path.join(DATA_DIR, "staged", "n02-stations.geojson");
   const railsRaw = path.join(DATA_DIR, "staged", "n02-rails.geojson");
   const wardsOut = path.join(DATA_DIR, "wards.geojson");

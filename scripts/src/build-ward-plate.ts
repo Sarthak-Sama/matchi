@@ -81,7 +81,6 @@ interface OptimizeDiagnostics {
   readonly excludedByRent: number;
   readonly excludedByCommute: number;
   readonly excludedByDisconnected: number;
-
   readonly feasibleCount: number;
 }
 
@@ -102,9 +101,8 @@ const AXIS_EVIDENCE_SQL = `
 `;
 
 function ringsOf(geometry: GeoJsonPolygon): Ring[] {
-  return geometry.type === "MultiPolygon"
-    ? (geometry.coordinates as Ring[][]).flat()
-    : (geometry.coordinates as Ring[]);
+  if (geometry.type === "MultiPolygon") return (geometry.coordinates as Ring[][]).flat();
+  return geometry.coordinates as Ring[];
 }
 
 function shuffleDeterministically(items: readonly string[]): string[] {
@@ -279,6 +277,63 @@ function buildWardsSource(
   ].join("\n");
 }
 
+function axisEvidence(evidence: Record<string, string>): Record<string, unknown> {
+  const count = (key: string): number => Number(evidence[key]);
+  return {
+    supermarkets: { count: count("supermarkets"), unit: "supermarkets and grocers" },
+    restaurants: { count: count("restaurants"), unit: "restaurants and cafés" },
+    quietness: {
+      count: count("zoning_areas") + count("rail_edges"),
+      unit: "zoning areas and rail segments",
+    },
+    konbini: { count: count("konbini"), unit: "convenience stores" },
+    cuisineVariety: { count: count("cuisine_variety"), unit: "distinct cuisines" },
+    greenSpace: { count: count("green_space"), unit: "parks and gardens" },
+    lateNight: { count: count("late_night"), unit: "places open past 23:00" },
+    health: { count: count("health"), unit: "clinics and pharmacies" },
+  };
+}
+
+function projectedPoint(
+  project: Project,
+  point: { readonly lat: number; readonly lon: number },
+): { x: number; y: number } {
+  const [x, y] = project(point.lat, point.lon);
+  return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
+}
+
+const EXAMPLE_SEARCH_INTERFACE = [
+  "export interface ExampleSearch {",
+  "  readonly destinationNameJa: string;",
+  "  readonly arrivalTime: string;",
+  "  readonly maxCommuteMinutes: number;",
+  "  readonly monthlyBudgetYen: number;",
+  "  readonly layout: string;",
+  "  readonly destination: { readonly x: number; readonly y: number };",
+  "  readonly matchedIndices: readonly number[];",
+  "  readonly funnel: {",
+  "    readonly considered: number;",
+  "    readonly excludedByCommute: number;",
+  "    readonly excludedByRent: number;",
+  "    readonly excludedByDisconnected: number;",
+  "    readonly qualified: number;",
+  "    readonly shortlisted: number;",
+  "  };",
+  "  readonly topResult: {",
+  "    readonly nameJa: string;",
+  "    readonly nameEn: string;",
+  "    readonly wardNameEn: string;",
+  "    readonly score: number;",
+  "    readonly commuteMinutes: number;",
+  "    readonly transfers: number;",
+  "    readonly rentLowYen: number;",
+  "    readonly rentHighYen: number;",
+  "    readonly strength: string;",
+  "    readonly weakest: { readonly label: string; readonly score: number };",
+  "  };",
+  "}",
+];
+
 function buildLocalitiesSource(
   localities: readonly LocalityRow[],
   example: Awaited<ReturnType<typeof fetchExampleShortlist>>,
@@ -303,35 +358,7 @@ function buildLocalitiesSource(
     "  return { x: LOCALITY_XY[index * 2] ?? 0, y: LOCALITY_XY[index * 2 + 1] ?? 0 };",
     "}",
     "",
-    "export interface ExampleSearch {",
-    "  readonly destinationNameJa: string;",
-    "  readonly arrivalTime: string;",
-    "  readonly maxCommuteMinutes: number;",
-    "  readonly monthlyBudgetYen: number;",
-    "  readonly layout: string;",
-    "  readonly destination: { readonly x: number; readonly y: number };",
-    "  readonly matchedIndices: readonly number[];",
-    "  readonly funnel: {",
-    "    readonly considered: number;",
-    "    readonly excludedByCommute: number;",
-    "    readonly excludedByRent: number;",
-    "    readonly excludedByDisconnected: number;",
-    "    readonly qualified: number;",
-    "    readonly shortlisted: number;",
-    "  };",
-    "  readonly topResult: {",
-    "    readonly nameJa: string;",
-    "    readonly nameEn: string;",
-    "    readonly wardNameEn: string;",
-    "    readonly score: number;",
-    "    readonly commuteMinutes: number;",
-    "    readonly transfers: number;",
-    "    readonly rentLowYen: number;",
-    "    readonly rentHighYen: number;",
-    "    readonly strength: string;",
-    "    readonly weakest: { readonly label: string; readonly score: number };",
-    "  };",
-    "}",
+    ...EXAMPLE_SEARCH_INTERFACE,
     "",
     `export const EXAMPLE_SEARCH: ExampleSearch = ${JSON.stringify(
       {
@@ -340,10 +367,7 @@ function buildLocalitiesSource(
         maxCommuteMinutes: EXAMPLE_REQUEST.maxCommuteMinutes,
         monthlyBudgetYen: EXAMPLE_REQUEST.monthlyBudgetYen,
         layout: EXAMPLE_REQUEST.layout,
-        destination: (() => {
-          const [x, y] = project(example.destination.lat, example.destination.lon);
-          return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)) };
-        })(),
+        destination: projectedPoint(project, example.destination),
         matchedIndices: example.results
           .map((result) =>
             localities.findIndex((locality) => locality.locality_id === result.localityId),
@@ -354,7 +378,6 @@ function buildLocalitiesSource(
           excludedByCommute: example.diagnostics.excludedByCommute,
           excludedByRent: example.diagnostics.excludedByRent,
           excludedByDisconnected: example.diagnostics.excludedByDisconnected,
-
           qualified: example.diagnostics.feasibleCount,
           shortlisted: example.results.length,
         },
@@ -372,22 +395,7 @@ function buildLocalitiesSource(
     "}",
     "",
     `export const AXIS_EVIDENCE: Readonly<Record<string, AxisEvidence>> = ${JSON.stringify(
-      {
-        supermarkets: {
-          count: Number(evidence["supermarkets"]),
-          unit: "supermarkets and grocers",
-        },
-        restaurants: { count: Number(evidence["restaurants"]), unit: "restaurants and cafés" },
-        quietness: {
-          count: Number(evidence["zoning_areas"]) + Number(evidence["rail_edges"]),
-          unit: "zoning areas and rail segments",
-        },
-        konbini: { count: Number(evidence["konbini"]), unit: "convenience stores" },
-        cuisineVariety: { count: Number(evidence["cuisine_variety"]), unit: "distinct cuisines" },
-        greenSpace: { count: Number(evidence["green_space"]), unit: "parks and gardens" },
-        lateNight: { count: Number(evidence["late_night"]), unit: "places open past 23:00" },
-        health: { count: Number(evidence["health"]), unit: "clinics and pharmacies" },
-      },
+      axisEvidence(evidence),
       null,
       2,
     )};`,
@@ -395,68 +403,92 @@ function buildLocalitiesSource(
   ].join("\n");
 }
 
+type Pool = ReturnType<typeof createPool>;
+
+async function loadWards(pool: Pool): Promise<WardRow[]> {
+  const { rows } = await pool.query<WardRow>(
+    `SELECT ward_code, name_en, name_ja,
+            ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, $1))::json AS geojson
+       FROM wards
+      ORDER BY name_en`,
+    [SIMPLIFY_TOLERANCE_DEG],
+  );
+  if (rows.length === 0) throw new Error("no wards found — run the ward import first");
+  return rows;
+}
+
+async function loadReferenceStations(pool: Pool): Promise<StationRow[]> {
+  const { rows } = await pool.query<StationRow>(
+    `SELECT DISTINCT ON (name_ja) name_ja,
+            ST_Y(point) AS lat, ST_X(point) AS lon
+       FROM station_groups
+      WHERE name_ja = ANY($1)
+      ORDER BY name_ja, station_group_id`,
+    [REFERENCE_STATIONS.map((station) => station.nameJa)],
+  );
+  return rows;
+}
+
+async function loadLocalities(pool: Pool): Promise<LocalityRow[]> {
+  const { rows } = await pool.query<LocalityRow>(
+    `SELECT locality_id, ST_Y(centroid) AS lat, ST_X(centroid) AS lon
+       FROM localities
+      WHERE centroid IS NOT NULL
+      ORDER BY locality_id`,
+  );
+  return rows;
+}
+
+async function loadAxisEvidence(pool: Pool): Promise<Record<string, string>> {
+  const { rows } = await pool.query<Record<string, string>>(AXIS_EVIDENCE_SQL);
+  const evidence = rows[0];
+  if (evidence === undefined) throw new Error("axis evidence query returned no rows");
+  return evidence;
+}
+
+async function loadIndexNames(pool: Pool): Promise<string[]> {
+  const { rows } = await pool.query<{ name_ja: string }>(
+    `SELECT DISTINCT ON (name_ja) name_ja
+       FROM localities
+      WHERE name_ja <> ''
+      ORDER BY name_ja, md5(locality_id)
+      LIMIT 400`,
+  );
+  return shuffleDeterministically(rows.map((row) => row.name_ja)).slice(0, 96);
+}
+
+function projectionFor(wards: readonly WardRow[]): Project {
+  const points = wards.flatMap((ward) => ringsOf(ward.geojson).flat());
+  const lons = points.map(([lon]) => lon);
+  const lats = points.map(([, lat]) => lat);
+  const minLon = Math.min(...lons);
+  const maxLon = Math.max(...lons);
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+
+  const lonScale = Math.cos(((minLat + maxLat) / 2) * (Math.PI / 180));
+  const spanX = (maxLon - minLon) * lonScale;
+  const spanY = maxLat - minLat;
+  const scale = Math.min((VIEW_WIDTH - PADDING * 2) / spanX, (VIEW_HEIGHT - PADDING * 2) / spanY);
+  const offsetX = (VIEW_WIDTH - spanX * scale) / 2;
+  const offsetY = (VIEW_HEIGHT - spanY * scale) / 2;
+
+  return (lat, lon) => [
+    offsetX + (lon - minLon) * lonScale * scale,
+    offsetY + (maxLat - lat) * scale,
+  ];
+}
+
 export async function buildWardPlate(): Promise<PlateSources> {
   const pool = createPool();
   try {
-    const { rows: wards } = await pool.query<WardRow>(
-      `SELECT ward_code, name_en, name_ja,
-              ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, $1))::json AS geojson
-         FROM wards
-        ORDER BY name_en`,
-      [SIMPLIFY_TOLERANCE_DEG],
-    );
-    if (wards.length === 0) throw new Error("no wards found — run the ward import first");
-
-    const { rows: stations } = await pool.query<StationRow>(
-      `SELECT DISTINCT ON (name_ja) name_ja,
-              ST_Y(point) AS lat, ST_X(point) AS lon
-         FROM station_groups
-        WHERE name_ja = ANY($1)
-        ORDER BY name_ja, station_group_id`,
-      [REFERENCE_STATIONS.map((station) => station.nameJa)],
-    );
-
-    const { rows: localities } = await pool.query<LocalityRow>(
-      `SELECT locality_id, ST_Y(centroid) AS lat, ST_X(centroid) AS lon
-         FROM localities
-        WHERE centroid IS NOT NULL
-        ORDER BY locality_id`,
-    );
-
+    const wards = await loadWards(pool);
+    const stations = await loadReferenceStations(pool);
+    const localities = await loadLocalities(pool);
     const example = await fetchExampleShortlist(pool);
-
-    const { rows: evidenceRows } = await pool.query<Record<string, string>>(AXIS_EVIDENCE_SQL);
-    const evidence = evidenceRows[0];
-    if (evidence === undefined) throw new Error("axis evidence query returned no rows");
-
-    const { rows: nameRows } = await pool.query<{ name_ja: string }>(
-      `SELECT DISTINCT ON (name_ja) name_ja
-         FROM localities
-        WHERE name_ja <> ''
-        ORDER BY name_ja, md5(locality_id)
-        LIMIT 400`,
-    );
-    const indexNames = shuffleDeterministically(nameRows.map((row) => row.name_ja)).slice(0, 96);
-
-    const points = wards.flatMap((ward) => ringsOf(ward.geojson).flat());
-    const lons = points.map(([lon]) => lon);
-    const lats = points.map(([, lat]) => lat);
-    const minLon = Math.min(...lons);
-    const maxLon = Math.max(...lons);
-    const minLat = Math.min(...lats);
-    const maxLat = Math.max(...lats);
-
-    const lonScale = Math.cos(((minLat + maxLat) / 2) * (Math.PI / 180));
-    const spanX = (maxLon - minLon) * lonScale;
-    const spanY = maxLat - minLat;
-    const scale = Math.min((VIEW_WIDTH - PADDING * 2) / spanX, (VIEW_HEIGHT - PADDING * 2) / spanY);
-    const offsetX = (VIEW_WIDTH - spanX * scale) / 2;
-    const offsetY = (VIEW_HEIGHT - spanY * scale) / 2;
-
-    const project: Project = (lat, lon) => [
-      offsetX + (lon - minLon) * lonScale * scale,
-      offsetY + (maxLat - lat) * scale,
-    ];
+    const evidence = await loadAxisEvidence(pool);
+    const indexNames = await loadIndexNames(pool);
+    const project = projectionFor(wards);
 
     return {
       wards: buildWardsSource(wards, stations, project),

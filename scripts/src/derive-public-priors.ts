@@ -12,9 +12,11 @@ import {
   REMOTE_SHARE,
   derivePublicPriors,
   medianCommuteMinutes,
+  type DerivedPublicPriors,
   type EstatValue,
 } from "./derive-public-priors/derive.js";
 import { parseFlagValue, runIfMain } from "./lib/cli.js";
+import { toCsvLine } from "./lib/csv.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const RAW_DIR = path.join(ROOT, "data/raw/estat/public-priors");
@@ -74,10 +76,129 @@ const MIX_NOTES: Record<(typeof ARCHETYPES)[number], string> = {
     "telework share (3+ days a week) of singles 25-64 and non-elderly couples; 65+ singles, elderly couples and other household types left out",
 };
 
-const csvCell = (value: string | number): string => {
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+const SOURCES = {
+  housing: `e-Stat 住宅・土地統計調査 令和5年 ${TABLES.housing} (借家, 特別区部)`,
+  rent: `e-Stat 住宅・土地統計調査 令和5年 ${TABLES.rentIncome} (民営借家, 雇用者, 特別区部)`,
+  commute: `e-Stat 住宅・土地統計調査 令和5年 ${TABLES.commute} (民営借家, 2019年以降入居, 特別区部)`,
+  telework:
+    "MLIT 令和5年度 テレワーク人口実態調査 (p.10 首都圏 28.0%; p.11 週3日以上 41.7% of teleworkers)",
+  hours:
+    "MLIT 鉄道プロジェクトの評価手法マニュアル 表1.10 (MHLW 毎月勤労統計調査 令和4年: 136.1 h/month)",
 };
+
+const COMMUTE_FLOORS = [
+  ["one_room", "1"],
+  ["mid", "2"],
+  ["large_50plus", "3"],
+] as const;
+
+type CsvRow = (string | number)[];
+
+const CSV_HEADER: CsvRow = [
+  "parameter",
+  "layout_class_or_scope",
+  "value",
+  "hand_set",
+  "households",
+  "source",
+  "note",
+];
+
+function mixRows({ priors }: DerivedPublicPriors): CsvRow[] {
+  return LAYOUT_CLASSES.flatMap((layoutClass) =>
+    ARCHETYPES.map((archetype, index): CsvRow => [
+      `mix.${archetype}`,
+      layoutClass,
+      priors.mix[layoutClass][index]!,
+      ARCHETYPE_PRIOR_BY_LAYOUT[layoutClass][index]!,
+      "",
+      SOURCES.housing,
+      MIX_NOTES[archetype],
+    ]),
+  );
+}
+
+function scaleShiftRows(
+  { priors, scales, households }: DerivedPublicPriors,
+  budgetToRent: number,
+): CsvRow[] {
+  return [
+    [
+      "scaleShift.affluence",
+      "all",
+      priors.scaleShift.affluence,
+      0,
+      households,
+      SOURCES.rent,
+      `median rent/income ${scales.medianRentToIncome.toFixed(3)} x budget-to-rent ${String(budgetToRent)}; engine assumes ${ENGINE_RENT_SHARE.toFixed(3)}`,
+    ],
+    [
+      "scaleShift.timeValue",
+      "all",
+      priors.scaleShift.timeValue,
+      0,
+      "",
+      SOURCES.hours,
+      `ln(${String(ENGINE_PAID_HOURS)}/${String(MHLW_MONTHLY_HOURS)}) only; the 0.4 share of the wage is kept (no public statistic identifies it)`,
+    ],
+    [
+      "scaleShift.appetite",
+      "all",
+      0,
+      0,
+      "",
+      "none",
+      "no public statistic gives the yen scale of amenity weights; kept at the hand-set value",
+    ],
+  ];
+}
+
+function teleworkRow(): CsvRow {
+  const teleworkShare = Number(
+    (REMOTE_SHARE.teleworkRate * REMOTE_SHARE.threeDaysPlusShare).toFixed(4),
+  );
+  return [
+    "telework.share_3plus_days",
+    "Tokyo area employees",
+    teleworkShare,
+    "",
+    "",
+    SOURCES.telework,
+    "national frequency split applied to the 首都圏 rate",
+  ];
+}
+
+function commuteRows(commute: readonly EstatValue[]): CsvRow[] {
+  return COMMUTE_FLOORS.map(([label, floor]) => {
+    const { median, households } = medianCommuteMinutes(commute, {
+      cat01: "23",
+      cat02: "5",
+      cat03: floor,
+    });
+    return [
+      "reference.median_commute_minutes",
+      label,
+      median,
+      "",
+      households,
+      SOURCES.commute,
+      "reference only; not read by the engine",
+    ];
+  });
+}
+
+function printSummary({ priors, scales }: DerivedPublicPriors, outJson: string, outCsv: string) {
+  console.log(
+    `derive:public-priors -> ${path.relative(ROOT, outJson)}, ${path.relative(ROOT, outCsv)}`,
+  );
+  for (const cls of LAYOUT_CLASSES) {
+    const shares = priors.mix[cls].map((p) => (p * 100).toFixed(1).padStart(5)).join(" ");
+    console.log(`  ${cls.padEnd(9)} ${shares}  (${ARCHETYPES.join(", ")})`);
+  }
+  console.log(
+    `  shifts: affluence ${String(priors.scaleShift.affluence)}, appetite 0, timeValue ${String(priors.scaleShift.timeValue)}; median rent/income ${scales.medianRentToIncome.toFixed(3)}`,
+  );
+}
 
 async function main(argv: readonly string[]): Promise<void> {
   const refresh = argv.includes("--refresh");
@@ -90,102 +211,19 @@ async function main(argv: readonly string[]): Promise<void> {
     table(TABLES.rentIncome, refresh),
     table(TABLES.commute, refresh),
   ]);
-  const { priors, scales, households } = derivePublicPriors({ housing, rentIncome, budgetToRent });
+  const derived = derivePublicPriors({ housing, rentIncome, budgetToRent });
 
-  const source = {
-    housing: `e-Stat 住宅・土地統計調査 令和5年 ${TABLES.housing} (借家, 特別区部)`,
-    rent: `e-Stat 住宅・土地統計調査 令和5年 ${TABLES.rentIncome} (民営借家, 雇用者, 特別区部)`,
-    commute: `e-Stat 住宅・土地統計調査 令和5年 ${TABLES.commute} (民営借家, 2019年以降入居, 特別区部)`,
-    telework:
-      "MLIT 令和5年度 テレワーク人口実態調査 (p.10 首都圏 28.0%; p.11 週3日以上 41.7% of teleworkers)",
-    hours:
-      "MLIT 鉄道プロジェクトの評価手法マニュアル 表1.10 (MHLW 毎月勤労統計調査 令和4年: 136.1 h/month)",
-  };
-  const rows: (string | number)[][] = [
-    ["parameter", "layout_class_or_scope", "value", "hand_set", "households", "source", "note"],
+  const rows = [
+    CSV_HEADER,
+    ...mixRows(derived),
+    ...scaleShiftRows(derived, budgetToRent),
+    teleworkRow(),
+    ...commuteRows(commute),
   ];
-  for (const cls of LAYOUT_CLASSES) {
-    ARCHETYPES.forEach((archetype, k) => {
-      const handSet = ARCHETYPE_PRIOR_BY_LAYOUT[cls][k]!;
-      rows.push([
-        `mix.${archetype}`,
-        cls,
-        priors.mix[cls][k]!,
-        handSet,
-        "",
-        source.housing,
-        MIX_NOTES[archetype],
-      ]);
-    });
-  }
-  rows.push([
-    "scaleShift.affluence",
-    "all",
-    priors.scaleShift.affluence,
-    0,
-    households,
-    source.rent,
-    `median rent/income ${scales.medianRentToIncome.toFixed(3)} x budget-to-rent ${String(budgetToRent)}; engine assumes ${ENGINE_RENT_SHARE.toFixed(3)}`,
-  ]);
-  rows.push([
-    "scaleShift.timeValue",
-    "all",
-    priors.scaleShift.timeValue,
-    0,
-    "",
-    source.hours,
-    `ln(${String(ENGINE_PAID_HOURS)}/${String(MHLW_MONTHLY_HOURS)}) only; the 0.4 share of the wage is kept (no public statistic identifies it)`,
-  ]);
-  rows.push([
-    "scaleShift.appetite",
-    "all",
-    0,
-    0,
-    "",
-    "none",
-    "no public statistic gives the yen scale of amenity weights; kept at the hand-set value",
-  ]);
-  const teleworkShare = Number(
-    (REMOTE_SHARE.teleworkRate * REMOTE_SHARE.threeDaysPlusShare).toFixed(4),
-  );
-  rows.push([
-    "telework.share_3plus_days",
-    "Tokyo area employees",
-    teleworkShare,
-    "",
-    "",
-    source.telework,
-    "national frequency split applied to the 首都圏 rate",
-  ]);
-  for (const [label, floor] of [
-    ["one_room", "1"],
-    ["mid", "2"],
-    ["large_50plus", "3"],
-  ] as const) {
-    const c = medianCommuteMinutes(commute, { cat01: "23", cat02: "5", cat03: floor });
-    rows.push([
-      "reference.median_commute_minutes",
-      label,
-      c.median,
-      "",
-      c.households,
-      source.commute,
-      "reference only; not read by the engine",
-    ]);
-  }
   await mkdir(path.dirname(outJson), { recursive: true });
-  await writeFile(outJson, `${JSON.stringify(priors, null, 2)}\n`);
-  await writeFile(outCsv, `${rows.map((r) => r.map(csvCell).join(",")).join("\n")}\n`);
-  console.log(
-    `derive:public-priors -> ${path.relative(ROOT, outJson)}, ${path.relative(ROOT, outCsv)}`,
-  );
-  for (const cls of LAYOUT_CLASSES) {
-    const shares = priors.mix[cls].map((p) => (p * 100).toFixed(1).padStart(5)).join(" ");
-    console.log(`  ${cls.padEnd(9)} ${shares}  (${ARCHETYPES.join(", ")})`);
-  }
-  console.log(
-    `  shifts: affluence ${String(priors.scaleShift.affluence)}, appetite 0, timeValue ${String(priors.scaleShift.timeValue)}; median rent/income ${scales.medianRentToIncome.toFixed(3)}`,
-  );
+  await writeFile(outJson, `${JSON.stringify(derived.priors, null, 2)}\n`);
+  await writeFile(outCsv, `${rows.map(toCsvLine).join("\n")}\n`);
+  printSummary(derived, outJson, outCsv);
 }
 
 runIfMain(import.meta.url, () => main(process.argv.slice(2)));

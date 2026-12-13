@@ -4,18 +4,16 @@ import type { z } from "zod";
 import type { DbPool, ReadPool } from "../db.js";
 import type { FeatureStore } from "./feature-store.js";
 import type { AgentSession } from "./session.js";
-import type { ComputeRouteFacts } from "./transit-facts.js";
+import type { ComputeRouteFacts } from "./route-facts.js";
 
 export interface ToolContext {
   session: AgentSession;
-  /** sources and aliases are optional so a partial store still works. */
   features: Pick<FeatureStore, "areas" | "areaIndex" | "params"> &
     Partial<Pick<FeatureStore, "sources" | "aliases">>;
   computeAnchorTimes: ComputeAnchorTimes;
   computeRouteFacts: ComputeRouteFacts;
   pool: DbPool;
   queryAreasEnabled: boolean;
-  /** Single-connection pool of the read-only agent role; without it query_areas is disabled. */
   agentReadPool?: ReadPool;
 }
 
@@ -50,7 +48,6 @@ export interface ToolDef<S extends z.ZodType> {
   run(input: z.output<S>, ctx: ToolContext): Promise<ToolResult> | ToolResult;
 }
 
-/** Thrown inside a tool's `run`; the dispatcher answers with it as the typed error result. */
 export class ToolFailure extends Error {
   constructor(
     readonly code: ToolErrorCode,

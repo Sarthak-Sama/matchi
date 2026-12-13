@@ -25,9 +25,7 @@ export interface TopologyStation {
 }
 
 export interface TopologyOverrides {
-  /** Lines whose chain is closed into a ring. */
   readonly loops: readonly string[];
-  /** Lines whose stations are chained in the given order (group ids or names) instead of by MST. */
   readonly ordered: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -46,7 +44,6 @@ const OVERRIDES_FILE = "rail-topology-overrides.json";
 const OVERRIDES_PATH = path.join(DATA_DIR, OVERRIDES_FILE);
 export const SPEED_PARAM_PREFIX = "speed_kmh.";
 
-// Track is longer than the straight line between stations.
 const RAIL_DETOUR_FACTOR = 1.15;
 const LONG_EDGE_WARNING_M = 3000;
 const BRANCH_DEGREE = 3;
@@ -82,7 +79,6 @@ function minimumSpanningTree(stations: readonly TopologyStation[]): LineLink[] {
   return links;
 }
 
-// A reference is a station_group_id or a name_ja; members win over other stations on a name clash.
 function resolveStation(
   ref: string,
   members: readonly TopologyStation[],
@@ -170,7 +166,6 @@ function lineWarnings(
         `${(l.distanceM / 1000).toFixed(1)} km, over ${String(LONG_EDGE_WARNING_M / 1000)} km.`,
     );
   if (railLineId in overrides.ordered) {
-    // An ordered line links only the listed stations, so an unlisted member would be cut off silently.
     const linked = new Set(links.flatMap((l) => [l.fromId, l.toId]));
     for (const m of members.filter((m) => !linked.has(m.stationGroupId))) {
       warnings.push(

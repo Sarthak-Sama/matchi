@@ -1,6 +1,5 @@
-// Term-by-term utility of an area at the mean parameters, and the median feasible area.
 import { areaTerms } from "./area-terms.js";
-import { weightedMoments } from "./belief.js";
+import { weightedMoments } from "./belief-summary.js";
 import { addFeatureTerms, baseUtility } from "./utility.js";
 import {
   C_T_INDEX,
@@ -15,10 +14,10 @@ import {
   type Profile,
 } from "./types.js";
 
-const NF = FEATURE_KEYS.length;
+const FEATURE_COUNT = FEATURE_KEYS.length;
 
 function emptyFeatures(): Record<FeatureKey, number> {
-  return Object.fromEntries(FEATURE_KEYS.map((k) => [k, 0])) as Record<FeatureKey, number>;
+  return Object.fromEntries(FEATURE_KEYS.map((key) => [key, 0])) as Record<FeatureKey, number>;
 }
 
 export function zeroBreakdown(): Breakdown {
@@ -32,7 +31,6 @@ export function zeroBreakdown(): Breakdown {
   };
 }
 
-/** Each term of U at the weighted mean parameters (means, not medians). Sums to total. */
 export function breakdownAt(
   areaIdx: number,
   belief: Belief,
@@ -41,18 +39,18 @@ export function breakdownAt(
 ): Breakdown {
   const { mean } = weightedMoments(belief);
   const terms = areaTerms(ctx, profile);
-  const c = mean[C_T_INDEX]!;
+  const timeValue = mean[C_T_INDEX]!;
   const features = emptyFeatures();
   let featureSum = 0;
-  FEATURE_KEYS.forEach((k, j) => {
-    const v = mean[FEATURE_OFFSET + j]! * ctx.sat[areaIdx * NF + j]!;
-    features[k] = v;
-    featureSum += v;
+  FEATURE_KEYS.forEach((key, j) => {
+    const term = mean[FEATURE_OFFSET + j]! * ctx.sat[areaIdx * FEATURE_COUNT + j]!;
+    features[key] = term;
+    featureSum += term;
   });
   const rent = -ctx.rent[areaIdx]!;
-  const timeCost = -c * terms.hours[areaIdx]!;
+  const timeCost = -timeValue * terms.hours[areaIdx]!;
   const budgetPenalty = -mean[LAMBDA_B_INDEX]! * terms.overBudget[areaIdx]!;
-  const capPenalty = -mean[GAMMA_INDEX]! * c * terms.overCap[areaIdx]!;
+  const capPenalty = -mean[GAMMA_INDEX]! * timeValue * terms.overCap[areaIdx]!;
   return {
     rent,
     timeCost,
@@ -65,7 +63,7 @@ export function breakdownAt(
 
 export function subtractBreakdown(a: Breakdown, b: Breakdown): Breakdown {
   const features = emptyFeatures();
-  for (const k of FEATURE_KEYS) features[k] = a.features[k] - b.features[k];
+  for (const key of FEATURE_KEYS) features[key] = a.features[key] - b.features[key];
   return {
     rent: a.rent - b.rent,
     timeCost: a.timeCost - b.timeCost,
@@ -76,11 +74,6 @@ export function subtractBreakdown(a: Breakdown, b: Breakdown): Breakdown {
   };
 }
 
-/**
- * U per area at the given parameter means. capCoef is the cap term's
- * coefficient: E[gamma c_T] makes this the weighted expected U (U is linear in
- * c_T, w, lambda and gamma c_T); mean gamma times mean c_T gives the breakdown's.
- */
 export function utilityAtMean(
   mean: Float64Array,
   capCoef: number,
@@ -88,35 +81,35 @@ export function utilityAtMean(
   profile: Profile,
 ): Float64Array {
   const terms = areaTerms(ctx, profile);
-  const c = mean[C_T_INDEX]!;
-  const out = new Float64Array(ctx.areas.length);
+  const timeValue = mean[C_T_INDEX]!;
+  const utilities = new Float64Array(ctx.areas.length);
   for (let a = 0; a < ctx.areas.length; a++) {
     if (!terms.scorable[a]) {
-      out[a] = -Infinity;
+      utilities[a] = -Infinity;
       continue;
     }
-    const v = baseUtility(
+    const base = baseUtility(
       ctx.rent[a]!,
-      c,
+      timeValue,
       terms.hours[a]!,
       mean[LAMBDA_B_INDEX]!,
       terms.overBudget[a]!,
       capCoef,
       terms.overCap[a]!,
     );
-    out[a] = addFeatureTerms(v, mean, FEATURE_OFFSET, ctx.sat, a * NF);
+    utilities[a] = addFeatureTerms(base, mean, FEATURE_OFFSET, ctx.sat, a * FEATURE_COUNT);
   }
-  return out;
+  return utilities;
 }
 
-/** Feasible area whose breakdown total at the mean parameters is the median (lower middle); -1 if none. */
 export function medianFeasibleArea(belief: Belief, ctx: AreaContext, profile: Profile): number {
   const { mean } = weightedMoments(belief);
-  const eu = utilityAtMean(mean, mean[GAMMA_INDEX]! * mean[C_T_INDEX]!, ctx, profile);
-  const idx: number[] = [];
-  for (let a = 0; a < ctx.areas.length; a++)
-    if (ctx.feasible[a] && Number.isFinite(eu[a]!)) idx.push(a);
-  if (idx.length === 0) return -1;
-  idx.sort((x, y) => eu[x]! - eu[y]! || x - y);
-  return idx[Math.floor((idx.length - 1) / 2)]!;
+  const expected = utilityAtMean(mean, mean[GAMMA_INDEX]! * mean[C_T_INDEX]!, ctx, profile);
+  const feasible: number[] = [];
+  for (let a = 0; a < ctx.areas.length; a++) {
+    if (ctx.feasible[a] && Number.isFinite(expected[a]!)) feasible.push(a);
+  }
+  if (feasible.length === 0) return -1;
+  feasible.sort((x, y) => expected[x]! - expected[y]! || x - y);
+  return feasible[Math.floor((feasible.length - 1) / 2)]!;
 }

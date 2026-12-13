@@ -1,19 +1,3 @@
-/**
- * Backfills `localities.name_en` from the Japan Post romanized-address archive
- * without touching geometry, samples or metrics.
- *
- * `import:localities` also writes `name_en`, but it does so by deleting and
- * re-inserting every locality, which cascades through `locality_samples`,
- * `locality_sample_stations` and `locality_metrics` and therefore forces a full
- * `derive` re-run. Nothing in the scoring pipeline reads `name_en` — it is a
- * display field — so enriching an already-imported database only needs an
- * UPDATE of one column. This script is that narrow path.
- *
- * It resolves every locality up front and fails before writing anything if any
- * name is missing, ambiguous, or covered by a stale override, so a partial
- * backfill is not possible.
- */
-
 import { readFile } from "node:fs/promises";
 import type { Pool } from "pg";
 
@@ -74,8 +58,6 @@ export async function backfillLocalityNames(
     let updated = 0;
     for (const row of rows) {
       const nameEn = nameEnByKey.get(`${row.ward_code}\u0000${row.name_ja}`);
-      // resolveLocalityNames throws on any unresolved locality, so this is unreachable;
-      // it exists because noUncheckedIndexedAccess cannot see that guarantee.
       if (nameEn === undefined) throw new Error(`unresolved romanization for ${row.locality_id}`);
       const { rowCount } = await client.query(
         `UPDATE localities SET name_en = $2

@@ -10,7 +10,6 @@ const EVENT_TYPES = new Set([
   "error",
 ]);
 
-/** Messages that are comments, empty, malformed or not an AgentStreamEvent are skipped. */
 export class SseParser {
   private buffer = "";
 
@@ -28,7 +27,6 @@ export class SseParser {
     return out;
   }
 
-  /** A final message without the closing blank line still counts. */
   flush(): AgentStreamEvent[] {
     const raw = this.buffer;
     this.buffer = "";

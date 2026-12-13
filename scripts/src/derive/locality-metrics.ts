@@ -10,13 +10,9 @@ import {
 
 import { lateNightConditionSql } from "./amenities.js";
 
-// Only about 1 in 9 eateries carries opening hours, so the raw late-night count mostly measures
-// tagging. The count is estimated instead: the late-night share among venues that have hours,
-// times all venues. It is left null when too few venues carry hours to estimate a share.
 const MIN_LATE_NIGHT_COVERAGE = 0.05;
 const MIN_LATE_NIGHT_TAGGED_VENUES = 5;
 
-// Declared once: the SQL refers to a value by name and the bound array follows the same order.
 const PARAMS = {
   catchmentRadiusM: CATCHMENT_RADIUS_M,
   roadRailBufferM: ROAD_RAIL_BUFFER_M,
@@ -50,7 +46,6 @@ const LOCALITY_METRICS_SQL = `WITH sample_catchments AS MATERIALIZED (
           ST_Area(ST_Buffer(ls.point::geography, ${param.catchmentRadiusM})::geometry::geography) AS area_sqm
         FROM locality_samples ls
       ), catchment_pois AS MATERIALIZED (
-        -- Walking-network catchment where one was computed, else the circle.
         SELECT w.locality_id, w.sample_number, p.category, p.cuisine, p.opening_hours
         FROM locality_sample_walk_pois w
         JOIN pois p ON p.id = w.poi_id

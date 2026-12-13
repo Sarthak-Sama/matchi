@@ -23,7 +23,7 @@ describe("loadRailEdges", () => {
 
     expect(rows).toEqual([fakeRow]);
     expect(pool.query).toHaveBeenCalledTimes(1);
-    const [sql] = (pool.query as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
+    const [sql] = vi.mocked(pool.query).mock.calls[0]!;
     expect(sql).toContain("FROM public.rail_edges");
     expect(sql).toContain("LEFT JOIN public.rail_lines");
   });

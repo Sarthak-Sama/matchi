@@ -22,7 +22,6 @@ export interface AnchorTimesDeps {
   graphs: TransitGraphs;
 }
 
-// localityCommute only uses the lookups to label path hops, which are discarded here.
 const NO_LOOKUPS: NameLookups = { stationNames: new Map(), lineNames: new Map() };
 
 const SAMPLES_SELECT = `
@@ -99,8 +98,8 @@ export function routedCommutes(
   );
 }
 
-type Resolved =
-  { ok: true; key: string; destination: Destination } | { ok: false; refused: RefusedAnchor };
+type ResolvedAnchor = { ok: true; key: string; destination: Destination };
+type Resolved = ResolvedAnchor | { ok: false; refused: RefusedAnchor };
 
 async function isOutsideWards(pool: DbPool, point: { lat: number; lon: number }): Promise<boolean> {
   const rows = await rowsOf<{ outside: boolean }>(pool, OUTSIDE_WARDS_SQL, [
@@ -111,47 +110,59 @@ async function isOutsideWards(pool: DbPool, point: { lat: number; lon: number })
   return rows[0]?.outside === true;
 }
 
+const refuse = (anchor: Anchor, reason: RefusedAnchor["reason"], message: string): Resolved => ({
+  ok: false,
+  refused: { anchorId: anchor.id, reason, message },
+});
+
+async function resolveStationAnchor(
+  pool: DbPool,
+  anchor: Anchor,
+  stationId: string,
+): Promise<Resolved> {
+  const rows = await rowsOf<{ lat: number | null; lon: number | null }>(pool, STATION_POINT_SQL, [
+    stationId,
+  ]);
+  const row = rows[0];
+  if (row === undefined) {
+    return refuse(
+      anchor,
+      "unknown_station",
+      `Unknown station "${stationId}". Use a station id from lookup.`,
+    );
+  }
+  const point = row.lat !== null && row.lon !== null ? { lat: row.lat, lon: row.lon } : null;
+  return {
+    ok: true,
+    key: `station:${stationId}`,
+    destination: { seeds: [{ node: stationId, walkMinutes: 0 }], point },
+  };
+}
+
+async function resolvePointAnchor(
+  pool: DbPool,
+  anchor: Anchor,
+  point: NonNullable<Anchor["point"]>,
+): Promise<Resolved> {
+  const seeds: DijkstraSeed[] = await findAccessStations(pool, point);
+  if (seeds.length === 0) {
+    return refuse(
+      anchor,
+      "no_station_within_1500m",
+      `No station in the data is within ${String(MAX_DESTINATION_WALK_M)} m of (${String(point.lat)}, ${String(point.lon)}).`,
+    );
+  }
+  return {
+    ok: true,
+    key: `point:${point.lat.toFixed(5)},${point.lon.toFixed(5)}`,
+    destination: { seeds, point },
+  };
+}
+
 async function resolveAnchor(pool: DbPool, anchor: Anchor): Promise<Resolved> {
-  const refuse = (reason: RefusedAnchor["reason"], message: string): Resolved => ({
-    ok: false,
-    refused: { anchorId: anchor.id, reason, message },
-  });
-
-  if (anchor.stationId !== undefined) {
-    const rows = await rowsOf<{ lat: number | null; lon: number | null }>(pool, STATION_POINT_SQL, [
-      anchor.stationId,
-    ]);
-    const row = rows[0];
-    if (row === undefined) {
-      return refuse(
-        "unknown_station",
-        `Unknown station "${anchor.stationId}". Use a station id from lookup.`,
-      );
-    }
-    const point = row.lat !== null && row.lon !== null ? { lat: row.lat, lon: row.lon } : null;
-    return {
-      ok: true,
-      key: `station:${anchor.stationId}`,
-      destination: { seeds: [{ node: anchor.stationId, walkMinutes: 0 }], point },
-    };
-  }
-
-  if (anchor.point !== undefined) {
-    const seeds: DijkstraSeed[] = await findAccessStations(pool, anchor.point);
-    if (seeds.length === 0) {
-      return refuse(
-        "no_station_within_1500m",
-        `No station in the data is within ${String(MAX_DESTINATION_WALK_M)} m of (${String(anchor.point.lat)}, ${String(anchor.point.lon)}).`,
-      );
-    }
-    return {
-      ok: true,
-      key: `point:${anchor.point.lat.toFixed(5)},${anchor.point.lon.toFixed(5)}`,
-      destination: { seeds, point: anchor.point },
-    };
-  }
-
-  return refuse("unknown_station", "Anchor has neither a stationId nor a point.");
+  if (anchor.stationId !== undefined) return resolveStationAnchor(pool, anchor, anchor.stationId);
+  if (anchor.point !== undefined) return resolvePointAnchor(pool, anchor, anchor.point);
+  return refuse(anchor, "unknown_station", "Anchor has neither a stationId nor a point.");
 }
 
 export async function resolveAnchorTarget(
@@ -166,25 +177,71 @@ function outsideCoverage(anchor: Anchor, message: string): RefusedAnchor {
   return { anchorId: anchor.id, reason: "outside_coverage", message };
 }
 
-/**
- * Per anchor, one-way door-to-door minutes to every area, in `areas` order: the localityCommute
- * (/v1/optimize) median over the locality's sample points, on the peak or offpeak graph according
- * to anchor.period. NaN = no route from any sample point. Cached per (areas array, anchor target, period).
- *
- * Refusals: no stationId/point or unknown stationId -> unknown_station; a point with no station
- * within 1500 m -> no_station_within_1500m; an anchor more than 3 km outside the ward union, or one
- * that reaches no area at all -> outside_coverage.
- */
-export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTimes {
+function memoizedSamples(pool: DbPool): () => Promise<Map<string, LocalitySample[]>> {
   let samplesPromise: Promise<Map<string, LocalitySample[]>> | null = null;
-  const getSamples = (): Promise<Map<string, LocalitySample[]>> => {
-    samplesPromise ??= loadSamples(deps.pool).catch((err: unknown) => {
+  return () => {
+    samplesPromise ??= loadSamples(pool).catch((err: unknown) => {
       samplesPromise = null;
       throw err;
     });
     return samplesPromise;
   };
+}
+
+export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTimes {
+  const getSamples = memoizedSamples(deps.pool);
   const cache = new WeakMap<readonly AreaFeatures[], Map<string, Float64Array>>();
+
+  const minutesToAreas = async (
+    anchor: Anchor,
+    resolved: ResolvedAnchor,
+    areas: readonly AreaFeatures[],
+    areaCache: Map<string, Float64Array>,
+  ): Promise<Float64Array> => {
+    const cacheKey = `${anchor.period}|${resolved.key}`;
+    const cached = areaCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    const samples = await getSamples();
+    const dijkstra = reverseDijkstra(
+      graphFor(deps.graphs, anchor.period),
+      resolved.destination.seeds,
+    );
+    const commutes = routedCommutes(
+      dijkstra,
+      resolved.destination,
+      samples,
+      areas.map((area) => area.locality_id),
+    );
+    const minutes = Float64Array.from(commutes, (commute) =>
+      commute === null ? Number.NaN : commute.totalMinutes,
+    );
+    areaCache.set(cacheKey, minutes);
+    return minutes;
+  };
+
+  const timesOrRefusal = async (
+    anchor: Anchor,
+    areas: readonly AreaFeatures[],
+    areaCache: Map<string, Float64Array>,
+  ): Promise<Float64Array | RefusedAnchor> => {
+    const resolved = await resolveAnchor(deps.pool, anchor);
+    if (!resolved.ok) return resolved.refused;
+    const point = resolved.destination.point;
+    if (point !== null && (await isOutsideWards(deps.pool, point))) {
+      return outsideCoverage(
+        anchor,
+        `This anchor is more than ${String(MAX_DISTANCE_OUTSIDE_WARDS_M / 1000)} km outside the 23 wards, which is all the data covers.`,
+      );
+    }
+    const minutes = await minutesToAreas(anchor, resolved, areas, areaCache);
+    if (!minutes.some((m) => Number.isFinite(m))) {
+      return outsideCoverage(
+        anchor,
+        "No area in the data can reach this anchor by rail or on foot.",
+      );
+    }
+    return minutes;
+  };
 
   return async (anchors, areas) => {
     const times: AnchorTimes = {};
@@ -200,50 +257,9 @@ export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTi
     cache.set(areas, areaCache);
 
     for (const anchor of anchors) {
-      const resolved = await resolveAnchor(deps.pool, anchor);
-      if (!resolved.ok) {
-        refused.push(resolved.refused);
-        continue;
-      }
-
-      const point = resolved.destination.point;
-      if (point !== null && (await isOutsideWards(deps.pool, point))) {
-        refused.push(
-          outsideCoverage(
-            anchor,
-            `This anchor is more than ${String(MAX_DISTANCE_OUTSIDE_WARDS_M / 1000)} km outside the 23 wards, which is all the data covers.`,
-          ),
-        );
-        continue;
-      }
-
-      const cacheKey = `${anchor.period}|${resolved.key}`;
-      let minutes = areaCache.get(cacheKey);
-      if (minutes === undefined) {
-        const samples = await getSamples();
-        const dijkstra = reverseDijkstra(
-          graphFor(deps.graphs, anchor.period),
-          resolved.destination.seeds,
-        );
-        const commutes = routedCommutes(
-          dijkstra,
-          resolved.destination,
-          samples,
-          areas.map((area) => area.locality_id),
-        );
-        minutes = Float64Array.from(commutes, (commute) =>
-          commute === null ? Number.NaN : commute.totalMinutes,
-        );
-        areaCache.set(cacheKey, minutes);
-      }
-
-      if (!minutes.some((m) => Number.isFinite(m))) {
-        refused.push(
-          outsideCoverage(anchor, "No area in the data can reach this anchor by rail or on foot."),
-        );
-        continue;
-      }
-      times[anchor.id] = minutes;
+      const result = await timesOrRefusal(anchor, areas, areaCache);
+      if (result instanceof Float64Array) times[anchor.id] = result;
+      else refused.push(result);
     }
     return { times, refused };
   };

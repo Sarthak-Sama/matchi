@@ -25,6 +25,8 @@ export function cell(
   return hit ? num(hit["$"]) : 0;
 }
 
+const FAMILY_HOUSEHOLD_TYPES = ["04", "05", "06", "07", "08", "09", "10"] as const;
+
 export const FLOOR_CLASSES: Readonly<Record<LayoutClass, readonly string[]>> = {
   one_room: ["1"],
   mid: ["2"],
@@ -32,7 +34,6 @@ export const FLOOR_CLASSES: Readonly<Record<LayoutClass, readonly string[]>> = {
 };
 
 export interface RemoteShare {
-  /** 首都圏 employees who teleworked in the last year (MLIT 令和5年度 テレワーク人口実態調査, p.10). */
   teleworkRate: number;
   threeDaysPlusShare: number;
 }
@@ -42,32 +43,31 @@ export const REMOTE_SHARE: RemoteShare = {
   threeDaysPlusShare: 0.177 + 0.104 + 0.136,
 };
 
-/** Single people aged 65+, elderly couples and the 'other' household type are not counted: the archetypes do not describe them. */
 export function mixFromHousing(
   values: readonly EstatValue[],
   layout: LayoutClass,
   remote: RemoteShare = REMOTE_SHARE,
 ): number[] {
-  const rw = remote.teleworkRate * remote.threeDaysPlusShare;
+  const remoteShare = remote.teleworkRate * remote.threeDaysPlusShare;
   let student = 0;
   let single = 0;
   let couple = 0;
   let family = 0;
   for (const floor of FLOOR_CLASSES[layout]) {
-    const c = (type: string, age = "00"): number =>
+    const households = (type: string, age = "00"): number =>
       cell(values, { cat01: "2", cat02: type, cat03: age, cat04: floor });
-    const under25 = c("011", "01");
+    const under25 = households("011", "01");
     student += under25;
-    single += c("011") - under25 + c("012");
-    couple += c("03") - c("031");
-    family += c("04") + c("05") + c("06") + c("07") + c("08") + c("09") + c("10");
+    single += households("011") - under25 + households("012");
+    couple += households("03") - households("031");
+    for (const type of FAMILY_HOUSEHOLD_TYPES) family += households(type);
   }
   const raw: Record<Archetype, number> = {
     student,
-    young_professional: single * (1 - rw),
-    couple: couple * (1 - rw),
+    young_professional: single * (1 - remoteShare),
+    couple: couple * (1 - remoteShare),
     family,
-    remote_worker: (single + couple) * rw,
+    remote_worker: (single + couple) * remoteShare,
   };
   const total = ARCHETYPES.reduce((s, a) => s + raw[a], 0);
   if (!(total > 0)) throw new Error(`no renting households for layout class ${layout}`);
@@ -125,40 +125,43 @@ export function rentToIncomeQuantiles(
   probs: readonly number[],
   codes: Readonly<Record<string, string>>,
 ): { quantiles: number[]; households: number } {
-  const pts: [number, number][] = [];
+  const weightedRatios: [number, number][] = [];
   let households = 0;
   for (const v of values) {
     if (Object.entries(codes).some(([k, c]) => v[`@${k}`] !== c)) continue;
-    const inc = INCOME_BANDS[v["@cat03"] ?? ""];
-    const rent = RENT_BANDS[v["@cat04"] ?? ""];
-    const n = num(v["$"]);
-    if (!inc || !rent || !(n > 0)) continue;
-    households += n;
+    const incomeBand = INCOME_BANDS[v["@cat03"] ?? ""];
+    const rentBand = RENT_BANDS[v["@cat04"] ?? ""];
+    const cellHouseholds = num(v["$"]);
+    if (!incomeBand || !rentBand || !(cellHouseholds > 0)) continue;
+    households += cellHouseholds;
     for (let i = 0; i < SUBPOINTS; i++) {
-      const monthlyIncome = ((inc[0] + ((inc[1] - inc[0]) * (i + 0.5)) / SUBPOINTS) * 1e4) / 12;
+      const monthlyIncome =
+        ((incomeBand[0] + ((incomeBand[1] - incomeBand[0]) * (i + 0.5)) / SUBPOINTS) * 1e4) / 12;
       for (let k = 0; k < SUBPOINTS; k++) {
-        const monthlyRent = rent[0] + ((rent[1] - rent[0]) * (k + 0.5)) / SUBPOINTS;
-        pts.push([monthlyRent / Math.max(monthlyIncome, 1), n / (SUBPOINTS * SUBPOINTS)]);
+        const monthlyRent = rentBand[0] + ((rentBand[1] - rentBand[0]) * (k + 0.5)) / SUBPOINTS;
+        weightedRatios.push([
+          monthlyRent / Math.max(monthlyIncome, 1),
+          cellHouseholds / (SUBPOINTS * SUBPOINTS),
+        ]);
       }
     }
   }
-  if (pts.length === 0) throw new Error("no income x rent cells");
-  pts.sort((a, b) => a[0] - b[0]);
-  const total = pts.reduce((s, p) => s + p[1], 0);
+  if (weightedRatios.length === 0) throw new Error("no income x rent cells");
+  weightedRatios.sort((a, b) => a[0] - b[0]);
+  const total = weightedRatios.reduce((sum, point) => sum + point[1], 0);
   const quantiles = probs.map((q) => {
-    let acc = 0;
-    for (const p of pts) {
-      acc += p[1];
-      if (acc >= q * total) return p[0];
+    let cumulative = 0;
+    for (const point of weightedRatios) {
+      cumulative += point[1];
+      if (cumulative >= q * total) return point[0];
     }
-    return pts[pts.length - 1]![0];
+    return weightedRatios[weightedRatios.length - 1]![0];
   });
   return { quantiles, households };
 }
 
 export const ENGINE_RENT_SHARE = 1 / 3;
 export const ENGINE_PAID_HOURS = 160;
-/** MHLW 毎月勤労統計調査 令和4年, national, firms of 5+ employees: monthly total hours worked (via MLIT 鉄道プロジェクトの評価手法マニュアル 表1.10). */
 export const MHLW_MONTHLY_HOURS = 136.1;
 
 const clampShift = (x: number): number => Math.max(-MAX_LOG_SHIFT, Math.min(MAX_LOG_SHIFT, x));
@@ -184,8 +187,7 @@ export function scalesFromRentToIncome(
   };
 }
 
-/** One-way commute classes of table 0004021679 (cat04 codes 2-8), in minutes. */
-const COMMUTE_BANDS: Readonly<Record<string, readonly [number, number]>> = {
+const ONE_WAY_COMMUTE_MINUTE_BANDS_BY_CAT04: Readonly<Record<string, readonly [number, number]>> = {
   "2": [0, 15],
   "3": [15, 30],
   "4": [30, 45],
@@ -199,7 +201,7 @@ export function medianCommuteMinutes(
   values: readonly EstatValue[],
   codes: Readonly<Record<string, string>>,
 ): { median: number; households: number } {
-  const bands = Object.entries(COMMUTE_BANDS).map(([code, range]) => ({
+  const bands = Object.entries(ONE_WAY_COMMUTE_MINUTE_BANDS_BY_CAT04).map(([code, range]) => ({
     range,
     n: cell(values, { ...codes, cat04: code }),
   }));
@@ -237,11 +239,11 @@ export function derivePublicPriors(input: PublicPriorsInput): DerivedPublicPrior
   const mix = Object.fromEntries(
     LAYOUT_CLASSES.map((c) => [c, mixFromHousing(input.housing, c, input.remote)]),
   ) as FittedPriors["mix"];
-  const ri = rentToIncomeQuantiles(input.rentIncome, [0.1, 0.25, 0.5, 0.75, 0.9], {
+  const rentToIncome = rentToIncomeQuantiles(input.rentIncome, [0.1, 0.25, 0.5, 0.75, 0.9], {
     cat01: "3",
     cat02: "2",
   });
-  const scales = scalesFromRentToIncome(ri.quantiles[2]!, input.budgetToRent ?? 1);
+  const scales = scalesFromRentToIncome(rentToIncome.quantiles[2]!, input.budgetToRent ?? 1);
   const priors: FittedPriors = {
     kind: "matchi-fitted-priors",
     version: "public-statistics-2023",
@@ -256,10 +258,10 @@ export function derivePublicPriors(input: PublicPriorsInput): DerivedPublicPrior
       rentToIncomeQuantiles: Object.fromEntries(
         [0.1, 0.25, 0.5, 0.75, 0.9].map((p, i) => [
           `p${String(p * 100)}`,
-          round3(ri.quantiles[i]!),
+          round3(rentToIncome.quantiles[i]!),
         ]),
       ),
-      privateRenterEmployeeHouseholds: ri.households,
+      privateRenterEmployeeHouseholds: rentToIncome.households,
       budgetToRent: input.budgetToRent ?? 1,
       ...scales,
       remoteWorkerShareOfWorkingAdults: round3(
@@ -268,5 +270,5 @@ export function derivePublicPriors(input: PublicPriorsInput): DerivedPublicPrior
       ),
     },
   };
-  return { priors, scales, households: ri.households };
+  return { priors, scales, households: rentToIncome.households };
 }

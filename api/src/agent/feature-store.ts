@@ -14,11 +14,9 @@ export interface FeatureStore {
   sources: Record<string, FeatureSource>;
   aliases: LocalityAlias[];
   release: string | null;
-  /** Highest row of agent.feature_schema_versions (migration 0034): the version of the area_features column set. Null before 0034. */
   schemaVersion: number | null;
 }
 
-/** The area_features column set this code reads (AREA_FEATURES_SQL). A database on another version is logged, not refused. */
 const FEATURE_SCHEMA_VERSION = 2;
 
 export function areaById(
@@ -115,8 +113,6 @@ function mergeTerrain(areas: AreaFeatures[], rows: readonly TerrainRow[]): void 
   }
 }
 
-// Land-price trend per locality, migration 0050. Also its own query, so a missing table or
-// an unloaded import only leaves the field out.
 const LAND_TREND_SQL = `
   SELECT locality_id, change_1y_pct, change_5y_pct, change_10y_pct, point_count, farthest_point_m
   FROM public.locality_land_trend
@@ -131,7 +127,6 @@ interface LandTrendRow {
   farthest_point_m: number;
 }
 
-/** Adds the land-price trend to the feature rows, in place. A locality without a row keeps the fields undefined. */
 function mergeLandTrend(
   areas: (AreaFeatures & LandTrendFields)[],
   rows: readonly LandTrendRow[],
@@ -186,6 +181,33 @@ export async function loadModelParams(
   );
 }
 
+function warnOnSchemaVersionMismatch(schemaVersion: number | null): void {
+  if (schemaVersion !== null && schemaVersion !== FEATURE_SCHEMA_VERSION) {
+    console.warn(
+      `loadFeatureStore: agent.area_features is schema version ${String(schemaVersion)}, this code reads ${String(FEATURE_SCHEMA_VERSION)}`,
+    );
+  }
+}
+
+function indexByLocality(areas: readonly AreaFeatures[]): Map<string, number> {
+  const areaIndex = new Map<string, number>();
+  areas.forEach((area, i) => areaIndex.set(area.locality_id, i));
+  if (areaIndex.size !== areas.length) {
+    throw new Error("loadFeatureStore: agent.area_features has duplicate locality_id values");
+  }
+  return areaIndex;
+}
+
+function columnCommentsOf(
+  rows: readonly { column_name: string; comment: string | null }[],
+): Record<string, string> {
+  const columnComments: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.comment !== null) columnComments[row.column_name] = row.comment;
+  }
+  return columnComments;
+}
+
 export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
   const [
     areas,
@@ -214,27 +236,14 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
     rowsOrEmptyIfMissing<LandTrendRow>(pool, LAND_TREND_SQL),
   ]);
   const schemaVersion = versionRows[0]?.version ?? null;
-  if (schemaVersion !== null && schemaVersion !== FEATURE_SCHEMA_VERSION) {
-    console.warn(
-      `loadFeatureStore: agent.area_features is schema version ${String(schemaVersion)}, this code reads ${String(FEATURE_SCHEMA_VERSION)}`,
-    );
-  }
+  warnOnSchemaVersionMismatch(schemaVersion);
 
   if (areas.length === 0) {
     throw new Error("loadFeatureStore: agent.area_features returned no rows");
   }
-  const areaIndex = new Map<string, number>();
   mergeTerrain(areas, terrainRows);
   mergeLandTrend(areas, landTrendRows);
-  areas.forEach((area, i) => areaIndex.set(area.locality_id, i));
-  if (areaIndex.size !== areas.length) {
-    throw new Error("loadFeatureStore: agent.area_features has duplicate locality_id values");
-  }
-
-  const columnComments: Record<string, string> = {};
-  for (const row of commentRows) {
-    if (row.comment !== null) columnComments[row.column_name] = row.comment;
-  }
+  const areaIndex = indexByLocality(areas);
 
   const params: ModelParams = {
     ...(await loadModelParams(pool, {
@@ -246,7 +255,7 @@ export async function loadFeatureStore(pool: DbPool): Promise<FeatureStore> {
   return {
     areas,
     params,
-    columnComments,
+    columnComments: columnCommentsOf(commentRows),
     areaIndex,
     sources: featureSources(sourceRows),
     aliases: aliasRows.map((r) => ({

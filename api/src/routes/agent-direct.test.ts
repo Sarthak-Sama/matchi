@@ -18,7 +18,6 @@ import type { DbPool } from "../db.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
 import { registerAgentDirectRoute } from "./agent-direct.js";
 
-// The usage counters need a real database.
 vi.mock("../agent/usage.js", () => ({
   enforceDailyLimit: vi.fn(async () => undefined),
   addTokens: vi.fn(async () => undefined),
@@ -132,7 +131,7 @@ function build() {
 
 async function newSession(app: FastifyInstance): Promise<string> {
   const res = await app.inject({ method: "POST", url: "/v1/agent/session" });
-  return (res.json() as { sessionId: string }).sessionId;
+  return res.json<{ sessionId: string }>().sessionId;
 }
 
 describe("agent direct routes", () => {
@@ -140,10 +139,10 @@ describe("agent direct routes", () => {
     const { app } = build();
     const res = await app.inject({ method: "POST", url: "/v1/agent/session" });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
+    const body = res.json<{
       sessionId: string;
       view: { recommendation: unknown; riskYen: number; excluded: unknown };
-    };
+    }>();
     expect(body.sessionId).toBeTruthy();
     expect(body.view.recommendation).toBeTruthy();
     expect(body.view.riskYen).toBe(1234);
@@ -151,7 +150,7 @@ describe("agent direct routes", () => {
 
     const got = await app.inject({ method: "GET", url: `/v1/agent/session/${body.sessionId}` });
     expect(got.statusCode).toBe(200);
-    expect((got.json() as { view: unknown }).view).toBeTruthy();
+    expect(got.json<{ view: unknown }>().view).toBeTruthy();
   });
 
   it("view.recommendation is null when the engine cannot recommend", async () => {
@@ -161,9 +160,9 @@ describe("agent direct routes", () => {
       throw new Error("profile incomplete");
     });
     const res = await app.inject({ method: "GET", url: `/v1/agent/session/${id}` });
-    const view = (
-      res.json() as { view: { recommendation: unknown; riskYen: unknown; excluded: unknown } }
-    ).view;
+    const view = res.json<{
+      view: { recommendation: unknown; riskYen: unknown; excluded: unknown };
+    }>().view;
     expect(view).toMatchObject({ recommendation: null, riskYen: null, excluded: null });
   });
 
@@ -181,7 +180,7 @@ describe("agent direct routes", () => {
     ] as const) {
       const res = await app.inject({ method, url, payload });
       expect(res.statusCode, `${method} ${url}`).toBe(404);
-      expect((res.json() as { error: { code: string } }).error.code).toBe("SESSION_NOT_FOUND");
+      expect(res.json<{ error: { code: string } }>().error.code).toBe("SESSION_NOT_FOUND");
     }
   });
 
@@ -201,18 +200,16 @@ describe("agent direct routes", () => {
       },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
+    const body = res.json<{
       result: { refusedAnchors: { anchorId: string; reason: string }[] };
       view: { profile: { anchors: { period: string }[] } };
-    };
-    // the engine's own "no_times" for "bad" is replaced by the real reason, not duplicated
+    }>();
     expect(body.result.refusedAnchors).toEqual([
       { anchorId: "bad", reason: "unknown_station", message: "nope" },
     ]);
     expect(body.view.profile.anchors[0]!.period).toBe("peak");
     expect(computeAnchorTimes).toHaveBeenCalledWith(expect.any(Array), features.areas);
     expect(engines[0]!.setProfile).toHaveBeenCalledWith(expect.anything(), { work: [10, 20] });
-    // the refused anchor never reaches the engine, so the stored profile holds only the good one
     expect(engines[0]!.snapshot().profile.anchors.map((a) => a.id)).toEqual(["work"]);
     expect(sessions.saves).toBe(1);
   });
@@ -226,7 +223,7 @@ describe("agent direct routes", () => {
       payload: { anchors: [{ id: "w", label: "W", tripsPerWeek: -1 }] },
     });
     expect(res.statusCode).toBe(400);
-    expect((res.json() as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
+    expect(res.json<{ error: { code: string } }>().error.code).toBe("VALIDATION_ERROR");
   });
 
   it("observes evidence in order, reports per-item failures, and removes by id", async () => {
@@ -243,10 +240,10 @@ describe("agent direct routes", () => {
       },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
+    const body = res.json<{
       results: { ok: boolean; id?: string }[];
       view: { evidence: { id: string; strength: string }[] };
-    };
+    }>();
     expect(body.results.map((r) => r.ok)).toEqual([true, false]);
     expect(body.view.evidence).toHaveLength(1);
     expect(body.view.evidence[0]!.strength).toBe("normal");
@@ -260,14 +257,14 @@ describe("agent direct routes", () => {
     });
     expect(del.statusCode).toBe(200);
     expect(sessions.saves).toBe(2);
-    expect((del.json() as { view: { evidence: unknown[] } }).view.evidence).toHaveLength(0);
+    expect(del.json<{ view: { evidence: unknown[] } }>().view.evidence).toHaveLength(0);
 
     const again = await app.inject({
       method: "DELETE",
       url: `/v1/agent/evidence/${evId}?sessionId=${id}`,
     });
     expect(again.statusCode).toBe(404);
-    expect((again.json() as { error: { code: string } }).error.code).toBe("EVIDENCE_NOT_FOUND");
+    expect(again.json<{ error: { code: string } }>().error.code).toBe("EVIDENCE_NOT_FOUND");
 
     const noSession = await app.inject({ method: "DELETE", url: `/v1/agent/evidence/${evId}` });
     expect(noSession.statusCode).toBe(400);
@@ -281,7 +278,7 @@ describe("agent direct routes", () => {
       url: `/v1/agent/session/${id}/evidence`,
       payload: { items: [{ type: "viewed_area", area: "a", seconds: 12, source: "implicit" }] },
     });
-    expect((res.json() as { results: { ok: boolean }[] }).results[0]!.ok).toBe(true);
+    expect(res.json<{ results: { ok: boolean }[] }>().results[0]!.ok).toBe(true);
     expect(engines[0]!.evidence[0]).toMatchObject({ type: "viewed_area", source: "implicit" });
   });
 
@@ -293,7 +290,7 @@ describe("agent direct routes", () => {
       url: `/v1/agent/session/${id}/evidence`,
       payload: { items: [{ type: "like_area", area: "a" }] },
     });
-    const evId = (added.json() as { results: { id: string }[] }).results[0]!.id;
+    const evId = added.json<{ results: { id: string }[] }>().results[0]!.id;
     const res = await app.inject({
       method: "PUT",
       url: `/v1/agent/session/${id}/evidence/${evId}`,
@@ -324,9 +321,10 @@ describe("agent direct routes", () => {
         ],
       },
     });
-    const [keep, drop] = (added.json() as { results: { id: string }[] }).results.map(
-      (r) => r.id,
-    ) as [string, string];
+    const [keep, drop] = added.json<{ results: { id: string }[] }>().results.map((r) => r.id) as [
+      string,
+      string,
+    ];
     const res = await app.inject({
       method: "POST",
       url: `/v1/agent/session/${id}/resolve-conflict`,
@@ -334,7 +332,7 @@ describe("agent direct routes", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(
-      (res.json() as { view: { evidence: { id: string }[] } }).view.evidence.map((e) => e.id),
+      res.json<{ view: { evidence: { id: string }[] } }>().view.evidence.map((e) => e.id),
     ).toEqual([keep]);
   });
 
@@ -392,12 +390,11 @@ describe("agent direct routes", () => {
       payload: { a: "a", b: "q" },
     });
     expect(missing.statusCode).toBe(404);
-    expect((missing.json() as { error: { code: string } }).error.code).toBe("AREA_NOT_FOUND");
+    expect(missing.json<{ error: { code: string } }>().error.code).toBe("AREA_NOT_FOUND");
     const relax = await app.inject({ method: "POST", url: `${base}/relax`, payload: {} });
     expect(relax.json()).toEqual({ result: [] });
     const badWhy = await app.inject({ method: "POST", url: `${base}/why-not`, payload: {} });
     expect(badWhy.statusCode).toBe(400);
-    // read-only routes do not write the session
     expect(sessions.saves).toBe(0);
   });
 });
@@ -417,8 +414,7 @@ describe("buildApp wiring", () => {
     const res = await app.inject({ method: "POST", url: "/v1/agent/session" });
     await app.close();
     expect(res.statusCode).toBe(200);
-    expect(typeof (res.json() as { sessionId: unknown }).sessionId).toBe("string");
-    // buildApp persists sessions in the database
+    expect(typeof res.json<{ sessionId: unknown }>().sessionId).toBe("string");
     expect(pool.query).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO public.agent_sessions"),
       expect.any(Array),

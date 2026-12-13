@@ -1,4 +1,3 @@
-// A station with no row has no known last train, not "none".
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 

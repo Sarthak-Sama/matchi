@@ -1,4 +1,3 @@
-// EM with shrinkage toward the base priors: Dirichlet(alpha0 * pi0) prior on the archetype mix, Normal(0, sigma^2 / kappa) prior on each shift, both MAP; below `minSessions` the base priors come back unchanged.
 import {
   AFFLUENCE_SIGMA,
   APPETITE_SIGMA,
@@ -69,11 +68,7 @@ function shiftRatio(stats: ProposalStats, shift: Shift): Float64Array {
 const classMixOf = (mix: Mix, layoutClass: LayoutClass | null): readonly number[] | null =>
   layoutClass === null ? null : mix[layoutClass];
 
-/**
- * Importance ratio of every sample for a layout class: its shift ratio times the
- * class mix over the proposal's mix, which is uniform (hence `* K`).
- * A session without a layout class carries no mix term.
- */
+// The proposal's archetype mix is uniform, hence `* K`.
 function sampleRatio(
   stats: ProposalStats,
   shiftRatios: Float64Array,
@@ -186,10 +181,7 @@ function updateMix(
   return change;
 }
 
-/**
- * MAP update of one latent's shift. It stays within one sigma of the base: a larger shift puts
- * the importance ratios in the tails of the shared samples, where the fit chases noise.
- */
+// Bounded to one sigma: a larger shift puts the importance ratios in the tails of the shared samples, where the fit chases noise.
 function updateShift(
   current: number,
   baseShift: number,
@@ -202,6 +194,52 @@ function updateShift(
   const blended = (pseudoCount * baseShift + latentSum) / (sessionCount + pseudoCount);
   const next = Math.max(-bound, Math.min(bound, blended));
   return { next, change: Math.abs(next - current) };
+}
+
+function runEm(
+  sessions: readonly SessionPosteriorInBlock[],
+  blocks: readonly ProposalStats[],
+  base: FittedPriors,
+  opt: FitOptions,
+): { mix: Mix; shift: Shift; iterations: number } {
+  const mix: Mix = {
+    one_room: [...base.mix.one_room],
+    mid: [...base.mix.mid],
+    large: [...base.mix.large],
+  };
+  const shift: Shift = { ...base.scaleShift };
+
+  let iterations = 0;
+  for (let iteration = 0; iteration < opt.maxIterations; iteration++) {
+    iterations = iteration + 1;
+    const totals = sumExpectations(sessions, blocks, mix, shift);
+
+    let change = 0;
+    for (const layoutClass of LAYOUT_CLASSES) {
+      const classChange = updateMix(
+        mix[layoutClass],
+        base.mix[layoutClass],
+        totals.archetypeMass[layoutClass],
+        totals.sessionsPerClass[layoutClass],
+        opt.mixPseudoCount,
+      );
+      change = Math.max(change, classChange);
+    }
+    for (const { key, sigma } of LATENTS) {
+      const update = updateShift(
+        shift[key],
+        base.scaleShift[key],
+        totals.latentSum[key],
+        sessions.length,
+        opt.shiftPseudoCount,
+        sigma,
+      );
+      change = Math.max(change, update.change);
+      shift[key] = update.next;
+    }
+    if (change < opt.tolerance) break;
+  }
+  return { mix, shift, iterations };
 }
 
 export function fitPriors(
@@ -236,42 +274,8 @@ export function fitPriors(
     return { priors, report };
   }
 
-  const mix: Mix = {
-    one_room: [...base.mix.one_room],
-    mid: [...base.mix.mid],
-    large: [...base.mix.large],
-  };
-  const shift: Shift = { ...base.scaleShift };
-
-  for (let iteration = 0; iteration < opt.maxIterations; iteration++) {
-    report.iterations = iteration + 1;
-    const totals = sumExpectations(usableSessions, blocks, mix, shift);
-
-    let change = 0;
-    for (const layoutClass of LAYOUT_CLASSES) {
-      const classChange = updateMix(
-        mix[layoutClass],
-        base.mix[layoutClass],
-        totals.archetypeMass[layoutClass],
-        totals.sessionsPerClass[layoutClass],
-        opt.mixPseudoCount,
-      );
-      change = Math.max(change, classChange);
-    }
-    for (const { key, sigma } of LATENTS) {
-      const update = updateShift(
-        shift[key],
-        base.scaleShift[key],
-        totals.latentSum[key],
-        usableSessions.length,
-        opt.shiftPseudoCount,
-        sigma,
-      );
-      change = Math.max(change, update.change);
-      shift[key] = update.next;
-    }
-    if (change < opt.tolerance) break;
-  }
+  const { mix, shift, iterations } = runEm(usableSessions, blocks, base, opt);
+  report.iterations = iterations;
 
   const priors: FittedPriors = {
     kind: "matchi-fitted-priors",

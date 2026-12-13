@@ -1,8 +1,3 @@
-// Checked-in overrides for the 11 measured e-Stat localities that have no Japan Post
-// romanized-address match (see .superpowers/sdd/locality-romanized-labels for the
-// measurement). Keyed by ward code + the *stored* e-Stat Japanese locality name, i.e.
-// the name after import-localities.ts's normalizeLocalityName has already dissolved
-// any chome suffix.
 export interface RomanizationOverride {
   readonly wardCode: string;
   readonly nameJa: string;
@@ -10,9 +5,7 @@ export interface RomanizationOverride {
   readonly reason: string;
 }
 
-// NOTE: the 13103 row's nameJa is the single character U+2010 HYPHEN ("‐"), not an
-// ASCII hyphen-minus "-" and not an em/en dash. It is e-Stat's literal placeholder name
-// for Minato's unnamed waterfront blocks. Do not "fix" it to a plain hyphen.
+// U+2010 HYPHEN, e-Stat's literal placeholder name; do not replace it with an ASCII hyphen.
 const MINATO_WATERFRONT_PLACEHOLDER_NAME_JA = "‐";
 
 export const ROMANIZATION_OVERRIDES: readonly RomanizationOverride[] = [

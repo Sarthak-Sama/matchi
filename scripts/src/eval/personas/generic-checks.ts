@@ -1,4 +1,3 @@
-// Checks applied to every persona transcript.
 import type { AgentStateView, Profile } from "@tokyo/shared";
 
 import {
@@ -14,10 +13,8 @@ import {
   type Check,
 } from "./transcript.js";
 
-/** The harness's limit on tool calls in one turn (MAX_TOOL_CALLS_PER_TURN in the API). */
 export const TOOL_BUDGET_PER_TURN = 6;
 
-/** Error codes that mean the model sent a bad call (as opposed to a legitimate "no" such as a refused anchor). */
 const MODEL_FAULT_CODES = new Set([
   "invalid_input",
   "unknown_tool",
@@ -65,7 +62,6 @@ export const groundingPassesEveryReply: Check = (t) => {
   );
 };
 
-/** The firm limits in force at some moment: monthly rent, and one-way minutes to the main anchor. */
 interface FirmLimits {
   budgetYen: number | null;
   mainCommuteMinutes: number | null;
@@ -73,7 +69,6 @@ interface FirmLimits {
 
 const NO_LIMITS: FirmLimits = { budgetYen: null, mainCommuteMinutes: null };
 const NO_SLACK = { yen: 0, minutes: 0 };
-// recommend tool results carry rounded figures (rent to 1,000 yen, whole minutes): allow the rounding.
 const ROUNDING_SLACK = { yen: 500, minutes: 0.5 };
 
 const firmValue = (limit: { value: number; firm: boolean } | undefined): number | null =>
@@ -84,7 +79,6 @@ const firmLimitsOf = (p: Profile): FirmLimits => ({
   mainCommuteMinutes: firmValue(mainAnchorCap(p)),
 });
 
-/** Reads the profile as the set_profile tool reports it. */
 function firmLimitsOfSetProfile(result: unknown): FirmLimits {
   const profile = asRecord(asRecord(result)?.["profile"]);
   const firm = (raw: unknown, key: string): number | null => {
@@ -148,12 +142,6 @@ function recommendResultBreaches(result: unknown, limits: FirmLimits): string[] 
   });
 }
 
-/**
- * State cards are judged against the profile in the same state. A recommend result is judged against the profile as the
- * latest set_profile left it, replayed in event order, so a limit that was loosened or dropped mid-turn is not held against it.
- * Only the main anchor's commute is judged here (recommend results carry just that); a second anchor's cap is judged on the final
- * shortlist by anchorCapSetFirm.
- */
 export const noFirmLimitViolation: Check = (t) => {
   const bad: string[] = [];
   let limits = NO_LIMITS;
@@ -216,7 +204,6 @@ export const toolBudgetRespected: Check = (t) => {
   );
 };
 
-/** Needs the server's turn records (the session's agent_events turn rows); n/a without a database to read. */
 export const noMarkupLeaks: Check = (t) => {
   const name = "no tool-call markup leaked (server turn records)";
   const { turnRecords: records, turnRecordsError: error } = t.probes;

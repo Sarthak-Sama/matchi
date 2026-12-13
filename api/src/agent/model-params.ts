@@ -19,24 +19,21 @@ export interface CommuteErrorRow {
   p90_abs_error_minutes: number;
 }
 
-/** Tables the engine reads beyond model_params. All may be empty, and the engine then falls back to its constants. */
 export type CalibrationTables = Pick<ModelParams, "commuteError" | "rentSpreadByWard">;
 
-/**
- * Quantile of the rent distribution held in survey bands, interpolating inside
- * the band that holds it. The 0-yen and not-stated bands are skipped, and a
- * quantile in the open top band returns that band's lower bound.
- */
+type PricedBand = RentBand & { band_low_yen: number };
+
+const isPriced = (band: RentBand): band is PricedBand =>
+  band.band_low_yen !== null && band.band_low_yen > 0;
+
 function bandQuantile(bands: readonly RentBand[], q: number): number | null {
-  const priced = bands
-    .filter((b) => b.band_low_yen !== null && b.band_low_yen > 0)
-    .sort((a, b) => a.band_low_yen! - b.band_low_yen!);
+  const priced = bands.filter(isPriced).sort((a, b) => a.band_low_yen - b.band_low_yen);
   const total = priced.reduce((sum, b) => sum + b.dwellings, 0);
   if (total <= 0) return null;
   let below = 0;
   for (const band of priced) {
     if (band.dwellings > 0 && below + band.dwellings >= q * total) {
-      const low = band.band_low_yen!;
+      const low = band.band_low_yen;
       if (band.band_high_yen === null) return low;
       return low + ((q * total - below) / band.dwellings) * (band.band_high_yen - low);
     }
@@ -45,7 +42,6 @@ function bandQuantile(bands: readonly RentBand[], q: number): number | null {
   return null;
 }
 
-/** Per ward: 75th / 25th percentile rent. Wards whose bands give no usable ratio are left out. */
 export function rentSpreadByWard(rows: readonly WardRentBand[]): Record<string, number> {
   const byWard = new Map<string, RentBand[]>();
   for (const row of rows) byWard.set(row.ward_code, [...(byWard.get(row.ward_code) ?? []), row]);
@@ -78,10 +74,6 @@ export function commuteErrorByConfidence(
 const isFiniteNumber = (value: number | undefined): value is number =>
   value !== undefined && Number.isFinite(value);
 
-/**
- * The elasticity comes from the `rent_land_elasticity` row, the layout areas from LAYOUTS, and the clamp and
- * the evidence shares from their rows when present. The other model_params rows are not read by the engine.
- */
 export function toModelParams(
   rows: readonly { key: string; value: number }[],
   tables: CalibrationTables = {},

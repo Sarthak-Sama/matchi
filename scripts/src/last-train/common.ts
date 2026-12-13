@@ -22,7 +22,6 @@ export interface LastTrainRow {
   sourceUrl: string;
 }
 
-/** "HH:MM" as minutes after the start of the service day (00:00 to 03:59 is after midnight). */
 export function serviceDayMinutes(hhmm: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
   if (!match) return null;

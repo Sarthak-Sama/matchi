@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo } from "react";
 import { confidenceMeter, hasBrief } from "../lib/derive";
-import type { AgentStateView, ShortlistItem } from "../lib/types";
+import type { AgentStateView, Profile, Recommendation, ShortlistItem } from "../lib/types";
 import { useCompare } from "../lib/useCompare";
 import { ConfidenceMeter } from "./ConfidenceMeter";
 import { DataSources } from "./DataSources";
@@ -10,39 +10,11 @@ import { ShortlistBody, type ShortlistActions } from "./ShortlistBody";
 
 const NO_ITEMS: ShortlistItem[] = [];
 
-export function ShortlistPane({
-  view,
-  sessionId,
-  pinned,
-  hiddenIds,
-  engineBusy,
-  streaming,
-  actions,
-  onDetails,
-  onArea,
-  deltas,
-  summary,
-}: {
-  view: AgentStateView | null;
-  sessionId: string | null;
-  pinned: ShortlistItem[];
-  hiddenIds: string[];
-  engineBusy: boolean;
-  /** A turn is running: the shortlist may change under the reader. */
-  streaming: boolean;
-  actions: ShortlistActions;
-  onDetails: () => void;
-  onArea: (id: string) => void;
-  deltas: Record<string, number | "New">;
-  summary: string;
-}) {
-  const rec = view?.recommendation;
-  const profile = view?.profile;
-  const ready = hasBrief(profile);
-  const meter = rec ? confidenceMeter(rec) : null;
-  const shortlist = rec?.shortlist ?? NO_ITEMS;
-
-  // Picks that left the shortlist and the pins no longer count toward the cap; a new session starts empty.
+function useCompareRetention(
+  shortlist: ShortlistItem[],
+  pinned: ShortlistItem[],
+  sessionId: string | null,
+) {
   const { retain, clear } = useCompare();
   const shownIds = useMemo(
     () => [...shortlist, ...pinned].map((s) => s.localityId),
@@ -50,12 +22,23 @@ export function ShortlistPane({
   );
   useEffect(() => retain(shownIds), [shownIds, retain]);
   useEffect(() => clear(), [sessionId, clear]);
+}
 
+function ShortlistStatus({
+  rec,
+  profile,
+  engineBusy,
+  summary,
+}: {
+  rec: Recommendation | null | undefined;
+  profile: Profile | undefined;
+  engineBusy: boolean;
+  summary: string;
+}) {
+  const ready = hasBrief(profile);
+  const meter = rec ? confidenceMeter(rec) : null;
   return (
-    <div
-      className={`transition-opacity motion-reduce:transition-none ${streaming ? "opacity-60" : ""}`}
-      aria-busy={streaming}
-    >
+    <>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-serif text-[1.35rem]">Your shortlist</h2>
         {ready && rec && (
@@ -77,7 +60,58 @@ export function ShortlistPane({
           className="skeleton mt-3 h-0.5 w-full"
         />
       )}
-      {sessionId ? (
+    </>
+  );
+}
+
+function ShortlistSkeleton() {
+  return (
+    <div className="mt-6 space-y-3" role="status" aria-label="Loading shortlist">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="skeleton h-40" />
+      ))}
+    </div>
+  );
+}
+
+export function ShortlistPane({
+  view,
+  sessionId,
+  pinned,
+  hiddenIds,
+  engineBusy,
+  streaming,
+  actions,
+  onDetails,
+  onArea,
+  deltas,
+  summary,
+}: {
+  view: AgentStateView | null;
+  sessionId: string | null;
+  pinned: ShortlistItem[];
+  hiddenIds: string[];
+  engineBusy: boolean;
+  streaming: boolean;
+  actions: ShortlistActions;
+  onDetails: () => void;
+  onArea: (id: string) => void;
+  deltas: Record<string, number | "New">;
+  summary: string;
+}) {
+  const rec = view?.recommendation;
+  const profile = view?.profile;
+  const ready = hasBrief(profile);
+  const shortlist = rec?.shortlist ?? NO_ITEMS;
+  useCompareRetention(shortlist, pinned, sessionId);
+
+  return (
+    <div
+      className={`transition-opacity motion-reduce:transition-none ${streaming ? "opacity-60" : ""}`}
+      aria-busy={streaming}
+    >
+      <ShortlistStatus rec={rec} profile={profile} engineBusy={engineBusy} summary={summary} />
+      {sessionId && (
         <ShortlistBody
           view={view}
           sessionId={sessionId}
@@ -90,13 +124,8 @@ export function ShortlistPane({
           onDetails={onDetails}
           onArea={onArea}
         />
-      ) : (
-        <div className="mt-6 space-y-3" role="status" aria-label="Loading shortlist">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="skeleton h-40" />
-          ))}
-        </div>
       )}
+      {!sessionId && <ShortlistSkeleton />}
       {ready && rec && (
         <ShareOutcome
           key={sessionId}

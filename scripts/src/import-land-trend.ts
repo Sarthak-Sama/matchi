@@ -1,12 +1,3 @@
-// Fills locality_land_trend (migration 0050): how the official residential land price
-// moved over 1, 5 and 10 years, from the yearly prices on every MLIT 地価公示 point (L01).
-//
-//   DATABASE_URL=... pnpm import:land-trend [--file data/staged/mlit/l01-26-tokyo.geojson]
-//
-// L01_074 … L01_105 hold the price for 1995 … 2026 (0 = not surveyed that year). A span is
-// skipped for a point when either end is 0. A locality takes the median over the points
-// inside it; with fewer than MIN_INSIDE inside, the nearest NEAREST_COUNT points within
-// NEAREST_RADIUS_M; otherwise it gets no row. A full reload.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,9 +20,9 @@ const DEFAULT_FILE = path.resolve(
   "../../data/staged/mlit/l01-26-tokyo.geojson",
 );
 const FIRST_PRICE_YEAR = 1995;
-const FIRST_PRICE_COLUMN = 74; // L01_074
-const MIN_INSIDE = 2;
-const NEAREST_COUNT = 3;
+const FIRST_PRICE_COLUMN_NUMBER = 74;
+const MIN_POINTS_INSIDE = 2;
+const NEAREST_POINT_COUNT = 3;
 const NEAREST_RADIUS_M = 1500;
 const SOURCE = "MLIT 地価公示 L01";
 
@@ -46,7 +37,6 @@ export interface LandPoint extends PointChanges {
   readonly lat: number;
 }
 
-/** Percent change from `years` before the last entry; null when either price is 0 or missing. */
 export function changeOverYears(prices: readonly number[], years: number): number | null {
   const now = prices.at(-1) ?? 0;
   const before = prices.at(-1 - years) ?? 0;
@@ -62,7 +52,6 @@ export function pointChanges(prices: readonly number[]): PointChanges {
   };
 }
 
-/** Yearly prices 1995 … `year` of one L01 feature; throws when the columns do not line up with the stated year. */
 export function yearlyPrices(
   feature: GeoJSONFeature,
   index: number,
@@ -73,7 +62,7 @@ export function yearlyPrices(
     throw new Error(`land trend feature #${String(index)}: bad year`);
   const prices: number[] = [];
   for (let y = FIRST_PRICE_YEAR; y <= year; y++) {
-    const key = `L01_${String(FIRST_PRICE_COLUMN + y - FIRST_PRICE_YEAR).padStart(3, "0")}`;
+    const key = `L01_${String(FIRST_PRICE_COLUMN_NUMBER + y - FIRST_PRICE_YEAR).padStart(3, "0")}`;
     prices.push(Number(props[key] ?? 0));
   }
   if (prices[prices.length - 1] !== Number(props["L01_008"])) {
@@ -125,13 +114,12 @@ function nearestInRange(candidates: readonly Candidate[]): Candidate[] {
   return candidates
     .filter((c) => c.distanceM <= NEAREST_RADIUS_M)
     .sort((a, b) => a.distanceM - b.distanceM)
-    .slice(0, NEAREST_COUNT);
+    .slice(0, NEAREST_POINT_COUNT);
 }
 
-/** Points inside when there are enough, else the nearest few in range; null when nothing usable. */
 export function localityTrend(candidates: readonly Candidate[]): LocalityTrend | null {
   const inside = candidates.filter((c) => c.inside);
-  const used = inside.length >= MIN_INSIDE ? inside : nearestInRange(candidates);
+  const used = inside.length >= MIN_POINTS_INSIDE ? inside : nearestInRange(candidates);
   if (used.length === 0) return null;
   const trend: LocalityTrend = {
     change1y: medianOf(presentOnly(used.map((c) => c.change1y))),
@@ -153,8 +141,7 @@ interface CandidateRow {
   change_10y: number | null;
 }
 
-/** Every point within the radius of each locality, with distance to its boundary (0 inside). */
-async function candidatesByLocality(
+async function candidatesWithinRadiusByLocality(
   client: PoolClient,
   points: readonly LandPoint[],
 ): Promise<Map<string, Candidate[]>> {
@@ -200,7 +187,7 @@ async function runLandTrendImport(
     parseFeatureCollection(await readFile(args.file, "utf8"), "land-trend"),
   );
   if (points.length === 0) throw new Error(`no residential L01 points in ${args.file}`);
-  const candidates = await candidatesByLocality(client, points);
+  const candidates = await candidatesWithinRadiusByLocality(client, points);
   const { rows: all } = await client.query<{ locality_id: string }>(
     "SELECT locality_id FROM localities",
   );

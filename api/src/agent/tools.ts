@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { omit } from "../lib/omit.js";
 import { removeEvidence, recommend, relax, compare, whyNot } from "./tool-engine.js";
 import { lookup } from "./tool-lookup.js";
 import { observe } from "./tool-observe.js";
@@ -20,7 +21,6 @@ const TOOLS: ToolDef<z.ZodType>[] = [
   queryAreas,
 ];
 
-/** Tools after which the harness makes sure a fresh recommend is in the turn. */
 export const MUTATING_TOOLS: ReadonlySet<string> = new Set([
   "set_profile",
   "observe",
@@ -32,6 +32,9 @@ export interface AgentTools {
   run(name: string, rawArguments: string | unknown, ctx: ToolContext): Promise<ToolResult>;
 }
 
+const isUnknownAreaError = (err: unknown): boolean =>
+  typeof err === "object" && err !== null && "code" in err && err.code === "unknown_area";
+
 function parseArguments(rawArguments: unknown): { ok: true; value: unknown } | { ok: false } {
   if (typeof rawArguments !== "string") return { ok: true, value: rawArguments };
   try {
@@ -41,21 +44,13 @@ function parseArguments(rawArguments: unknown): { ok: true; value: unknown } | {
   }
 }
 
-/**
- * With `queryAreasEnabled: false`, query_areas is not offered to the model (it stays
- * callable and answers "disabled"). Defaults to enabled.
- */
 export function createAgentTools(options: { queryAreasEnabled?: boolean } = {}): AgentTools {
   const byName = new Map(TOOLS.map((t) => [t.name, t]));
   const offered =
     options.queryAreasEnabled === false ? TOOLS.filter((t) => t !== queryAreas) : TOOLS;
   const specs = offered.map((t) => {
-    const schema = z.toJSONSchema(t.schema, { io: "input", unrepresentable: "any" }) as Record<
-      string,
-      unknown
-    >;
-    delete schema["$schema"];
-    return { name: t.name, description: t.description, parameters: schema };
+    const schema = z.toJSONSchema(t.schema, { io: "input", unrepresentable: "any" });
+    return { name: t.name, description: t.description, parameters: omit(schema, ["$schema"]) };
   });
   return {
     specs,
@@ -80,9 +75,7 @@ export function createAgentTools(options: { queryAreasEnabled?: boolean } = {}):
       } catch (err) {
         if (err instanceof ToolFailure) return fail(err.code, err.message, err.details);
         const message = err instanceof Error ? err.message.slice(0, 300) : "The tool failed.";
-        // Engine.compare throws Error{code:'unknown_area'} for ids it cannot use.
-        const code = (err as { code?: unknown } | null)?.code;
-        if (code === "unknown_area") return fail("unknown_area", message);
+        if (isUnknownAreaError(err)) return fail("unknown_area", message);
         return fail("engine_error", message);
       }
     },

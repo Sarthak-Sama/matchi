@@ -7,9 +7,7 @@ export interface LinearFit {
   readonly slopeCi95: readonly [number, number];
 }
 
-// Two-sided 97.5% Student-t quantile via the Cornish-Fisher expansion around
-// the normal quantile. Within 0.002 of the exact value for df >= 5, which is
-// far below the uncertainty of a 23-point fit.
+// Cornish-Fisher approximation of the 97.5% Student-t quantile; within 0.002 of exact for df >= 5.
 export function tQuantile975(df: number): number {
   if (!(df >= 1)) throw new Error(`tQuantile975: df must be >= 1, got ${String(df)}`);
   const z = 1.959963984540054;
@@ -54,7 +52,6 @@ export function fitLinear(xs: readonly number[], ys: readonly number[]): LinearF
   };
 }
 
-// Elasticity of y on x: the slope of ln(y) on ln(x).
 export function fitElasticity(xs: readonly number[], ys: readonly number[]): LinearFit {
   for (const v of [...xs, ...ys]) {
     if (!(v > 0)) throw new Error(`fitElasticity: every value must be > 0, got ${String(v)}`);
@@ -64,14 +61,10 @@ export function fitElasticity(xs: readonly number[], ys: readonly number[]): Lin
 
 export interface CountBand {
   readonly low: number;
-  // Exclusive upper bound; null for an open top band.
   readonly high: number | null;
   readonly count: number;
 }
 
-// Median of a banded distribution, interpolating linearly inside the band
-// that holds the middle observation. Returns null when the median falls in an
-// open top band, where no interpolation is defensible.
 export function bandedMedian(bands: readonly CountBand[]): number | null {
   const sorted = [...bands].sort((a, b) => a.low - b.low);
   const total = sorted.reduce((sum, b) => sum + b.count, 0);

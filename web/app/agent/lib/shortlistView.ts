@@ -17,7 +17,6 @@ export function deriveShortlistRows({
   hiddenIds: readonly string[];
   compared: readonly string[];
 }) {
-  // A pinned area shows its live card while it is still on the shortlist, else its snapshot.
   const pinnedRows: ShortlistRow[] = pinned.map((snapshot) => {
     const rank = shortlist.findIndex((s) => s.localityId === snapshot.localityId);
     return { item: shortlist[rank] ?? snapshot, rank };

@@ -51,7 +51,6 @@ describe("cleanup cron route", () => {
   });
 });
 
-// Writes and deletes its own rows (migrations 0019, 0020, 0038). Runs only against a local database.
 const url = process.env["DATABASE_URL"] ?? "";
 const isLocal = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
 

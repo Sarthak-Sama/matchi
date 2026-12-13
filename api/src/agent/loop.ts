@@ -1,5 +1,3 @@
-// One turn: build context, call the model, run tools, auto-recommend after a
-// state change, check grounding (one retry), then emit state and done.
 import {
   SESSION_TOKEN_LIMIT_MESSAGE,
   TURN_ERROR_MESSAGES,
@@ -25,7 +23,6 @@ import {
 } from "./turn.js";
 import type { RunTurnInput, Turn, TurnRecord } from "./turn.js";
 
-/** The stored assistant reply for a turn id answered earlier, if any. */
 export function findReplay(
   turns: AgentSession["turns"],
   turnId: string | undefined,
@@ -36,7 +33,6 @@ export function findReplay(
   return reply?.role === "assistant" ? reply.content : undefined;
 }
 
-/** Stored assistant turns that still carry markup (sessions polluted earlier) are left out of context. */
 function cleanTurns(turns: AgentSession["turns"]): AgentSession["turns"] {
   return turns.filter((t) => !(t.role === "assistant" && hasToolMarkup(t.content)));
 }
@@ -53,7 +49,6 @@ function contextMessages(input: RunTurnInput): ChatMessage[] {
   });
 }
 
-/** Never throws: a failure becomes an `error` event, and `done` is always last. Returns what the turn did. */
 export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
   const { emit } = input;
   const session = input.toolContext.session;
@@ -93,9 +88,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     record.finalGrounding = groundingRecord(reply.check);
     record.markupLeaked ||= reply.check.markup;
 
-    // A turn that changed nothing still ends with a state event.
     if (!phase.stateSent) emit({ type: "state", state: view });
-    // One text event and one grounding event, both final: no figure reaches the page unchecked.
     if (reply.text !== "") emit({ type: "text", delta: reply.text });
     emit({
       type: "grounding",

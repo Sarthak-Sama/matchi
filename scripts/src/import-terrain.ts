@@ -14,8 +14,7 @@ import {
 } from "./terrain/dem.js";
 
 const SAMPLE_STEP_PX = 3;
-// A one-pixel difference on the 5 m grid would read lidar noise, so slope spans 2 px (about 8 m).
-const SLOPE_STEP_PX = 2;
+const SLOPE_STEP_PX_ABOUT_8M = 2;
 const MIN_SAMPLES = 20;
 const SOURCE = "GSI 標高タイル dem5a_png (5 m)";
 const VINTAGE = "dem5a";
@@ -66,7 +65,7 @@ export async function terrainOfPolygons(
     const { west, south, east, north } = ringBounds(exterior);
     const topLeft = lonLatToPixel(west, north);
     const bottomRight = lonLatToPixel(east, south);
-    const pad = SLOPE_STEP_PX + 1;
+    const pad = SLOPE_STEP_PX_ABOUT_8M + 1;
     await dem.load(
       Math.floor(topLeft.x) - pad,
       Math.floor(topLeft.y) - pad,
@@ -79,7 +78,7 @@ export async function terrainOfPolygons(
       for (let px = firstX; px <= bottomRight.x; px += SAMPLE_STEP_PX) {
         const { lon, lat } = pixelToLonLat(px + 0.5, py + 0.5, DEM_ZOOM);
         if (!pointInRings(lon, lat, rings)) continue;
-        const slope = hornSlopePct(elevationAt, px, py, SLOPE_STEP_PX, pixelMetres(lat));
+        const slope = hornSlopePct(elevationAt, px, py, SLOPE_STEP_PX_ABOUT_8M, pixelMetres(lat));
         const elevation = dem.elevation(px, py);
         if (!Number.isFinite(slope) || !Number.isFinite(elevation)) continue;
         slopes.push(slope);
@@ -115,10 +114,10 @@ async function runTerrainImport(client: PoolClient): Promise<ImportResult> {
      ORDER BY floor(ST_X(centroid) * 60), ST_Y(centroid) DESC`,
   );
   const dem = new DemReader();
-  const out: { id: string; t: TerrainStats }[] = [];
+  const results: { localityId: string; terrain: TerrainStats }[] = [];
   for (const row of rows) {
-    const t = await terrainOfPolygons(polygonsOf(row.geojson), dem);
-    if (t) out.push({ id: row.locality_id, t });
+    const terrain = await terrainOfPolygons(polygonsOf(row.geojson), dem);
+    if (terrain) results.push({ localityId: row.locality_id, terrain });
   }
   await client.query("DELETE FROM locality_terrain");
   await client.query(
@@ -126,20 +125,20 @@ async function runTerrainImport(client: PoolClient): Promise<ImportResult> {
      SELECT * FROM unnest($1::text[], $2::real[], $3::real[], $4::real[], $5::real[], $6::int[]) AS t(id, a, b, c, d, e),
        LATERAL (SELECT $7::text, $8::text) AS s`,
     [
-      out.map((o) => o.id),
-      out.map((o) => o.t.slopeMedianPct),
-      out.map((o) => o.t.slopeP90Pct),
-      out.map((o) => o.t.elevationMedianM),
-      out.map((o) => o.t.reliefM),
-      out.map((o) => o.t.samples),
+      results.map((result) => result.localityId),
+      results.map((result) => result.terrain.slopeMedianPct),
+      results.map((result) => result.terrain.slopeP90Pct),
+      results.map((result) => result.terrain.elevationMedianM),
+      results.map((result) => result.terrain.reliefM),
+      results.map((result) => result.terrain.samples),
       SOURCE,
       VINTAGE,
     ],
   );
   console.log(
-    `import:terrain — ${String(out.length)} of ${String(rows.length)} localities (${String(rows.length - out.length)} with too few elevation points)`,
+    `import:terrain — ${String(results.length)} of ${String(rows.length)} localities (${String(rows.length - results.length)} with too few elevation points)`,
   );
-  return { rowsImported: out.length };
+  return { rowsImported: results.length };
 }
 
 runImportCliIfMain(import.meta.url, {

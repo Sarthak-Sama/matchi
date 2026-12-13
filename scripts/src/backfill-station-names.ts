@@ -1,5 +1,3 @@
-// Repairs station_groups.name_en from the romanization table without re-importing, which would
-// cascade through everything that references station groups.
 import type { Pool } from "pg";
 
 import { romanizedStationName } from "./import-mlit/station-names.js";

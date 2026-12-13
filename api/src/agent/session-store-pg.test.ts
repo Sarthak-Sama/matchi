@@ -188,17 +188,14 @@ describe("PgSessionStore", () => {
         { computeAnchorTimes },
       );
 
-    // Same release, same length: stored times are used.
     await store("r1").get(ID);
     expect(computeAnchorTimes).not.toHaveBeenCalled();
 
-    // New release.
     const session = await store("r2").get(ID);
     expect(computeAnchorTimes).toHaveBeenCalledWith(withAnchor.profile.anchors, areas);
     expect(session!.anchorTimes).toBe(fresh);
     expect(engine.restore).toHaveBeenLastCalledWith(withAnchor, fresh);
 
-    // Same release, vector of the wrong length.
     computeAnchorTimes.mockClear();
     row.anchor_times = { work: [9, 9, 9] };
     await store("r1").get(ID);

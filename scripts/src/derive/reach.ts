@@ -3,8 +3,6 @@ import type { Pool } from "pg";
 import { withTransaction } from "../lib/db.js";
 import type { StepOutput } from "./types.js";
 
-// Stations further than this many decay constants away contribute under
-// exp(-6) = 0.25% of a nearby station's weight, so they are skipped.
 const CUTOFF_DECAYS = 6;
 
 export async function runReachStep(pool: Pool): Promise<StepOutput> {

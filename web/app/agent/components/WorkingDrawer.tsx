@@ -113,6 +113,50 @@ function nextTabIndex(key: string, current: number, count: number): number | nul
   return null;
 }
 
+function WorkingTabList({
+  idPrefix,
+  labels,
+  tab,
+  onSelect,
+}: {
+  idPrefix: string;
+  labels: string[];
+  tab: number;
+  onSelect: (index: number) => void;
+}) {
+  function onKeyDown(e: KeyboardEvent, current: number) {
+    const next = nextTabIndex(e.key, current, labels.length);
+    if (next === null) return;
+    e.preventDefault();
+    onSelect(next);
+    document.getElementById(`${idPrefix}-tab-${next}`)?.focus();
+  }
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Working sections"
+      className="mb-5 flex flex-wrap border-b border-line"
+    >
+      {labels.map((label, i) => (
+        <button
+          key={label}
+          role="tab"
+          id={`${idPrefix}-tab-${i}`}
+          aria-controls={`${idPrefix}-panel-${i}`}
+          aria-selected={tab === i}
+          tabIndex={tab === i ? 0 : -1}
+          className={`min-h-11 px-2 text-xs ${tab === i ? "border-b-2 border-moss text-moss" : "text-ink-muted"}`}
+          onClick={() => onSelect(i)}
+          onKeyDown={(e) => onKeyDown(e, i)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function WorkingDrawer({
   view,
   sessionId,
@@ -155,37 +199,9 @@ export function WorkingDrawer({
     { label: "Trace", panel: <TracePanel sessionId={sessionId} entries={trace} /> },
   ];
 
-  function onTabKeyDown(e: KeyboardEvent, current: number) {
-    const next = nextTabIndex(e.key, current, tabs.length);
-    if (next === null) return;
-    e.preventDefault();
-    setTab(next);
-    document.getElementById(`${id}-tab-${next}`)?.focus();
-  }
-
   return (
     <Sheet open={open} onClose={onClose} title="Show the working">
-      <div
-        role="tablist"
-        aria-label="Working sections"
-        className="mb-5 flex flex-wrap border-b border-line"
-      >
-        {tabs.map(({ label }, i) => (
-          <button
-            key={label}
-            role="tab"
-            id={`${id}-tab-${i}`}
-            aria-controls={`${id}-panel-${i}`}
-            aria-selected={tab === i}
-            tabIndex={tab === i ? 0 : -1}
-            className={`min-h-11 px-2 text-xs ${tab === i ? "border-b-2 border-moss text-moss" : "text-ink-muted"}`}
-            onClick={() => setTab(i)}
-            onKeyDown={(e) => onTabKeyDown(e, i)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <WorkingTabList idPrefix={id} labels={tabs.map((t) => t.label)} tab={tab} onSelect={setTab} />
       {tabs.map(({ label, panel }, i) => (
         <div
           key={label}

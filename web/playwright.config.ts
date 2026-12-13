@@ -1,6 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// The spec answers every API request itself, so the stub origin is never resolved.
 const PORT = Number(process.env.E2E_PORT ?? 3199);
 const STUB_API_ORIGIN = "http://api.e2e.invalid";
 

@@ -29,7 +29,6 @@ function RelaxFacts({ options }: { options: readonly RelaxOption[] }) {
   );
 }
 
-/** With `onApply`, the first option that frees any area is the smallest change the engine found, so it is offered first. */
 export function RelaxList({
   options,
   onApply,

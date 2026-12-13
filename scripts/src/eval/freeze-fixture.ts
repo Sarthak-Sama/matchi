@@ -51,28 +51,28 @@ export function sampleAcrossWards(
   return picked.sort((a, b) => areas[a]!.locality_id.localeCompare(areas[b]!.locality_id));
 }
 
+function restrictToWards(params: ModelParams, wards: ReadonlySet<string>): ModelParams {
+  const { rentSpreadByWard } = params;
+  if (!rentSpreadByWard) return params;
+  return {
+    ...params,
+    rentSpreadByWard: Object.fromEntries(
+      Object.entries(rentSpreadByWard).filter(([ward]) => wards.has(ward)),
+    ),
+  };
+}
+
 async function main(): Promise<void> {
   const data = await realDataset(DEFAULT_ANCHOR_STATIONS.slice(0, ANCHOR_IDS.length));
   try {
     const minutes = data.scenarios.map((s) => Array.from(s.anchorTimes["work"]!));
-    // Only areas both anchors reach: a fixture needs a time vector without holes.
-    const reachable = data.areas
+    const reachableFromEveryAnchor = data.areas
       .map((_, i) => i)
       .filter((i) => minutes.every((m) => Number.isFinite(m[i])));
-    const picked = sampleAcrossWards(reachable, data.areas, SAMPLE, SEED);
+    const picked = sampleAcrossWards(reachableFromEveryAnchor, data.areas, SAMPLE, SEED);
     const areas = picked.map((i) => data.areas[i]!);
     const wards = new Set(areas.map((a) => a.ward_code));
-    const spread = data.params.rentSpreadByWard;
-    const params: ModelParams = {
-      ...data.params,
-      ...(spread
-        ? {
-            rentSpreadByWard: Object.fromEntries(
-              Object.entries(spread).filter(([w]) => wards.has(w)),
-            ),
-          }
-        : {}),
-    };
+    const params = restrictToWards(data.params, wards);
     const fixture = {
       kind: "matchi-real-fixture",
       note: "Frozen from the local database by scripts/src/eval/freeze-fixture.ts. Real locality data; regenerate only on purpose, then review golden.test.ts.",

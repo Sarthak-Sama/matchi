@@ -6,7 +6,6 @@ function formatSse(event: AgentStreamEvent): string {
   return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
-/** Starts the event-stream response; `emit` writes nothing once the stream has ended. */
 export function openSse(reply: FastifyReply): { emit(event: AgentStreamEvent): void; end(): void } {
   const stream = new PassThrough();
   reply

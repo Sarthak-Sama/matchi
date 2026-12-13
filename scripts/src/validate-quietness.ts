@@ -128,9 +128,9 @@ async function main(): Promise<void> {
     console.log(`  ${column.padEnd(26)} rho=${rho.toFixed(3)} (n=${String(n)})`);
   }
 
-  // NaN fails too: a blend that cannot be correlated is not validated.
   const blended = results.find((r) => r.column === "quietness_raw")?.rho ?? NaN;
-  if (!(blended >= MIN_RHO)) {
+  const blendIsValidated = blended >= MIN_RHO;
+  if (!blendIsValidated) {
     console.error(`quietness_raw rho is below ${String(MIN_RHO)}`);
     process.exitCode = 1;
   }

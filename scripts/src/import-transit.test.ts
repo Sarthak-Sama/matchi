@@ -784,7 +784,6 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
   });
 
   it("imports two feeds in one run without one deleting the other's ride edges, even when their stop and trip ids collide", async () => {
-    // Both feeds reuse the stop ids "1"/"2" and trip ids "T1"/"T2" on purpose.
     async function writeFeed(
       dir: string,
       routeId: string,
@@ -882,7 +881,6 @@ describe.runIf(Boolean(databaseUrl))("import:transit (DB integration)", () => {
       expect(refOf(metro, "1")).toBe("sg-shibuya");
       expect(refOf(toei, "1")).toBe("sg-shinjuku");
 
-      // The hybrid: lines covered by a feed get no topology edges, other lines keep theirs.
       const { rows: topology } = await pool.query<{ rail_line_id: string }>(
         `SELECT DISTINCT rail_line_id FROM rail_edges
          WHERE source = 'mlit-topology' AND edge_type = 'ride'`,

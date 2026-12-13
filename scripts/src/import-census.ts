@@ -1,10 +1,9 @@
-// An empty cell means unknown, never zero; pop_foreign is empty because the 2020 tables have no nationality table.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { PoolClient } from "pg";
 
-import { normalizeLocalityName, wardNameKey } from "./import-localities.js";
+import { localityKey } from "./import-localities.js";
 import { DEFAULT_WRITE_CHUNK, inChunks } from "./lib/chunks.js";
 import { parseFlagValue, runImportCliIfMain } from "./lib/cli.js";
 import { parseCsvRecords, parseNumericCell } from "./lib/csv.js";
@@ -33,10 +32,6 @@ export interface CensusAggregate {
 }
 
 type Sum = Record<CountColumn, number | null>;
-
-function localityKey(wardCode: string, rawName: string): string {
-  return wardNameKey(wardCode, normalizeLocalityName(rawName));
-}
 
 export function aggregateCensus(
   records: readonly Record<string, string>[],

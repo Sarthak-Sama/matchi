@@ -1,7 +1,7 @@
 import type { Importance, Layout, LifestyleAxisId } from "@tokyo/shared";
 import { IMPORTANCE_OPTIONS, LAYOUT_IDS, LIFESTYLE_AXIS_IDS } from "@tokyo/shared";
 
-import type { SelectedDestination } from "./useOptimizeSearch";
+import type { SelectedDestination } from "./useDestinationSelection";
 
 const QUERY_KEYS = {
   dest: "dest",
@@ -23,15 +23,12 @@ export interface ParsedSearchParams {
   readonly preferenceOverrides: Partial<Record<LifestyleAxisId, Importance>>;
 }
 
-/**
- * Parses a deep-link query string into the shape `useOptimizeSearch`'s
- * hydration effect applies to state. Preserves the current site's quirks
- * exactly, including that `maxCommute`/`budget` skip finiteness checking
- * (an invalid value like `?maxCommute=abc` yields `NaN`, matching today's
- * behavior) — that's a separate, behavior-changing fix if ever wanted.
- */
-export function parseSearchParams(search: string): ParsedSearchParams {
-  const params = new URLSearchParams(search);
+function parseLayout(value: string | null): Layout | null {
+  if (value && (LAYOUT_IDS as readonly string[]).includes(value)) return value as Layout;
+  return null;
+}
+
+function parseDestination(params: URLSearchParams): SelectedDestination | null {
   const stationId = params.get(QUERY_KEYS.dest);
   const lat = params.get(QUERY_KEYS.destLat);
   const lon = params.get(QUERY_KEYS.destLon);
@@ -39,46 +36,47 @@ export function parseSearchParams(search: string): ParsedSearchParams {
   const parsedLat = lat === null ? null : Number(lat);
   const parsedLon = lon === null ? null : Number(lon);
 
-  let destination: SelectedDestination | null = null;
   if (
     parsedLat !== null &&
     parsedLon !== null &&
     Number.isFinite(parsedLat) &&
     Number.isFinite(parsedLon)
   ) {
-    destination = {
-      kind: "point",
-      lat: parsedLat,
-      lon: parsedLon,
-      label: label ?? "Destination point",
-    };
-  } else if (stationId) {
-    destination = { kind: "station", stationGroupId: stationId, label: label ?? stationId };
+    return { kind: "point", lat: parsedLat, lon: parsedLon, label: label ?? "Destination point" };
   }
+  if (stationId) {
+    return { kind: "station", stationGroupId: stationId, label: label ?? stationId };
+  }
+  return null;
+}
 
-  const arrival = params.get(QUERY_KEYS.arrival);
-  const maxCommute = params.get(QUERY_KEYS.maxCommute);
-  const budget = params.get(QUERY_KEYS.budget);
-  const layoutParam = params.get(QUERY_KEYS.layout);
-
-  const preferenceOverrides: Partial<Record<LifestyleAxisId, Importance>> = {};
+function parsePreferenceOverrides(
+  params: URLSearchParams,
+): Partial<Record<LifestyleAxisId, Importance>> {
+  const overrides: Partial<Record<LifestyleAxisId, Importance>> = {};
   for (const id of LIFESTYLE_AXIS_IDS) {
     const value = params.get(id);
     if (value && IMPORTANCE_OPTIONS.includes(value as Importance)) {
-      preferenceOverrides[id] = value as Importance;
+      overrides[id] = value as Importance;
     }
   }
+  return overrides;
+}
+
+// maxCommute and budget skip finiteness checks: an invalid value such as ?maxCommute=abc yields NaN.
+export function parseSearchParams(search: string): ParsedSearchParams {
+  const params = new URLSearchParams(search);
+  const arrival = params.get(QUERY_KEYS.arrival);
+  const maxCommute = params.get(QUERY_KEYS.maxCommute);
+  const budget = params.get(QUERY_KEYS.budget);
 
   return {
-    destination,
+    destination: parseDestination(params),
     arrivalTime: arrival ? arrival : null,
     maxCommuteMinutes: maxCommute ? Number(maxCommute) : null,
     monthlyBudgetYen: budget ? Number(budget) : null,
-    layout:
-      layoutParam && (LAYOUT_IDS as readonly string[]).includes(layoutParam)
-        ? (layoutParam as Layout)
-        : null,
-    preferenceOverrides,
+    layout: parseLayout(params.get(QUERY_KEYS.layout)),
+    preferenceOverrides: parsePreferenceOverrides(params),
   };
 }
 

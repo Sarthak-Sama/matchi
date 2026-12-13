@@ -1,4 +1,3 @@
-// Straight circles overcount across rivers, rail lines and expressways.
 import path from "node:path";
 
 import { haversineMeters } from "@tokyo/shared";
@@ -10,7 +9,6 @@ export const WALK_DIR = path.join(DATA_DIR, "raw", "osm-walk");
 const M_PER_DEG_LAT = 111_195;
 const GRID_CELL_M = 100;
 const DEFAULT_LAT = 35.68;
-// Components smaller than this (parking lots, private loops) are never snapped to.
 const MIN_SNAP_COMPONENT_NODES = 100;
 
 export interface WalkPoint {
@@ -23,7 +21,6 @@ export interface WalkGraph {
   readonly edgeCount: number;
   readonly lat: Float64Array;
   readonly lon: Float64Array;
-  /** CSR adjacency: neighbours of node i are adj[offsets[i] .. offsets[i + 1]). */
   readonly offsets: Int32Array;
   readonly adj: Int32Array;
   readonly weights: Float32Array;
@@ -178,26 +175,26 @@ export interface Snap {
   readonly distM: number;
 }
 
-export function snapToNode(g: WalkGraph, lon: number, lat: number, maxM: number): Snap | null {
-  const cx = Math.floor((lon * g.cosLat * M_PER_DEG_LAT) / GRID_CELL_M);
+export function snapToNode(graph: WalkGraph, lon: number, lat: number, maxM: number): Snap | null {
+  const cx = Math.floor((lon * graph.cosLat * M_PER_DEG_LAT) / GRID_CELL_M);
   const cy = Math.floor((lat * M_PER_DEG_LAT) / GRID_CELL_M);
   const rings = Math.ceil(maxM / GRID_CELL_M);
   let best = -1;
-  let bestD = Infinity;
+  let bestDistM = Infinity;
   for (let ix = cx - rings; ix <= cx + rings; ix++) {
     for (let iy = cy - rings; iy <= cy + rings; iy++) {
-      const cell = g.grid.get(cellKey(ix, iy));
+      const cell = graph.grid.get(cellKey(ix, iy));
       if (!cell) continue;
       for (const node of cell) {
-        const d = haversineMeters(lat, lon, g.lat[node]!, g.lon[node]!);
-        if (d < bestD) {
-          bestD = d;
+        const d = haversineMeters(lat, lon, graph.lat[node]!, graph.lon[node]!);
+        if (d < bestDistM) {
+          bestDistM = d;
           best = node;
         }
       }
     }
   }
-  return best >= 0 && bestD <= maxM ? { node: best, distM: bestD } : null;
+  return best >= 0 && bestDistM <= maxM ? { node: best, distM: bestDistM } : null;
 }
 
 class MinHeap {
@@ -246,14 +243,14 @@ class MinHeap {
 export class BoundedDijkstra {
   private readonly dist: Float64Array;
   private touched: number[] = [];
-  constructor(private readonly g: WalkGraph) {
-    this.dist = new Float64Array(g.nodeCount).fill(Infinity);
+  constructor(private readonly graph: WalkGraph) {
+    this.dist = new Float64Array(graph.nodeCount).fill(Infinity);
   }
 
   run(start: number, maxM: number, visit: (node: number, distM: number) => void): void {
     for (const t of this.touched) this.dist[t] = Infinity;
     this.touched = [start];
-    const { offsets, adj, weights } = this.g;
+    const { offsets, adj, weights } = this.graph;
     const heap = new MinHeap();
     const top = { key: 0, val: 0 };
     this.dist[start] = 0;
@@ -290,22 +287,26 @@ export interface SnappedPois {
   readonly skipped: number;
 }
 
-export function snapPois(g: WalkGraph, pois: readonly PoiPoint[], maxSnapM: number): SnappedPois {
+export function snapPois(
+  graph: WalkGraph,
+  pois: readonly PoiPoint[],
+  maxSnapM: number,
+): SnappedPois {
   const nodeOf = new Int32Array(pois.length).fill(-1);
   const snapOf = new Float32Array(pois.length);
-  const counts = new Int32Array(g.nodeCount + 1);
+  const counts = new Int32Array(graph.nodeCount + 1);
   let snapped = 0;
   for (let i = 0; i < pois.length; i++) {
     const p = pois[i]!;
-    const s = snapToNode(g, p.lon, p.lat, maxSnapM);
-    if (!s) continue;
-    nodeOf[i] = s.node;
-    snapOf[i] = s.distM;
-    counts[s.node + 1]!++;
+    const snap = snapToNode(graph, p.lon, p.lat, maxSnapM);
+    if (!snap) continue;
+    nodeOf[i] = snap.node;
+    snapOf[i] = snap.distM;
+    counts[snap.node + 1]!++;
     snapped++;
   }
-  for (let i = 0; i < g.nodeCount; i++) counts[i + 1]! += counts[i]!;
-  const fill = counts.slice(0, g.nodeCount);
+  for (let i = 0; i < graph.nodeCount; i++) counts[i + 1]! += counts[i]!;
+  const fill = counts.slice(0, graph.nodeCount);
   const poiIds = new Float64Array(snapped);
   const snapM = new Float32Array(snapped);
   for (let i = 0; i < pois.length; i++) {
@@ -319,7 +320,7 @@ export function snapPois(g: WalkGraph, pois: readonly PoiPoint[], maxSnapM: numb
 }
 
 export function walkCatchment(
-  g: WalkGraph,
+  graph: WalkGraph,
   dijkstra: BoundedDijkstra,
   pois: SnappedPois,
   lon: number,
@@ -327,7 +328,7 @@ export function walkCatchment(
   radiusM: number,
   maxSnapM: number,
 ): number[] | null {
-  const start = snapToNode(g, lon, lat, maxSnapM);
+  const start = snapToNode(graph, lon, lat, maxSnapM);
   if (!start) return null;
   const budget = radiusM - start.distM;
   const out: number[] = [];

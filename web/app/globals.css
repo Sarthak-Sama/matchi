@@ -1,12 +1,6 @@
 @import "tailwindcss";
 
-/*
- * THE FIELD GUIDE — design tokens
- * A warm editorial system: paper canvas, ink text, moss actions,
- * vermilion accents, hairline rules instead of card shadows.
- */
 @theme {
-  /* Palette */
   --color-paper: #f5f0e6;
   --color-paper-soft: #fbf8f1;
   --color-ink: #28241f;
@@ -23,7 +17,6 @@
   --color-line: #d9d1c1;
   --color-line-strong: #b9ae9a;
 
-  /* Type roles */
   --font-serif:
     var(--font-newsreader), "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", "YuMincho",
     "Noto Serif JP", serif;
@@ -32,7 +25,6 @@
     sans-serif;
   --font-mono: var(--font-plex-mono), "SF Mono", ui-monospace, "Menlo", monospace;
 
-  /* Tracking presets used across the editorial system */
   --tracking-utility: 0.16em;
   --tracking-editorial: -0.028em;
 }
@@ -50,7 +42,6 @@
 
   body {
     @apply bg-paper font-sans text-ink antialiased;
-    /* Warmer, slightly darker than pure white canvas; text renders in ink. */
     text-rendering: optimizeLegibility;
   }
 
@@ -60,7 +51,6 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Unmistakable keyboard focus that fits the visual system. */
   :focus-visible {
     outline: 2px solid var(--color-vermilion-deep);
     outline-offset: 2px;
@@ -71,7 +61,6 @@
     color: #fff;
   }
 
-  /* Native number-input spinners fight the editorial field styling. */
   input[type="number"]::-webkit-outer-spin-button,
   input[type="number"]::-webkit-inner-spin-button {
     -webkit-appearance: none;
@@ -125,7 +114,6 @@
   text-wrap: balance;
 }
 
-/* Compact uppercase utility label — the workhorse of the editorial system. */
 @utility label-utility {
   font-size: 0.6875rem;
   font-weight: 600;
@@ -133,7 +121,6 @@
   text-transform: uppercase;
 }
 
-/* Staged loading shimmer — quiet, analytical, off by default for reduced motion. */
 @keyframes guide-shimmer {
   from {
     opacity: 0.45;
@@ -152,7 +139,6 @@
   }
 }
 
-/* Score ring fill transition */
 @utility transition-ring {
   transition: stroke-dashoffset 180ms ease-out;
   @media (prefers-reduced-motion: reduce) {
@@ -160,19 +146,7 @@
   }
 }
 
-/*
- * The index band's drift.
- *
- * A CSS keyframe loop rather than a JS one: an infinite linear marquee is
- * exactly what `animation-play-state` was made for, and pausing it on
- * hover or focus — so a reader can actually stop and read a name — is one
- * declaration here versus a pile of imperative playback control. The
- * page's other motion is JS-driven, where interruption and sequencing
- * genuinely need it.
- *
- * The list is rendered twice end to end and travels exactly half its own
- * width, so the loop closes on itself with no visible jump.
- */
+/* The track holds the list twice and travels half its width, so the loop closes without a jump. */
 @keyframes index-drift-left {
   from {
     transform: translateX(0);

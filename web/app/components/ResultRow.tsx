@@ -5,11 +5,13 @@ import type { NeighborhoodResult } from "@tokyo/shared";
 
 import {
   commuteDisplayTerms,
-  formatYenCompact,
-  localityDisplayName,
+  fitScoreLabel,
   localitySecondaryLabel,
   pickCompromise,
   pickStrength,
+  rankLabel,
+  rentRangeCompact,
+  resultDisplayName,
 } from "../../lib/format";
 import { CompareToggle } from "./CompareToggle";
 import { GoogleMapsLink } from "./GoogleMapsLink";
@@ -33,13 +35,7 @@ export function ResultRow({
   readonly onOpen: (result: NeighborhoodResult) => void;
 }) {
   const reducedMotion = useReducedMotion();
-  const commute = commuteDisplayTerms(result.commute);
-  const strength = pickStrength(result);
-  const compromise = pickCompromise(result);
-  const rankLabel = String(result.rank).padStart(2, "0");
-
-  const displayName = localityDisplayName(result.nameEn, result.nameJa);
-  const secondaryLabel = localitySecondaryLabel(result);
+  const displayName = resultDisplayName(result);
 
   return (
     <motion.li
@@ -58,7 +54,7 @@ export function ResultRow({
       <div className="min-w-0 flex-1 px-4 py-4 text-left sm:px-5">
         <div className="flex items-start gap-3 sm:gap-5">
           <span className="mt-1 w-6 shrink-0 font-mono text-[12px] text-vermilion-deep">
-            {rankLabel}
+            {rankLabel(result.rank)}
           </span>
 
           <span className="min-w-0 flex-1">
@@ -76,53 +72,17 @@ export function ResultRow({
               <GoogleMapsLink
                 lat={result.centroid.lat}
                 lon={result.centroid.lon}
-                name={localityDisplayName(result.nameEn, result.nameJa)}
+                name={displayName}
                 compact
               />
             </span>
-            <span className="mt-0.5 block text-[12px] text-ink-muted">{secondaryLabel}</span>
-
-            <span className="mt-1.5 flex flex-col gap-0.5 text-[12.5px] leading-snug">
-              {strength && (
-                <span className="min-w-0">
-                  <span className="font-semibold text-moss" aria-hidden="true">
-                    +
-                  </span>{" "}
-                  <span className="sr-only">Strength: </span>
-                  <span className="text-ink-muted">{strength.short}</span>
-                </span>
-              )}
-              {compromise && (
-                <span className="min-w-0">
-                  <span className="font-semibold text-brick" aria-hidden="true">
-                    −
-                  </span>{" "}
-                  <span className="sr-only">Compromise: </span>
-                  <span className="text-ink-muted">{compromise.short}</span>
-                </span>
-              )}
+            <span className="mt-0.5 block text-[12px] text-ink-muted">
+              {localitySecondaryLabel(result)}
             </span>
+            <ResultNotes result={result} />
           </span>
 
-          <span className="flex shrink-0 flex-col items-end gap-1 pt-0.5 sm:flex-row sm:items-center sm:gap-6">
-            <span className="text-right sm:w-16">
-              <span className="block text-[15px] font-semibold tnum">{commute.total} min</span>
-              <span className="label-utility block text-[8px] text-ink-muted">Commute</span>
-            </span>
-            <span className="text-right sm:w-28">
-              <span className="block text-[15px] font-semibold tnum">
-                {formatYenCompact(result.rent.lowYen)}–{formatYenCompact(result.rent.highYen)}
-              </span>
-              <span className="label-utility block text-[8px] text-ink-muted">Modeled rent</span>
-            </span>
-            <span className="hidden items-center sm:flex">
-              <ScoreRing
-                score={result.overallScore}
-                size={44}
-                label={`Overall fit score ${Math.round(result.overallScore)} out of 100`}
-              />
-            </span>
-          </span>
+          <ResultFigures result={result} />
         </div>
       </div>
 
@@ -135,5 +95,74 @@ export function ResultRow({
         />
       </div>
     </motion.li>
+  );
+}
+
+function ResultNotes({ result }: { readonly result: NeighborhoodResult }) {
+  const strength = pickStrength(result);
+  const compromise = pickCompromise(result);
+
+  return (
+    <span className="mt-1.5 flex flex-col gap-0.5 text-[12.5px] leading-snug">
+      {strength && (
+        <ResultNote sign="+" signClassName="text-moss" srLabel="Strength: " text={strength.short} />
+      )}
+      {compromise && (
+        <ResultNote
+          sign="−"
+          signClassName="text-brick"
+          srLabel="Compromise: "
+          text={compromise.short}
+        />
+      )}
+    </span>
+  );
+}
+
+function ResultNote({
+  sign,
+  signClassName,
+  srLabel,
+  text,
+}: {
+  readonly sign: string;
+  readonly signClassName: string;
+  readonly srLabel: string;
+  readonly text: string;
+}) {
+  return (
+    <span className="min-w-0">
+      <span className={`font-semibold ${signClassName}`} aria-hidden="true">
+        {sign}
+      </span>{" "}
+      <span className="sr-only">{srLabel}</span>
+      <span className="text-ink-muted">{text}</span>
+    </span>
+  );
+}
+
+function ResultFigures({ result }: { readonly result: NeighborhoodResult }) {
+  return (
+    <span className="flex shrink-0 flex-col items-end gap-1 pt-0.5 sm:flex-row sm:items-center sm:gap-6">
+      <span className="text-right sm:w-16">
+        <span className="block text-[15px] font-semibold tnum">
+          {commuteDisplayTerms(result.commute).total} min
+        </span>
+        <span className="label-utility block text-[8px] text-ink-muted">Commute</span>
+      </span>
+      <span className="text-right sm:w-28">
+        <span className="block text-[15px] font-semibold tnum">
+          {rentRangeCompact(result.rent)}
+        </span>
+        <span className="label-utility block text-[8px] text-ink-muted">Modeled rent</span>
+      </span>
+      <span className="hidden items-center sm:flex">
+        <ScoreRing
+          score={result.overallScore}
+          size={44}
+          label={fitScoreLabel(result.overallScore)}
+        />
+      </span>
+    </span>
   );
 }

@@ -21,9 +21,9 @@ describe("error handler", () => {
     await app.close();
 
     expect(response.statusCode).toBe(400);
-    const body = response.json() as {
+    const body = response.json<{
       error: { code: string; message: string; details?: { fieldErrors: Record<string, string[]> } };
-    };
+    }>();
     expect(body.error.code).toBe("VALIDATION_ERROR");
     expect(typeof body.error.message).toBe("string");
     expect(body.error.details).toBeDefined();
@@ -45,7 +45,7 @@ describe("error handler", () => {
     await app.close();
 
     expect(response.statusCode).toBe(500);
-    const body = response.json() as { error: { code: string; message: string } };
+    const body = response.json<{ error: { code: string; message: string } }>();
     expect(body.error.code).toBe("INTERNAL_ERROR");
     expect(body.error.message).toBe("An unexpected error occurred");
     expect(Object.keys(body)).toEqual(["error"]);
@@ -88,7 +88,7 @@ describe("rate limiting", () => {
 
     expect(ok.map((r) => r.statusCode)).toEqual([200, 200]);
     expect(limited.statusCode).toBe(429);
-    const body = limited.json() as { error: { code: string; message: string } };
+    const body = limited.json<{ error: { code: string; message: string } }>();
     expect(body.error.code).toBe("RATE_LIMITED");
     expect(Object.keys(body)).toEqual(["error"]);
   });
@@ -108,7 +108,7 @@ describe("rate limiting", () => {
 
     expect(first.statusCode).not.toBe(429);
     expect(second.statusCode).toBe(429);
-    expect((second.json() as { error: { code: string } }).error.code).toBe("RATE_LIMITED");
+    expect(second.json<{ error: { code: string } }>().error.code).toBe("RATE_LIMITED");
     expect(health.statusCode).toBe(200);
   });
 });

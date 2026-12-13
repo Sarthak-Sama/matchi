@@ -1,4 +1,5 @@
 import type { AgentLimits } from "../config.js";
+import { rowsOf } from "../db.js";
 import type { DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
 
@@ -16,8 +17,6 @@ interface UsageRow {
 
 const GLOBAL_KEY = "global";
 
-// Days roll over at 00:00 UTC, which is also when model providers reset
-// their own daily quotas.
 const UPSERT_USAGE_SQL = `
   INSERT INTO public.agent_usage AS u (day, key, turns, sessions, tokens)
   SELECT (now() AT TIME ZONE 'UTC')::date, key, $2::int, $3::int, $4::int
@@ -29,6 +28,11 @@ const UPSERT_USAGE_SQL = `
   RETURNING u.key, u.turns, u.sessions, u.tokens
 `;
 
+const LIMIT_MESSAGES = {
+  DAILY_LIMIT: "Daily limit reached; try again tomorrow.",
+  BUDGET_EXHAUSTED: "The agent has used its budget for today; try again tomorrow.",
+};
+
 function ipKey(ip: string): string {
   return `ip:${ip}`;
 }
@@ -38,20 +42,14 @@ async function upsertUsage(
   ip: string,
   delta: { turns: number; sessions: number; tokens: number },
 ): Promise<UsageRow[]> {
-  const result = (await pool.query(UPSERT_USAGE_SQL, [
+  return rowsOf<UsageRow>(pool, UPSERT_USAGE_SQL, [
     [ipKey(ip), GLOBAL_KEY],
     delta.turns,
     delta.sessions,
     delta.tokens,
-  ])) as { rows: UsageRow[] };
-  return result.rows;
+  ]);
 }
 
-/**
- * Counts one turn or session creation against the caller's IP and the global
- * total in a single atomic upsert, then reports whether a limit is exceeded.
- * Refused requests still count, so retrying cannot get around a limit.
- */
 async function checkAndCount(
   pool: DbPool,
   request: { ip: string; kind: UsageKind },
@@ -71,13 +69,12 @@ async function checkAndCount(
   }
 
   const mine = rows.find((row) => row.key === ipKey(request.ip));
-  const overLimit = isTurn
-    ? (mine?.turns ?? 0) > limits.AGENT_DAILY_TURNS_PER_IP
-    : (mine?.sessions ?? 0) > limits.AGENT_DAILY_SESSIONS_PER_IP;
+  const turnsOverLimit = (mine?.turns ?? 0) > limits.AGENT_DAILY_TURNS_PER_IP;
+  const sessionsOverLimit = (mine?.sessions ?? 0) > limits.AGENT_DAILY_SESSIONS_PER_IP;
+  const overLimit = isTurn ? turnsOverLimit : sessionsOverLimit;
   return overLimit ? { ok: false, status: 429, code: "DAILY_LIMIT" } : { ok: true };
 }
 
-/** Counts the request against the caller's daily limits and throws the API error when one is hit. */
 export async function enforceDailyLimit(
   pool: DbPool,
   limits: AgentLimits,
@@ -86,11 +83,7 @@ export async function enforceDailyLimit(
 ): Promise<void> {
   const decision = await checkAndCount(pool, { ip, kind }, limits);
   if (decision.ok) return;
-  const message =
-    decision.code === "DAILY_LIMIT"
-      ? "Daily limit reached; try again tomorrow."
-      : "The agent has used its budget for today; try again tomorrow.";
-  throw new ApiError(decision.status, decision.code, message);
+  throw new ApiError(decision.status, decision.code, LIMIT_MESSAGES[decision.code]);
 }
 
 export async function addTokens(pool: DbPool, ip: string, tokens: number): Promise<void> {

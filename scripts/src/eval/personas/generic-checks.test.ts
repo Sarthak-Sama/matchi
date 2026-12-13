@@ -37,7 +37,6 @@ describe("generic checks", () => {
     expect(groundingPassesEveryReply(tr([turn([text("hi"), grounding(true), done])])).status).toBe(
       "pass",
     );
-    // a failed first check followed by a passing retry is fine
     expect(
       groundingPassesEveryReply(tr([turn([grounding(false), text("hi"), grounding(true), done])]))
         .status,
@@ -46,7 +45,7 @@ describe("generic checks", () => {
       "fail",
     );
     expect(groundingPassesEveryReply(tr([turn([text("hi"), done])])).status).toBe("fail");
-    expect(groundingPassesEveryReply(tr([turn([done])])).status).toBe("pass"); // no reply, nothing to ground
+    expect(groundingPassesEveryReply(tr([turn([done])])).status).toBe("pass");
   });
 
   it("noFirmLimitViolation checks state cards and recommend results", () => {
@@ -73,7 +72,6 @@ describe("generic checks", () => {
       done,
     ]);
     expect(noFirmLimitViolation(tr([soft])).status).toBe("pass");
-    // recommend results are judged against the profile set_profile had left at that moment
     const profileSet = (budget: object, cap: object) =>
       result("p1", "set_profile", true, {
         profile: { anchors: [{ id: "a1", cap: null }], budget, commute_cap: cap },
@@ -88,7 +86,6 @@ describe("generic checks", () => {
       done,
     ]);
     expect(noFirmLimitViolation(tr([viaTool])).status).toBe("fail");
-    // rounding tolerance: 70,000 budget, 70,000 rounded rent is fine
     const rounded = turn([
       firm,
       result("t1", "recommend", true, {
@@ -98,7 +95,6 @@ describe("generic checks", () => {
       done,
     ]);
     expect(noFirmLimitViolation(tr([rounded])).status).toBe("pass");
-    // the limit in force is the one from the latest set_profile: loosened, the same shortlist is fine; before any, nothing is firm
     const shortlist75k = result("t2", "recommend", true, {
       shortlist: [{ area_id: "b", rent_yen: 75000, commute_minutes: 10 }],
     });
@@ -110,7 +106,6 @@ describe("generic checks", () => {
     ]);
     expect(noFirmLimitViolation(tr([loosened])).status).toBe("pass");
     expect(noFirmLimitViolation(tr([turn([shortlist75k, done])])).status).toBe("pass");
-    // the main anchor's own cap beats the profile-level cap
     const anchorCap = result("p2", "set_profile", true, {
       profile: {
         anchors: [{ id: "a1", cap: { minutes: 15, firm: true } }],

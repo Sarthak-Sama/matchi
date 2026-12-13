@@ -25,7 +25,7 @@ const GOOD_SCORE = 4;
 const MAX_TOOL_CHARS = 10_000;
 const JUDGE_TIMEOUT_MS = 90_000;
 const CALIBRATION_CONCURRENCY = 8;
-/** The API client's default cap of 1,500 tokens is spent on thinking by a reasoning judge, which then returns nothing. */
+// A reasoning judge spends the API client's default 1,500-token cap on thinking and returns nothing.
 const JUDGE_MAX_TOKENS = 8_000;
 const JUDGE_TEMPERATURE = 0;
 
@@ -204,9 +204,13 @@ export function agreement(
   ) as Record<Criterion, number | null>;
 }
 
-export function detectionByDefect(
-  rows: readonly { defect?: string; human: JudgeScores; judged: JudgeScores }[],
-): {
+interface CalibrationRow {
+  defect?: string;
+  human: JudgeScores;
+  judged: JudgeScores;
+}
+
+export function detectionByDefect(rows: readonly CalibrationRow[]): {
   kinds: Record<string, { caught: number; total: number }>;
   falseAlarms: { count: number; total: number };
 } {
@@ -229,6 +233,18 @@ export function detectionByDefect(
   return { kinds, falseAlarms };
 }
 
+function formatDetection({ kinds, falseAlarms }: ReturnType<typeof detectionByDefect>): string[] {
+  const detection = Object.entries(kinds).map(
+    ([kind, k]) => `  ${kind}: caught ${k.caught} of ${k.total}`,
+  );
+  if (detection.length === 0) return [];
+  return [
+    "Planted defects caught (judge below good on a criterion the label marks bad):",
+    ...detection,
+    `  clean replies marked down: ${falseAlarms.count} of ${falseAlarms.total}`,
+  ];
+}
+
 export async function calibrateJudge(file: string, model: JudgeModel): Promise<string> {
   const labelled = parseLabels(readFileSync(file, "utf8"));
   const scored: (JudgeScores | null)[] = [];
@@ -237,7 +253,7 @@ export async function calibrateJudge(file: string, model: JudgeModel): Promise<s
   });
   const human: JudgeScores[] = [];
   const judged: JudgeScores[] = [];
-  const rows: { defect?: string; human: JudgeScores; judged: JudgeScores }[] = [];
+  const rows: CalibrationRow[] = [];
   labelled.forEach((row, i) => {
     const scores = scored[i]!;
     if (scores === null) return;
@@ -250,21 +266,8 @@ export async function calibrateJudge(file: string, model: JudgeModel): Promise<s
     });
   });
   const kappa = agreement(human, judged);
-  const lines = CRITERIA.map(
-    (c) => `  ${c}: kappa ${kappa[c] === null ? "n/a" : kappa[c]!.toFixed(2)}`,
-  );
-  const { kinds, falseAlarms } = detectionByDefect(rows);
-  const detection = Object.entries(kinds).map(
-    ([kind, k]) => `  ${kind}: caught ${k.caught} of ${k.total}`,
-  );
-  const extra =
-    detection.length === 0
-      ? []
-      : [
-          "Planted defects caught (judge below good on a criterion the label marks bad):",
-          ...detection,
-          `  clean replies marked down: ${falseAlarms.count} of ${falseAlarms.total}`,
-        ];
+  const lines = CRITERIA.map((c) => `  ${c}: kappa ${kappa[c]?.toFixed(2) ?? "n/a"}`);
+  const extra = formatDetection(detectionByDefect(rows));
   return [
     `Judge against ${human.length} of ${labelled.length} labelled replies (good = ${GOOD_SCORE} or more):`,
     ...lines,

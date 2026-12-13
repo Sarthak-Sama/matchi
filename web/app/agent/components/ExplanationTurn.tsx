@@ -2,19 +2,19 @@
 import { compareVerdict, comparisonRows, describeWhyNot } from "../lib/explain";
 import type { NameOf } from "../lib/evidence";
 import { yenSigned } from "../lib/format";
-import { termLabel } from "../lib/types";
+import { termLabel, type RelaxOption } from "../lib/types";
 import type { Explanation } from "../lib/agentState";
 import { RelaxList } from "./RelaxList";
+function RelaxBody({ options }: { options: RelaxOption[] }) {
+  if (options.length === 0) return <p>Changing a limit would not add any areas.</p>;
+  return <RelaxList options={options} />;
+}
+
 export function ExplanationBody({ ex, names }: { ex: Explanation; names: NameOf }) {
   return (
     <div data-testid="explanation">
       {ex.kind === "why_not" && <p>{describeWhyNot(ex.result, names)}</p>}
-      {ex.kind === "relax" &&
-        (ex.result.length ? (
-          <RelaxList options={ex.result} />
-        ) : (
-          <p>Changing a limit would not add any areas.</p>
-        ))}
+      {ex.kind === "relax" && <RelaxBody options={ex.result} />}
       {ex.kind === "compare" && (
         <>
           <p>{compareVerdict(names(ex.result.a), names(ex.result.b), ex.result.pABeatsB)}</p>

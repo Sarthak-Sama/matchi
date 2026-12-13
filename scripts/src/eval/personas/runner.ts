@@ -1,23 +1,17 @@
-// Replays a persona against a running API:
-//   POST /v1/agent/session            -> { sessionId }
-//   POST /v1/agent/turn {sessionId, message}   -> text/event-stream of AgentStreamEvent frames
 import { AgentStreamEventSchema } from "@tokyo/shared";
 import type { AgentStreamEvent } from "@tokyo/shared";
 import type { Pool } from "pg";
 
 import type { Persona } from "./definitions.js";
-import { asRecord, type Transcript } from "./transcript.js";
+import { asRecord, type Transcript, type Turn } from "./transcript.js";
 import { fetchTurnRecords } from "./turn-records.js";
 
-/** A turn request (headers and the whole stream) that outlasts this is abandoned; the API's own turn deadline is 60 s. */
 const TURN_TIMEOUT_MS = 90_000;
 
-/** Matches the API's per-minute limiter window (RATE_LIMIT_WINDOW in api/src/config.ts). */
 const RATE_LIMIT_BACKOFF_MS = 15_000;
 export const MAX_RATE_LIMIT_WAIT_MS = 60_000;
 export const MAX_RATE_LIMIT_RETRIES = 3;
 
-/** Parses a text/event-stream body into AgentStreamEvents; frames that do not validate go to `invalid`. */
 export function parseSse(body: string): { events: AgentStreamEvent[]; invalid: string[] } {
   const events: AgentStreamEvent[] = [];
   const invalid: string[] = [];
@@ -40,7 +34,6 @@ export function parseSse(body: string): { events: AgentStreamEvent[]; invalid: s
   return { events, invalid };
 }
 
-/** Seconds in Retry-After, else a bounded backoff that grows with each attempt (attempt 0 is the first retry). */
 export function rateLimitWaitMs(retryAfter: string | null, attempt: number): number {
   const seconds = retryAfter === null || retryAfter.trim() === "" ? NaN : Number(retryAfter);
   const wanted =
@@ -52,10 +45,6 @@ export function rateLimitWaitMs(retryAfter: string | null, attempt: number): num
 
 const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/**
- * POSTs a turn, waiting and retrying when the per-minute limiter answers 429, so a fast eval does not measure its own burst.
- * A 429 that outlasts the retries is returned as is and fails "stream completes". DAILY_LIMIT is not retried: it will not clear in a minute.
- */
 export async function postTurn(
   fetchImpl: typeof fetch,
   url: string,
@@ -63,7 +52,6 @@ export async function postTurn(
   sleep: (ms: number) => Promise<void> = sleepMs,
 ): Promise<{ res: Response; text: string }> {
   for (let attempt = 0; ; attempt++) {
-    // One deadline per attempt, covering the stream: a hung model must not hang the whole run.
     const res = await fetchImpl(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -82,6 +70,43 @@ export async function postTurn(
   }
 }
 
+async function playTurn(
+  fetchImpl: typeof fetch,
+  baseUrl: string,
+  sessionId: string,
+  message: string,
+): Promise<Turn> {
+  const startedAt = Date.now();
+  let answered: { res: Response; text: string };
+  try {
+    answered = await postTurn(
+      fetchImpl,
+      `${baseUrl}/v1/agent/turn`,
+      JSON.stringify({ sessionId, message }),
+    );
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return {
+      message,
+      httpStatus: 0,
+      ms: Date.now() - startedAt,
+      events: [],
+      invalidFrames: [`request failed: ${reason}`],
+    };
+  }
+  const { res, text } = answered;
+  const parsed = res.ok ? parseSse(text) : { events: [], invalid: [text.slice(0, 200)] };
+  return {
+    message,
+    httpStatus: res.status,
+    ms: Date.now() - startedAt,
+    events: parsed.events,
+    invalidFrames: parsed.invalid,
+  };
+}
+
+const wasAnswered = (turn: Turn): boolean => turn.httpStatus >= 200 && turn.httpStatus < 300;
+
 export async function runPersona(
   persona: Persona,
   baseUrl: string,
@@ -96,36 +121,9 @@ export async function runPersona(
 
   for (const m of persona.messages) {
     const message = typeof m === "string" ? m : m(transcript);
-    const startedAt = Date.now();
-    let answered: { res: Response; text: string };
-    try {
-      answered = await postTurn(
-        fetchImpl,
-        `${baseUrl}/v1/agent/turn`,
-        JSON.stringify({ sessionId, message }),
-      );
-    } catch (err) {
-      // A timeout or a dropped connection fails this persona's stream check; the run goes on.
-      const reason = err instanceof Error ? err.message : String(err);
-      transcript.turns.push({
-        message,
-        httpStatus: 0,
-        ms: Date.now() - startedAt,
-        events: [],
-        invalidFrames: [`request failed: ${reason}`],
-      });
-      break;
-    }
-    const { res, text } = answered;
-    const parsed = res.ok ? parseSse(text) : { events: [], invalid: [text.slice(0, 200)] };
-    transcript.turns.push({
-      message,
-      httpStatus: res.status,
-      ms: Date.now() - startedAt,
-      events: parsed.events,
-      invalidFrames: parsed.invalid,
-    });
-    if (!res.ok) break;
+    const turn = await playTurn(fetchImpl, baseUrl, sessionId, message);
+    transcript.turns.push(turn);
+    if (!wasAnswered(turn)) break;
   }
   if (persona.afterRun) {
     try {
@@ -137,7 +135,6 @@ export async function runPersona(
   return transcript;
 }
 
-/** Reads the session's server-side turn records into the transcript's probes; a failed read is recorded, not thrown. */
 export async function attachTurnRecords(transcript: Transcript, pool: Pool | null): Promise<void> {
   if (pool === null || transcript.sessionId === null) return;
   try {

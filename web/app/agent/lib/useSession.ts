@@ -38,10 +38,39 @@ function forkNotice(old: StoredBrief | null, rejected: number): string {
   return `${OUTDATED_NOTICE} ${rejected} item${rejected === 1 ? "" : "s"} could not be carried over.`;
 }
 
-export function useSession(store: AgentStore, notify: Notify, log: (entry: TraceEntry) => void) {
+interface CarriedSession {
+  sessionId: string;
+  view: AgentStateView;
+  rejected: number;
+}
+
+async function createSessionCarrying(old: StoredBrief | null): Promise<CarriedSession> {
+  const created = await agentApi.createSession();
+  let view = created.view;
+  let rejected = 0;
+  if (old?.profile) view = (await agentApi.putProfile(created.sessionId, old.profile)).view;
+  if (old?.evidence.length) {
+    // Each item keeps its own source: a text-sourced item replayed as a tap would be overweighted.
+    const added = await agentApi.addEvidence(created.sessionId, old.evidence.map(withoutId));
+    view = added.view;
+    rejected = added.results.filter((r) => !r.ok).length;
+  }
+  return { sessionId: created.sessionId, view, rejected };
+}
+
+function isApiError(err: unknown, code: string): boolean {
+  return err instanceof ApiClientError && err.code === code;
+}
+
+interface BootstrapDeps {
+  store: AgentStore;
+  notify: Notify;
+  setBusy: (busy: boolean) => void;
+  setSessionError: (message: string | null) => void;
+}
+
+function useSessionBootstrap({ store, notify, setBusy, setSessionError }: BootstrapDeps) {
   const { dispatch, getState } = store;
-  const [sessionError, setSessionError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const started = useRef(false);
 
   const adopt = useCallback(
@@ -66,19 +95,10 @@ export function useSession(store: AgentStore, notify: Notify, log: (entry: Trace
       ? { profile: view.profile ?? null, evidence: view.evidence }
       : storedBrief(oldId);
     try {
-      const created = await agentApi.createSession();
-      let next = created.view;
-      let rejected = 0;
-      if (old?.profile) next = (await agentApi.putProfile(created.sessionId, old.profile)).view;
-      if (old?.evidence.length) {
-        // Each item keeps its own source: a text-sourced item replayed as a tap would be overweighted.
-        const added = await agentApi.addEvidence(created.sessionId, old.evidence.map(withoutId));
-        next = added.view;
-        rejected = added.results.filter((r) => !r.ok).length;
-      }
-      adopt(created.sessionId, next, []);
-      if (oldId && oldId !== created.sessionId) forgetBrief(oldId);
-      notify(forkNotice(old, rejected));
+      const carried = await createSessionCarrying(old);
+      adopt(carried.sessionId, carried.view, []);
+      if (oldId && oldId !== carried.sessionId) forgetBrief(oldId);
+      notify(forkNotice(old, carried.rejected));
     } catch (err) {
       notify(messageOf(err));
     }
@@ -95,7 +115,7 @@ export function useSession(store: AgentStore, notify: Notify, log: (entry: Trace
     } finally {
       setBusy(false);
     }
-  }, [adopt]);
+  }, [adopt, setBusy, setSessionError]);
 
   const resumeSession = useCallback(async () => {
     const saved = savedSessionId();
@@ -108,15 +128,15 @@ export function useSession(store: AgentStore, notify: Notify, log: (entry: Trace
       const res = await agentApi.getSession(saved);
       adopt(saved, res.view, res.turns);
     } catch (err) {
-      if (err instanceof ApiClientError && err.code === "SESSION_NOT_FOUND") gone = true;
-      else if (err instanceof ApiClientError && err.code === "SESSION_OUTDATED") outdated = true;
-      else setSessionError(messageOf(err));
+      gone = isApiError(err, "SESSION_NOT_FOUND");
+      outdated = isApiError(err, "SESSION_OUTDATED");
+      if (!gone && !outdated) setSessionError(messageOf(err));
     } finally {
       setBusy(false);
     }
     if (gone) await startSession();
     if (outdated) await forkFromBrief();
-  }, [adopt, startSession, forkFromBrief]);
+  }, [adopt, startSession, forkFromBrief, setBusy, setSessionError]);
 
   useEffect(() => {
     // Strict Mode runs effects twice in development; one session is enough.
@@ -124,6 +144,20 @@ export function useSession(store: AgentStore, notify: Notify, log: (entry: Trace
     started.current = true;
     void resumeSession();
   }, [resumeSession]);
+
+  return { adopt, forkFromBrief, startSession };
+}
+
+export function useSession(store: AgentStore, notify: Notify, log: (entry: TraceEntry) => void) {
+  const { getState } = store;
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { adopt, forkFromBrief, startSession } = useSessionBootstrap({
+    store,
+    notify,
+    setBusy,
+    setSessionError,
+  });
 
   const run: RunEngine = useCallback(
     async (label, fn) => {
@@ -136,7 +170,7 @@ export function useSession(store: AgentStore, notify: Notify, log: (entry: Trace
       try {
         return await fn(sessionId);
       } catch (err) {
-        if (err instanceof ApiClientError && err.code === "SESSION_OUTDATED") {
+        if (isApiError(err, "SESSION_OUTDATED")) {
           await forkFromBrief();
           return null;
         }
@@ -156,7 +190,6 @@ export function useSession(store: AgentStore, notify: Notify, log: (entry: Trace
     if (res) adopt(res.sessionId, res.view, []);
   }, [run, adopt]);
 
-  /** A failed delete keeps the session; the caller starts over only when this returns true. */
   const deleteConversation = useCallback(async (): Promise<boolean> => {
     const deleted = await run("Delete conversation", async (id) => {
       await agentApi.deleteSession(id);

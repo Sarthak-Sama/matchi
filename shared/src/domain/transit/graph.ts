@@ -14,12 +14,9 @@ export type EdgeType = "ride" | "transfer";
 export interface GraphEdge {
   readonly from: GraphNode;
   readonly to: GraphNode;
-
   readonly railLineId: string | null;
   readonly edgeType: EdgeType;
-
   readonly travelMinutes: number;
-
   readonly waitMinutes: number;
   readonly confidence: Confidence;
 }
@@ -39,12 +36,9 @@ export interface RailEdgeRow {
 
 export interface TransitGraph {
   readonly period: TransitPeriod;
-
   readonly forward: ReadonlyMap<GraphNode, readonly GraphEdge[]>;
-
   readonly reverse: ReadonlyMap<GraphNode, readonly GraphEdge[]>;
   readonly nodes: ReadonlySet<GraphNode>;
-  /** Minutes a search adds per change of train. */
   readonly transferPenaltyMinutes: number;
 }
 

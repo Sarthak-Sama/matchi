@@ -92,7 +92,6 @@ describe("utilities", () => {
     expect(r.shouldStop).toBe(true);
     expect(r.stopReason).toBe("nothing_left_to_learn");
     expect(r.nextQuestion).toBeNull();
-    // All weight on one sample: ESS 1 is below the floor, so the EVOI stop does not apply.
     const w = new Float64Array(belief.n);
     w[0] = 1;
     const peaked = recommend(

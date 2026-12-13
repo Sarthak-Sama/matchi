@@ -15,8 +15,6 @@ function normalize(value: string): string {
   return value.trim().toLowerCase();
 }
 
-// `overrides` maps a route_id to a rail_line_id and wins over the id/name rules. An override that
-// points at a rail_line_id we do not have leaves the route unmapped rather than guessing.
 export function mapRoutesToLines(
   routes: readonly GtfsRoute[],
   lines: readonly RailLineCandidate[],

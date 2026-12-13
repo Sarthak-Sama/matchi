@@ -11,6 +11,43 @@ const LAYOUT_OPTIONS = [
   ...LAYOUT_IDS.map((id) => ({ id: id as string, label: LAYOUTS[id].label })),
 ];
 
+function AnchorField({
+  anchor,
+  search,
+  destinationId,
+  onClear,
+  onChoose,
+}: {
+  anchor: Form["anchor"];
+  search: ReturnType<typeof usePlaceSearch>;
+  destinationId: string;
+  onClear: () => void;
+  onChoose: (place: PlaceSuggestion) => void;
+}) {
+  if (!anchor)
+    return (
+      <PlaceCombobox
+        inputId={destinationId}
+        query={search.query}
+        onQueryChange={search.setQuery}
+        results={search.results}
+        searching={search.searching}
+        failed={search.failed}
+        onChoose={onChoose}
+      />
+    );
+  return (
+    <div className="mt-2 flex items-center justify-between gap-3 border border-moss bg-paper-soft px-3 text-sm">
+      <span className="min-w-0 break-words">
+        <JaText text={anchor.label} />
+      </span>
+      <button type="button" className={`${linkBtn} min-h-11 shrink-0`} onClick={onClear}>
+        Change
+      </button>
+    </div>
+  );
+}
+
 export function WhereFields({
   form,
   search,
@@ -31,30 +68,13 @@ export function WhereFields({
         <label htmlFor={destinationId} className="text-sm">
           Where do you need to be?
         </label>
-        {form.anchor ? (
-          <div className="mt-2 flex items-center justify-between gap-3 border border-moss bg-paper-soft px-3 text-sm">
-            <span className="min-w-0 break-words">
-              <JaText text={form.anchor.label} />
-            </span>
-            <button
-              type="button"
-              className={`${linkBtn} min-h-11 shrink-0`}
-              onClick={() => onChange({ anchor: null })}
-            >
-              Change
-            </button>
-          </div>
-        ) : (
-          <PlaceCombobox
-            inputId={destinationId}
-            query={search.query}
-            onQueryChange={search.setQuery}
-            results={search.results}
-            searching={search.searching}
-            failed={search.failed}
-            onChoose={onChoose}
-          />
-        )}
+        <AnchorField
+          anchor={form.anchor}
+          search={search}
+          destinationId={destinationId}
+          onClear={() => onChange({ anchor: null })}
+          onChoose={onChoose}
+        />
       </div>
       <label className="block text-sm">
         Trips per week

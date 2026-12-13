@@ -4,165 +4,39 @@ import { motion, useReducedMotion } from "motion/react";
 import { useMemo } from "react";
 
 import { JaText } from "./JaText";
+import {
+  VIEW_H,
+  VIEW_W,
+  asMultiPolygon,
+  buildProjection,
+  distance,
+  placePins,
+  polygonPath,
+} from "./mapGeometry";
+import type { PinPlacement, Point } from "./mapGeometry";
 import type { MapPin } from "./mapPins";
 
-const VIEW_W = 1000;
-const VIEW_H = 720;
-
 const PREVIEW_PIN_LIMIT = 8;
-const MIN_PIN_DISTANCE = 46;
+const DISPLACED_PIN_LEADER_MIN_DISTANCE = 4;
 
 const MAX_PIN_Z = 100;
 const DESTINATION_Z = 120;
 const HIGHLIGHT_Z = 140;
 
-interface Point {
-  readonly x: number;
-  readonly y: number;
+interface PlacedPin {
+  readonly pin: MapPin;
+  readonly placement: PinPlacement;
 }
 
-interface PinPlacement {
-  readonly anchor: Point;
-  readonly display: Point;
-}
-
-interface Projection {
-  readonly project: (lat: number, lon: number) => Point;
-}
-
-type Ring = readonly (readonly number[])[];
-type PolygonCoords = readonly Ring[];
-type MultiPolygonCoords = readonly PolygonCoords[];
-
-interface MultiPolygon {
-  readonly type: "MultiPolygon";
-  readonly coordinates: MultiPolygonCoords;
-}
-
-function asMultiPolygon(value: unknown): MultiPolygon | null {
-  if (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { type?: unknown }).type === "MultiPolygon" &&
-    Array.isArray((value as { coordinates?: unknown }).coordinates)
-  ) {
-    return value as MultiPolygon;
-  }
-  return null;
-}
-
-function buildProjection(pins: readonly MapPin[], destination: Point | null): Projection {
-  let minLon = Infinity;
-  let maxLon = -Infinity;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-
-  const extend = (lat: number, lon: number) => {
-    if (lon < minLon) minLon = lon;
-    if (lon > maxLon) maxLon = lon;
-    if (lat < minLat) minLat = lat;
-    if (lat > maxLat) maxLat = lat;
-  };
-
-  for (const pin of pins) {
-    extend(pin.centroid.lat, pin.centroid.lon);
-    const polygon = asMultiPolygon(pin.polygon);
-    if (polygon) {
-      for (const poly of polygon.coordinates) {
-        for (const ring of poly) {
-          for (const point of ring) {
-            const lon = point[0];
-            const lat = point[1];
-            if (lon !== undefined && lat !== undefined) extend(lat, lon);
-          }
-        }
-      }
-    }
-  }
-  if (destination) extend(destination.y, destination.x);
-  if (!Number.isFinite(minLon)) {
-    return { project: () => ({ x: VIEW_W / 2, y: VIEW_H / 2 }) };
-  }
-
-  const midLat = (minLat + maxLat) / 2;
-  const lonScale = Math.cos((midLat * Math.PI) / 180);
-
-  const spanLon = Math.max((maxLon - minLon) * lonScale, 0.001);
-  const spanLat = Math.max(maxLat - minLat, 0.001);
-  const padX = spanLon * 0.09;
-  const padY = spanLat * 0.09;
-  const scale = Math.min(VIEW_W / (spanLon + padX * 2), VIEW_H / (spanLat + padY * 2));
-  const offsetX = (VIEW_W - spanLon * scale) / 2;
-  const offsetY = (VIEW_H - spanLat * scale) / 2;
-
-  return {
-    project: (lat, lon) => ({
-      x: offsetX + (lon - minLon) * lonScale * scale,
-      y: offsetY + (maxLat - lat) * scale,
-    }),
-  };
-}
-
-function polygonPath(polygon: MultiPolygon, projection: Projection): string {
-  const parts: string[] = [];
-  for (const poly of polygon.coordinates) {
-    for (const ring of poly) {
-      ring.forEach((point, index) => {
-        const lon = point[0];
-        const lat = point[1];
-        if (lon === undefined || lat === undefined) return;
-        const { x, y } = projection.project(lat, lon);
-        parts.push(`${index === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`);
-      });
-      parts.push("Z");
-    }
-  }
-  return parts.join(" ");
-}
-
-function distance(a: Point, b: Point): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
-/**
- * Locality centroids often sit almost on top of one another. Keep the geographic
- * anchor honest, but gently fan colliding controls out so every result remains
- * reachable. A hairline leader marks any displaced pin.
- */
-function placePins(points: readonly Point[]): PinPlacement[] {
-  const placed: Point[] = [];
-
-  return points.map((anchor, index) => {
-    const candidates: Point[] = [anchor];
-
-    for (let ring = 1; ring <= 4; ring += 1) {
-      const radius = ring * MIN_PIN_DISTANCE * 0.72;
-      const steps = 8 + ring * 4;
-      for (let step = 0; step < steps; step += 1) {
-        const angle = (Math.PI * 2 * step) / steps + index * 0.71;
-        candidates.push({
-          x: Math.min(VIEW_W - 28, Math.max(28, anchor.x + Math.cos(angle) * radius)),
-          y: Math.min(VIEW_H - 28, Math.max(28, anchor.y + Math.sin(angle) * radius)),
-        });
-      }
-    }
-
-    const display =
-      candidates.find((candidate) =>
-        placed.every((other) => distance(candidate, other) >= MIN_PIN_DISTANCE),
-      ) ?? anchor;
-    placed.push(display);
-    return { anchor, display };
-  });
+interface MapDestination {
+  readonly lat: number;
+  readonly lon: number;
+  readonly label: string;
 }
 
 interface ResultsMapProps {
   readonly pins: readonly MapPin[];
-  readonly destination: {
-    readonly lat: number;
-    readonly lon: number;
-    readonly label: string;
-  } | null;
+  readonly destination: MapDestination | null;
   readonly highlightedId: string | null;
   readonly onHighlight: (localityId: string | null) => void;
   readonly onSelect: (localityId: string) => void;
@@ -173,11 +47,6 @@ function polygonClass(isHighlighted: boolean, isTop: boolean): string {
   if (isHighlighted) return "fill-vermilion/25 stroke-vermilion";
   if (isTop) return "fill-sage-deep/70 stroke-line-strong";
   return "fill-paper/60 stroke-line-strong";
-}
-
-interface PlacedPin {
-  readonly pin: MapPin;
-  readonly placement: PinPlacement;
 }
 
 function MapPinButton({
@@ -211,7 +80,6 @@ function MapPinButton({
       style={{
         left: `${(position.x / VIEW_W) * 100}%`,
         top: `${(position.y / VIEW_H) * 100}%`,
-
         zIndex: isHighlighted ? HIGHLIGHT_Z : Math.max(1, MAX_PIN_Z - pin.rank),
       }}
       initial={reducedMotion ? false : { opacity: 0 }}
@@ -260,15 +128,11 @@ function MapPinButton({
   );
 }
 
-export function ResultsMap({
-  pins,
-  destination,
-  highlightedId,
-  onHighlight,
-  onSelect,
-  expanded,
-}: ResultsMapProps) {
-  const reducedMotion = useReducedMotion();
+function useMapLayout(
+  pins: readonly MapPin[],
+  destination: MapDestination | null,
+  expanded: boolean,
+) {
   const destinationPoint = useMemo(
     () => (destination ? { x: destination.lon, y: destination.lat } : null),
     [destination],
@@ -302,7 +166,24 @@ export function ResultsMap({
       placement: placements[index] ?? { anchor: shape.point, display: shape.point },
     }),
   );
-  const hiddenPinCount = shapes.length - placed.length;
+
+  return { shapes, placed, destinationXY, hiddenPinCount: shapes.length - placed.length };
+}
+
+export function ResultsMap({
+  pins,
+  destination,
+  highlightedId,
+  onHighlight,
+  onSelect,
+  expanded,
+}: ResultsMapProps) {
+  const reducedMotion = useReducedMotion();
+  const { shapes, placed, destinationXY, hiddenPinCount } = useMapLayout(
+    pins,
+    destination,
+    expanded,
+  );
   const highlightedPin = pins.find((pin) => pin.id === highlightedId) ?? null;
 
   return (
@@ -311,38 +192,7 @@ export function ResultsMap({
         aria-hidden="true"
         className="absolute inset-0 bg-[radial-gradient(circle_at_18%_22%,rgba(251,248,241,0.72),transparent_34%),radial-gradient(circle_at_82%_76%,rgba(195,204,189,0.42),transparent_38%)]"
       />
-      <svg
-        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        aria-hidden="true"
-        className="h-full w-full"
-        preserveAspectRatio="xMidYMid meet"
-      >
-        <rect width={VIEW_W} height={VIEW_H} className="fill-transparent" />
-
-        {[...shapes]
-          .sort((a, b) => Number(a.pin.id === highlightedId) - Number(b.pin.id === highlightedId))
-          .map(({ pin, d }) => {
-            if (!d) return null;
-            const isHighlighted = pin.id === highlightedId;
-            return (
-              <motion.path
-                key={pin.id}
-                d={d}
-                fillRule="evenodd"
-                vectorEffect="non-scaling-stroke"
-                className={`transition-colors duration-200 motion-reduce:transition-none ${polygonClass(isHighlighted, pin.rank === 1)}`}
-                strokeWidth={isHighlighted ? 1.6 : 1}
-                initial={reducedMotion ? false : { opacity: 0, pathLength: 0 }}
-                animate={{ opacity: 1, pathLength: 1 }}
-                transition={{
-                  duration: reducedMotion ? 0 : 0.55,
-                  delay: reducedMotion ? 0 : Math.min(pin.rank - 1, 12) * 0.035,
-                  ease: [0.22, 0.61, 0.36, 1],
-                }}
-              />
-            );
-          })}
-      </svg>
+      <LocalityShapes shapes={shapes} highlightedId={highlightedId} reducedMotion={reducedMotion} />
 
       <div className="pointer-events-none absolute top-3 left-3 z-30 border-l-2 border-vermilion bg-paper/95 px-3 py-2 shadow-[0_2px_12px_rgba(40,36,31,0.08)] sm:top-4 sm:left-4">
         <p className="label-utility text-[9px] text-vermilion-deep">Candidate map</p>
@@ -351,62 +201,16 @@ export function ResultsMap({
         </p>
       </div>
 
-      {destinationXY && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-          style={{
-            left: `${(destinationXY.x / VIEW_W) * 100}%`,
-            top: `${(destinationXY.y / VIEW_H) * 100}%`,
-            zIndex: DESTINATION_Z,
-          }}
-        >
-          {!reducedMotion && (
-            <motion.span
-              className="absolute inset-0 block bg-vermilion"
-              initial={{ opacity: 0.45, scale: 1, rotate: 45 }}
-              animate={{ opacity: 0, scale: 3, rotate: 45 }}
-              transition={{
-                duration: 1.6,
-                repeat: Infinity,
-                repeatDelay: 2.8,
-                ease: "easeOut",
-              }}
-            />
-          )}
-          <span className="block size-4 rotate-45 border border-paper bg-vermilion shadow-[0_2px_7px_rgba(40,36,31,0.3)] ring-1 ring-vermilion-deep" />
-          <span
-            className={`absolute top-4 left-1/2 max-w-48 -translate-x-1/2 truncate bg-ink px-2 py-1 text-center text-[10px] font-medium whitespace-nowrap text-paper shadow-sm ${
-              expanded ? "block" : "hidden sm:block"
-            }`}
-          >
-            {destination?.label}
-          </span>
-        </div>
+      {destination && destinationXY && (
+        <DestinationMarker
+          position={destinationXY}
+          label={destination.label}
+          expanded={expanded}
+          reducedMotion={reducedMotion}
+        />
       )}
 
-      <svg
-        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full"
-        preserveAspectRatio="xMidYMid meet"
-      >
-        {placed.map(({ pin, placement }) =>
-          distance(placement.anchor, placement.display) > 4 ? (
-            <line
-              key={pin.id}
-              x1={placement.anchor.x}
-              y1={placement.anchor.y}
-              x2={placement.display.x}
-              y2={placement.display.y}
-              vectorEffect="non-scaling-stroke"
-              className="stroke-ink/35"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
-          ) : null,
-        )}
-      </svg>
+      <DisplacementLeaders placed={placed} />
 
       {placed.map(({ pin, placement }) => (
         <MapPinButton
@@ -420,14 +224,7 @@ export function ResultsMap({
         />
       ))}
 
-      <div className="pointer-events-none absolute right-3 bottom-3 z-20 hidden items-center gap-3 bg-paper/90 px-2.5 py-1.5 text-[9px] font-medium tracking-[0.08em] text-ink-muted uppercase shadow-sm sm:flex">
-        <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-full bg-moss" /> Result
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rotate-45 bg-vermilion" /> Destination
-        </span>
-      </div>
+      <MapLegend />
 
       {hiddenPinCount > 0 && (
         <p className="absolute inset-x-0 bottom-0 z-40 bg-ink/90 px-3 py-2 text-center text-[11px] text-paper">
@@ -446,5 +243,146 @@ export function ResultsMap({
         {highlightedPin ? `Highlighted rank ${highlightedPin.rank}, ${highlightedPin.name}.` : ""}
       </p>
     </figure>
+  );
+}
+
+interface LocalityShape {
+  readonly pin: MapPin;
+  readonly d: string | null;
+}
+
+function LocalityShapes({
+  shapes,
+  highlightedId,
+  reducedMotion,
+}: {
+  readonly shapes: readonly LocalityShape[];
+  readonly highlightedId: string | null;
+  readonly reducedMotion: boolean | null;
+}) {
+  const highlightedLast = [...shapes].sort(
+    (a, b) => Number(a.pin.id === highlightedId) - Number(b.pin.id === highlightedId),
+  );
+
+  return (
+    <svg
+      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      aria-hidden="true"
+      className="h-full w-full"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <rect width={VIEW_W} height={VIEW_H} className="fill-transparent" />
+
+      {highlightedLast.map(({ pin, d }) => {
+        if (!d) return null;
+        const isHighlighted = pin.id === highlightedId;
+        return (
+          <motion.path
+            key={pin.id}
+            d={d}
+            fillRule="evenodd"
+            vectorEffect="non-scaling-stroke"
+            className={`transition-colors duration-200 motion-reduce:transition-none ${polygonClass(isHighlighted, pin.rank === 1)}`}
+            strokeWidth={isHighlighted ? 1.6 : 1}
+            initial={reducedMotion ? false : { opacity: 0, pathLength: 0 }}
+            animate={{ opacity: 1, pathLength: 1 }}
+            transition={{
+              duration: reducedMotion ? 0 : 0.55,
+              delay: reducedMotion ? 0 : Math.min(pin.rank - 1, 12) * 0.035,
+              ease: [0.22, 0.61, 0.36, 1],
+            }}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function DestinationMarker({
+  position,
+  label,
+  expanded,
+  reducedMotion,
+}: {
+  readonly position: Point;
+  readonly label: string;
+  readonly expanded: boolean;
+  readonly reducedMotion: boolean | null;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+      style={{
+        left: `${(position.x / VIEW_W) * 100}%`,
+        top: `${(position.y / VIEW_H) * 100}%`,
+        zIndex: DESTINATION_Z,
+      }}
+    >
+      {!reducedMotion && (
+        <motion.span
+          className="absolute inset-0 block bg-vermilion"
+          initial={{ opacity: 0.45, scale: 1, rotate: 45 }}
+          animate={{ opacity: 0, scale: 3, rotate: 45 }}
+          transition={{
+            duration: 1.6,
+            repeat: Infinity,
+            repeatDelay: 2.8,
+            ease: "easeOut",
+          }}
+        />
+      )}
+      <span className="block size-4 rotate-45 border border-paper bg-vermilion shadow-[0_2px_7px_rgba(40,36,31,0.3)] ring-1 ring-vermilion-deep" />
+      <span
+        className={`absolute top-4 left-1/2 max-w-48 -translate-x-1/2 truncate bg-ink px-2 py-1 text-center text-[10px] font-medium whitespace-nowrap text-paper shadow-sm ${
+          expanded ? "block" : "hidden sm:block"
+        }`}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
+function DisplacementLeaders({ placed }: { readonly placed: readonly PlacedPin[] }) {
+  const displaced = placed.filter(
+    ({ placement }) =>
+      distance(placement.anchor, placement.display) > DISPLACED_PIN_LEADER_MIN_DISTANCE,
+  );
+
+  return (
+    <svg
+      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      {displaced.map(({ pin, placement }) => (
+        <line
+          key={pin.id}
+          x1={placement.anchor.x}
+          y1={placement.anchor.y}
+          x2={placement.display.x}
+          y2={placement.display.y}
+          vectorEffect="non-scaling-stroke"
+          className="stroke-ink/35"
+          strokeWidth="1"
+          strokeDasharray="3 3"
+        />
+      ))}
+    </svg>
+  );
+}
+
+function MapLegend() {
+  return (
+    <div className="pointer-events-none absolute right-3 bottom-3 z-20 hidden items-center gap-3 bg-paper/90 px-2.5 py-1.5 text-[9px] font-medium tracking-[0.08em] text-ink-muted uppercase shadow-sm sm:flex">
+      <span className="flex items-center gap-1.5">
+        <span className="size-2.5 rounded-full bg-moss" /> Result
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span className="size-2.5 rotate-45 bg-vermilion" /> Destination
+      </span>
+    </div>
   );
 }

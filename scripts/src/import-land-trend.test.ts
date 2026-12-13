@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { changeOverYears, localityTrend, medianOf, pointChanges } from "./import-land-trend.js";
 import type { Candidate } from "./import-land-trend.js";
 
-// Prices for 1995 … 2026 (32 entries) rising 10 a year from 100.
 const rising = Array.from({ length: 32 }, (_, i) => 100 + i * 10);
 
 describe("point changes", () => {

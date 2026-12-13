@@ -1,4 +1,4 @@
-import { aliasKey, areaProfileOf, romanizedKey } from "@tokyo/shared";
+import { aliasKey } from "@tokyo/shared";
 import type { Anchor, AreaFeatures } from "@tokyo/shared";
 import { z } from "zod";
 
@@ -10,7 +10,9 @@ import {
   textMatchSql,
 } from "../routes/lib/text-ranking.js";
 import { areaById } from "./feature-store.js";
-import { areaNames, roundTo } from "./tool-format.js";
+import { areaNames, optionalFields, roundTo } from "./tool-format.js";
+import { dailyLifeOf } from "./area-daily-life.js";
+import { searchAreas } from "./area-name-match.js";
 import { fail, ok } from "./tool-types.js";
 import type { ToolContext, ToolDef, ToolResult } from "./tool-types.js";
 import { areaTransitFacts, formatAreaTransitFacts } from "./transit-facts.js";
@@ -30,8 +32,6 @@ const LOOKUP_STATIONS_SQL = `
   LIMIT $2
 `;
 
-// Many neighbourhood names people use (下北沢, 自由が丘) are station names, not locality names: fall back to the
-// localities containing or within 800 m of the best-matching station.
 const STATION_AREAS_LIMIT = 3;
 const STATION_AREAS_RADIUS_M = 800;
 const LOOKUP_STATION_AREAS_SQL = `
@@ -90,125 +90,13 @@ const point = (lat: number, lon: number) => ({
   label: "WGS84 degrees",
 });
 
-/** The entries of `fields` that have a value. */
-function definedFields<T extends Record<string, unknown>>(fields: T): Partial<T> {
-  const defined: Partial<T> = {};
-  for (const key of Object.keys(fields) as (keyof T)[]) {
-    if (fields[key] !== undefined) defined[key] = fields[key];
-  }
-  return defined;
-}
-
-/**
- * Daily-life counts and census figures of an area, so "are there daycares near X" can be answered and
- * grounded. Missing figures are left out, never shown as 0.
- */
-function dailyLifeOf(area: AreaFeatures): Record<string, unknown> {
-  const { dailyLife, residents, terrain, buildings, landTrend } = areaProfileOf(area);
-  const counts = definedFields({
-    daycare: dailyLife.daycare,
-    school_primary: dailyLife.schoolPrimary,
-    school_secondary: dailyLife.schoolSecondary,
-    hospital: dailyLife.hospital,
-    library: dailyLife.library,
-    gym: dailyLife.gym,
-  });
-  const census = definedFields({
-    density_per_km2: residents.densityPerKm2,
-    persons_per_household: residents.personsPerHousehold,
-    share_under_15: residents.shareUnder15,
-    share_20_to_39: residents.share20to39,
-    share_65_plus: residents.share65Plus,
-    share_foreign: residents.shareForeign,
-  });
-  const result: Record<string, unknown> = {};
-  if (Object.keys(counts).length > 0) {
-    result["daily_life"] = {
-      ...counts,
-      within:
-        "about a 13-minute walk along streets from typical points in the area (OSM places, median over sample points)",
-    };
-  }
-  if (Object.keys(census).length > 0) result["residents"] = census;
-  if (terrain.hilliness !== undefined) {
-    result["terrain"] = {
-      hilliness: terrain.hilliness,
-      typical_slope_pct: terrain.slopeMedianPct,
-      steepest_tenth_slope_pct: terrain.slopeP90Pct,
-      elevation_m: terrain.elevationM,
-      note: "slope of the land (GSI 5 m elevation model), not of a particular street; typical_slope_pct 3 means 3 m of rise per 100 m",
-    };
-  }
-  if (buildings.medianYearBuilt !== undefined) {
-    result["building_age"] = {
-      level: "ward",
-      median_year_built: buildings.medianYearBuilt,
-      share_built_before_1981: buildings.shareBefore1981,
-      share_built_since_2001: buildings.shareSince2001,
-      note: "figure for the whole ward (2023 housing survey), the same for every area in it; not known per area",
-    };
-  }
-  if (landTrend !== undefined) {
-    result["land_trend"] = {
-      change_1y_pct: landTrend.change1yPct,
-      change_5y_pct: landTrend.change5yPct,
-      change_10y_pct: landTrend.change10yPct,
-      survey_points: landTrend.pointCount,
-      from: landTrend.fromNearbyPoints
-        ? "nearest survey points outside the area"
-        : "survey points inside the area",
-      note: "median change of the official residential land price (MLIT 地価公示), not of rents or sale prices",
-    };
-  }
-  return result;
-}
-
-const MATCH_EXACT = 3;
-const MATCH_PREFIX = 2;
-const MATCH_CONTAINS = 1;
-const MATCH_WARD = 0;
-const MATCH_NONE = -1;
-
-const normalized = (text: string | null | undefined): string =>
-  (text ?? "").normalize("NFKC").toLowerCase();
-
-function matchScore(area: AreaFeatures, q: string, qKey: string): number {
-  const en = normalized(area.name_en);
-  const ja = normalized(area.name_ja);
-  const wardEn = normalized(area.ward_name_en);
-  const wardJa = normalized(area.ward_name_ja);
-  // English names also compare by romanized key; an empty key (Japanese-only query) must not match everything.
-  const useKey = qKey !== "";
-  const enKey = useKey ? romanizedKey(area.name_en ?? "") : "";
-  const wardEnKey = useKey ? romanizedKey(area.ward_name_en ?? "") : "";
-  if (en === q || ja === q || (useKey && enKey === qKey)) return MATCH_EXACT;
-  if (en.startsWith(q) || ja.startsWith(q) || (useKey && enKey.startsWith(qKey)))
-    return MATCH_PREFIX;
-  if (en.includes(q) || ja.includes(q) || (useKey && enKey.includes(qKey))) return MATCH_CONTAINS;
-  if (wardEn.includes(q) || wardJa.includes(q) || (useKey && wardEnKey.includes(qKey)))
-    return MATCH_WARD;
-  return MATCH_NONE;
-}
-
-function searchAreas(areas: readonly AreaFeatures[], query: string): AreaFeatures[] {
-  const q = normalized(query);
-  const qKey = romanizedKey(query);
-  const scored = areas
-    .map((area) => ({ area, score: matchScore(area, q, qKey) }))
-    .filter((match) => match.score !== MATCH_NONE);
-  scored.sort((a, b) => b.score - a.score || a.area.locality_id.localeCompare(b.area.locality_id));
-  return scored.slice(0, LOOKUP_LIMIT).map((match) => match.area);
-}
-
 function areasByAlias(ctx: ToolContext, query: string): FoundArea[] {
   const key = aliasKey(query);
   if (key === "") return [];
   const found = new Map<string, FoundArea>();
   for (const row of ctx.features.aliases ?? []) {
-    const area =
-      row.aliasKey === key && !found.has(row.localityId)
-        ? areaById(ctx.features, row.localityId)
-        : undefined;
+    if (row.aliasKey !== key || found.has(row.localityId)) continue;
+    const area = areaById(ctx.features, row.localityId);
     if (area !== undefined) found.set(row.localityId, { area, via: { alias: row.alias } });
   }
   return [...found.values()].slice(0, LOOKUP_LIMIT);
@@ -221,7 +109,6 @@ export interface ResolvedPlace {
   name: { untrusted_text: { name_en: string | null; name_ja: string | null } };
 }
 
-/** The first station or place matching free text, as an anchor location. null: no match. Throws when the search fails. */
 export async function resolvePlace(
   ctx: ToolContext,
   from: string,
@@ -232,12 +119,13 @@ export async function resolvePlace(
   const row = rows[0];
   if (row === undefined) return null;
   const name = { untrusted_text: { name_en: row.nameEn, name_ja: row.nameJa } };
-  return row.kind === "poi"
-    ? {
-        location: { point: { lat: row.lat, lon: row.lon } },
-        resolved: { from, place_id: row.id, name },
-      }
-    : { location: { stationId: row.id }, resolved: { from, station_id: row.id, name } };
+  if (row.kind === "poi") {
+    return {
+      location: { point: { lat: row.lat, lon: row.lon } },
+      resolved: { from, place_id: row.id, name },
+    };
+  }
+  return { location: { stationId: row.id }, resolved: { from, station_id: row.id, name } };
 }
 
 interface FoundArea {
@@ -245,7 +133,7 @@ interface FoundArea {
   via?: Record<string, string>;
 }
 
-/** Localities around the station best matching `query`: empty when no station matches, null when the search itself failed. */
+// Empty when no station matches, null when the search itself failed.
 async function areasAroundStation(ctx: ToolContext, query: string): Promise<FoundArea[] | null> {
   try {
     const rows = await rowsOf<{ localityId: string; stationNameJa: string }>(
@@ -263,7 +151,7 @@ async function areasAroundStation(ctx: ToolContext, query: string): Promise<Foun
 }
 
 async function findAreas(ctx: ToolContext, query: string): Promise<FoundArea[] | null> {
-  const byName = searchAreas(ctx.features.areas, query);
+  const byName = searchAreas(ctx.features.areas, query, LOOKUP_LIMIT);
   if (byName.length > 0) return byName.map((area) => ({ area }));
   const byAlias = areasByAlias(ctx, query);
   if (byAlias.length > 0) return byAlias;
@@ -287,12 +175,15 @@ async function lookupAreas(ctx: ToolContext, query: string): Promise<ToolResult>
       names: areaNames(area),
       point: point(area.lat, area.lon),
       ...dailyLifeOf(area),
-      ...(via ? { matched_via: via } : {}),
-      ...(transit ? { transit } : {}),
+      ...optionalFields(via, (viaValue) => ({ matched_via: viaValue })),
+      ...optionalFields(transit, (transitValue) => ({ transit: transitValue })),
     };
   });
   return ok({ kind: "area", matches });
 }
+
+const idField = (row: LookupRow) =>
+  row.kind === "poi" ? { place_id: row.id } : { station_id: row.id };
 
 async function lookupPlaces(
   ctx: ToolContext,
@@ -304,8 +195,7 @@ async function lookupPlaces(
     const rows = await rowsOf<LookupRow>(ctx.pool, sql, [escapeLikeWildcards(query), LOOKUP_LIMIT]);
     const matches = rows.map((r) => ({
       kind: r.kind ?? "station",
-      // A station id goes in anchor.stationId; a place goes in anchor.point.
-      ...(r.kind === "poi" ? { place_id: r.id } : { station_id: r.id }),
+      ...idField(r),
       names: {
         untrusted_text: { name_en: r.nameEn, name_ja: r.nameJa, category: r.category ?? null },
       },

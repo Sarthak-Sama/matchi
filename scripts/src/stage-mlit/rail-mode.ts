@@ -14,9 +14,7 @@ const TOKYO_METRO = "東京地下鉄";
 
 export interface RailModeInput {
   readonly railwayClass: string | null;
-
   readonly operatorType: string | null;
-
   readonly operator: string | null;
 }
 

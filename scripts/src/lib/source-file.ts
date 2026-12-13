@@ -3,21 +3,13 @@ import path from "node:path";
 
 export interface ResolveSourceOptions {
   readonly label: string;
-
   readonly localPath?: string;
-
   readonly url?: string;
-
   readonly requiredEnvVar?: string;
-
   readonly manualDownloadUrl: string;
-
   readonly env?: NodeJS.ProcessEnv;
-
   readonly downloadDir?: string;
-
   readonly downloadFilename?: string;
-
   readonly encoding?: BufferEncoding;
 }
 

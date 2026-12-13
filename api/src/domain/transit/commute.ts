@@ -3,11 +3,8 @@ import { ACCESS_WALK_MINUTES, COMMUTE_LABEL, reconstructPath } from "@tokyo/shar
 
 export interface CommutePathHop {
   readonly stationGroupId: string;
-
   readonly nameEn: string;
-
   readonly nameJa: string;
-
   readonly lineName: string | null;
 }
 
@@ -15,13 +12,11 @@ export interface CommuteEstimateResult {
   readonly mode?: "walk" | "transit";
   readonly totalMinutes: number;
   readonly rangeMinutes?: { readonly min: number; readonly max: number };
-
   readonly accessWalkMinutes: number;
   readonly railMinutes: number;
   readonly waitMinutes: number;
   readonly transferCount: number;
   readonly transferPenaltyMinutes: number;
-
   readonly destinationWalkMinutes: number;
   readonly confidence: Confidence;
   readonly label: typeof COMMUTE_LABEL;

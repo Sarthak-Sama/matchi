@@ -30,7 +30,6 @@ export interface RawReinsRow {
   readonly wardCode?: string;
   readonly wardName?: string;
   readonly period: string;
-
   readonly rentValueRawYen: number;
   readonly managementFeeYen: number;
   readonly sampleCount?: number;

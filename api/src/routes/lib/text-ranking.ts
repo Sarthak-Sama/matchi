@@ -15,9 +15,7 @@ export function romanizedKeySql(expression: string): string {
 
 export interface TextMatchColumns {
   readonly text: readonly string[];
-
   readonly romanized?: readonly string[];
-
   readonly arrays?: readonly string[];
 }
 
@@ -48,7 +46,6 @@ export function similarityScoreSql(columns: TextMatchColumns, queryParam: string
 export function textMatchSql(columns: TextMatchColumns, queryParam: string): string {
   const predicates = [
     ...columns.text.map((column) => `${column} ILIKE '%' || ${queryParam} || '%'`),
-    // An empty key (a Japanese-only query) would match every row, so it must be excluded.
     ...(columns.romanized ?? []).map(
       (column) =>
         `(${romanizedKeySql(queryParam)} <> '' AND ` +

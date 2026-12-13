@@ -9,6 +9,10 @@ export function localityDisplayName(nameEn: string, nameJa: string): string {
   return nameEn && nameEn !== nameJa ? `${nameEn} (${nameJa})` : nameJa;
 }
 
+export function resultDisplayName(result: NeighborhoodResult): string {
+  return localityDisplayName(result.nameEn, result.nameJa);
+}
+
 export function localitySecondaryLabel(result: NeighborhoodResult): string {
   const ward = wardDisplayName(result.wardNameEn);
   const nearest = result.nearbyStations.reduce<
@@ -19,7 +23,8 @@ export function localitySecondaryLabel(result: NeighborhoodResult): string {
   }, undefined);
   if (!nearest) return ward;
 
-  const name = nearest.nameEn && nearest.nameEn !== nearest.nameJa ? nearest.nameEn : nearest.nameJa;
+  const name =
+    nearest.nameEn && nearest.nameEn !== nearest.nameJa ? nearest.nameEn : nearest.nameJa;
   const minutes = Math.round(nearest.walkMinutes);
   const suffix = /(?:Station|駅)$/u.test(name) ? "" : " Station";
   return `${ward} · ${minutes} min walk to ${name}${suffix}`;
@@ -35,6 +40,30 @@ export function formatYenCompact(yen: number): string {
 
 export function formatYenFull(yen: number): string {
   return `¥${yen.toLocaleString("en-US")}`;
+}
+
+export function rentRangeCompact(rent: NeighborhoodResult["rent"]): string {
+  return `${formatYenCompact(rent.lowYen)}–${formatYenCompact(rent.highYen)}`;
+}
+
+export function rentRangeFull(rent: NeighborhoodResult["rent"]): string {
+  return `${formatYenFull(rent.lowYen)}–${formatYenFull(rent.highYen)}`;
+}
+
+export function rankLabel(rank: number): string {
+  return String(rank).padStart(2, "0");
+}
+
+export function fitScoreLabel(score: number): string {
+  return `Overall fit score ${Math.round(score)} out of 100`;
+}
+
+export function transferCountLabel(commute: NeighborhoodResult["commute"]): string {
+  return commute.mode === "walk" ? "—" : String(commute.transferCount);
+}
+
+export function commuteRangeLabel(commute: NeighborhoodResult["commute"]): string {
+  return `${Math.round(commute.rangeMinutes.min)}–${Math.round(commute.rangeMinutes.max)}`;
 }
 
 export function formatCoordinates(lat: number, lon: number): string {
@@ -56,13 +85,18 @@ export function formatSourceDate(value: string | null): string {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
+const CHARTED_SEPARATELY = new Set(["affordability", "commute"]);
+
+export function isLifestyleFactor(key: string): boolean {
+  return !CHARTED_SEPARATELY.has(key);
+}
+
 export function deriveDescriptor(result: NeighborhoodResult): string | null {
   const strengths = result.factors
     .filter(
       (factor) =>
         factor.direction === "positive" &&
-        factor.key !== "affordability" &&
-        factor.key !== "commute" &&
+        isLifestyleFactor(factor.key) &&
         factor.componentScore >= 66,
     )
     .sort((a, b) => b.componentScore - a.componentScore)
@@ -73,7 +107,7 @@ export function deriveDescriptor(result: NeighborhoodResult): string | null {
 }
 
 export function deriveResultsSummary(
-  results: NeighborhoodResult[],
+  results: readonly NeighborhoodResult[],
   destinationLabel: string | null,
 ): string | null {
   const top = results.slice(0, 8);
@@ -129,21 +163,14 @@ export function bilingualLabel(nameEn: string, nameJa: string | null): string {
   return `${nameEn} (${nameJa})`;
 }
 
-const CHARTED_SEPARATELY = new Set(["affordability", "commute"]);
-
-export function isLifestyleFactor(key: string): boolean {
-  return !CHARTED_SEPARATELY.has(key);
-}
-
 export interface Strength {
   readonly text: string;
-
   readonly short: string;
 }
 
 export function pickStrength(result: NeighborhoodResult): Strength | null {
   const lifestyle = result.factors
-    .filter((factor) => !CHARTED_SEPARATELY.has(factor.key) && factor.direction === "positive")
+    .filter((factor) => isLifestyleFactor(factor.key) && factor.direction === "positive")
     .sort((a, b) => b.componentScore - a.componentScore)[0];
 
   if (lifestyle) {
@@ -155,9 +182,7 @@ export function pickStrength(result: NeighborhoodResult): Strength | null {
 
 export interface Compromise {
   readonly text: string;
-
   readonly short: string;
-
   readonly derived: boolean;
 }
 

@@ -7,17 +7,17 @@ import type { PoolClient } from "pg";
 
 import { loadDataCatalog, RAW_SAFETY_DIR } from "./data-catalog.js";
 import type { CatalogEntry } from "./data-catalog.js";
-import { normalizeLocalityName } from "./import-localities.js";
-import { inChunks } from "./lib/chunks.js";
+import { localityKey } from "./import-localities.js";
+import { DEFAULT_WRITE_CHUNK, inChunks } from "./lib/chunks.js";
 import { runImportCliIfMain } from "./lib/cli.js";
 import { parseCsvRecords } from "./lib/csv.js";
 import type { ImportResult } from "./lib/import-run.js";
 
-const WRITE_CHUNK = 500;
 const FLOOD_INSERT_CHUNK = 200;
 const UNMATCHED_EXAMPLES = 10;
-// A31a depth rank 1 is under 0.5 m; rank 2 and above is 0.5 m or deeper.
-const MIN_FLOOD_DEPTH_RANK = 2;
+const FLOOD_DEPTH_RANK_FROM_HALF_METRE = 2;
+const MAXIMUM_SCALE_FLOOD_MEMBER = /A31a-20-\d+_13_[^\\/]*\.geojson$/;
+const WARD_SUBTOTAL_LABEL = "計";
 
 type SourceName = "quake" | "flood" | "crime";
 
@@ -53,10 +53,6 @@ interface SourceDefinition {
 
 function rawPath(entry: CatalogEntry): string {
   return path.join(RAW_SAFETY_DIR, entry.archive);
-}
-
-function localityKey(wardCode: string, rawName: string): string {
-  return `${wardCode}\u0000${normalizeLocalityName(rawName)}`;
 }
 
 async function loadLocalityIndex(client: PoolClient): Promise<LocalityIndex> {
@@ -100,7 +96,7 @@ async function readQuake({ index, entries }: ReadContext): Promise<SafetyPart> {
   const unmatched: string[] = [];
   for (const record of await readShiftJisCsv(rawPath(entry))) {
     const wardCode = wardCodeByName.get(record["区市町名"] ?? "");
-    if (!wardCode) continue; // cities outside the 23 wards
+    if (!wardCode) continue;
     const name = record["町丁目名"] ?? "";
     const localityId = index.idByKey.get(localityKey(wardCode, name));
     const ranks = [
@@ -133,8 +129,7 @@ function zipMembers(zip: string, matcher: RegExp): string[] {
     .filter((member) => matcher.test(member));
 }
 
-// The A31a archives store Windows-style paths with Shift-JIS folder names, so
-// a member is addressed by its ASCII file name alone.
+// A31a archives hold Shift-JIS folder names, so a member is addressed by its ASCII file name alone.
 function readZipMember(zip: string, member: string): string {
   const fileName = member.split(/[\\/]/).pop() ?? member;
   return execFileSync("unzip", ["-p", zip, `*${fileName}`], {
@@ -145,13 +140,15 @@ function readZipMember(zip: string, member: string): string {
 
 function readFloodGeometries(zip: string): string[] {
   const geometries: string[] = [];
-  // Folder 20 holds the maximum-scale scenario.
-  for (const member of zipMembers(zip, /A31a-20-\d+_13_[^\\/]*\.geojson$/)) {
+  for (const member of zipMembers(zip, MAXIMUM_SCALE_FLOOD_MEMBER)) {
     const parsed = JSON.parse(readZipMember(zip, member)) as {
       features?: { properties?: { A31a_205?: unknown }; geometry?: unknown }[];
     };
     for (const feature of parsed.features ?? []) {
-      if (feature.geometry && Number(feature.properties?.A31a_205) >= MIN_FLOOD_DEPTH_RANK) {
+      if (
+        feature.geometry &&
+        Number(feature.properties?.A31a_205) >= FLOOD_DEPTH_RANK_FROM_HALF_METRE
+      ) {
         geometries.push(JSON.stringify(feature.geometry));
       }
     }
@@ -159,10 +156,6 @@ function readFloodGeometries(zip: string): string[] {
   return geometries;
 }
 
-// Zones from different rivers overlap, so each locality's zones are unioned
-// before measuring. Areas are planar degrees: the ratio is what matters and
-// the distortion inside one locality is negligible. The data is JGD2011 and
-// is treated as WGS84, which differs by centimetres.
 async function readFlood({ client, entries }: ReadContext): Promise<SafetyPart> {
   await client.query("CREATE TEMP TABLE flood_zone (geom geometry(Geometry, 4326)) ON COMMIT DROP");
   for (const entry of entries) {
@@ -205,7 +198,7 @@ async function readCrime({ index, entries }: ReadContext): Promise<SafetyPart> {
     const label = record["市区町丁"] ?? "";
     const ward = index.wards.find((w) => label.startsWith(w.nameJa));
     const town = ward ? label.slice(ward.nameJa.length) : "";
-    if (!ward || town === "計") continue; // other cities, ward subtotals
+    if (!ward || town === WARD_SUBTOTAL_LABEL) continue;
     const localityId = index.idByKey.get(localityKey(ward.wardCode, town));
     const offences = Number(record["総合計"]);
     if (!localityId || !Number.isFinite(offences)) {
@@ -232,16 +225,16 @@ const SOURCES: readonly SourceDefinition[] = [
   { name: "crime", entryIds: ["mpd-crime-r7"], read: readCrime },
 ];
 
-// Clears this source's columns first so a locality that dropped out of the
-// source does not keep an old value; other sources' columns are untouched.
 export async function storePart(client: PoolClient, part: SafetyPart): Promise<void> {
-  const clear = part.columns.map((column) => `${column} = NULL`).join(", ");
-  await client.query(`UPDATE locality_safety SET ${clear}, sources = sources - $1`, [part.source]);
+  const clearColumns = part.columns.map((column) => `${column} = NULL`).join(", ");
+  await client.query(`UPDATE locality_safety SET ${clearColumns}, sources = sources - $1`, [
+    part.source,
+  ]);
 
   const assign = part.columns.map((column) => `${column} = EXCLUDED.${column}`).join(", ");
   const valueArrayTypes = part.columns.map((_, i) => `$${String(i + 2)}::numeric[]`).join(", ");
   const sourcesParam = `$${String(part.columns.length + 2)}::jsonb[]`;
-  await inChunks(part.rows, WRITE_CHUNK, async (chunk) => {
+  await inChunks(part.rows, DEFAULT_WRITE_CHUNK, async (chunk) => {
     const localityIds = chunk.map((row) => row.localityId);
     const valueArrays = part.columns.map((column) =>
       chunk.map((row) => row.values[column] ?? null),

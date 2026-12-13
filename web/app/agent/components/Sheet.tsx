@@ -5,26 +5,14 @@ import { motion, useReducedMotion } from "motion/react";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { linkBtn } from "./ui";
 
-export function Sheet({
-  open,
-  onClose,
-  title,
-  titleLang,
-  children,
-  shortlist = false,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  titleLang?: string;
-  children: ReactNode;
-  shortlist?: boolean;
-}) {
+function closedPose(reduced: boolean | null, desktop: boolean) {
+  if (reduced) return { opacity: 1, x: 0, y: 0 };
+  return { opacity: 0, x: desktop ? 24 : 0, y: desktop ? 0 : 24 };
+}
+
+function useDialogOpen(open: boolean) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const id = useId();
-  const reduced = useReducedMotion();
-  const desktop = useMediaQuery("(min-width: 1024px)");
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -41,6 +29,28 @@ export function Sheet({
       }
     };
   }, [open]);
+  return { ref, heading };
+}
+
+export function Sheet({
+  open,
+  onClose,
+  title,
+  titleLang,
+  children,
+  shortlist = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  titleLang?: string;
+  children: ReactNode;
+  shortlist?: boolean;
+}) {
+  const { ref, heading } = useDialogOpen(open);
+  const id = useId();
+  const reduced = useReducedMotion();
+  const desktop = useMediaQuery("(min-width: 1024px)");
   return (
     <dialog
       ref={ref}
@@ -57,15 +67,7 @@ export function Sheet({
     >
       <motion.div
         initial={false}
-        animate={
-          open
-            ? { opacity: 1, x: 0, y: 0 }
-            : {
-                opacity: reduced ? 1 : 0,
-                x: !reduced && desktop ? 24 : 0,
-                y: !reduced && !desktop ? 24 : 0,
-              }
-        }
+        animate={open ? { opacity: 1, x: 0, y: 0 } : closedPose(reduced, desktop)}
         transition={{ duration: reduced ? 0 : 0.2, ease: [0.22, 0.61, 0.36, 1] }}
         className="flex h-full flex-col border-l border-line bg-paper"
       >

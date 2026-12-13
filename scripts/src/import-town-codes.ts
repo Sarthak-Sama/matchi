@@ -28,7 +28,6 @@ export function townCodeMap(features: readonly GeoJsonFeature[]): TownCodeMap {
     const keyCode = String(feature.properties?.["KEY_CODE"] ?? "");
     const rawName = String(feature.properties?.["S_NAME"] ?? "");
     const wardCode = keyCode.slice(0, 5);
-    // 9 digits for a town without chome, 11 with the 2-digit chome suffix.
     if (!/^13[0-9]{7}([0-9]{2})?$/.test(keyCode) || !wardCodes.has(wardCode)) continue;
     const name = normalizeLocalityName(rawName);
     if (!name) continue;

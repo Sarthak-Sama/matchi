@@ -18,7 +18,6 @@ const ZONING_INSERT_CHUNK = 250;
 
 export interface UpsertWardsResult {
   readonly rowsWritten: number;
-
   readonly overwrittenDifferentSource: readonly string[];
 }
 
@@ -245,10 +244,6 @@ function railLineIdOf(station: ParsedStation): string | null {
   return railLineIdFor(station.operator, station.lineNameJa);
 }
 
-/**
- * Rebuilds station_line_members from the merged groups. Lines that were not
- * imported into rail_lines (Shinkansen, lines outside Tokyo) are skipped.
- */
 export async function replaceStationLineMembers(
   client: PoolClient,
   groups: readonly MergedStationGroup[],

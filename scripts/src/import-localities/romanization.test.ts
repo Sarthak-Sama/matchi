@@ -10,11 +10,6 @@ import {
 } from "./romanization.js";
 import { ROMANIZATION_OVERRIDES } from "./romanization-overrides.js";
 
-/**
- * Builds a fake Japan Post romanized-address CSV as Shift-JIS bytes, matching the
- * 7-column shape this module parses: [postalCode, prefJa, cityJa, townJa, prefRo,
- * cityRo, townRo]. Each field is quoted, as Japan Post emits them.
- */
 function japanPostCsv(
   rows: readonly {
     postalCode?: string;
@@ -44,11 +39,6 @@ function japanPostCsv(
   return iconv.encode(text, "Shift_JIS");
 }
 
-/**
- * Builds the same NUL-joined `wardCode` + `nameJa` key resolveLocalityNames uses for
- * `nameEnByKey`, without spelling out a literal "<digits> <kanji>" string (which this
- * key format deliberately does not use — it is NUL, not a space).
- */
 const NUL = String.fromCodePoint(0);
 function localityKey(wardCode: string, nameJa: string): string {
   return wardCode + NUL + nameJa;
@@ -265,9 +255,6 @@ describe("ROMANIZATION_OVERRIDES", () => {
     expect(entry).toBeDefined();
     expect(entry?.nameJa.length).toBe(1);
     expect(entry?.nameJa.codePointAt(0)).toBe(0x2010);
-    // Guard against a future edit silently "fixing" this to an ASCII hyphen-minus
-    // (U+002D) or an em/en dash (U+2013/U+2014) — it must stay the placeholder e-Stat
-    // itself emits.
     expect(entry?.nameJa).not.toBe("-");
   });
 

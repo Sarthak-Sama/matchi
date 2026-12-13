@@ -38,40 +38,48 @@ export function Masthead({ variant = "search" }: { readonly variant?: "search" |
         </Link>
 
         <nav aria-label="Main" className="flex items-center gap-6">
-          {isLanding ? (
-            <>
-              <a
-                href="#method"
-                className="label-utility hidden text-ink-muted transition-colors hover:text-ink sm:inline-block"
-              >
-                How it works
-              </a>
-              <Link
-                href="/find"
-                className="group flex min-h-10 items-center gap-2 bg-moss px-3.5 text-white transition-colors hover:bg-moss-deep"
-              >
-                <span className="label-utility">Find my Matchi</span>
-                <ArrowRightIcon className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" />
-              </Link>
-            </>
-          ) : (
-            <>
-              <a
-                href="#methodology"
-                className="label-utility hidden text-ink-muted transition-colors hover:text-ink sm:inline-block"
-              >
-                How it works
-              </a>
-              <a
-                href="#search"
-                className="label-utility border border-line-strong px-3 py-2 text-ink transition-colors hover:border-ink"
-              >
-                New search
-              </a>
-            </>
-          )}
+          {isLanding ? <LandingNav /> : <SearchNav />}
         </nav>
       </div>
     </header>
+  );
+}
+
+function LandingNav() {
+  return (
+    <>
+      <a
+        href="#method"
+        className="label-utility hidden text-ink-muted transition-colors hover:text-ink sm:inline-block"
+      >
+        How it works
+      </a>
+      <Link
+        href="/find"
+        className="group flex min-h-10 items-center gap-2 bg-moss px-3.5 text-white transition-colors hover:bg-moss-deep"
+      >
+        <span className="label-utility">Find my Matchi</span>
+        <ArrowRightIcon className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" />
+      </Link>
+    </>
+  );
+}
+
+function SearchNav() {
+  return (
+    <>
+      <a
+        href="#methodology"
+        className="label-utility hidden text-ink-muted transition-colors hover:text-ink sm:inline-block"
+      >
+        How it works
+      </a>
+      <a
+        href="#search"
+        className="label-utility border border-line-strong px-3 py-2 text-ink transition-colors hover:border-ink"
+      >
+        New search
+      </a>
+    </>
   );
 }

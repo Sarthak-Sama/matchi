@@ -21,7 +21,6 @@ const graphs = graphsFromEdges([edge("A", "B"), edge("B", "C")]);
 
 const areas = [{ locality_id: "x" }, { locality_id: "y" }] as AreaFeatures[];
 
-// Locality x has one sample at station A (5 min walk); y has no samples.
 function stubPool(
   opts: {
     stationPoint?: { lat: number | null; lon: number | null } | null;
@@ -123,7 +122,6 @@ describe("createComputeAnchorTimes", () => {
   });
 
   it("refuses an anchor that reaches no area", async () => {
-    // Station with no coordinates (so no walking) and not on any rail edge.
     const pool = stubPool({ stationPoint: { lat: null, lon: null } });
     const { times, refused } = await createComputeAnchorTimes({ pool, graphs })(
       [anchor({ stationId: "Z" })],

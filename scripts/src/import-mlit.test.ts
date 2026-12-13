@@ -104,7 +104,6 @@ describe("stations parsing + merging", () => {
 
     expect(romanized.map((g) => g.stationGroupId)).toEqual(groups.map((g) => g.stationGroupId));
     expect(romanized.find((g) => g.nameJa === "新宿")?.nameEn).toBe(romanizedStationName("新宿"));
-    // 渋谷駅 carries the 駅 suffix, so it has no table entry and no source English name.
     expect(missing).toEqual(["渋谷駅"]);
   });
 

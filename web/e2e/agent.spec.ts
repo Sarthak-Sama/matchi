@@ -7,7 +7,6 @@ import type {
   ShortlistItem,
 } from "../app/agent/lib/types";
 
-// The API is never started: every request to this origin is answered with fixtures shaped like the real contracts.
 const API = "http://api.e2e.invalid";
 const SESSION_ID = "00000000-0000-4000-8000-000000000001";
 

@@ -10,7 +10,6 @@ import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentRetentionDeps {
   pool: DbPool;
-  /** Vercel Cron sends it as a bearer token; unset means the cleanup route is off. */
   cronSecret: string | undefined;
 }
 

@@ -120,7 +120,6 @@ export function GuideReply({
   disabled?: boolean;
   inactive?: boolean;
   selected?: string;
-  /** QuestionTurn already asks the next question, so the reply's own is dropped. */
   hasInlineQuestion?: boolean;
 }) {
   const {

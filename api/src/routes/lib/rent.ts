@@ -16,7 +16,6 @@ export interface StoredRentInputs {
   readonly managementFeeYen: number;
   readonly landPriceMultiplier: number;
   readonly landPricePointCount: number;
-
   readonly landPriceUsedFallback: boolean;
   readonly rentSource: string;
   readonly rentSourcePeriod: string;
@@ -83,11 +82,6 @@ export function recomputeRentForLayout(
   });
 }
 
-/**
- * The rent inputs of a locality, as the agent engine reads them: the IDW land
- * value, its distance to the nearest price point and the fallback flag, in
- * place of a stored multiplier. Same columns as agent.area_features.
- */
 export interface LocalityRentInputs {
   readonly rentPerSqmYen: number;
   readonly managementFeeYen: number;

@@ -1,6 +1,7 @@
 import type {
   Confidence,
   FactorEvidence,
+  LifestyleAxisId,
   NeighborhoodResult,
   OptimizationRequest,
 } from "@tokyo/shared";
@@ -62,7 +63,6 @@ export interface Candidate {
   readonly rent: RentEstimateResult;
   readonly commute: CommuteEstimateResult | null;
   readonly lifestyle: LifestyleMetricsInput;
-
 }
 
 export interface HardFilterDiagnostics {
@@ -84,86 +84,59 @@ export function applyHardFilters(
   request: OptimizationRequest,
 ): HardFilterResult {
   const feasible: Candidate[] = [];
-
-  let disconnectedCount = 0;
-  let commuteExcludedCount = 0;
-  const commuteExcludedMinutes: number[] = [];
-  let rentExcludedCount = 0;
-  const rentExcludedMedians: number[] = [];
+  const excluded: ExcludedCandidates = { disconnected: 0, commuteMinutes: [], rentMedians: [] };
 
   for (const candidate of candidates) {
-    const commute = candidate.commute;
-
+    const { commute, rent } = candidate;
     if (!commute) {
-      disconnectedCount += 1;
-      continue;
+      excluded.disconnected += 1;
+    } else if (commute.totalMinutes > request.maxCommuteMinutes) {
+      excluded.commuteMinutes.push(commute.totalMinutes);
+    } else if (rent.medianYen > request.monthlyBudgetYen) {
+      excluded.rentMedians.push(rent.medianYen);
+    } else {
+      feasible.push(candidate);
     }
-
-    if (commute.totalMinutes > request.maxCommuteMinutes) {
-      commuteExcludedCount += 1;
-      commuteExcludedMinutes.push(commute.totalMinutes);
-      continue;
-    }
-
-    if (candidate.rent.medianYen > request.monthlyBudgetYen) {
-      rentExcludedCount += 1;
-      rentExcludedMedians.push(candidate.rent.medianYen);
-      continue;
-    }
-
-    feasible.push(candidate);
   }
 
-  const candidatesConsidered = candidates.length;
-
-  const suggestion =
-    feasible.length === 0
-      ? buildSuggestion({
-          candidatesConsidered,
-          disconnectedCount,
-          commuteExcludedCount,
-          commuteExcludedMinutes,
-          rentExcludedCount,
-          rentExcludedMedians,
-        })
-      : null;
+  const suggestion = feasible.length === 0 ? buildSuggestion(candidates.length, excluded) : null;
 
   return {
     feasible,
     diagnostics: {
-      candidatesConsidered,
-      excludedByRent: rentExcludedCount,
-      excludedByCommute: commuteExcludedCount,
-      excludedByDisconnected: disconnectedCount,
+      candidatesConsidered: candidates.length,
+      excludedByRent: excluded.rentMedians.length,
+      excludedByCommute: excluded.commuteMinutes.length,
+      excludedByDisconnected: excluded.disconnected,
       feasibleCount: feasible.length,
       suggestion,
     },
   };
 }
 
-function buildSuggestion(input: {
-  readonly candidatesConsidered: number;
-  readonly disconnectedCount: number;
-  readonly commuteExcludedCount: number;
-  readonly commuteExcludedMinutes: readonly number[];
-  readonly rentExcludedCount: number;
-  readonly rentExcludedMedians: readonly number[];
-}): string | null {
-  const {
-    candidatesConsidered,
-    disconnectedCount,
-    commuteExcludedCount,
-    commuteExcludedMinutes,
-    rentExcludedCount,
-    rentExcludedMedians,
-  } = input;
+interface ExcludedCandidates {
+  disconnected: number;
+  readonly commuteMinutes: number[];
+  readonly rentMedians: number[];
+}
 
+function lowerQuartile(values: readonly number[]): number {
+  return percentile(
+    [...values].sort((a, b) => a - b),
+    0.25,
+  );
+}
+
+function buildSuggestion(
+  candidatesConsidered: number,
+  excluded: ExcludedCandidates,
+): string | null {
   if (candidatesConsidered === 0) return null;
 
   const reasons = [
-    { key: "disconnected" as const, count: disconnectedCount },
-    { key: "commute" as const, count: commuteExcludedCount },
-    { key: "rent" as const, count: rentExcludedCount },
+    { key: "disconnected" as const, count: excluded.disconnected },
+    { key: "commute" as const, count: excluded.commuteMinutes.length },
+    { key: "rent" as const, count: excluded.rentMedians.length },
   ];
   const dominant = reasons.reduce((best, reason) => (reason.count > best.count ? reason : best));
 
@@ -179,16 +152,14 @@ function buildSuggestion(input: {
   }
 
   if (dominant.key === "commute") {
-    const sortedMinutes = [...commuteExcludedMinutes].sort((a, b) => a - b);
-    const suggestedMinutes = Math.round(percentile(sortedMinutes, 0.25));
+    const suggestedMinutes = Math.round(lowerQuartile(excluded.commuteMinutes));
     return (
       `${prefix} Commute excluded ${dominant.count} of ${candidatesConsidered} areas — try ` +
       `raising the max commute to about ${suggestedMinutes} minutes.`
     );
   }
 
-  const sortedMedians = [...rentExcludedMedians].sort((a, b) => a - b);
-  const suggestedBudget = Math.round(percentile(sortedMedians, 0.25) / 1000) * 1000;
+  const suggestedBudget = Math.round(lowerQuartile(excluded.rentMedians) / 1000) * 1000;
   return (
     `${prefix} Rent excluded ${dominant.count} of ${candidatesConsidered} areas — try raising ` +
     `the budget to about ¥${suggestedBudget.toLocaleString("en-US")}.`
@@ -240,32 +211,37 @@ export function scoreLifestyle(
     0,
   );
 
-  let score = 0;
-  const factors: FactorEvidence[] = selected.map(({ id, importance }) => {
+  const axes = selected.map(({ id, importance }) => {
     const share = IMPORTANCE_VALUES[importance] / importanceTotal;
-    const effectiveWeight = OVERALL_WEIGHTS.lifestyle * share;
-    const { componentScore, rawValue, rawValueLabel } =
-      LIFESTYLE_AXIS_DESCRIBERS[id].describe(metrics);
-    score += componentScore * share;
-
-    const label = LIFESTYLE_AXES[id].label;
-    return {
-      key: id,
-      label,
-      rawValue,
-      rawValueLabel,
-      componentScore,
-      effectiveWeight,
-      pointContribution: roundToOneDecimal(componentScore * effectiveWeight),
-      sourceDate: metrics.sourceDate,
-      confidence: metrics.confidence,
-
-      explanation: `${rawValueLabel}, weighted at ${(effectiveWeight * 100).toFixed(1)}% of your overall score.`,
-      direction: classifyDirection(componentScore),
-    };
+    return { share, factor: lifestyleFactor(id, share, metrics) };
   });
+  const score = axes.reduce((sum, axis) => sum + axis.factor.componentScore * axis.share, 0);
 
-  return { score, factors };
+  return { score, factors: axes.map((axis) => axis.factor) };
+}
+
+function lifestyleFactor(
+  id: LifestyleAxisId,
+  share: number,
+  metrics: LifestyleMetricsInput,
+): FactorEvidence {
+  const effectiveWeight = OVERALL_WEIGHTS.lifestyle * share;
+  const { componentScore, rawValue, rawValueLabel } =
+    LIFESTYLE_AXIS_DESCRIBERS[id].describe(metrics);
+
+  return {
+    key: id,
+    label: LIFESTYLE_AXES[id].label,
+    rawValue,
+    rawValueLabel,
+    componentScore,
+    effectiveWeight,
+    pointContribution: roundToOneDecimal(componentScore * effectiveWeight),
+    sourceDate: metrics.sourceDate,
+    confidence: metrics.confidence,
+    explanation: `${rawValueLabel}, weighted at ${(effectiveWeight * 100).toFixed(1)}% of your overall score.`,
+    direction: classifyDirection(componentScore),
+  };
 }
 
 function classifyDirection(componentScore: number): FactorEvidence["direction"] {
@@ -285,6 +261,40 @@ function normalizeCommute(commute: CommuteEstimateResult) {
 
 export type ScoredCandidate = Omit<NeighborhoodResult, "rank">;
 
+function affordabilityFactor(rent: RentEstimateResult, monthlyBudgetYen: number): FactorEvidence {
+  const score = scoreAffordability(rent.medianYen, monthlyBudgetYen);
+  return {
+    key: "affordability",
+    label: "Affordability",
+    rawValue: rent.medianYen,
+    rawValueLabel: `¥${rent.medianYen.toLocaleString("en-US")} ${RENT_LABEL}`,
+    componentScore: score,
+    effectiveWeight: OVERALL_WEIGHTS.affordability,
+    pointContribution: roundToOneDecimal(score * OVERALL_WEIGHTS.affordability),
+    sourceDate: rent.sourcePeriod,
+    confidence: rent.confidence,
+    explanation: `¥${rent.medianYen.toLocaleString("en-US")} ${RENT_LABEL} against a ¥${monthlyBudgetYen.toLocaleString("en-US")} budget scores ${Math.round(score)}/100 on affordability.`,
+    direction: classifyDirection(score),
+  };
+}
+
+function commuteFactor(commute: CommuteEstimateResult, maxCommuteMinutes: number): FactorEvidence {
+  const score = scoreCommute(commute.totalMinutes, maxCommuteMinutes);
+  return {
+    key: "commute",
+    label: "Commute",
+    rawValue: commute.totalMinutes,
+    rawValueLabel: `${Math.round(commute.totalMinutes)} min ${COMMUTE_LABEL}`,
+    componentScore: score,
+    effectiveWeight: OVERALL_WEIGHTS.commute,
+    pointContribution: roundToOneDecimal(score * OVERALL_WEIGHTS.commute),
+    sourceDate: null,
+    confidence: commute.confidence,
+    explanation: `A ${Math.round(commute.totalMinutes)} min commute (${COMMUTE_LABEL}) against a ${maxCommuteMinutes} min cap scores ${Math.round(score)}/100 on commute.`,
+    direction: classifyDirection(score),
+  };
+}
+
 export function scoreCandidate(
   candidate: Candidate,
   request: OptimizationRequest,
@@ -297,41 +307,11 @@ export function scoreCandidate(
     );
   }
 
-  const affordabilityScore = scoreAffordability(candidate.rent.medianYen, request.monthlyBudgetYen);
-  const commuteScore = scoreCommute(commute.totalMinutes, request.maxCommuteMinutes);
-
-  const { factors: lifestyleFactors } = scoreLifestyle(candidate.lifestyle, request.preferences);
-
-  const affordabilityFactor: FactorEvidence = {
-    key: "affordability",
-    label: "Affordability",
-    rawValue: candidate.rent.medianYen,
-    rawValueLabel: `¥${candidate.rent.medianYen.toLocaleString("en-US")} ${RENT_LABEL}`,
-    componentScore: affordabilityScore,
-    effectiveWeight: OVERALL_WEIGHTS.affordability,
-    pointContribution: roundToOneDecimal(affordabilityScore * OVERALL_WEIGHTS.affordability),
-    sourceDate: candidate.rent.sourcePeriod,
-    confidence: candidate.rent.confidence,
-    explanation: `¥${candidate.rent.medianYen.toLocaleString("en-US")} ${RENT_LABEL} against a ¥${request.monthlyBudgetYen.toLocaleString("en-US")} budget scores ${Math.round(affordabilityScore)}/100 on affordability.`,
-    direction: classifyDirection(affordabilityScore),
-  };
-
-  const commuteFactor: FactorEvidence = {
-    key: "commute",
-    label: "Commute",
-    rawValue: commute.totalMinutes,
-    rawValueLabel: `${Math.round(commute.totalMinutes)} min ${COMMUTE_LABEL}`,
-    componentScore: commuteScore,
-    effectiveWeight: OVERALL_WEIGHTS.commute,
-    pointContribution: roundToOneDecimal(commuteScore * OVERALL_WEIGHTS.commute),
-
-    sourceDate: null,
-    confidence: commute.confidence,
-    explanation: `A ${Math.round(commute.totalMinutes)} min commute (${COMMUTE_LABEL}) against a ${request.maxCommuteMinutes} min cap scores ${Math.round(commuteScore)}/100 on commute.`,
-    direction: classifyDirection(commuteScore),
-  };
-
-  const factors: FactorEvidence[] = [affordabilityFactor, commuteFactor, ...lifestyleFactors];
+  const factors: FactorEvidence[] = [
+    affordabilityFactor(candidate.rent, request.monthlyBudgetYen),
+    commuteFactor(commute, request.maxCommuteMinutes),
+    ...scoreLifestyle(candidate.lifestyle, request.preferences).factors,
+  ];
 
   const roundedContributionSum = factors.reduce((sum, factor) => sum + factor.pointContribution, 0);
   const overallScore = Math.min(100, roundToOneDecimal(roundedContributionSum));

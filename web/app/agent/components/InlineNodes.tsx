@@ -2,18 +2,19 @@ import type { Inline } from "../lib/markdown";
 import { aboutFigures, splitProseFigures } from "../lib/reply";
 import { JaText } from "../../components/JaText";
 
+function ProsePart({ part }: { part: ReturnType<typeof splitProseFigures>[number] }) {
+  if (!part.figure) return <JaText text={part.text} />;
+  return (
+    <span className="tnum font-semibold whitespace-nowrap text-ink">{aboutFigures(part.text)}</span>
+  );
+}
+
 function ProseText({ text, k }: { text: string; k: string }) {
   return (
     <>
-      {splitProseFigures(text).map((part, i) =>
-        part.figure ? (
-          <span key={`${k}-${i}`} className="tnum font-semibold whitespace-nowrap text-ink">
-            {aboutFigures(part.text)}
-          </span>
-        ) : (
-          <JaText key={`${k}-${i}`} text={part.text} />
-        ),
-      )}
+      {splitProseFigures(text).map((part, i) => (
+        <ProsePart key={`${k}-${i}`} part={part} />
+      ))}
     </>
   );
 }

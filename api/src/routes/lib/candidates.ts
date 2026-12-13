@@ -1,19 +1,18 @@
 import type { FastifyBaseLogger } from "fastify";
 
-import type { Candidate, LifestyleMetricsInput } from "../../domain/scoring.js";
+import type { Candidate } from "../../domain/scoring.js";
 import { percentile } from "../../domain/percentile.js";
 import { estimateCommute } from "../../domain/transit/commute.js";
-import type { Confidence, DijkstraSeed, LayoutId, reverseDijkstra } from "@tokyo/shared";
+import type { CommuteEstimateResult } from "../../domain/transit/commute.js";
+import type { DijkstraResult, DijkstraSeed, LayoutId } from "@tokyo/shared";
 import { haversineMeters } from "@tokyo/shared";
 import { walkMinutesForMetres } from "./access-stations.js";
 import type { LifestyleMetricColumns } from "./lifestyle-columns.js";
-import { readLifestyleNormScores, readLifestyleRawCounts } from "./lifestyle-columns.js";
+import { lifestyleMetricsOf, readLifestyleNormScores } from "./lifestyle-columns.js";
 import { readLocalityRentInputs, recomputeLocalityRent } from "./rent.js";
 import type { LocalityRentInputRow, RentModel } from "./rent.js";
 import type { NameLookups } from "./station-names.js";
 import { resolvePathNames } from "./station-names.js";
-
-const LIFESTYLE_BUNDLE_CONFIDENCE: Confidence = "medium";
 
 export const CANDIDATES_SQL = `
   SELECT
@@ -87,7 +86,7 @@ export interface Destination {
 function estimateWalkCommute(
   destination: Destination,
   sample: LocalitySample,
-): ReturnType<typeof estimateCommute> {
+): CommuteEstimateResult | null {
   if (destination.point === null) return null;
   const metres = haversineMeters(
     sample.lat,
@@ -113,9 +112,9 @@ function estimateWalkCommute(
 
 function estimateBestTransitCommute(
   sample: LocalitySample,
-  dijkstraResult: ReturnType<typeof reverseDijkstra>,
+  dijkstraResult: DijkstraResult,
   lookups: NameLookups,
-): ReturnType<typeof estimateCommute> {
+): CommuteEstimateResult | null {
   const perStation = sample.stations.flatMap((station) => {
     const base = estimateCommute(dijkstraResult, station.stationGroupId);
     if (!base) return [];
@@ -134,21 +133,28 @@ function estimateBestTransitCommute(
   return perStation[0] ?? null;
 }
 
+function closerCommute(
+  walk: CommuteEstimateResult | null,
+  transit: CommuteEstimateResult | null,
+): CommuteEstimateResult | null {
+  if (walk === null) return transit;
+  if (transit === null || walk.totalMinutes <= transit.totalMinutes) return walk;
+  return transit;
+}
+
 export function localityCommute(
   samples: readonly LocalitySample[],
   destination: Destination,
-  dijkstraResult: ReturnType<typeof reverseDijkstra>,
+  dijkstraResult: DijkstraResult,
   lookups: NameLookups,
-): ReturnType<typeof estimateCommute> {
+): CommuteEstimateResult | null {
   if (samples.length === 0) return null;
 
   const estimates = samples.flatMap((sample) => {
-    const walk = estimateWalkCommute(destination, sample);
-    const transit = estimateBestTransitCommute(sample, dijkstraResult, lookups);
-    const best =
-      walk !== null && (transit === null || walk.totalMinutes <= transit.totalMinutes)
-        ? walk
-        : transit;
+    const best = closerCommute(
+      estimateWalkCommute(destination, sample),
+      estimateBestTransitCommute(sample, dijkstraResult, lookups),
+    );
     return best ? [{ sampleNumber: sample.sampleNumber, ...best }] : [];
   });
   if (estimates.length === 0) return null;
@@ -191,10 +197,9 @@ function nearbyStationsFromSamples(
 }
 
 export interface BuildCandidateContext {
-  readonly dijkstraResult: ReturnType<typeof reverseDijkstra>;
+  readonly dijkstraResult: DijkstraResult;
   readonly destination: Destination;
   readonly layout: LayoutId;
-  /** The engine's elasticity, clamp, size curve and ward land medians. */
   readonly rentModel: RentModel;
   readonly currentYear: number;
   readonly nameLookups: NameLookups;
@@ -202,71 +207,64 @@ export interface BuildCandidateContext {
   readonly exclusionCounts: ExclusionCounts;
 }
 
+function excludeCandidate(
+  log: FastifyBaseLogger,
+  fields: Record<string, unknown>,
+  reason: string,
+): null {
+  log.warn(fields, `excluding candidate from /v1/optimize: ${reason}`);
+  return null;
+}
+
 export function buildCandidate(
   row: CandidateRow,
   context: BuildCandidateContext,
 ): Candidate | null {
-  const {
-    dijkstraResult,
-    destination,
-    layout,
-    rentModel,
-    currentYear,
-    nameLookups,
-    log,
-    exclusionCounts,
-  } = context;
+  const { log } = context;
+  const { localityId, wardCode, wardNameEn, wardNameJa } = row;
 
-  if (row.wardCode === null || row.wardNameEn === null || row.wardNameJa === null) {
-    log.warn(
-      { localityId: row.localityId },
-      "excluding candidate from /v1/optimize: no ward assignment",
-    );
-    return null;
+  if (wardCode === null || wardNameEn === null || wardNameJa === null) {
+    return excludeCandidate(log, { localityId }, "no ward assignment");
   }
 
   const rentInputs = readLocalityRentInputs(row);
   if (rentInputs === null) {
-    log.warn(
-      { localityId: row.localityId, wardCode: row.wardCode },
-      "excluding candidate from /v1/optimize: incomplete rent inputs (ward likely has no rent_stats row)",
+    return excludeCandidate(
+      log,
+      { localityId, wardCode },
+      "incomplete rent inputs (ward likely has no rent_stats row)",
     );
-    return null;
   }
 
   const normScores = readLifestyleNormScores(row);
   if (normScores === null) {
-    exclusionCounts.missingLifestyleMetrics += 1;
-    log.warn(
-      { localityId: row.localityId },
-      "excluding candidate from /v1/optimize: incomplete normalized lifestyle metrics",
-    );
-    return null;
+    context.exclusionCounts.missingLifestyleMetrics += 1;
+    return excludeCandidate(log, { localityId }, "incomplete normalized lifestyle metrics");
   }
 
-  const rent = recomputeLocalityRent(rentInputs, row.wardCode, layout, currentYear, rentModel);
-
-  const commute = localityCommute(row.samples, destination, dijkstraResult, nameLookups);
-
-  const lifestyle: LifestyleMetricsInput = {
-    ...normScores,
-    ...readLifestyleRawCounts(row),
-    sourceDate: row.derivedAt.toISOString(),
-    confidence: LIFESTYLE_BUNDLE_CONFIDENCE,
-  };
-
   return {
-    localityId: row.localityId,
+    localityId,
     nameEn: row.nameEn ?? row.nameJa,
     nameJa: row.nameJa,
-    wardCode: row.wardCode,
-    wardNameEn: row.wardNameEn,
-    wardNameJa: row.wardNameJa,
+    wardCode,
+    wardNameEn,
+    wardNameJa,
     centroid: { lat: row.lat, lon: row.lon },
     polygon: row.polygon ?? null,
-    nearbyStations: nearbyStationsFromSamples(row.samples, nameLookups),
-    rent,
-    commute,
-    lifestyle,
+    nearbyStations: nearbyStationsFromSamples(row.samples, context.nameLookups),
+    rent: recomputeLocalityRent(
+      rentInputs,
+      wardCode,
+      context.layout,
+      context.currentYear,
+      context.rentModel,
+    ),
+    commute: localityCommute(
+      row.samples,
+      context.destination,
+      context.dijkstraResult,
+      context.nameLookups,
+    ),
+    lifestyle: lifestyleMetricsOf(row, normScores, row.derivedAt),
   };
 }

@@ -1,6 +1,3 @@
-// SYNTHETIC test fixtures for the engine tests. Not real data: every area,
-// rent, count and travel time here is generated from a seed. Real data lives
-// in agent.area_features and is never read by the engine tests.
 import { createEngine } from "./index.js";
 import { createRng } from "./rng.js";
 import type { AnchorTimes, AreaFeatures, Engine, ModelParams, Profile } from "./types.js";
@@ -16,12 +13,10 @@ export const SYNTHETIC_PARAMS: ModelParams = {
     "2LDK": 55,
     "3LDK": 70,
   },
-  // Same values as the model_params rows evidence_beta_share / evidence_tau_share (migration 0025).
   betaShare: 0.03,
   tauShare: 0.01,
 };
 
-/** n synthetic areas over 3 synthetic wards, ids "syn-000"... */
 export function syntheticAreas(n = 60, seed = 7): AreaFeatures[] {
   const rng = createRng(seed);
   const out: AreaFeatures[] = [];
@@ -61,7 +56,6 @@ export function syntheticAreas(n = 60, seed = 7): AreaFeatures[] {
   return out;
 }
 
-/** Synthetic one-way minutes from one anchor to every area (10 to 70). */
 export function syntheticTimes(
   areas: readonly AreaFeatures[],
   anchorId = "work",
@@ -81,7 +75,6 @@ export function syntheticProfile(overrides: Partial<Profile> = {}): Profile {
   };
 }
 
-/** An engine over 60 synthetic areas with one anchor, its profile already set. */
 export function createSyntheticEngine(profile: Profile = syntheticProfile(), seed = 42): Engine {
   const areas = syntheticAreas(60);
   const engine = createEngine(areas, SYNTHETIC_PARAMS, seed);

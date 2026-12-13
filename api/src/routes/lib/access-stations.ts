@@ -1,4 +1,5 @@
 import type { DbPool } from "../../db.js";
+import { rowsOf } from "../../db.js";
 import type { DestinationPoint, DijkstraSeed } from "@tokyo/shared";
 import { MAX_DESTINATION_WALK_M, WALK_DETOUR_FACTOR, WALK_SPEED_M_PER_MIN } from "@tokyo/shared";
 
@@ -28,13 +29,13 @@ export async function findAccessStations(
   pool: DbPool,
   point: DestinationPoint,
 ): Promise<DijkstraSeed[]> {
-  const result = (await pool.query(ACCESS_STATIONS_SQL, [
+  const rows = await rowsOf<AccessStationRow>(pool, ACCESS_STATIONS_SQL, [
     point.lon,
     point.lat,
     MAX_DESTINATION_WALK_M,
-  ])) as { rows: AccessStationRow[] };
+  ]);
 
-  return result.rows.map((row) => ({
+  return rows.map((row) => ({
     node: row.stationGroupId,
     walkMinutes: walkMinutesForMetres(row.distanceM),
   }));

@@ -32,13 +32,13 @@ type Cells = Map<string, Map<LayoutId, number>>;
 
 async function loadReference(): Promise<Cells> {
   const text = await readFile(path.join(DATA_DIR, "rent-reference.csv"), "utf8");
-  const out: Cells = new Map();
-  for (const r of parseCsvRecords(text)) {
-    const w = out.get(r["ward_code"]!) ?? new Map<LayoutId, number>();
-    w.set(r["layout"] as LayoutId, Number(r["median_rent_yen"]));
-    out.set(r["ward_code"]!, w);
+  const cells: Cells = new Map();
+  for (const record of parseCsvRecords(text)) {
+    const wardCells = cells.get(record["ward_code"]!) ?? new Map<LayoutId, number>();
+    wardCells.set(record["layout"] as LayoutId, Number(record["median_rent_yen"]));
+    cells.set(record["ward_code"]!, wardCells);
   }
-  return out;
+  return cells;
 }
 
 interface Data {
@@ -54,20 +54,24 @@ async function loadData(pool: Pool, statsFactor: boolean): Promise<Data> {
      FROM agent.area_features a
      LEFT JOIN (SELECT ward_code, max(market_factor) AS market_factor FROM rent_stats GROUP BY ward_code) s USING (ward_code)`,
   );
-  const mp = new Map(
+  const modelParams = new Map(
     (
       await pool.query<{ key: string; value: number }>("SELECT key, value FROM agent.model_params")
     ).rows.map((r) => [r.key, Number(r.value)]),
   );
   const layoutAreaSqm: Record<string, number> = {};
-  for (const [id, l] of Object.entries(LAYOUTS)) layoutAreaSqm[id] = l.midSqm;
+  for (const [id, layout] of Object.entries(LAYOUTS)) layoutAreaSqm[id] = layout.midSqm;
   const params: ModelParams = {
-    rentElasticity: mp.get("rent_land_elasticity")!,
+    rentElasticity: modelParams.get("rent_land_elasticity")!,
     layoutAreaSqm,
-    rentClamp: [mp.get("rent_local_multiplier_min")!, mp.get("rent_local_multiplier_max")!],
+    rentClamp: [
+      modelParams.get("rent_local_multiplier_min")!,
+      modelParams.get("rent_local_multiplier_max")!,
+    ],
   };
   const areasByWard = new Map<string, AreaRow[]>();
-  for (const a of rows) areasByWard.set(a.ward_code, [...(areasByWard.get(a.ward_code) ?? []), a]);
+  for (const area of rows)
+    areasByWard.set(area.ward_code, [...(areasByWard.get(area.ward_code) ?? []), area]);
   const wardMedianLand = wardMedianLandValues(rows);
   return { areasByWard, params, wardMedianLand };
 }
@@ -75,46 +79,46 @@ async function loadData(pool: Pool, statsFactor: boolean): Promise<Data> {
 type SizeModel = (layout: LayoutId, areaSqm: number) => number;
 
 function wardModelled(
-  d: Data,
+  data: Data,
   ward: string,
   layout: LayoutId,
-  k: SizeModel,
+  sizeModel: SizeModel,
   factor: number,
 ): number {
   const sqm = LAYOUTS[layout].midSqm;
-  const list = d.areasByWard.get(ward) ?? [];
+  const areas = data.areasByWard.get(ward) ?? [];
   return median(
-    list.flatMap((a) => {
-      if (a.rent_per_sqm_yen === null || a.management_fee_yen === null) return [];
-      const m = localLandMultiplier(
+    areas.flatMap((area) => {
+      if (area.rent_per_sqm_yen === null || area.management_fee_yen === null) return [];
+      const landMultiplier = localLandMultiplier(
         {
-          landValueYenPerSqm: a.land_value_yen_per_sqm,
-          wardMedianLandValue: d.wardMedianLand.get(ward) ?? null,
-          landValueNearestM: a.land_value_nearest_m,
-          usedFallback: a.land_price_used_fallback,
+          landValueYenPerSqm: area.land_value_yen_per_sqm,
+          wardMedianLandValue: data.wardMedianLand.get(ward) ?? null,
+          landValueNearestM: area.land_value_nearest_m,
+          usedFallback: area.land_price_used_fallback,
         },
-        d.params,
+        data.params,
       );
       return [
         modelledRentYen({
-          rentPerSqmYen: a.rent_per_sqm_yen * factor,
-          managementFeeYen: a.management_fee_yen,
-          landMultiplier: m,
+          rentPerSqmYen: area.rent_per_sqm_yen * factor,
+          managementFeeYen: area.management_fee_yen,
+          landMultiplier,
           layoutSqm: sqm,
-          sizeFactor: k(layout, sqm),
+          sizeFactor: sizeModel(layout, sqm),
         }),
       ];
     }),
   );
 }
 
-function wardFee(d: Data, ward: string): number {
-  return median((d.areasByWard.get(ward) ?? []).map((a) => a.management_fee_yen ?? NaN));
+function wardFee(data: Data, ward: string): number {
+  return median((data.areasByWard.get(ward) ?? []).map((a) => a.management_fee_yen ?? NaN));
 }
 
-function wardBase(d: Data, ward: string, layout: LayoutId): number {
-  const withoutSizeFactor = wardModelled(d, ward, layout, () => 1, 1);
-  return withoutSizeFactor - wardFee(d, ward);
+function wardBase(data: Data, ward: string, layout: LayoutId): number {
+  const withoutSizeFactor = wardModelled(data, ward, layout, () => 1, 1);
+  return withoutSizeFactor - wardFee(data, ward);
 }
 
 function pct(x: number): string {
@@ -145,67 +149,97 @@ function summarise(rows: readonly LayoutError[]): string {
 const describeLayoutFactors = (factors: ReadonlyMap<LayoutId, number>): string =>
   [...factors].map(([l, v]) => `${l} ${v.toFixed(3)}`).join(", ");
 
-async function main(argv: readonly string[]): Promise<void> {
-  const ref = await loadReference();
-  const d = await withPool((pool) => loadData(pool, argv.includes("--stats-factor")));
-  const wards = [...ref.keys()].sort();
+const STRICT_GIVEN_LAYOUTS: ReadonlySet<LayoutId> = new Set<LayoutId>(["1K", "1LDK", "2LDK"]);
 
-  const referenceCells = (w: string): [LayoutId, number][] => [...(ref.get(w) ?? [])];
+interface Evaluation {
+  readonly data: Data;
+  readonly reference: Cells;
+}
 
-  const errors = (
-    k: SizeModel,
-    factor: (w: string) => number,
-    subset: readonly string[],
-  ): LayoutError[] =>
-    subset.flatMap((w) =>
-      referenceCells(w).map(([layout, refYen]) => {
-        const model = wardModelled(d, w, layout, k, factor(w));
-        return { layout, err: (model - wardFee(d, w)) / refYen - 1 };
-      }),
-    );
+function referenceCells({ reference }: Evaluation, ward: string): [LayoutId, number][] {
+  return [...(reference.get(ward) ?? [])];
+}
 
-  const ratioCells = (subset: readonly string[]): RatioCell[] =>
-    subset.flatMap((w) =>
-      referenceCells(w).map(([layout, refYen]) => ({
-        ward: w,
-        layout,
-        ratio: refYen / wardBase(d, w, layout),
-      })),
-    );
-
-  console.log(
-    "errors compare engine rent minus management fee with the asking-rent reference (fee excluded)",
+function layoutErrors(
+  evaluation: Evaluation,
+  sizeModel: SizeModel,
+  wardFactor: (ward: string) => number,
+  wards: readonly string[],
+): LayoutError[] {
+  const { data } = evaluation;
+  return wards.flatMap((ward) =>
+    referenceCells(evaluation, ward).map(([layout, referenceYen]) => {
+      const model = wardModelled(data, ward, layout, sizeModel, wardFactor(ward));
+      return { layout, err: (model - wardFee(data, ward)) / referenceYen - 1 };
+    }),
   );
+}
 
+function ratioCells(evaluation: Evaluation, wards: readonly string[]): RatioCell[] {
+  return wards.flatMap((ward) =>
+    referenceCells(evaluation, ward).map(([layout, referenceYen]) => ({
+      ward,
+      layout,
+      ratio: referenceYen / wardBase(evaluation.data, ward, layout),
+    })),
+  );
+}
+
+interface FoldErrors {
+  heldOut: LayoutError[];
+  inSample: LayoutError[];
+  strict: LayoutError[];
+}
+
+function crossValidate(evaluation: Evaluation, wards: readonly string[]): FoldErrors {
   const half = [wards.filter((_, i) => i % 2 === 0), wards.filter((_, i) => i % 2 === 1)] as const;
   const folds = [
     { train: half[0], test: half[1] },
     { train: half[1], test: half[0] },
   ];
-  const heldOut: LayoutError[] = [];
-  const inSample: LayoutError[] = [];
-  const strict: LayoutError[] = [];
-  const strictGiven = new Set<LayoutId>(["1K", "1LDK", "2LDK"]);
+  const errors: FoldErrors = { heldOut: [], inSample: [], strict: [] };
   for (const { train, test } of folds) {
-    const fit = fitTwoWay(ratioCells(train));
-    const layoutFactor: SizeModel = (l) => fit.layoutFactor.get(l) ?? 1;
-    const testCells = ratioCells(test);
-    heldOut.push(
-      ...errors(layoutFactor, (w) => wardFactorGiven(testCells, fit.layoutFactor, w), test),
+    const fit = fitTwoWay(ratioCells(evaluation, train));
+    const layoutFactor: SizeModel = (layout) => fit.layoutFactor.get(layout) ?? 1;
+    const testCells = ratioCells(evaluation, test);
+    errors.heldOut.push(
+      ...layoutErrors(
+        evaluation,
+        layoutFactor,
+        (ward) => wardFactorGiven(testCells, fit.layoutFactor, ward),
+        test,
+      ),
     );
-    inSample.push(...errors(layoutFactor, (w) => fit.wardFactor.get(w) ?? 1, train));
+    errors.inSample.push(
+      ...layoutErrors(evaluation, layoutFactor, (ward) => fit.wardFactor.get(ward) ?? 1, train),
+    );
     console.log(
       `\nlayout factors fitted on ${String(train.length)} wards: ${describeLayoutFactors(fit.layoutFactor)}`,
     );
 
-    const givenCells = testCells.filter((c) => strictGiven.has(c.layout));
-    const scoredOnOthers = errors(
+    const givenCells = testCells.filter((cell) => STRICT_GIVEN_LAYOUTS.has(cell.layout));
+    const scoredOnOthers = layoutErrors(
+      evaluation,
       layoutFactor,
-      (w) => wardFactorGiven(givenCells, fit.layoutFactor, w),
+      (ward) => wardFactorGiven(givenCells, fit.layoutFactor, ward),
       test,
-    ).filter((e) => !strictGiven.has(e.layout));
-    strict.push(...scoredOnOthers);
+    ).filter((error) => !STRICT_GIVEN_LAYOUTS.has(error.layout));
+    errors.strict.push(...scoredOnOthers);
   }
+  return errors;
+}
+
+async function main(argv: readonly string[]): Promise<void> {
+  const reference = await loadReference();
+  const data = await withPool((pool) => loadData(pool, argv.includes("--stats-factor")));
+  const evaluation: Evaluation = { data, reference };
+  const wards = [...reference.keys()].sort();
+
+  console.log(
+    "errors compare engine rent minus management fee with the asking-rent reference (fee excluded)",
+  );
+
+  const { heldOut, inSample, strict } = crossValidate(evaluation, wards);
   console.log("\nE. per-layout factor, train wards (in sample)\n" + summarise(inSample));
   console.log(
     "\nF. per-layout factor, HELD-OUT wards (ward factor from the held-out ward's own references)\n" +
@@ -219,10 +253,10 @@ async function main(argv: readonly string[]): Promise<void> {
   const shipped: SizeModel = (_layout, sqm) => rentSizeFactor(sqm);
   console.log(
     "\nH. code as shipped (LAYOUT_RENT_FACTOR), ward factor = current factor (use with --stats-factor)\n" +
-      summarise(errors(shipped, () => 1, wards)),
+      summarise(layoutErrors(evaluation, shipped, () => 1, wards)),
   );
 
-  const all = fitTwoWay(ratioCells(wards));
+  const all = fitTwoWay(ratioCells(evaluation, wards));
   console.log("\nall wards: layout factors " + describeLayoutFactors(all.layoutFactor));
   console.log(
     "ward factors " + [...all.wardFactor].map(([w, v]) => `${w} ${v.toFixed(2)}`).join(", "),

@@ -40,7 +40,6 @@ async function readCachedTable(tableId: string): Promise<unknown> {
   return readJson(path.join(ESTAT_DIR, name));
 }
 
-// The cached data files carry no class labels; the sibling meta-<id>.json (getMetaInfo) does.
 async function metaLabels(tableId: string, classId: string): Promise<Map<string, string>> {
   const raw = await readJson(path.join(ESTAT_DIR, `meta-${tableId}.json`));
   return parseMetaLabels(raw, classId, tableId);

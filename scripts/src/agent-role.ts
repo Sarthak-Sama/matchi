@@ -3,7 +3,7 @@ import { createPool } from "./lib/db.js";
 
 const AGENT_ROLE = "matchi_agent_ro";
 
-// Role DDL cannot take bind parameters, so the password is quoted as a literal.
+// Role DDL cannot take bind parameters.
 function quoteLiteral(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }

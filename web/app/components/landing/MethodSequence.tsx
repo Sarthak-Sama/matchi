@@ -1,17 +1,16 @@
 "use client";
 
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 
 import { bilingualLabel, wardDisplayName } from "../../../lib/format";
+import { useRevealedOnce } from "../../../lib/useRevealedOnce";
 import { DestinationMark } from "../icons";
 import { EXAMPLE_SEARCH } from "./tokyo-localities";
 
 const YEN = (value: number) => `¥${Math.round(value / 1000)}k`;
 
 export function MethodSequence() {
-  const { funnel, topResult } = EXAMPLE_SEARCH;
-
   return (
     <ol className="mt-12 space-y-px">
       <Step
@@ -19,22 +18,7 @@ export function MethodSequence() {
         title="Say where you have to be"
         body="A station, an office, a campus — anywhere with a name. The guide works backwards from the one point in your week that is not negotiable, and the morning you have to make it by."
       >
-        <div className="flex min-h-13 items-center gap-3 border border-moss bg-paper px-4 py-2.5">
-          <span className="text-vermilion">
-            <DestinationMark />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span lang="ja" className="block text-[15px] font-medium">
-              {EXAMPLE_SEARCH.destinationNameJa}
-            </span>
-            <span className="label-utility mt-0.5 block text-[10px] text-ink-muted">
-              Station — selected
-            </span>
-          </span>
-          <span className="font-mono text-[11px] text-ink-muted tnum">
-            {EXAMPLE_SEARCH.arrivalTime}
-          </span>
-        </div>
+        <DestinationPreview />
       </Step>
 
       <Step
@@ -42,19 +26,7 @@ export function MethodSequence() {
         title="Set the limits you actually have"
         body="A budget, a layout, a commute you can stand twice a day. These are hard filters — an area that misses one is out — and the guide always tells you how many that cost you."
       >
-        <Funnel
-          considered={funnel.considered}
-          excluded={[
-            {
-              label: `Over ${EXAMPLE_SEARCH.maxCommuteMinutes} min`,
-              count: funnel.excludedByCommute,
-            },
-            { label: "Over budget", count: funnel.excludedByRent },
-            { label: "No rail route", count: funnel.excludedByDisconnected },
-          ]}
-          qualified={funnel.qualified}
-          shortlisted={funnel.shortlisted}
-        />
+        <LimitsPreview />
       </Step>
 
       <Step
@@ -62,57 +34,104 @@ export function MethodSequence() {
         title="Read the shortlist, and the compromise"
         body="Every recommendation arrives with what it costs you, not just what it offers — the weakest component named, the confidence stated, and the date the data was collected."
       >
-        <div className="border border-line-strong bg-paper">
-          <p className="label-utility border-b border-line px-4 py-2 text-vermilion-deep">
-            <span className="font-mono tracking-normal">01</span>
-            <span className="mx-2 text-line-strong" aria-hidden="true">
-              /
-            </span>
-            Best overall fit
-          </p>
-          <div className="px-4 py-4">
-            <div className="flex items-baseline justify-between gap-4">
-              <p className="font-serif text-[26px] leading-none tracking-editorial">
-                {bilingualLabel(topResult.nameEn, topResult.nameJa)}
-              </p>
-              <p className="font-serif text-[22px] tnum">
-                {topResult.score}
-                <span className="ml-1 font-sans text-[11px] text-ink-muted">/ 100</span>
-              </p>
-            </div>
-            <p className="mt-1 text-[12px] text-ink-muted">
-              {wardDisplayName(topResult.wardNameEn)}
-            </p>
-            <dl className="mt-3 grid grid-cols-2 gap-x-4 border-y border-line py-2.5 text-[14px]">
-              <div className="flex items-baseline justify-between">
-                <dt className="text-ink-muted">Commute</dt>
-                <dd className="font-medium tnum">{topResult.commuteMinutes} min</dd>
-              </div>
-              <div className="flex items-baseline justify-between">
-                <dt className="text-ink-muted">Rent</dt>
-                <dd className="font-medium tnum">
-                  {YEN(topResult.rentLowYen)}–{YEN(topResult.rentHighYen)}
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-2.5 text-[13px] leading-snug">
-              <span aria-hidden="true" className="font-semibold text-moss">
-                +
-              </span>{" "}
-              <span className="text-ink-muted">{topResult.strength}</span>
-            </p>
-            <p className="mt-1 text-[13px] leading-snug">
-              <span aria-hidden="true" className="font-semibold text-brick">
-                −
-              </span>{" "}
-              <span className="text-ink-muted">
-                {topResult.weakest.label} is the weakest component ({topResult.weakest.score}/100)
-              </span>
-            </p>
-          </div>
-        </div>
+        <ShortlistPreview />
       </Step>
     </ol>
+  );
+}
+
+function DestinationPreview() {
+  return (
+    <div className="flex min-h-13 items-center gap-3 border border-moss bg-paper px-4 py-2.5">
+      <span className="text-vermilion">
+        <DestinationMark />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span lang="ja" className="block text-[15px] font-medium">
+          {EXAMPLE_SEARCH.destinationNameJa}
+        </span>
+        <span className="label-utility mt-0.5 block text-[10px] text-ink-muted">
+          Station — selected
+        </span>
+      </span>
+      <span className="font-mono text-[11px] text-ink-muted tnum">
+        {EXAMPLE_SEARCH.arrivalTime}
+      </span>
+    </div>
+  );
+}
+
+function LimitsPreview() {
+  const { funnel } = EXAMPLE_SEARCH;
+
+  return (
+    <Funnel
+      considered={funnel.considered}
+      excluded={[
+        {
+          label: `Over ${EXAMPLE_SEARCH.maxCommuteMinutes} min`,
+          count: funnel.excludedByCommute,
+        },
+        { label: "Over budget", count: funnel.excludedByRent },
+        { label: "No rail route", count: funnel.excludedByDisconnected },
+      ]}
+      qualified={funnel.qualified}
+      shortlisted={funnel.shortlisted}
+    />
+  );
+}
+
+function ShortlistPreview() {
+  const { topResult } = EXAMPLE_SEARCH;
+
+  return (
+    <div className="border border-line-strong bg-paper">
+      <p className="label-utility border-b border-line px-4 py-2 text-vermilion-deep">
+        <span className="font-mono tracking-normal">01</span>
+        <span className="mx-2 text-line-strong" aria-hidden="true">
+          /
+        </span>
+        Best overall fit
+      </p>
+      <div className="px-4 py-4">
+        <div className="flex items-baseline justify-between gap-4">
+          <p className="font-serif text-[26px] leading-none tracking-editorial">
+            {bilingualLabel(topResult.nameEn, topResult.nameJa)}
+          </p>
+          <p className="font-serif text-[22px] tnum">
+            {topResult.score}
+            <span className="ml-1 font-sans text-[11px] text-ink-muted">/ 100</span>
+          </p>
+        </div>
+        <p className="mt-1 text-[12px] text-ink-muted">{wardDisplayName(topResult.wardNameEn)}</p>
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 border-y border-line py-2.5 text-[14px]">
+          <div className="flex items-baseline justify-between">
+            <dt className="text-ink-muted">Commute</dt>
+            <dd className="font-medium tnum">{topResult.commuteMinutes} min</dd>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <dt className="text-ink-muted">Rent</dt>
+            <dd className="font-medium tnum">
+              {YEN(topResult.rentLowYen)}–{YEN(topResult.rentHighYen)}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-2.5 text-[13px] leading-snug">
+          <span aria-hidden="true" className="font-semibold text-moss">
+            +
+          </span>{" "}
+          <span className="text-ink-muted">{topResult.strength}</span>
+        </p>
+        <p className="mt-1 text-[13px] leading-snug">
+          <span aria-hidden="true" className="font-semibold text-brick">
+            −
+          </span>{" "}
+          <span className="text-ink-muted">
+            {topResult.weakest.label} is the weakest component ({topResult.weakest.score}/100)
+          </span>
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -158,31 +177,10 @@ function Funnel({
 }) {
   const reducedMotion = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState(false);
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof IntersectionObserver === "undefined") {
-      setShown(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShown(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "0px 0px -10% 0px" },
-    );
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
+  const shown = useRevealedOnce(ref, "0px 0px -10% 0px");
 
   const bars = [
-    { label: `All areas`, count: considered, tone: "bg-stone" },
+    { label: "All areas", count: considered, tone: "bg-stone" },
     ...excluded
       .filter((row) => row.count > 0)
       .map((row) => ({ label: row.label, count: row.count, tone: "bg-brick/70" })),

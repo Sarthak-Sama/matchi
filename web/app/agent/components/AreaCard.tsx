@@ -20,6 +20,92 @@ function RankDelta({ delta }: { delta: number | "New" }) {
   );
 }
 
+function AreaTitle({
+  item,
+  index,
+  delta,
+}: {
+  item: ShortlistItem;
+  index: number;
+  delta: number | "New" | undefined;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div>
+        <p className="label-utility mb-2 text-xs text-ink-muted">
+          <span className="font-mono">{index < 0 ? "Pinned" : index + 1}</span>
+          {index === 0 ? " · Top pick" : ""}
+        </p>
+        <h3 className="font-serif text-[1.35rem] leading-tight">{areaName(item)}</h3>
+        <p className="mt-1 text-xs text-ink-muted">
+          {item.nameJa !== areaName(item) && (
+            <>
+              <span lang="ja">{item.nameJa}</span>
+              {" · "}
+            </>
+          )}
+          {item.wardNameEn}
+        </p>
+      </div>
+      {delta !== undefined && delta !== 0 && <RankDelta delta={delta} />}
+    </div>
+  );
+}
+
+function ParetoTags({ tags }: { tags: string[] }) {
+  return (
+    <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Other ways to read the answer">
+      {tags.map((tag) => (
+        <li key={tag} className="border border-moss px-1.5 py-0.5 text-xs text-moss">
+          {tag}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AreaLocation({ item, sessionId }: { item: ShortlistItem; sessionId: string | null }) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
+      {item.nearestStation && (
+        <p className="text-xs text-ink-muted">
+          Near {item.nearestStation.nameEn ?? item.nearestStation.nameJa}
+        </p>
+      )}
+      <GoogleMapsLink
+        lat={item.lat}
+        lon={item.lon}
+        name={areaName(item)}
+        onClick={() => trackArea("map_click", sessionId, item.localityId)}
+      />
+    </div>
+  );
+}
+
+function hasRoughEstimate({ confidence }: ShortlistItem): boolean {
+  return confidence.rent !== "near_price_point" || confidence.access === "low";
+}
+
+function AreaVerdict({ item, list }: { item: ShortlistItem; list: readonly ShortlistItem[] }) {
+  const highlight = highlightLine(item, list);
+  const tradeoff = list[0] ? tradeoffLine(item, list[0]) : "";
+  return (
+    <>
+      <p className="mt-3 text-[13px] leading-relaxed">{highlight || tradeoff}</p>
+      {highlight && tradeoff && (
+        <p className="mt-1 text-xs text-ink-muted">Against the top pick: {tradeoff}</p>
+      )}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-moss">
+          {item.localityId !== list[0]?.localityId && `${matchLabel(item, list)} · `}
+          {chanceLabel(item.pBest)} chance it’s your best fit
+        </p>
+        {hasRoughEstimate(item) && <span className="text-xs text-ink-muted">Rough estimate</span>}
+      </div>
+    </>
+  );
+}
+
 export function AreaCard({
   item,
   index,
@@ -34,79 +120,25 @@ export function AreaCard({
   compare,
 }: {
   item: ShortlistItem;
-  /** Position in the shortlist; -1 for a pinned area that has since left it. */
   index: number;
   list: readonly ShortlistItem[];
   sessionId: string | null;
   disabled: boolean;
   onDetails: () => void;
   delta?: number | "New";
-  /** Pareto readings this area stands for ("Cheapest", "Closest", "Balanced alternative"). */
   tags?: string[];
   pinned: boolean;
   onFeedback: ComponentProps<typeof FeedbackBar>["onFeedback"];
   compare: ComponentProps<typeof CompareToggle>;
 }) {
-  const highlight = highlightLine(item, list);
-  const tradeoff = list[0] ? tradeoffLine(item, list[0]) : "";
   return (
     <>
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="label-utility mb-2 text-xs text-ink-muted">
-            <span className="font-mono">{index < 0 ? "Pinned" : index + 1}</span>
-            {index === 0 ? " · Top pick" : ""}
-          </p>
-          <h3 className="font-serif text-[1.35rem] leading-tight">{areaName(item)}</h3>
-          <p className="mt-1 text-xs text-ink-muted">
-            {item.nameJa !== areaName(item) && (
-              <>
-                <span lang="ja">{item.nameJa}</span>
-                {" · "}
-              </>
-            )}
-            {item.wardNameEn}
-          </p>
-        </div>
-        {delta !== undefined && delta !== 0 && <RankDelta delta={delta} />}
-      </div>
-      {tags.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Other ways to read the answer">
-          {tags.map((tag) => (
-            <li key={tag} className="border border-moss px-1.5 py-0.5 text-xs text-moss">
-              {tag}
-            </li>
-          ))}
-        </ul>
-      )}
+      <AreaTitle item={item} index={index} delta={delta} />
+      {tags.length > 0 && <ParetoTags tags={tags} />}
       <AreaFacts item={item} />
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
-        {item.nearestStation && (
-          <p className="text-xs text-ink-muted">
-            Near {item.nearestStation.nameEn ?? item.nearestStation.nameJa}
-          </p>
-        )}
-        <GoogleMapsLink
-          lat={item.lat}
-          lon={item.lon}
-          name={areaName(item)}
-          onClick={() => trackArea("map_click", sessionId, item.localityId)}
-        />
-      </div>
+      <AreaLocation item={item} sessionId={sessionId} />
       <SafetyChips safety={item.safety} />
-      <p className="mt-3 text-[13px] leading-relaxed">{highlight || tradeoff}</p>
-      {highlight && tradeoff && (
-        <p className="mt-1 text-xs text-ink-muted">Against the top pick: {tradeoff}</p>
-      )}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-moss">
-          {item.localityId !== list[0]?.localityId && `${matchLabel(item, list)} · `}
-          {chanceLabel(item.pBest)} chance it’s your best fit
-        </p>
-        {(item.confidence.rent !== "near_price_point" || item.confidence.access === "low") && (
-          <span className="text-xs text-ink-muted">Rough estimate</span>
-        )}
-      </div>
+      <AreaVerdict item={item} list={list} />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <FeedbackBar item={item} onFeedback={onFeedback} pinned={pinned} disabled={disabled} />
         <CompareToggle {...compare} />

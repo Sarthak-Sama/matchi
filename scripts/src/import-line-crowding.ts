@@ -1,4 +1,3 @@
-// Typed by hand from the PDF. A row whose rail line is not in rail_lines is stored without a line, never guessed; the rate belongs to one section of the line.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 

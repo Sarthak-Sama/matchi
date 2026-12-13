@@ -1,0 +1,68 @@
+import type { ReactNode } from "react";
+import type { Agent } from "../lib/useAgent";
+import { Chat } from "./Chat";
+import { QuestionTurn } from "./QuestionTurn";
+import { btn } from "./ui";
+
+function SessionFailure({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="p-5 sm:p-8">
+      <h2 className="font-serif text-3xl">I couldn’t reach the guide.</h2>
+      <p className="my-4 text-sm text-ink-muted">{message}</p>
+      <button className={btn} onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
+export function ConversationPane({
+  agent,
+  replyHasChoices,
+  mobileShortlist,
+  mobileSummary,
+  onDetails,
+}: {
+  agent: Agent;
+  replyHasChoices: boolean;
+  mobileShortlist: ReactNode;
+  mobileSummary: ReactNode;
+  onDetails: () => void;
+}) {
+  if (agent.sessionError)
+    return (
+      <SessionFailure message={agent.sessionError} onRetry={() => void agent.startSession()} />
+    );
+  return (
+    <Chat
+      key={agent.sessionId}
+      sessionId={agent.sessionId}
+      view={agent.view}
+      timeline={agent.timeline}
+      messages={agent.messages}
+      chatStatus={agent.chatStatus}
+      chatError={agent.chatError}
+      busy={agent.busy}
+      turn={agent.chat}
+      onAddEvidence={agent.addEvidence}
+      onRetryChat={agent.retryChat}
+      onContinueInNewChat={agent.continueInNewChat}
+      onDetails={onDetails}
+      mobileShortlist={mobileShortlist}
+      mobileSummary={mobileSummary}
+    >
+      <QuestionTurn
+        view={agent.view}
+        busy={agent.busy}
+        streaming={agent.chat.streaming}
+        chatStatus={agent.chatStatus}
+        onSaveProfile={agent.saveProfile}
+        onAddEvidence={agent.addEvidence}
+        onResolveConflict={agent.resolveConflict}
+        onReceipt={agent.addReceipt}
+        onDetails={onDetails}
+        hideAreaChoices={replyHasChoices}
+      />
+    </Chat>
+  );
+}

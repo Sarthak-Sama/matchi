@@ -30,7 +30,6 @@ describe("check results", () => {
     const results = runChecks(t, persona);
     expect(results).toHaveLength(6 + persona.checks.length);
     expect(personaPasses(results)).toBe(true);
-    // no turn records were read, so the markup check has nothing to judge
     expect(results.find((r) => r.name.includes("markup"))?.status).toBe("n/a");
     const record: TurnRecordPayload = {
       traceId: "t",

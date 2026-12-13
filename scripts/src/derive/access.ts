@@ -239,7 +239,6 @@ const LOCALITY_ACCESS_SQL = `
     direct_reach_stations, stations_within_30_min, nearest_station_walk_min, confidence)
   SELECT l.locality_id, COALESCE(h.hub_minutes, '{}'::jsonb), h.centrality_minutes, s.line_count,
     s.direct_reach_stations, s.stations_within_30_min, s.nearest_walk,
-    -- Walks beyond the normal station radius come from the fallback pass.
     CASE WHEN s.nearest_walk > $3::double precision THEN 'low'
       ELSE CASE h.confidence_rank WHEN 0 THEN 'low' WHEN 1 THEN 'medium' WHEN 2 THEN 'high' END
     END

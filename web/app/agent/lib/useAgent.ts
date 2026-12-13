@@ -103,3 +103,5 @@ export function useAgent(notify: Notify) {
     addReceipt,
   };
 }
+
+export type Agent = ReturnType<typeof useAgent>;

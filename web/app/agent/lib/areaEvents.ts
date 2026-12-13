@@ -12,7 +12,6 @@ export function trackArea(
   track(kind, { sessionId, areaId, ...(payload ? { payload } : {}) });
 }
 
-/** Like trackArea, but at most once per area per session (impressions, sheet opens). */
 export function trackAreaOnce(
   kind: TelemetryKind,
   sessionId: string | null,

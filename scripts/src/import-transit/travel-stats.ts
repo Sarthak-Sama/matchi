@@ -33,7 +33,7 @@ function pairMapKey(k: AdjacentPairKey): string {
   return `${k.routeId}${KEY_SEPARATOR}${k.firstStopId}${KEY_SEPARATOR}${k.fromStopId}${KEY_SEPARATOR}${k.toStopId}`;
 }
 
-// ODPT times are whole minutes, so per-segment medians do not add up to the trip's real length; means do.
+// Whole-minute times: per-segment medians do not add up to the trip length, means do.
 function mean(values: readonly number[]): number {
   return values.reduce((sum, v) => sum + v, 0) / values.length;
 }
@@ -56,9 +56,8 @@ export function computeAdjacentPairStats(
       const from = rows[i];
       const to = rows[i + 1];
       if (!from || !to) continue;
-      // Departure to departure, so the dwell at each intermediate station counts towards the ride.
-      const travelMinutes = to.departureMinutes - from.departureMinutes;
-      if (travelMinutes < 0) {
+      const departureToDepartureMinutes = to.departureMinutes - from.departureMinutes;
+      if (departureToDepartureMinutes < 0) {
         throw new Error(
           `computeAdjacentPairStats: trip "${trip.tripId}" has a negative travel time between ` +
             `stop_sequence ${String(from.stopSequence)} and ${String(to.stopSequence)} — ` +
@@ -78,9 +77,9 @@ export function computeAdjacentPairStats(
       const bucket = isPeakMinutesOfDay(from.departureMinutes) ? peakSamples : offpeakSamples;
       const list = bucket.get(mapKey);
       if (list) {
-        list.push(travelMinutes);
+        list.push(departureToDepartureMinutes);
       } else {
-        bucket.set(mapKey, [travelMinutes]);
+        bucket.set(mapKey, [departureToDepartureMinutes]);
       }
     }
   }

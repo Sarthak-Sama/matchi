@@ -1,7 +1,3 @@
-// Golden shortlists on a frozen extract of real data (fixtures/real-80.json,
-// written by scripts/src/eval/freeze-fixture.ts). Rents are market-level: frozen after
-// the ward market factor reached locality_metrics. A change in these values is a change
-// in what the engine recommends: review it, then update the expectations on purpose.
 import { describe, expect, it } from "vitest";
 
 import fixture from "./fixtures/real-80.json" with { type: "json" };

@@ -1,5 +1,3 @@
-// No HTML passes through: the output is a tree the renderer maps to React elements.
-
 export type Inline =
   | { kind: "text"; text: string }
   | { kind: "strong"; children: Inline[] }
@@ -40,93 +38,129 @@ function alignOf(cell: string): Align {
   return null;
 }
 
-export function parseBlocks(source: string): Block[] {
-  const lines = source.replace(/\r\n?/g, "\n").split("\n");
-  const blocks: Block[] = [];
-  let i = 0;
+interface ParsedBlock {
+  block: Block;
+  next: number;
+}
 
-  const isBlockStart = (line: string, next: string | undefined): boolean =>
+type BlockParser = (lines: string[], at: number) => ParsedBlock | null;
+
+function isTableStart(line: string, next: string | undefined): boolean {
+  return line.includes("|") && next !== undefined && TABLE_DIVIDER.test(next);
+}
+
+function isBlockStart(line: string, next: string | undefined): boolean {
+  return (
     HEADING.test(line) ||
     BULLET.test(line) ||
     ORDERED.test(line) ||
     QUOTE.test(line) ||
     RULE.test(line) ||
-    (line.includes("|") && next !== undefined && TABLE_DIVIDER.test(next));
+    isTableStart(line, next)
+  );
+}
 
-  while (i < lines.length) {
-    const line = lines[i]!;
-    if (line.trim() === "") {
-      i++;
+const parseHeadingBlock: BlockParser = (lines, at) => {
+  const heading = HEADING.exec(lines[at]!);
+  if (!heading) return null;
+  const level = Math.min(heading[1]!.length, 3) as 1 | 2 | 3;
+  return { block: { kind: "heading", level, children: parseInline(heading[2]!) }, next: at + 1 };
+};
+
+const parseRuleBlock: BlockParser = (lines, at) =>
+  RULE.test(lines[at]!) ? { block: { kind: "rule" }, next: at + 1 } : null;
+
+const parseTableBlock: BlockParser = (lines, at) => {
+  if (!isTableStart(lines[at]!, lines[at + 1])) return null;
+  const header = splitRow(lines[at]!);
+  const align = splitRow(lines[at + 1]!).map(alignOf);
+  const rows: string[][] = [];
+  let next = at + 2;
+  while (next < lines.length && lines[next]!.includes("|") && lines[next]!.trim() !== "") {
+    const cells = splitRow(lines[next]!);
+    rows.push(header.map((_, column) => cells[column] ?? ""));
+    next++;
+  }
+  return { block: { kind: "table", header, align, rows }, next };
+};
+
+const isListContinuation = (line: string): boolean => line.trim() !== "" && /^\s{2,}\S/.test(line);
+
+const parseListBlock: BlockParser = (lines, at) => {
+  if (!BULLET.test(lines[at]!) && !ORDERED.test(lines[at]!)) return null;
+  const ordered = !BULLET.test(lines[at]!);
+  const pattern = ordered ? ORDERED : BULLET;
+  const items: Inline[][] = [];
+  let next = at;
+  while (next < lines.length) {
+    const item = pattern.exec(lines[next]!);
+    if (item) {
+      items.push(parseInline(item[1]!));
+    } else if (isListContinuation(lines[next]!) && items.length > 0) {
+      items[items.length - 1]!.push(
+        { kind: "text", text: " " },
+        ...parseInline(lines[next]!.trim()),
+      );
+    } else break;
+    next++;
+  }
+  return { block: { kind: "list", ordered, items }, next };
+};
+
+const parseQuoteBlock: BlockParser = (lines, at) => {
+  if (!QUOTE.test(lines[at]!)) return null;
+  const parts: string[] = [];
+  let next = at;
+  while (next < lines.length && QUOTE.test(lines[next]!)) {
+    parts.push(QUOTE.exec(lines[next]!)![1]!);
+    next++;
+  }
+  return { block: { kind: "quote", children: parseInline(parts.join(" ")) }, next };
+};
+
+function parseParagraphBlock(lines: string[], at: number): ParsedBlock {
+  const parts = [lines[at]!.trim()];
+  let next = at + 1;
+  while (
+    next < lines.length &&
+    lines[next]!.trim() !== "" &&
+    !isBlockStart(lines[next]!, lines[next + 1])
+  ) {
+    parts.push(lines[next]!.trim());
+    next++;
+  }
+  const raw = parts.join(" ");
+  return { block: { kind: "paragraph", children: parseInline(raw), raw }, next };
+}
+
+const SPECIFIC_BLOCK_PARSERS: BlockParser[] = [
+  parseHeadingBlock,
+  parseRuleBlock,
+  parseTableBlock,
+  parseListBlock,
+  parseQuoteBlock,
+];
+
+function parseBlockAt(lines: string[], at: number): ParsedBlock {
+  for (const parse of SPECIFIC_BLOCK_PARSERS) {
+    const parsed = parse(lines, at);
+    if (parsed) return parsed;
+  }
+  return parseParagraphBlock(lines, at);
+}
+
+export function parseBlocks(source: string): Block[] {
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  const blocks: Block[] = [];
+  let at = 0;
+  while (at < lines.length) {
+    if (lines[at]!.trim() === "") {
+      at++;
       continue;
     }
-
-    const heading = HEADING.exec(line);
-    if (heading) {
-      const level = Math.min(heading[1]!.length, 3) as 1 | 2 | 3;
-      blocks.push({ kind: "heading", level, children: parseInline(heading[2]!) });
-      i++;
-      continue;
-    }
-
-    if (RULE.test(line)) {
-      blocks.push({ kind: "rule" });
-      i++;
-      continue;
-    }
-
-    if (line.includes("|") && lines[i + 1] !== undefined && TABLE_DIVIDER.test(lines[i + 1]!)) {
-      const header = splitRow(line);
-      const align = splitRow(lines[i + 1]!).map(alignOf);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i]!.includes("|") && lines[i]!.trim() !== "") {
-        const cells = splitRow(lines[i]!);
-        rows.push(header.map((_, c) => cells[c] ?? ""));
-        i++;
-      }
-      blocks.push({ kind: "table", header, align, rows });
-      continue;
-    }
-
-    if (BULLET.test(line) || ORDERED.test(line)) {
-      const ordered = !BULLET.test(line);
-      const pattern = ordered ? ORDERED : BULLET;
-      const items: Inline[][] = [];
-      while (i < lines.length) {
-        const m = pattern.exec(lines[i]!);
-        if (m) {
-          items.push(parseInline(m[1]!));
-          i++;
-        } else if (lines[i]!.trim() !== "" && /^\s{2,}\S/.test(lines[i]!) && items.length > 0) {
-          items[items.length - 1]!.push(
-            { kind: "text", text: " " },
-            ...parseInline(lines[i]!.trim()),
-          );
-          i++;
-        } else break;
-      }
-      blocks.push({ kind: "list", ordered, items });
-      continue;
-    }
-
-    if (QUOTE.test(line)) {
-      const parts: string[] = [];
-      while (i < lines.length && QUOTE.test(lines[i]!)) {
-        parts.push(QUOTE.exec(lines[i]!)![1]!);
-        i++;
-      }
-      blocks.push({ kind: "quote", children: parseInline(parts.join(" ")) });
-      continue;
-    }
-
-    const parts: string[] = [line.trim()];
-    i++;
-    while (i < lines.length && lines[i]!.trim() !== "" && !isBlockStart(lines[i]!, lines[i + 1])) {
-      parts.push(lines[i]!.trim());
-      i++;
-    }
-    const raw = parts.join(" ");
-    blocks.push({ kind: "paragraph", children: parseInline(raw), raw });
+    const { block, next } = parseBlockAt(lines, at);
+    blocks.push(block);
+    at = next;
   }
   return blocks;
 }
@@ -161,10 +195,9 @@ export function parseInline(source: string): Inline[] {
       }
     }
     if ((ch === "*" || ch === "_") && source[i + 1] !== " " && source[i + 1] !== ch) {
-      // "_" only counts at a word boundary, so snake_case stays literal.
-      const boundary = ch === "*" || i === 0 || /[\s(]/.test(source[i - 1]!);
+      const startsAtWordBoundary = ch === "*" || i === 0 || /[\s(]/.test(source[i - 1]!);
       const end = source.indexOf(ch, i + 1);
-      if (boundary && end > i + 1 && source[end - 1] !== " ") {
+      if (startsAtWordBoundary && end > i + 1 && source[end - 1] !== " ") {
         flush();
         out.push({ kind: "em", children: parseInline(source.slice(i + 1, end)) });
         i = end + 1;
@@ -236,7 +269,6 @@ export function numericColumns(table: { header: string[]; rows: string[][] }): N
   return out;
 }
 
-/** The model bolds the row it recommends. */
 export function isLeadRow(row: readonly string[]): boolean {
   return /^\s*\*\*.*\*\*\s*$/.test(row[0] ?? "");
 }

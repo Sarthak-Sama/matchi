@@ -1,19 +1,3 @@
-// Scripted personas: does the whole agent behave? Replays each persona --repeat times against a RUNNING API
-// (personas/runner.ts) and judges every transcript with checks (personas/generic-checks.ts, personas/persona-checks.ts).
-// It needs a live model behind the API, so it is not run in CI or by the unit tests.
-//
-// Usage:
-//   pnpm eval:personas [--repeat 5] [--base-url http://localhost:4000] [--persona id] [--out path] [--allow-prod]
-//     [--max-p95-ms 30000] [--max-tokens-per-turn 35000]   budgets: a turn request that outlasts 90 s fails its persona; p95 turn
-//                                                           time and mean tokens per turn (turn records) over a budget fail the run
-//     [--diff] [--write-baseline]                          compare with / rewrite scripts/src/eval/personas-baseline.json
-//     [--judge]                                            score each reply with the rubric judge (personas/judge.ts), reported only
-//   pnpm eval:personas --calibrate labels.jsonl            judge vs human labels as Cohen's kappa; runs no personas
-//   Base URL: --base-url, else AGENT_BASE_URL, else http://localhost:4000 (the API's PORT default).
-//   Production needs --allow-prod; local and staging do not (see personas/run-info.ts).
-//   DATABASE_URL (the database behind the API under test) lets the run read the server's turn records
-//   for the markup-leak check; without it that check is n/a. AGENT_MODEL names the model in the run summary.
-//   Output: a timestamped file in scripts/src/eval/out/ and one summary line appended to history.jsonl.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
@@ -140,7 +124,6 @@ async function requireJudgeModel(flag: string): Promise<JudgeModel> {
   return model;
 }
 
-/** One score set per reply; a turn the judge could not score is skipped. */
 async function judgeRun(model: JudgeModel, transcript: Transcript): Promise<JudgeScores[]> {
   const repliedTurns = transcript.turns.filter((turn) => replyText(turn) !== "");
   const scored = await Promise.all(
@@ -175,10 +158,11 @@ async function runAllPersonas(
         await attachTurnRecords(transcript, pool);
         const checks = runChecks(transcript, persona);
         const pass = personaPasses(checks);
+        const progress = `run ${run}/${options.repeat}`;
         console.log(
           pass
-            ? `PASS  ${persona.id} run ${run}/${options.repeat}`
-            : `run ${run}/${options.repeat}\n${formatReport(persona, checks)}`,
+            ? `PASS  ${persona.id} ${progress}`
+            : `${progress}\n${formatReport(persona, checks)}`,
         );
         const judge = judgeModel ? await judgeRun(judgeModel, transcript) : undefined;
         runs.push({
@@ -198,7 +182,6 @@ async function runAllPersonas(
   return runs;
 }
 
-/** Client time per turn, and the server's records for the same sessions. */
 function perfOf(runs: readonly PersonaRun[]): PerfSummary {
   const clientMs = runs.flatMap((r) =>
     r.transcript.turns.flatMap((t) => (t.ms === undefined || t.httpStatus === 0 ? [] : [t.ms])),

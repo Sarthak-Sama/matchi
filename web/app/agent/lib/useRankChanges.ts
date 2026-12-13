@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { describeShortlistChange, rankDeltas } from "./derive";
 import type { ShortlistItem } from "./types";
 
-/** `sessionId` restarts the comparison: a new session's first shortlist is not a change to the last one. */
 export function useRankChanges(list: readonly ShortlistItem[], sessionId: string | null) {
   const previous = useRef<readonly ShortlistItem[]>([]);
   const lastSession = useRef(sessionId);

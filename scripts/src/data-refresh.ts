@@ -20,8 +20,6 @@ export function parseRefreshSource(argv: readonly string[]): RefreshSource {
   return raw;
 }
 
-// import:transit takes either GTFS feeds (it adds topology edges for lines no feed covers) or
-// --from-topology alone, which means estimated timings for every line.
 async function transitInputArgs(): Promise<string[]> {
   const gtfsDir = path.join(DATA_DIR, "raw", "gtfs");
   const zips = (await readdir(gtfsDir).catch(() => [])).filter((f) => f.endsWith(".zip")).sort();

@@ -16,7 +16,6 @@ function way(points: readonly (readonly [number, number])[], ids: readonly numbe
 }
 
 describe("walkCatchment", () => {
-  // A river runs between x = 100 and 200 and the only bridge is 450 m south, so the walk is 450 + 300 + 450 = 1,200 m, not 300.
   const river = [
     way(
       [

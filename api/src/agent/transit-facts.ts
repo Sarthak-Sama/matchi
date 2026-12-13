@@ -1,10 +1,8 @@
-import { reverseDijkstra } from "@tokyo/shared";
-import type { Anchor, AreaProfile, TransitGraphs } from "@tokyo/shared";
+import type { Anchor, AreaProfile } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
 import { rowsOf } from "../db.js";
-import type { Destination, localityCommute } from "../routes/lib/candidates.js";
-import { graphFor, loadSamples, resolveAnchorTarget, routedCommutes } from "./anchor-times.js";
+import type { ComputeRouteFacts, RouteFact } from "./route-facts.js";
 
 const NEAR_STATION_WALK_MIN = 20;
 const NEAR_STATION_LIMIT = 3;
@@ -12,7 +10,6 @@ const NEAR_STATION_LIMIT = 3;
 export interface LineCrowding {
   operatorJa: string;
   lineJa: string;
-  /** MLIT peak-hour load of the line's busiest section, percent of capacity. */
   peakPercent: number;
   sectionJa: string;
   fiscalYear: number;
@@ -152,7 +149,6 @@ function crowdingOf(
   return [...lines.values()].sort((a, b) => b.peakPercent - a.peakPercent);
 }
 
-/** The facts are extras: a failed query leaves them out instead of failing the caller. */
 export async function areaTransitFacts(
   pool: DbPool,
   localityIds: readonly string[],
@@ -182,28 +178,31 @@ export async function areaTransitFacts(
 
 type ProfileTransit = NonNullable<AreaProfile["transit"]>;
 
+function profilePeakCrowding(top: LineCrowding): NonNullable<ProfileTransit["peakCrowding"]> {
+  return {
+    operatorJa: top.operatorJa,
+    lineJa: top.lineJa,
+    percent: top.peakPercent,
+    fiscalYear: top.fiscalYear,
+  };
+}
+
+function profileLastTrain(last: LastTrain): NonNullable<ProfileTransit["lastTrain"]> {
+  return {
+    stationJa: last.stationJa,
+    walkMinutes: last.walkMinutes,
+    latest: last.latest,
+    operatorJa: last.operatorJa,
+    lineJa: last.lineJa,
+  };
+}
+
 export function profileTransitOf(facts: AreaTransitFacts | undefined): ProfileTransit | undefined {
   if (facts === undefined) return undefined;
   const transit: ProfileTransit = {};
   const top = facts.crowding[0];
-  if (top !== undefined) {
-    transit.peakCrowding = {
-      operatorJa: top.operatorJa,
-      lineJa: top.lineJa,
-      percent: top.peakPercent,
-      fiscalYear: top.fiscalYear,
-    };
-  }
-  const last = facts.lastTrain;
-  if (last !== null) {
-    transit.lastTrain = {
-      stationJa: last.stationJa,
-      walkMinutes: last.walkMinutes,
-      latest: last.latest,
-      operatorJa: last.operatorJa,
-      lineJa: last.lineJa,
-    };
-  }
+  if (top !== undefined) transit.peakCrowding = profilePeakCrowding(top);
+  if (facts.lastTrain !== null) transit.lastTrain = profileLastTrain(facts.lastTrain);
   return Object.keys(transit).length > 0 ? transit : undefined;
 }
 
@@ -213,140 +212,45 @@ const crowdingLabel = (fiscalYear: number): string =>
 const LAST_TRAIN_LABEL =
   "latest weekday departure from the nearest station that has timetable data, any direction (away from the centre it is usually the last train home). Times after 24:00 are shown as 00:xx. Timetables come from ODPT for Tokyo Metro, Toei, Rinkai, Tsukuba Express and Yurikamome, and from the published timetables of JR East and some private railways; other lines are unknown, which does not mean there is no late train.";
 
+function formatPeakCrowding(crowding: readonly LineCrowding[], top: LineCrowding) {
+  return {
+    busiest_line: {
+      untrusted_text: {
+        operator_ja: top.operatorJa,
+        line_ja: top.lineJa,
+        busiest_section_ja: top.sectionJa,
+      },
+    },
+    peak_percent: top.peakPercent,
+    lines_at_nearest_stations: crowding.slice(0, 4).map((line) => ({
+      untrusted_text: { operator_ja: line.operatorJa, line_ja: line.lineJa },
+      peak_percent: line.peakPercent,
+    })),
+    label: crowdingLabel(top.fiscalYear),
+  };
+}
+
+function formatLastTrain(last: LastTrain) {
+  return {
+    station: { untrusted_text: { name_ja: last.stationJa } },
+    walk_minutes: last.walkMinutes,
+    latest_departure: last.latest,
+    line: { untrusted_text: { operator_ja: last.operatorJa, line_ja: last.lineJa } },
+    stations_with_data: last.stationsWithData,
+    stations_checked: last.stationsChecked,
+    label: LAST_TRAIN_LABEL,
+  };
+}
+
 export function formatAreaTransitFacts(
   facts: AreaTransitFacts | undefined,
 ): Record<string, unknown> | null {
   if (facts === undefined) return null;
   const out: Record<string, unknown> = {};
   const top = facts.crowding[0];
-  if (top !== undefined) {
-    out["peak_crowding"] = {
-      busiest_line: {
-        untrusted_text: {
-          operator_ja: top.operatorJa,
-          line_ja: top.lineJa,
-          busiest_section_ja: top.sectionJa,
-        },
-      },
-      peak_percent: top.peakPercent,
-      lines_at_nearest_stations: facts.crowding.slice(0, 4).map((line) => ({
-        untrusted_text: { operator_ja: line.operatorJa, line_ja: line.lineJa },
-        peak_percent: line.peakPercent,
-      })),
-      label: crowdingLabel(top.fiscalYear),
-    };
-  }
-  const last = facts.lastTrain;
-  if (last !== null) {
-    out["last_train"] = {
-      station: { untrusted_text: { name_ja: last.stationJa } },
-      walk_minutes: last.walkMinutes,
-      latest_departure: last.latest,
-      line: { untrusted_text: { operator_ja: last.operatorJa, line_ja: last.lineJa } },
-      stations_with_data: last.stationsWithData,
-      stations_checked: last.stationsChecked,
-      label: LAST_TRAIN_LABEL,
-    };
-  }
+  if (top !== undefined) out["peak_crowding"] = formatPeakCrowding(facts.crowding, top);
+  if (facts.lastTrain !== null) out["last_train"] = formatLastTrain(facts.lastTrain);
   return out;
-}
-
-export interface RouteLine {
-  operatorJa: string;
-  lineJa: string;
-  peakPercent: number | null;
-}
-
-export interface RouteFact {
-  anchorId: string;
-  mode: "transit" | "walk";
-  transfers: number;
-  lines: RouteLine[];
-}
-
-export type ComputeRouteFacts = (
-  anchors: readonly Anchor[],
-  localityIds: readonly string[],
-) => Promise<Map<string, RouteFact[]>>;
-
-export interface RouteFactsDeps {
-  pool: DbPool;
-  graphs: TransitGraphs;
-}
-
-const LINES_SQL = `
-  SELECT rl.rail_line_id AS id, rl.operator AS "operatorJa", rl.name_ja AS "lineJa", max(lc.peak_rate_pct) AS "peakPercent"
-  FROM public.rail_lines rl LEFT JOIN public.line_crowding lc ON lc.rail_line_id = rl.rail_line_id
-  GROUP BY rl.rail_line_id, rl.operator, rl.name_ja
-`;
-
-async function loadLines(pool: DbPool): Promise<Map<string, RouteLine>> {
-  const rows = await rowsOf<RouteLine & { id: string }>(pool, LINES_SQL);
-  return new Map(rows.map(({ id, ...line }) => [id, line]));
-}
-
-type RoutedCommute = NonNullable<ReturnType<typeof localityCommute>>;
-
-function routeFactOf(
-  anchorId: string,
-  commute: RoutedCommute,
-  lineInfo: ReadonlyMap<string, RouteLine>,
-): RouteFact {
-  if (commute.mode === "walk") return { anchorId, mode: "walk", transfers: 0, lines: [] };
-  const lineIds = new Set(
-    (commute.path ?? []).flatMap((hop) => (hop.lineName === null ? [] : [hop.lineName])),
-  );
-  const lines = [...lineIds]
-    .map((lineId) => lineInfo.get(lineId))
-    .filter((line): line is RouteLine => line !== undefined);
-  return { anchorId, mode: "transit", transfers: commute.transferCount, lines };
-}
-
-export function createComputeRouteFacts(deps: RouteFactsDeps): ComputeRouteFacts {
-  let linesPromise: Promise<Map<string, RouteLine>> | null = null;
-  const getLines = (): Promise<Map<string, RouteLine>> => {
-    linesPromise ??= loadLines(deps.pool).catch(() => {
-      linesPromise = null;
-      return new Map<string, RouteLine>();
-    });
-    return linesPromise;
-  };
-
-  const dijkstraCache = new Map<string, ReturnType<typeof reverseDijkstra>>();
-  const dijkstraFor = (anchor: Anchor, target: { key: string; destination: Destination }) => {
-    const key = `${anchor.period}|${target.key}`;
-    let dijkstra = dijkstraCache.get(key);
-    if (dijkstra === undefined) {
-      dijkstra = reverseDijkstra(graphFor(deps.graphs, anchor.period), target.destination.seeds);
-      dijkstraCache.set(key, dijkstra);
-    }
-    return dijkstra;
-  };
-
-  return async (anchors, localityIds) => {
-    const out = new Map<string, RouteFact[]>();
-    if (anchors.length === 0 || localityIds.length === 0) return out;
-    const samples = await loadSamples(deps.pool, localityIds);
-    const lineInfo = await getLines();
-    for (const anchor of anchors) {
-      const target = await resolveAnchorTarget(deps.pool, anchor);
-      if (target === null) continue;
-      const commutes = routedCommutes(
-        dijkstraFor(anchor, target),
-        target.destination,
-        samples,
-        localityIds,
-      );
-      for (const [i, commute] of commutes.entries()) {
-        if (commute === null) continue;
-        const id = localityIds[i]!;
-        const facts = out.get(id) ?? [];
-        facts.push(routeFactOf(anchor.id, commute, lineInfo));
-        out.set(id, facts);
-      }
-    }
-    return out;
-  };
 }
 
 export interface ShortlistFacts {
@@ -361,39 +265,16 @@ export async function loadShortlistFacts(
 ): Promise<ShortlistFacts> {
   if (localityIds.length === 0) return { routes: new Map(), areas: new Map() };
   try {
-    const [routes, areas] = await Promise.all([
+    const routesPending =
       anchors.length > 0
         ? deps.computeRouteFacts(anchors, localityIds)
-        : new Map<string, RouteFact[]>(),
+        : new Map<string, RouteFact[]>();
+    const [routes, areas] = await Promise.all([
+      routesPending,
       areaTransitFacts(deps.pool, localityIds),
     ]);
     return { routes, areas };
   } catch {
     return { routes: new Map(), areas: new Map() };
   }
-}
-
-const ROUTE_LABEL =
-  "MLIT peak-hour load of the busiest section of the most crowded line on this route, percent of capacity; your part may be quieter";
-
-export function formatRouteFact(fact: RouteFact): Record<string, unknown> {
-  const formatted = {
-    anchor_id: fact.anchorId,
-    mode: fact.mode,
-    transfers: fact.transfers,
-    transfers_label: "train changes on this commute; already counted in the minutes",
-    lines: fact.lines.map((line) => ({
-      untrusted_text: { operator_ja: line.operatorJa, line_ja: line.lineJa },
-    })),
-  };
-  const crowded = fact.lines
-    .filter((line) => line.peakPercent !== null)
-    .sort((a, b) => (b.peakPercent ?? 0) - (a.peakPercent ?? 0))[0];
-  if (crowded === undefined) return formatted;
-  return {
-    ...formatted,
-    busiest_line_peak_percent: crowded.peakPercent,
-    busiest_line: { untrusted_text: { operator_ja: crowded.operatorJa, line_ja: crowded.lineJa } },
-    busiest_line_label: ROUTE_LABEL,
-  };
 }

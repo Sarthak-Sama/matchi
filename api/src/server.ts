@@ -1,8 +1,8 @@
 import { buildApp } from "./application.js";
 import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";
+import { createDatabasePools } from "./database-pools.js";
 import type { DbPool } from "./db.js";
-import { createAgentReadPool, createPool } from "./db.js";
 import { reloadGraph } from "./domain/transit/loader.js";
 import type { TransitGraphs } from "@tokyo/shared";
 
@@ -26,11 +26,7 @@ async function reloadGraphOrExit(pool: DbPool): Promise<TransitGraphs> {
 
 export async function main(): Promise<void> {
   const config = loadConfigOrExit();
-  const pool = createPool(config.DATABASE_URL, {
-    maxConnections: config.DATABASE_POOL_MAX,
-    idleTimeoutMs: config.DATABASE_POOL_IDLE_TIMEOUT_MS,
-  });
-  const agentReadPool = createAgentReadPool(config);
+  const { pool, agentReadPool } = createDatabasePools(config);
   const graphs = await reloadGraphOrExit(pool);
   const app = buildApp({ config, pool, agentReadPool, graphs });
 

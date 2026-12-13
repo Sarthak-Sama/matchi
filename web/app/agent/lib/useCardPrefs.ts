@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import { HIDDEN_KEY, PINNED_KEY, readSessionList, writeSessionList } from "./storage";
 import type { ShortlistItem } from "./types";
 
-/** Hidden and pinned cards are a per-session, per-browser choice; they are not engine state. */
 export function useCardPrefs(sessionId: string | null) {
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [pinned, setPinned] = useState<ShortlistItem[]>([]);

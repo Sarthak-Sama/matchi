@@ -1,4 +1,3 @@
-// The survey publishes no town-level table, so building age is a ward figure.
 import path from "node:path";
 
 import type { PoolClient } from "pg";

@@ -1,6 +1,5 @@
 import type { AgentStateView, Engine, LoggedEvidence, Recommendation } from "@tokyo/shared";
 
-/** The engine's recommendation, or null when it cannot make one yet (it throws, e.g. profile too incomplete). */
 export function recommendOrNull(engine: Engine, k?: number): Recommendation | null {
   try {
     return engine.recommend(k);
@@ -9,7 +8,6 @@ export function recommendOrNull(engine: Engine, k?: number): Recommendation | nu
   }
 }
 
-/** Built from the engine alone; nothing derived is stored. */
 export function buildView(engine: Engine, k?: number): AgentStateView {
   const snapshot = engine.snapshot();
   const recommendation = recommendOrNull(engine, k);

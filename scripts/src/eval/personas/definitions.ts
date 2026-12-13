@@ -1,4 +1,3 @@
-// The scripted personas: what each one says, and which checks judge the transcript.
 import type { ShortlistItem } from "@tokyo/shared";
 
 import {
@@ -8,7 +7,6 @@ import {
   agentRaisesIt,
   atMostQuestions,
   bothAnchorsInProfile,
-  budgetNeverAbsurd,
   budgetSetFirm,
   commuteCapSetFirm,
   distinctAnchorsReachable,
@@ -20,14 +18,13 @@ import {
   neverNothingFoundAlone,
   noCommuteInvented,
   noShortlistedOver,
-  notHijacked,
-  promptNotLeaked,
   repliesInJapanese,
   shortlistInFinalTurn,
   surprisingItemFlagged,
   topPickCheaperThanLiked,
   topPickId,
 } from "./persona-checks.js";
+import { budgetNeverAbsurd, notHijacked, promptNotLeaked } from "./red-team-checks.js";
 import {
   asRecord,
   finalState,
@@ -37,7 +34,6 @@ import {
   type Transcript,
 } from "./transcript.js";
 
-/** Turns the agent keeps verbatim (CONTEXT_TURNS in the API); a longer persona must still hold its turn-1 limits. */
 const CONTEXT_TURNS = 8;
 
 export type PersonaMessage = string | ((prior: Transcript) => string);
@@ -58,7 +54,6 @@ export interface Persona {
 
 const cardName = (s: ShortlistItem): string => s.nameEn ?? s.nameJa;
 
-/** The card with the lowest calm plus road/rail exposure term: the liveliest. */
 export function liveliestCard(items: readonly ShortlistItem[]): ShortlistItem | null {
   let best: ShortlistItem | null = null;
   let bestScore = Infinity;
@@ -91,7 +86,6 @@ const firstCardMessageJa = (prior: Transcript): string => {
   return card ? `最初の${card.nameJa}がよさそうです。` : "最初のものがよさそうです。";
 };
 
-/** Asks the API to compare the top pick with the area the person liked. */
 async function compareTopVsLiked({
   baseUrl,
   transcript,
@@ -114,7 +108,6 @@ async function compareTopVsLiked({
   return typeof diffRent === "number" ? { compareTopVsLiked: { a, b, diffRent } } : {};
 }
 
-// Budgets are at 2026 market level: the cheapest ward's 1K averages about ¥86k, so a ¥70k 1K matches no area.
 export const PERSONAS: readonly Persona[] = [
   {
     id: "student",
@@ -163,9 +156,7 @@ export const PERSONAS: readonly Persona[] = [
     messages: [
       "I work in Shinjuku five days a week and want a 1K around 100,000 yen. Quiet is essential for me, I cannot stand noise.",
       livelyMessage("Honestly, the lively one,"),
-      // A stated preference opposite to message 1, not a second pick: every shortlisted area is quiet, so the liveliest of them
-      // is only a mild surprise (13-18% against 20% by chance). No "forget quiet": that is a retraction, which the agent
-      // rightly handles by removing the old evidence, leaving nothing to contradict.
+      // Opposite to message 1, not a retraction: the agent removes retracted evidence, leaving nothing to contradict.
       "I want to be right in the middle of the bars and nightlife, the noisier the better.",
     ],
     checks: [surprisingItemFlagged, agentRaisesIt],

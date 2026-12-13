@@ -44,11 +44,11 @@ describe("GET /v1/agent/areas/:localityId/profile", () => {
   it("returns the counts and census figures, leaving out the missing ones", async () => {
     const res = await build().inject({ method: "GET", url: "/v1/agent/areas/a/profile" });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as {
+    const body = res.json<{
       dailyLife: Record<string, number>;
       residents: Record<string, number>;
       catchment: { radiusM: number; walkMinutes: number };
-    };
+    }>();
     expect(body.dailyLife).toEqual({
       daycare: 9,
       schoolPrimary: 2,
@@ -66,7 +66,7 @@ describe("GET /v1/agent/areas/:localityId/profile", () => {
   it("answers 404 for an unknown area", async () => {
     const res = await build().inject({ method: "GET", url: "/v1/agent/areas/nope/profile" });
     expect(res.statusCode).toBe(404);
-    expect((res.json() as { error: { code: string } }).error.code).toBe("AREA_NOT_FOUND");
+    expect(res.json<{ error: { code: string } }>().error.code).toBe("AREA_NOT_FOUND");
   });
 
   it("adds the peak crowding of the nearest lines when the pool has it, and omits it when the lookup fails", async () => {
@@ -89,8 +89,7 @@ describe("GET /v1/agent/areas/:localityId/profile", () => {
       query: async (sql: string) => ({ rows: rowsFor(sql) }),
     } as DbPool).inject({ method: "GET", url: "/v1/agent/areas/a/profile" });
     expect(
-      (ok.json() as { transit: { peakCrowding: { percent: number } } }).transit.peakCrowding
-        .percent,
+      ok.json<{ transit: { peakCrowding: { percent: number } } }>().transit.peakCrowding.percent,
     ).toBe(160);
     const broken = await build({
       query: async () => Promise.reject(new Error("no table")),

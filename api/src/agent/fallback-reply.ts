@@ -41,11 +41,6 @@ function questionSentence(q: NextQuestion, ctx: ToolContext, view: AgentStateVie
   }
 }
 
-/**
- * Built only from the current state view, so its one figure (the top area's
- * chance of being best, as a whole percent like the tools round it) is in the
- * state the page shows. `figures` is what grounding must be allowed to see.
- */
 export function fallbackReply(
   view: AgentStateView,
   ctx: ToolContext,
@@ -61,11 +56,9 @@ export function fallbackReply(
       `${top.nameEn ?? top.nameJa} is the strongest match so far, with a ${String(percent)}% chance it's your best fit.`,
     );
   }
-  const question = rec?.nextQuestion ? questionSentence(rec.nextQuestion, ctx, view) : null;
-  // The trade-off question quotes its own figures, so grounding must see them.
-  if (rec?.nextQuestion?.kind === "time_tradeoff") {
-    figures.push({ yen: rec.nextQuestion.yen, minutes: rec.nextQuestion.minutes });
-  }
+  const next = rec?.nextQuestion;
+  const question = next ? questionSentence(next, ctx, view) : null;
+  if (next?.kind === "time_tradeoff") figures.push({ yen: next.yen, minutes: next.minutes });
   parts.push(question ?? EMPTY_REPLY);
   return { text: parts.join(" "), figures };
 }

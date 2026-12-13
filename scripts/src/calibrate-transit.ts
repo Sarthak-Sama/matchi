@@ -21,14 +21,12 @@ type Mode = keyof typeof FALLBACK_SPEEDS_KMH;
 
 const MIN_REFERENCES = 10;
 const SPEED_SCALES = Array.from({ length: 21 }, (_, i) => 0.6 + i * 0.05);
-// Starts at 2: changing trains is never instant, and few reference journeys change within one
-// station, so the fit alone would let that cost fall to 0.
-const PENALTY_GRID_MINUTES = Array.from({ length: 21 }, (_, i) => 2 + i * 0.5);
+const MIN_PENALTY_MINUTES = 2;
+const PENALTY_GRID_MINUTES = Array.from({ length: 21 }, (_, i) => MIN_PENALTY_MINUTES + i * 0.5);
 const MAX_ROUNDS = 5;
 
 interface RideEdge {
   readonly row: RailEdgeRow;
-  // Only fallback edges have a speed to fit; GTFS edges carry timetable minutes and stay fixed.
   readonly fallback?: { readonly mode: Mode; readonly distanceM: number };
 }
 
@@ -89,6 +87,13 @@ async function loadEdges(client: PoolClient): Promise<RideEdge[]> {
      JOIN station_groups a ON a.station_group_id = re.from_station_group_id
      JOIN station_groups b ON b.station_group_id = re.to_station_group_id`,
   );
+  const fallbackOf = (r: (typeof rows)[number]): RideEdge["fallback"] => {
+    if (r.edge_type !== "ride" || r.source !== FALLBACK_SOURCE || r.mode === null) return undefined;
+    return {
+      mode: r.mode,
+      distanceM: haversineMeters(r.from_lat, r.from_lon, r.to_lat, r.to_lon),
+    };
+  };
   return rows.map((r) => ({
     row: {
       fromStationGroupId: r.from_id,
@@ -102,13 +107,7 @@ async function loadEdges(client: PoolClient): Promise<RideEdge[]> {
       offpeakWaitMinutes: r.offpeak_wait,
       confidence: r.confidence,
     },
-    fallback:
-      r.edge_type === "ride" && r.source === FALLBACK_SOURCE && r.mode !== null
-        ? {
-            mode: r.mode,
-            distanceM: haversineMeters(r.from_lat, r.from_lon, r.to_lat, r.to_lon),
-          }
-        : undefined,
+    fallback: fallbackOf(r),
   }));
 }
 
@@ -167,8 +166,6 @@ function candidateRows(edges: readonly RideEdge[], speeds: Params["speeds"]): Ra
   });
 }
 
-// Fastest origin/destination pair among stations that share a name, as derive/commute-error does,
-// but without the first wait: journey planners start the clock when the first train leaves.
 function predict(
   edges: readonly RideEdge[],
   references: readonly Reference[],
@@ -190,11 +187,11 @@ function predict(
       searches.set(key, search);
     }
     const found = search;
-    const reached = reference.originIds.flatMap((id) => {
+    const minutesWithoutFirstWait = reference.originIds.flatMap((id) => {
       const total = found.get(id)?.totalMinutes;
       return total === undefined ? [] : [total - firstWaitMinutes(found, id)];
     });
-    return reached.length > 0 ? Math.min(...reached) : undefined;
+    return minutesWithoutFirstWait.length > 0 ? Math.min(...minutesWithoutFirstWait) : undefined;
   });
 }
 
@@ -213,8 +210,7 @@ function score(
   };
 }
 
-// The mean, which data:validate also checks. The median is flat across many candidates, and
-// fitting it did worse on held-out journeys.
+// Mean, not median: data:validate checks the mean, and fitting the median did worse held out.
 function isBetter(candidate: Score, best: Score): boolean {
   return candidate.meanAbsError < best.meanAbsError;
 }
@@ -235,10 +231,7 @@ function speedSweep(mode: Mode): Sweep {
 const penaltySweep: Sweep = (current) =>
   PENALTY_GRID_MINUTES.map((transferPenaltyMinutes) => ({ ...current, transferPenaltyMinutes }));
 
-// Coordinate descent: sweep each parameter's grid with the others held fixed,
-// and repeat until a full round improves nothing. A full grid over every
-// parameter at once would be thousands of routing runs for little gain.
-function fit(
+function fitByCoordinateDescent(
   edges: readonly RideEdge[],
   references: readonly Reference[],
   modes: readonly Mode[],
@@ -289,6 +282,24 @@ async function writeParams(client: PoolClient, params: Params): Promise<number> 
   return entries.length;
 }
 
+const DEFAULT_PARAMS: Params = {
+  speeds: FALLBACK_SPEEDS_KMH,
+  transferPenaltyMinutes: TRANSFER_PENALTY_MINUTES,
+};
+
+async function reachableReferences(
+  client: PoolClient,
+  edges: readonly RideEdge[],
+): Promise<Reference[]> {
+  const all = await loadReferences(client);
+  const baseline = predict(edges, all, DEFAULT_PARAMS);
+  return all.filter((r, i) => {
+    if (baseline[i] !== undefined) return true;
+    console.warn(`calibrate:transit — skipping "${r.label}": no rail path between the stations`);
+    return false;
+  });
+}
+
 export async function runTransitCalibration(client: PoolClient): Promise<ImportResult> {
   const edges = await loadEdges(client);
   if (edges.length === 0) {
@@ -302,17 +313,7 @@ export async function runTransitCalibration(client: PoolClient): Promise<ImportR
     );
   }
 
-  const defaults: Params = {
-    speeds: FALLBACK_SPEEDS_KMH,
-    transferPenaltyMinutes: TRANSFER_PENALTY_MINUTES,
-  };
-  const resolved = await loadReferences(client);
-  const baseline = predict(edges, resolved, defaults);
-  const references = resolved.filter((r, i) => {
-    if (baseline[i] !== undefined) return true;
-    console.warn(`calibrate:transit — skipping "${r.label}": no rail path between the stations`);
-    return false;
-  });
+  const references = await reachableReferences(client, edges);
   if (references.length < MIN_REFERENCES) {
     throw new Error(
       `calibrate:transit — only ${String(references.length)} usable reference journeys; need at ` +
@@ -320,8 +321,8 @@ export async function runTransitCalibration(client: PoolClient): Promise<ImportR
     );
   }
 
-  const result = fit(edges, references, modes);
-  console.log(describe("before", score(edges, references, defaults)));
+  const result = fitByCoordinateDescent(edges, references, modes);
+  console.log(describe("before", score(edges, references, DEFAULT_PARAMS)));
   console.log(describe("after", result.score));
   console.log(
     `calibrate:transit — fitted ${JSON.stringify(result.params)}. Re-run ` +

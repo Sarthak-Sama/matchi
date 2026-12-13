@@ -1,5 +1,3 @@
-// What a failed turn is called and what the person is told. The detail (a
-// Postgres message, a provider status) goes to the server log only.
 import { ModelHttpError, ModelTruncatedError } from "./model-client.js";
 
 export type TurnErrorCode =
@@ -18,16 +16,14 @@ export const SESSION_TOKEN_LIMIT_MESSAGE =
 export const turnLimitMessage = (maxTurns: number): string =>
   `This session has reached ${String(maxTurns)} turns; start a new one.`;
 
-/** What the page is told when a tool fails; the model still gets the full error. */
 export const TOOL_FAILED_MESSAGE = "That step could not be completed.";
 
-// A Postgres SQLSTATE ("57014"), or the socket errors of an unreachable database.
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const CONNECTION_ERRORS = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND"]);
 const POOL_ERRORS = /timeout exceeded when trying to connect|connection terminated/i;
 
 function isDatabaseError(err: Error): boolean {
-  const code = (err as { code?: unknown }).code;
+  const code = "code" in err ? err.code : undefined;
   if (typeof code === "string" && (SQLSTATE.test(code) || CONNECTION_ERRORS.has(code))) return true;
   return POOL_ERRORS.test(err.message);
 }

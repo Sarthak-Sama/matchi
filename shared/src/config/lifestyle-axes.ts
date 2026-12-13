@@ -1,8 +1,6 @@
 export interface LifestyleAxisDefinition {
   readonly label: string;
-
   readonly normColumn: string;
-
   readonly metricsKey: string;
 }
 

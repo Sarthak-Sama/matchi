@@ -34,7 +34,8 @@ function record(value: unknown, label: string): JsonRecord {
   return value as JsonRecord;
 }
 function asArray(value: unknown): readonly unknown[] {
-  return Array.isArray(value) ? value : value === undefined ? [] : [value];
+  if (Array.isArray(value)) return value;
+  return value === undefined ? [] : [value];
 }
 function text(value: unknown): string | undefined {
   return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
@@ -52,10 +53,45 @@ function statusError(json: JsonRecord): string | null {
   return null;
 }
 
-export function parseEstatApiResponse(
-  raw: unknown,
-  expected: { tableId: string; cat01: string; cat02: string },
-): EstatApiResponse {
+interface ExpectedTable {
+  readonly tableId: string;
+  readonly cat01: string;
+  readonly cat02: string;
+}
+
+function parseValueEntry(entry: unknown, index: number, expected: ExpectedTable): EstatValue {
+  const value = record(entry, `VALUE #${index}`);
+  const area = text(value["@area"]);
+  const cat01 = text(value["@cat01"]);
+  const cat02 = text(value["@cat02"]);
+  const time = text(value["@time"]);
+  const number = Number(text(value["$"] ?? value["value"]));
+  const unit = text(value["@unit"]) ?? "";
+  if (!area || !cat01 || !cat02 || !time || !Number.isFinite(number))
+    throw new Error(`e-Stat API ${expected.tableId}: malformed VALUE #${index}`);
+  if (cat01 !== expected.cat01 || cat02 !== expected.cat02 || time !== ESTAT_TIME) {
+    throw new Error(`e-Stat API ${expected.tableId}: unexpected dimensions in VALUE #${index}`);
+  }
+  return { area, cat01, cat02, time, value: number, unit };
+}
+
+function assertEveryTokyoWardOnce(values: readonly EstatValue[], tableId: string): void {
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (!TOKYO_WARD_CODES.includes(value.area))
+      throw new Error(`e-Stat API ${tableId}: unexpected area ${value.area}`);
+    if (seen.has(value.area))
+      throw new Error(`e-Stat API ${tableId}: duplicate ward ${value.area}`);
+    seen.add(value.area);
+  }
+  const missing = TOKYO_WARD_CODES.filter((code) => !seen.has(code));
+  if (missing.length)
+    throw new Error(`e-Stat API ${tableId}: missing ward(s) ${missing.join(", ")}`);
+  if (values.length !== 23)
+    throw new Error(`e-Stat API ${tableId}: expected exactly 23 ward values`);
+}
+
+export function parseEstatApiResponse(raw: unknown, expected: ExpectedTable): EstatApiResponse {
   const root = record(raw, "root");
   const error = statusError(root);
   if (error) throw new Error(`e-Stat API ${expected.tableId}: ${error}`);
@@ -70,36 +106,10 @@ export function parseEstatApiResponse(
   if (actualTable !== undefined && actualTable !== expected.tableId) {
     throw new Error(`e-Stat API: expected table ${expected.tableId}, received ${actualTable}`);
   }
-  const values = asArray(record(statistical["DATA_INF"], "DATA_INF")["VALUE"]).map(
-    (entry, index) => {
-      const value = record(entry, `VALUE #${index}`);
-      const area = text(value["@area"]);
-      const cat01 = text(value["@cat01"]);
-      const cat02 = text(value["@cat02"]);
-      const time = text(value["@time"]);
-      const number = Number(text(value["$"] ?? value["value"]));
-      const unit = text(value["@unit"]) ?? "";
-      if (!area || !cat01 || !cat02 || !time || !Number.isFinite(number))
-        throw new Error(`e-Stat API ${expected.tableId}: malformed VALUE #${index}`);
-      if (cat01 !== expected.cat01 || cat02 !== expected.cat02 || time !== ESTAT_TIME) {
-        throw new Error(`e-Stat API ${expected.tableId}: unexpected dimensions in VALUE #${index}`);
-      }
-      return { area, cat01, cat02, time, value: number, unit };
-    },
+  const values = asArray(record(statistical["DATA_INF"], "DATA_INF")["VALUE"]).map((entry, index) =>
+    parseValueEntry(entry, index, expected),
   );
-  const seen = new Set<string>();
-  for (const value of values) {
-    if (!TOKYO_WARD_CODES.includes(value.area))
-      throw new Error(`e-Stat API ${expected.tableId}: unexpected area ${value.area}`);
-    if (seen.has(value.area))
-      throw new Error(`e-Stat API ${expected.tableId}: duplicate ward ${value.area}`);
-    seen.add(value.area);
-  }
-  const missing = TOKYO_WARD_CODES.filter((code) => !seen.has(code));
-  if (missing.length)
-    throw new Error(`e-Stat API ${expected.tableId}: missing ward(s) ${missing.join(", ")}`);
-  if (values.length !== 23)
-    throw new Error(`e-Stat API ${expected.tableId}: expected exactly 23 ward values`);
+  assertEveryTokyoWardOnce(values, expected.tableId);
   return { tableId: expected.tableId, values, raw };
 }
 

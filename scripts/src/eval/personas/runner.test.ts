@@ -52,7 +52,6 @@ describe("runner pieces", () => {
     expect(stuck).toHaveBeenCalledTimes(MAX_RATE_LIMIT_RETRIES + 1);
     expect(sleep).toHaveBeenCalledTimes(MAX_RATE_LIMIT_RETRIES);
 
-    // the daily limit will not clear in a minute, and other errors are not retried
     sleep.mockClear();
     const daily = vi.fn(
       async () => new Response('{"error":{"code":"DAILY_LIMIT"}}', { status: 429 }),

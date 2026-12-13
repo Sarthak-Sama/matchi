@@ -47,20 +47,27 @@ export interface MlitImportResult extends ImportResult {
   readonly residentialLandPriceCount: number;
 }
 
-export async function runMlitImport(
-  client: PoolClient,
-  args: ImportMlitArgs,
-): Promise<MlitImportResult> {
-  const allDate = args.sourceDate;
-  const n03Date = args.n03SourceDate ?? allDate ?? null;
-  const n02Date = args.n02SourceDate ?? allDate ?? null;
-  const l01Date = args.l01SourceDate ?? allDate ?? null;
-  const a55Date = args.a55SourceDate ?? allDate ?? null;
-  const sourceUpdatedAt =
-    [n03Date, n02Date, l01Date, a55Date]
+interface SourceDates {
+  readonly wards: Date | null;
+  readonly stations: Date | null;
+  readonly landPrices: Date | null;
+  readonly zoning: Date | null;
+  readonly earliest: Date | null;
+}
+
+function resolveSourceDates(args: ImportMlitArgs): SourceDates {
+  const wards = args.n03SourceDate ?? args.sourceDate ?? null;
+  const stations = args.n02SourceDate ?? args.sourceDate ?? null;
+  const landPrices = args.l01SourceDate ?? args.sourceDate ?? null;
+  const zoning = args.a55SourceDate ?? args.sourceDate ?? null;
+  const earliest =
+    [wards, stations, landPrices, zoning]
       .filter((date): date is Date => date !== null)
       .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+  return { wards, stations, landPrices, zoning, earliest };
+}
 
+async function loadAllFeatures(args: ImportMlitArgs) {
   const wards = await loadFeatures({
     label: "wards",
     path: args.wardsPath ?? DEFAULT_PATHS.wards,
@@ -98,41 +105,39 @@ export async function runMlitImport(
     parse: parseZoningAreas,
   });
 
-  let rowsImported = 0;
-  const wardsResult = await upsertWards(client, wards, n03Date);
-  rowsImported += wardsResult.rowsWritten;
-  rowsImported += await upsertStations(client, stationGroups, n02Date);
-  rowsImported += await upsertRailLines(client, railLines, n02Date);
-  rowsImported += await replaceStationLineMembers(client, stationGroups);
-  const residentialLandPriceCount = landPrices.filter(
-    (r) => r.useCategory === "residential",
-  ).length;
-  rowsImported += await replaceLandPrices(client, landPrices, l01Date);
-  rowsImported += await replaceZoning(client, zoning, a55Date);
+  return { wards, rawStations, stationGroups, railLines, landPrices, zoning };
+}
 
-  const stationWard = await assignWardCodes(client, "station_groups");
-  await assignWardCodes(client, "land_prices");
-  if (stationWard.withoutWard > 0) {
-    throw new Error(
-      `import:mlit — ${String(stationWard.withoutWard)} retained N02 station(s) have no ward assignment`,
-    );
+type LoadedFeatures = Awaited<ReturnType<typeof loadAllFeatures>>;
+
+function logOverwrittenWards(overwrittenWardCodes: readonly string[]): void {
+  if (overwrittenWardCodes.length === 0) {
+    console.log(`import:mlit — no existing ward(s) with a different source were overwritten`);
+    return;
   }
+  console.log(
+    `import:mlit — ${overwrittenWardCodes.length} existing ward(s) with a ` +
+      `different source were overwritten: ${overwrittenWardCodes.join(", ")}`,
+  );
+}
 
+function logImportSummary(
+  features: LoadedFeatures,
+  stationsWithoutWard: number,
+  overwrittenWardCodes: readonly string[],
+  residentialLandPriceCount: number,
+): void {
+  const { wards, rawStations, stationGroups, railLines, landPrices, zoning } = features;
   console.log(
     `import:mlit — wards=${wards.length} stations=${stationGroups.length} ` +
       `(from ${rawStations.length} raw feature(s)) rail_lines=${railLines.length} ` +
       `land_prices=${landPrices.length} zoning=${zoning.length}`,
   );
   console.log(
-    `import:mlit — ${stationWard.withoutWard} of ${stationGroups.length} imported station(s) have ` +
+    `import:mlit — ${stationsWithoutWard} of ${stationGroups.length} imported station(s) have ` +
       `no ward_code (fell outside every imported ward's polygon).`,
   );
-  console.log(
-    wardsResult.overwrittenDifferentSource.length > 0
-      ? `import:mlit — ${wardsResult.overwrittenDifferentSource.length} existing ward(s) with a ` +
-          `different source were overwritten: ${wardsResult.overwrittenDifferentSource.join(", ")}`
-      : `import:mlit — no existing ward(s) with a different source were overwritten`,
-  );
+  logOverwrittenWards(overwrittenWardCodes);
   console.log(
     `import:mlit — ${residentialLandPriceCount} of ${landPrices.length} imported land_prices row(s) ` +
       `classified as 'residential' (the only category derive's rent step reads).`,
@@ -146,10 +151,46 @@ export async function runMlitImport(
         `RESIDENTIAL_USE_TOKENS) — check the source file's actual field name/values for use_category.`,
     );
   }
+}
+
+export async function runMlitImport(
+  client: PoolClient,
+  args: ImportMlitArgs,
+): Promise<MlitImportResult> {
+  const dates = resolveSourceDates(args);
+  const features = await loadAllFeatures(args);
+  const { wards, stationGroups, railLines, landPrices, zoning } = features;
+
+  let rowsImported = 0;
+  const wardsResult = await upsertWards(client, wards, dates.wards);
+  rowsImported += wardsResult.rowsWritten;
+  rowsImported += await upsertStations(client, stationGroups, dates.stations);
+  rowsImported += await upsertRailLines(client, railLines, dates.stations);
+  rowsImported += await replaceStationLineMembers(client, stationGroups);
+  const residentialLandPriceCount = landPrices.filter(
+    (price) => price.useCategory === "residential",
+  ).length;
+  rowsImported += await replaceLandPrices(client, landPrices, dates.landPrices);
+  rowsImported += await replaceZoning(client, zoning, dates.zoning);
+
+  const stationWard = await assignWardCodes(client, "station_groups");
+  await assignWardCodes(client, "land_prices");
+  if (stationWard.withoutWard > 0) {
+    throw new Error(
+      `import:mlit — ${String(stationWard.withoutWard)} retained N02 station(s) have no ward assignment`,
+    );
+  }
+
+  logImportSummary(
+    features,
+    stationWard.withoutWard,
+    wardsResult.overwrittenDifferentSource,
+    residentialLandPriceCount,
+  );
 
   return {
     rowsImported,
-    sourceUpdatedAt: sourceUpdatedAt ?? undefined,
+    sourceUpdatedAt: dates.earliest ?? undefined,
     overwrittenDifferentSourceWardCodes: wardsResult.overwrittenDifferentSource,
     stationsWithoutWardCode: stationWard.withoutWard,
     residentialLandPriceCount,

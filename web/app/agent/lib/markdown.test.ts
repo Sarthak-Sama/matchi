@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { cellFigure, numericColumns, parseBlocks, parseInline, splitName, splitQuestion } from "./markdown";
+import {
+  cellFigure,
+  numericColumns,
+  parseBlocks,
+  parseInline,
+  splitName,
+  splitQuestion,
+} from "./markdown";
 
 const REPLY = `**北沢 leads on late-night food.**
 
@@ -49,7 +56,9 @@ describe("guide markdown", () => {
 
   it("splits only the final question sentence off plain prose", () => {
     const { body, question } = splitQuestion(
-      parseBlocks("Ebisu is the strongest match so far, with a 46% chance of being best. What is your monthly budget?"),
+      parseBlocks(
+        "Ebisu is the strongest match so far, with a 46% chance of being best. What is your monthly budget?",
+      ),
     );
     expect(body[0]?.kind === "paragraph" && body[0].raw).toBe(
       "Ebisu is the strongest match so far, with a 46% chance of being best.",
@@ -58,7 +67,9 @@ describe("guide markdown", () => {
   });
 
   it("keeps unclosed markers and snake_case literal", () => {
-    expect(parseInline("late_night and 2 * 3")).toEqual([{ kind: "text", text: "late_night and 2 * 3" }]);
+    expect(parseInline("late_night and 2 * 3")).toEqual([
+      { kind: "text", text: "late_night and 2 * 3" },
+    ]);
     expect(parseInline("a **b** _c_")).toEqual([
       { kind: "text", text: "a " },
       { kind: "strong", children: [{ kind: "text", text: "b" }] },

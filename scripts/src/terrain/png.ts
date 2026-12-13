@@ -1,4 +1,3 @@
-// Avoids an image dependency; reads only 8-bit RGB or RGBA, not interlaced.
 import { inflateSync } from "node:zlib";
 
 export interface DecodedPng {

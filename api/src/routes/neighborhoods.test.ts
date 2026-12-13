@@ -70,7 +70,7 @@ describe("GET /v1/neighborhoods/:stationGroupId", () => {
     await app.close();
 
     expect(response.statusCode).toBe(404);
-    const body = response.json() as { error: { code: string } };
+    const body = response.json<{ error: { code: string } }>();
     expect(body.error.code).toBe("NEIGHBORHOOD_NOT_FOUND");
   });
 
@@ -86,9 +86,7 @@ describe("GET /v1/neighborhoods/:stationGroupId", () => {
     await app.close();
 
     expect(response.statusCode).toBe(404);
-    expect((response.json() as { error: { code: string } }).error.code).toBe(
-      "NEIGHBORHOOD_NOT_FOUND",
-    );
+    expect(response.json<{ error: { code: string } }>().error.code).toBe("NEIGHBORHOOD_NOT_FOUND");
   });
 
   it("returns full detail for a known, derived station, defaulting to 1LDK", async () => {
@@ -99,14 +97,14 @@ describe("GET /v1/neighborhoods/:stationGroupId", () => {
     await app.close();
 
     expect(response.statusCode).toBe(200);
-    const body = response.json() as {
+    const body = response.json<{
       stationGroupId: string;
       ward: { wardCode: string } | null;
       rent: { layout: string; label: string; medianYen: number } | null;
       factors: { key: string }[];
       catchment: { geoJson: unknown };
       sourceDates: Record<string, string>;
-    };
+    }>();
     expect(body.stationGroupId).toBe("sg-shibuya");
     expect(body.ward?.wardCode).toBe("13113");
     expect(body.rent?.layout).toBe("1LDK");
@@ -138,7 +136,7 @@ describe("GET /v1/neighborhoods/:stationGroupId", () => {
     await app.close();
 
     expect(response.statusCode).toBe(200);
-    const body = response.json() as { rent: { layout: string; medianYen: number } | null };
+    const body = response.json<{ rent: { layout: string; medianYen: number } | null }>();
     expect(body.rent?.layout).toBe("3LDK");
   });
 
@@ -153,7 +151,7 @@ describe("GET /v1/neighborhoods/:stationGroupId", () => {
     await app.close();
 
     expect(response.statusCode).toBe(400);
-    expect((response.json() as { error: { code: string } }).error.code).toBe("VALIDATION_ERROR");
+    expect(response.json<{ error: { code: string } }>().error.code).toBe("VALIDATION_ERROR");
   });
 
   it("returns rent: null when any rent_stats-backed input is missing", async () => {
@@ -173,7 +171,7 @@ describe("GET /v1/neighborhoods/:stationGroupId", () => {
     await app.close();
 
     expect(response.statusCode).toBe(200);
-    const body = response.json() as { rent: unknown };
+    const body = response.json<{ rent: unknown }>();
     expect(body.rent).toBeNull();
   });
 });

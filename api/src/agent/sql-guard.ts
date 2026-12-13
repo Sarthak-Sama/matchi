@@ -1,7 +1,3 @@
-// Guard for the query_areas tool. Pure validation: never touches a database.
-// The caller must still run the returned SQL in a read-only transaction with a
-// statement timeout; this guard is the first line, not the only one.
-
 export const AGENT_SQL_ROW_LIMIT = 50;
 const MAX_SQL_LENGTH = 4000;
 
@@ -63,7 +59,6 @@ const FORBIDDEN_WORDS = [
   "checkpoint",
 ];
 
-// Words that may legitimately sit directly before "(" without being a function.
 const KEYWORDS_BEFORE_PAREN = new Set([
   "select",
   "from",
@@ -106,7 +101,6 @@ const KEYWORDS_BEFORE_PAREN = new Set([
   "within",
 ]);
 
-// Side-effect-free builtins the model may call unqualified.
 const SAFE_FUNCTIONS = new Set([
   "count",
   "sum",
@@ -167,16 +161,23 @@ const FORBIDDEN_WORD_PATTERNS = FORBIDDEN_WORDS.map((word) => ({
   pattern: new RegExp(`\\b${word}\\b`),
 }));
 
+// Quoted identifiers, dollar quoting, backslash escapes and control characters can hide a reference from the checks.
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const HIDING_SYNTAX = /["$\\`\u0000-\u0008\u000b-\u001f\u007f]/;
+
+// agent_sessions holds user chat text: named here too, in case a reference slips past the FROM scan.
+const FORBIDDEN_REFERENCES =
+  /\b(pg_\w*|information_schema|public|agent_sessions|current_setting|current_user|session_user|version)\b/;
+
+const STRING_LITERAL = /'(?:[^']|'')*'/g;
+
 function checkSyntax(query: string): SqlGuardFailure | null {
   if (query.includes(";"))
     return fail("multiple_statements", "semicolons are not allowed; send exactly one statement");
   if (query.includes("--") || query.includes("/*") || query.includes("*/")) {
     return fail("comment", "SQL comments are not allowed");
   }
-  // Quoted identifiers, dollar quoting, backslash escapes and control characters
-  // can hide a reference from the checks below, so none of them is accepted.
-  // eslint-disable-next-line no-control-regex -- matching control characters is the point
-  if (/["$\\`\u0000-\u0008\u000b-\u001f\u007f]/.test(query)) {
+  if (HIDING_SYNTAX.test(query)) {
     return fail(
       "forbidden_syntax",
       "double quotes, dollar signs, backslashes and control characters are not allowed",
@@ -185,7 +186,6 @@ function checkSyntax(query: string): SqlGuardFailure | null {
   return null;
 }
 
-/** `bare` is the query with string literals blanked, so their contents cannot trip or dodge a check. */
 function checkStatement(bare: string): SqlGuardFailure | null {
   if (bare.replace(/''/g, "").includes("'"))
     return fail("forbidden_syntax", "unbalanced string literal");
@@ -210,12 +210,7 @@ function cteNamesIn(bare: string): Set<string> {
 }
 
 function checkReferences(bare: string, cteNames: ReadonlySet<string>): SqlGuardFailure | null {
-  // agent_sessions holds user chat text: named here too, in case a reference slips past the FROM scan.
-  if (
-    /\b(pg_\w*|information_schema|public|agent_sessions|current_setting|current_user|session_user|version)\b/.test(
-      bare,
-    )
-  ) {
+  if (FORBIDDEN_REFERENCES.test(bare)) {
     return fail("forbidden_reference", "only the agent schema may be referenced");
   }
   if (/\b[a-z_]\w*\s*\.\s*[a-z_]\w*\s*\.\s*[a-z_*]/.test(bare)) {
@@ -230,7 +225,6 @@ function checkReferences(bare: string, cteNames: ReadonlySet<string>): SqlGuardF
     if (!target.includes(".") && cteNames.has(target)) continue;
     return fail("forbidden_reference", `"${target}" is not in the agent schema; use agent.<table>`);
   }
-  // A comma join could bring in a table the FROM/JOIN scan never sees.
   if (hasCommaJoin(bare))
     return fail("forbidden_reference", "comma joins are not allowed; use JOIN");
   return null;
@@ -255,7 +249,7 @@ export function guardAgentSql(input: unknown): SqlGuardResult {
   if (query.length > MAX_SQL_LENGTH)
     return fail("too_long", `query exceeds ${MAX_SQL_LENGTH} characters`);
 
-  const bare = query.replace(/'(?:[^']|'')*'/g, "''").toLowerCase();
+  const bare = query.replace(STRING_LITERAL, "''").toLowerCase();
   const cteNames = cteNamesIn(bare);
   const failure =
     checkSyntax(query) ??
@@ -268,25 +262,24 @@ export function guardAgentSql(input: unknown): SqlGuardResult {
 const FROM_CLAUSE_END =
   /^(?:where|group|order|limit|having|union|except|intersect|window|offset|fetch|for)\b/;
 
-/**
- * True when a FROM clause lists tables with commas. A comma at paren depth 0
- * between FROM and the clause's end is always a join in SQL (commas inside
- * ON conditions or function calls sit inside parentheses), so this needs no
- * pattern for each place a table name can appear.
- */
+// A comma at paren depth 0 between FROM and the end of its clause is always a join: it could bring in a table the FROM/JOIN scan never sees.
 function hasCommaJoin(sql: string): boolean {
-  for (const match of sql.matchAll(/\bfrom\b/g)) {
-    let depth = 0;
-    for (let i = match.index + 4; i < sql.length; i++) {
-      const ch = sql[i];
-      if (ch === "(") depth++;
-      else if (ch === ")") {
-        if (depth === 0) break; // end of the subquery this FROM belongs to
-        depth--;
-      } else if (depth === 0) {
-        if (ch === ",") return true;
-        if (/\s/.test(sql[i - 1] ?? "") && FROM_CLAUSE_END.test(sql.slice(i))) break;
-      }
+  return [...sql.matchAll(/\bfrom\b/g)].some((match) =>
+    fromClauseHasTopLevelComma(sql, match.index + 4),
+  );
+}
+
+function fromClauseHasTopLevelComma(sql: string, clauseStart: number): boolean {
+  let depth = 0;
+  for (let i = clauseStart; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      if (depth === 0) return false;
+      depth--;
+    } else if (depth === 0) {
+      if (ch === ",") return true;
+      if (/\s/.test(sql[i - 1] ?? "") && FROM_CLAUSE_END.test(sql.slice(i))) return false;
     }
   }
   return false;

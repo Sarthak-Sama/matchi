@@ -39,7 +39,7 @@ function useAnchorDestination(anchor: Anchor | undefined): Destination | null {
         const station = results.find((s) => s.stationGroupId === stationId);
         if (active && station) setDestination({ lat: station.lat, lon: station.lon, label });
       })
-      .catch(() => undefined); // The map is still useful without the anchor marker.
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -59,7 +59,7 @@ function useAreaPolygons(ids: readonly string[]): Map<string, unknown> {
       .then(({ results }) => {
         if (active) setPolygons(new Map(results.map((r) => [r.localityId, r.polygon])));
       })
-      .catch(() => undefined); // Pins still show at the area centres without outlines.
+      .catch(() => undefined);
     return () => {
       active = false;
     };

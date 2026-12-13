@@ -20,14 +20,7 @@ export function registerDataStatusRoute(app: FastifyInstance, deps: AppDeps): vo
     ]);
 
     const body: DataStatus = {
-      sources: runs.map((run) => ({
-        source: run.source,
-        status: run.status,
-        sourceUpdatedAt: run.sourceUpdatedAt,
-        importedAt: run.importedAt,
-        rowsImported: run.rowsImported,
-        error: run.error,
-      })),
+      sources: runs,
       release,
       stale: isReleaseStale(release),
       featureSources,

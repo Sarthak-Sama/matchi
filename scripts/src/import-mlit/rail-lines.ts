@@ -25,7 +25,6 @@ export interface ParsedRailLine {
   readonly geomWKT: string;
 }
 
-/** The id a line gets when its feature carries no explicit rail_line_id. */
 export function railLineIdFor(operator: string, nameJa: string): string {
   return `mlit-${slug(operator)}-${slug(nameJa)}`;
 }

@@ -29,7 +29,7 @@ describe("GET /v1/stations", () => {
     await app.close();
 
     expect(response.statusCode).toBe(400);
-    const body = response.json() as { error: { code: string; details: { path: string }[] } };
+    const body = response.json<{ error: { code: string; details: { path: string }[] } }>();
     expect(body.error.code).toBe("VALIDATION_ERROR");
     expect(body.error.details.some((d) => d.path === "query")).toBe(true);
   });
@@ -40,7 +40,7 @@ describe("GET /v1/stations", () => {
     await app.close();
 
     expect(response.statusCode).toBe(400);
-    const body = response.json() as { error: { code: string } };
+    const body = response.json<{ error: { code: string } }>();
     expect(body.error.code).toBe("VALIDATION_ERROR");
   });
 
@@ -52,7 +52,7 @@ describe("GET /v1/stations", () => {
     await app.close();
 
     expect(response.statusCode).toBe(200);
-    const body = response.json() as { results: { stationGroupId: string; nameEn: string }[] };
+    const body = response.json<{ results: { stationGroupId: string; nameEn: string }[] }>();
     expect(body.results).toHaveLength(1);
     expect(body.results[0]?.stationGroupId).toBe("sg-shibuya");
     expect(body.results[0]?.nameEn).toBe("Shibuya");
@@ -117,7 +117,7 @@ describe("GET /v1/stations", () => {
     await app.close();
 
     expect(response.statusCode).toBe(200);
-    const body = response.json() as { results: unknown[] };
+    const body = response.json<{ results: unknown[] }>();
     expect(body.results).toHaveLength(0);
   });
 

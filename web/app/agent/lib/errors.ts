@@ -15,111 +15,91 @@ export interface ChatErrorInfo {
 
 const DEFAULT_WAIT_SECONDS = 30;
 
-/** The rate limiter's message ends "Retry in 45 seconds." or "Retry in 1 minute." */
+// The rate limiter's message ends "Retry in 45 seconds." or "Retry in 1 minute."
 function waitSecondsFrom(message: string | undefined): number {
   const match = /(\d+)\s*(second|minute)/i.exec(message ?? "");
   if (!match) return DEFAULT_WAIT_SECONDS;
   return Number(match[1]) * (match[2]!.toLowerCase() === "minute" ? 60 : 1);
 }
 
-const RESEND = "Something went wrong on my side. Your message wasn’t lost.";
+type ErrorTemplate = Pick<ChatErrorInfo, "message" | "action" | "disablesChat">;
 
-const RESEND_MESSAGES = {
-  MODEL_TIMEOUT: "The guide is slow to answer right now. Your message wasn’t lost.",
-  MODEL_UNAVAILABLE: "The guide is unavailable right now. Your message wasn’t lost.",
-  DATABASE_UNAVAILABLE: "The area data is unavailable right now. Your message wasn’t lost.",
-};
+const resend = (message: string): ErrorTemplate => ({
+  message,
+  action: "resend",
+  disablesChat: false,
+});
+
+const startNewChat = (message: string): ErrorTemplate => ({
+  message,
+  action: "new_chat",
+  disablesChat: false,
+});
+
+const chatUnavailable = (message: string): ErrorTemplate => ({
+  message,
+  action: "none",
+  disablesChat: true,
+});
+
+const CHAT_ERRORS = new Map<string, ErrorTemplate>([
+  [
+    "DAILY_LIMIT",
+    chatUnavailable(
+      "You’ve reached today’s chat limit. Try again tomorrow. Your shortlist still works.",
+    ),
+  ],
+  [
+    "BUDGET_EXHAUSTED",
+    chatUnavailable(
+      "The guide has used up its budget for today. Try again tomorrow. Your shortlist still works.",
+    ),
+  ],
+  [
+    "MODEL_NOT_CONFIGURED",
+    chatUnavailable(
+      "Chat isn’t set up on this server. You can still enter details and answer the guide’s questions.",
+    ),
+  ],
+  ["TURN_LIMIT", startNewChat("This chat has reached its length limit.")],
+  [
+    "SESSION_TOKEN_LIMIT",
+    startNewChat("This chat has used all its allowance. Start a new chat to keep going."),
+  ],
+  ["MODEL_TIMEOUT", resend("The guide is slow to answer right now. Your message wasn’t lost.")],
+  ["MODEL_UNAVAILABLE", resend("The guide is unavailable right now. Your message wasn’t lost.")],
+  [
+    "DATABASE_UNAVAILABLE",
+    resend("The area data is unavailable right now. Your message wasn’t lost."),
+  ],
+  ["SESSION_BUSY", resend("The previous message is still being processed.")],
+  [
+    "SESSION_NOT_FOUND",
+    {
+      message: "This chat expired on the server. Use Start over to begin a new one.",
+      action: "none",
+      disablesChat: false,
+    },
+  ],
+  ["NETWORK_ERROR", resend("Could not reach the server.")],
+  ["STREAM_INTERRUPTED", resend("The reply was cut off.")],
+]);
+
+const UNKNOWN_ERROR = resend("Something went wrong on my side. Your message wasn’t lost.");
+
+function rateLimitedError(serverMessage: string | undefined): ChatErrorInfo {
+  const waitSeconds = waitSecondsFrom(serverMessage);
+  return {
+    code: "RATE_LIMITED",
+    ...resend(`You’re sending messages quickly. Try again in ${waitSeconds} s.`),
+    waitSeconds,
+  };
+}
 
 export function describeChatError(code: string | undefined, serverMessage?: string): ChatErrorInfo {
-  switch (code) {
-    case "RATE_LIMITED": {
-      const waitSeconds = waitSecondsFrom(serverMessage);
-      return {
-        code,
-        message: `You’re sending messages quickly. Try again in ${waitSeconds} s.`,
-        action: "resend",
-        waitSeconds,
-        disablesChat: false,
-      };
-    }
-    case "DAILY_LIMIT":
-      return {
-        code,
-        message:
-          "You’ve reached today’s chat limit. Try again tomorrow. Your shortlist still works.",
-        action: "none",
-        disablesChat: true,
-      };
-    case "BUDGET_EXHAUSTED":
-      return {
-        code,
-        message:
-          "The guide has used up its budget for today. Try again tomorrow. Your shortlist still works.",
-        action: "none",
-        disablesChat: true,
-      };
-    case "MODEL_NOT_CONFIGURED":
-      return {
-        code,
-        message:
-          "Chat isn’t set up on this server. You can still enter details and answer the guide’s questions.",
-        action: "none",
-        disablesChat: true,
-      };
-    case "TURN_LIMIT":
-      return {
-        code,
-        message: "This chat has reached its length limit.",
-        action: "new_chat",
-        disablesChat: false,
-      };
-    case "SESSION_TOKEN_LIMIT":
-      return {
-        code,
-        message: "This chat has used all its allowance. Start a new chat to keep going.",
-        action: "new_chat",
-        disablesChat: false,
-      };
-    case "MODEL_TIMEOUT":
-    case "MODEL_UNAVAILABLE":
-    case "DATABASE_UNAVAILABLE":
-      return {
-        code,
-        message: RESEND_MESSAGES[code],
-        action: "resend",
-        disablesChat: false,
-      };
-    case "SESSION_BUSY":
-      return {
-        code,
-        message: "The previous message is still being processed.",
-        action: "resend",
-        disablesChat: false,
-      };
-    case "SESSION_NOT_FOUND":
-      return {
-        code,
-        message: "This chat expired on the server. Use Start over to begin a new one.",
-        action: "none",
-        disablesChat: false,
-      };
-    case "NETWORK_ERROR":
-      return {
-        code,
-        message: "Could not reach the server.",
-        action: "resend",
-        disablesChat: false,
-      };
-    case "STREAM_INTERRUPTED":
-      return { code, message: "The reply was cut off.", action: "resend", disablesChat: false };
-    default:
-      return {
-        code: code ?? "TURN_FAILED",
-        message: RESEND,
-        action: "resend",
-        disablesChat: false,
-      };
-  }
+  if (code === "RATE_LIMITED") return rateLimitedError(serverMessage);
+  if (code === undefined) return { code: "TURN_FAILED", ...UNKNOWN_ERROR };
+  return { code, ...(CHAT_ERRORS.get(code) ?? UNKNOWN_ERROR) };
 }
 
 export function messageOf(err: unknown): string {

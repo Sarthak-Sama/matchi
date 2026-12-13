@@ -9,7 +9,11 @@ const codeOf = (sql: unknown) => {
 describe("guardAgentSql accepts", () => {
   it("wraps a plain select with LIMIT 50", () => {
     expect(AGENT_SQL_ROW_LIMIT).toBe(50);
-    expect(guardAgentSql("  SELECT name, rent_yen FROM agent.areas WHERE ward = 'Setagaya' ORDER BY rent_yen  ")).toEqual({
+    expect(
+      guardAgentSql(
+        "  SELECT name, rent_yen FROM agent.areas WHERE ward = 'Setagaya' ORDER BY rent_yen  ",
+      ),
+    ).toEqual({
       ok: true,
       sql: "SELECT * FROM (SELECT name, rent_yen FROM agent.areas WHERE ward = 'Setagaya' ORDER BY rent_yen) q LIMIT 50",
     });
@@ -40,7 +44,7 @@ describe("guardAgentSql rejects", () => {
     ["select 1 from agent.areas where note = 'a; b'", "multiple_statements"],
     ["select 1 from agent.areas -- x", "comment"],
     ["select 1 /* x */ from agent.areas", "comment"],
-    ["select 1 from \"public\".\"users\"", "forbidden_syntax"],
+    ['select 1 from "public"."users"', "forbidden_syntax"],
     ["select $$a$$ from agent.areas", "forbidden_syntax"],
     ["select E'\\'' from agent.areas", "forbidden_syntax"],
     ["select 'abc from agent.areas", "forbidden_syntax"],
@@ -58,8 +62,14 @@ describe("guardAgentSql rejects", () => {
     ["select * from tokyo.agent.areas", "forbidden_reference"],
     ["select * from agent.areas, users", "forbidden_reference"],
     ["select * from agent.areas a, users u", "forbidden_reference"],
-    ["select * from (select 1 from agent.areas) q, other.users u where true", "forbidden_reference"],
-    ["select * from (select 1 from agent.areas) q, agent_sessions s where true", "forbidden_reference"],
+    [
+      "select * from (select 1 from agent.areas) q, other.users u where true",
+      "forbidden_reference",
+    ],
+    [
+      "select * from (select 1 from agent.areas) q, agent_sessions s where true",
+      "forbidden_reference",
+    ],
     ["select (select turns from agent_sessions limit 1) from agent.areas", "forbidden_reference"],
     ["select pg_sleep(10) from agent.areas", "forbidden_reference"],
     ["select set_config('a','b',false) from agent.areas", "forbidden_function"],
@@ -67,7 +77,10 @@ describe("guardAgentSql rejects", () => {
     ["select * from dblink('x','y')", "forbidden_reference"],
     ["select lo_import('/etc/passwd')", "forbidden_function"],
     ["select other.fn(1) from agent.areas", "forbidden_function"],
-    ["select 1 from agent.areas where x = 'a' || query_to_xml('select 1',true,true,'')", "forbidden_function"],
+    [
+      "select 1 from agent.areas where x = 'a' || query_to_xml('select 1',true,true,'')",
+      "forbidden_function",
+    ],
   ])("%j -> %s", (sql, code) => expect(codeOf(sql)).toBe(code));
 
   it("rejects an over-long query", () => {

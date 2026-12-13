@@ -1,19 +1,21 @@
 "use client";
 
+type Period = "AM" | "PM";
+
 const HOURS = Array.from({ length: 12 }, (_, index) => index + 1);
 const MINUTES = Array.from({ length: 12 }, (_, index) => index * 5);
 
-function from24Hour(value: string): { hour: number; minute: number; period: "AM" | "PM" } {
+function from24Hour(value: string): { hour: number; minute: number; period: Period } {
   const [hourPart = "8", minutePart = "30"] = value.split(":");
   const hour24 = Number(hourPart);
   const minute = Number(minutePart);
-  const period = hour24 >= 12 ? "PM" : "AM";
+  const period: Period = hour24 >= 12 ? "PM" : "AM";
   const hour = hour24 % 12 || 12;
 
   return { hour, minute: Number.isFinite(minute) ? minute : 30, period };
 }
 
-function to24Hour(hour: number, minute: number, period: "AM" | "PM"): string {
+function to24Hour(hour: number, minute: number, period: Period): string {
   const hour24 = (hour % 12) + (period === "PM" ? 12 : 0);
   return `${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
@@ -28,7 +30,7 @@ export function TimePicker({
   readonly onChange: (value: string) => void;
 }) {
   const { hour, minute, period } = from24Hour(value);
-  const update = (next: Partial<{ hour: number; minute: number; period: "AM" | "PM" }>) => {
+  const update = (next: Partial<{ hour: number; minute: number; period: Period }>) => {
     onChange(to24Hour(next.hour ?? hour, next.minute ?? minute, next.period ?? period));
   };
 
@@ -54,7 +56,9 @@ export function TimePicker({
           </option>
         ))}
       </select>
-      <span aria-hidden="true" className="text-ink-muted">:</span>
+      <span aria-hidden="true" className="text-ink-muted">
+        :
+      </span>
       <label className="sr-only" htmlFor={`${id}-minute`}>
         Minute
       </label>
@@ -70,7 +74,10 @@ export function TimePicker({
           </option>
         ))}
       </select>
-      <div className="ml-auto inline-flex self-stretch overflow-hidden border border-line-strong" aria-label="AM or PM">
+      <div
+        className="ml-auto inline-flex self-stretch overflow-hidden border border-line-strong"
+        aria-label="AM or PM"
+      >
         {(["AM", "PM"] as const).map((option) => (
           <button
             key={option}

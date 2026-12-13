@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 import { TOKYO_23_WARDS_BBOX } from "@tokyo/shared";
 
-import { runIfMain } from "./lib/cli.js";
+import { parseFlagValue, runIfMain } from "./lib/cli.js";
 import { classifyRailMode } from "./stage-mlit/rail-mode.js";
 
 interface Feature {
@@ -24,26 +24,15 @@ export interface StageMlitArgs {
   readonly railOut: string;
 }
 
-function flagValue(argv: readonly string[], flag: string): string | undefined {
-  const index = argv.indexOf(flag);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  if (value === undefined || value.startsWith("--")) {
-    throw new Error(`${flag} requires a value`);
-  }
-  return value;
-}
-
 export function parseArgs(argv: readonly string[]): StageMlitArgs {
-  const stationsIn = flagValue(argv, "--stations-in");
-  const railIn = flagValue(argv, "--rail-in");
-  const wardsIn = flagValue(argv, "--wards");
-  const stationsOut = flagValue(argv, "--stations-out");
-  const railOut = flagValue(argv, "--rail-out");
+  const stationsIn = parseFlagValue(argv, "--stations-in");
+  const railIn = parseFlagValue(argv, "--rail-in");
+  const wardsIn = parseFlagValue(argv, "--wards");
+  const stationsOut = parseFlagValue(argv, "--stations-out");
+  const railOut = parseFlagValue(argv, "--rail-out");
   if (!stationsIn || !railIn || !wardsIn || !stationsOut || !railOut) {
     throw new Error(
-      "stage:mlit requires --stations-in, --rail-in, --wards, --stations-out and --rail-out. See this " +
-        "file's doc comment for a worked example.",
+      "stage:mlit requires --stations-in, --rail-in, --wards, --stations-out and --rail-out",
     );
   }
   return { stationsIn, railIn, wardsIn, stationsOut, railOut };
@@ -214,16 +203,18 @@ export interface StageResult {
   readonly unclassified: readonly string[];
 }
 
+function stationPoint(geometry: NonNullable<Feature["geometry"]>): Point | null {
+  if (geometry.type === "Point") return firstLonLat(geometry.coordinates);
+  return centroidOfLineGeometry(geometry);
+}
+
 export function stageStations(collection: FeatureCollection, wards: FeatureCollection): Feature[] {
   const staged: Feature[] = [];
   const wardContains = createWardContains(wards);
   for (const feature of collection.features) {
     const geometry = feature.geometry;
     if (geometry === null) continue;
-    const point =
-      geometry.type === "Point"
-        ? firstLonLat(geometry.coordinates)
-        : centroidOfLineGeometry(geometry);
+    const point = stationPoint(geometry);
     if (!point)
       throw new Error(
         `stage:mlit — station geometry is "${geometry.type}", expected Point or LineString`,
@@ -238,7 +229,6 @@ interface LineGroup {
   operator: string;
   nameJa: string;
   mode: string;
-
   parts: unknown[];
   sections: number;
 }

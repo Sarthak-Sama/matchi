@@ -42,11 +42,11 @@ export default function Error({
         </a>
       </div>
 
-      {error.digest ? (
+      {error.digest && (
         <p className="mt-6 border-t border-line pt-3 font-mono text-[12px] text-stone">
           Reference: {error.digest}
         </p>
-      ) : null}
+      )}
     </main>
   );
 }

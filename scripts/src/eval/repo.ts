@@ -20,5 +20,4 @@ export function gitSha(): string {
   }
 }
 
-/** sha1 of data/catalog.json, the pinned source releases. Throws when the catalog is missing. */
 export const catalogHash = (): string => sha1(readFileSync(repoPath("data/catalog.json")));

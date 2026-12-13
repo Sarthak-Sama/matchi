@@ -2,12 +2,10 @@ import iconv from "iconv-lite";
 
 import { ROMANIZATION_OVERRIDES } from "./romanization-overrides.js";
 import type { RomanizationOverride } from "./romanization-overrides.js";
+import { wardNameKey } from "./ward-name-key.js";
 
-// The "no town listed" catch-all Japan Post emits for wards with no further
-// breakdown — never a real town name.
 const NO_TOWN_LISTED_MARKER = "以下に掲載がない場合";
 
-/** Matching key only — never stored. */
 export function normalizeForMatch(name: string): string {
   return name
     .normalize("NFKC")
@@ -41,7 +39,6 @@ function stripQuotes(field: string): string {
   return result;
 }
 
-// The closing bracket is optional: Japan Post's fields can be truncated mid-annotation.
 function stripAnnotation(value: string, open: string, close: string): string {
   const escapedOpen = open.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   const escapedClose = close.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -58,10 +55,6 @@ export function parseJapanPostCsv(bytes: Buffer): readonly JapanPostRow[] {
     const fields = line.split(",").map(stripQuotes);
     if (fields.length < 7) continue;
 
-    // Columns: [postalCode, prefJa, cityJa, townJa, prefRo, cityRo, townRo]. `fields`
-    // may have more than 7 elements; indexed access (not a 7-tuple cast, which would
-    // overclaim the exact length) keeps this honest while still relying on the
-    // length check above to guarantee these four are defined.
     const prefJa = fields[1] ?? "";
     const cityJa = fields[2] ?? "";
     const townJaRaw = fields[3] ?? "";
@@ -70,12 +63,7 @@ export function parseJapanPostCsv(bytes: Buffer): readonly JapanPostRow[] {
     if (!cityJa.endsWith("区")) continue;
     if (townJaRaw.includes(NO_TOWN_LISTED_MARKER)) continue;
 
-    // Full-width annotation, e.g. "恵比寿(U+3000)（次のビルを除く）" -> "恵比寿". The
-    // U+3000 ideographic space here is a sub-town separator, not part of the
-    // annotation, so it survives this strip and is only removed later by
-    // normalizeForMatch.
     const townJa = stripAnnotation(townJaRaw, "（", "）");
-    // ASCII annotation, e.g. EBISU (TSUGINOBIRUONOZOKU) -> EBISU.
     const townRo = stripAnnotation(townRoRaw, "(", ")");
 
     const matchKey = normalizeForMatch(townJa);
@@ -88,8 +76,6 @@ export function parseJapanPostCsv(bytes: Buffer): readonly JapanPostRow[] {
   return rows;
 }
 
-// A Set, not a single value, so callers can detect ambiguity (more than one
-// distinct romanization for the same ward + key) instead of silently picking one.
 export function buildRomanizationIndex(
   rows: readonly JapanPostRow[],
 ): Map<string, Map<string, Set<string>>> {
@@ -120,20 +106,11 @@ interface ResolveLocalityNamesInput {
   readonly overrides?: readonly RomanizationOverride[];
 }
 
-// NUL-joined, matching the grouping-map key convention already used by
-// import-localities.ts for wardCode + nameJa, so the later importer task can look
-// up nameEnByKey with the same key it groups localities by.
-function localityKey(wardCode: string, nameJa: string): string {
-  return `${wardCode}\u0000${nameJa}`;
-}
-
-// Collects every unresolved/ambiguous/unused/invalid locality and throws once,
-// listing all of them, rather than failing on the first.
 export function resolveLocalityNames(input: ResolveLocalityNamesInput): ResolvedRomanization {
   const overrides = input.overrides ?? ROMANIZATION_OVERRIDES;
   const overrideByKey = new Map<string, RomanizationOverride>();
   for (const override of overrides) {
-    overrideByKey.set(localityKey(override.wardCode, override.nameJa), override);
+    overrideByKey.set(wardNameKey(override.wardCode, override.nameJa), override);
   }
   const usedOverrideKeys = new Set<string>();
 
@@ -143,7 +120,7 @@ export function resolveLocalityNames(input: ResolveLocalityNamesInput): Resolved
   const invalid: string[] = [];
 
   for (const locality of input.localities) {
-    const key = localityKey(locality.wardCode, locality.nameJa);
+    const key = wardNameKey(locality.wardCode, locality.nameJa);
     const override = overrideByKey.get(key);
     if (override) {
       usedOverrideKeys.add(key);
@@ -173,7 +150,7 @@ export function resolveLocalityNames(input: ResolveLocalityNamesInput): Resolved
   }
 
   const unused = overrides
-    .filter((override) => !usedOverrideKeys.has(localityKey(override.wardCode, override.nameJa)))
+    .filter((override) => !usedOverrideKeys.has(wardNameKey(override.wardCode, override.nameJa)))
     .map((override) => `${override.wardCode} ${override.nameJa}`);
 
   const problems: string[] = [];

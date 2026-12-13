@@ -19,6 +19,7 @@ import {
   termLabel,
   type Evidence,
   type FeatureKey,
+  type RelaxOption,
   type ShortlistItem,
   type Strength,
 } from "../lib/types";
@@ -27,6 +28,17 @@ import { btn } from "./ui";
 
 type AddEvidence = (items: Evidence[]) => Promise<boolean>;
 
+const DIRECTION_BUTTONS = [
+  { label: "Quieter", make: quieter },
+  { label: "Cheaper", make: cheaper },
+  { label: "Closer", make: closer },
+];
+
+const FEATURE_BUTTONS = [
+  { label: "More", direction: 1 },
+  { label: "Less", direction: -1 },
+] as const;
+
 function PreferenceControls({ off, onAddEvidence }: { off: boolean; onAddEvidence: AddEvidence }) {
   const [strength, setStrength] = useState<Strength>("normal");
   const [feature, setFeature] = useState<FeatureKey>("green_space");
@@ -34,30 +46,17 @@ function PreferenceControls({ off, onAddEvidence }: { off: boolean; onAddEvidenc
   return (
     <>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          disabled={off}
-          className={btn}
-          onClick={() => void onAddEvidence([quieter(strength)])}
-        >
-          Quieter
-        </button>
-        <button
-          type="button"
-          disabled={off}
-          className={btn}
-          onClick={() => void onAddEvidence([cheaper(strength)])}
-        >
-          Cheaper
-        </button>
-        <button
-          type="button"
-          disabled={off}
-          className={btn}
-          onClick={() => void onAddEvidence([closer(strength)])}
-        >
-          Closer
-        </button>
+        {DIRECTION_BUTTONS.map(({ label, make }) => (
+          <button
+            key={label}
+            type="button"
+            disabled={off}
+            className={btn}
+            onClick={() => void onAddEvidence([make(strength)])}
+          >
+            {label}
+          </button>
+        ))}
         <label className="ml-auto flex items-center gap-1.5 text-[12px]">
           Strength
           <select
@@ -89,22 +88,17 @@ function PreferenceControls({ off, onAddEvidence }: { off: boolean; onAddEvidenc
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          disabled={off}
-          className={btn}
-          onClick={() => void onAddEvidence([featureDirection(feature, 1, strength)])}
-        >
-          More
-        </button>
-        <button
-          type="button"
-          disabled={off}
-          className={btn}
-          onClick={() => void onAddEvidence([featureDirection(feature, -1, strength)])}
-        >
-          Less
-        </button>
+        {FEATURE_BUTTONS.map(({ label, direction }) => (
+          <button
+            key={label}
+            type="button"
+            disabled={off}
+            className={btn}
+            onClick={() => void onAddEvidence([featureDirection(feature, direction, strength)])}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     </>
   );
@@ -135,6 +129,38 @@ function WhyNotForm({ off, onWhyNot }: { off: boolean; onWhyNot: (id: string) =>
   );
 }
 
+function AreaSelect({
+  label,
+  placeholder,
+  value,
+  shortlist,
+  names,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  shortlist: ShortlistItem[];
+  names: NameOf;
+  onChange: (localityId: string) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="field-control min-h-11 max-w-36 px-1.5 text-[12px]"
+    >
+      <option value="">{placeholder}</option>
+      {shortlist.map((s) => (
+        <option key={s.localityId} value={s.localityId}>
+          {names(s.localityId)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function CompareForm({
   off,
   shortlist,
@@ -157,37 +183,61 @@ function CompareForm({
         if (cmpA && cmpB && cmpA !== cmpB) void onCompare(cmpA, cmpB);
       }}
     >
-      <select
-        aria-label="Compare first area"
+      <AreaSelect
+        label="Compare first area"
+        placeholder="First area"
         value={cmpA}
-        onChange={(e) => setCmpA(e.target.value)}
-        className="field-control min-h-11 max-w-36 px-1.5 text-[12px]"
-      >
-        <option value="">First area</option>
-        {shortlist.map((s) => (
-          <option key={s.localityId} value={s.localityId}>
-            {names(s.localityId)}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="Compare second area"
+        shortlist={shortlist}
+        names={names}
+        onChange={setCmpA}
+      />
+      <AreaSelect
+        label="Compare second area"
+        placeholder="Second area"
         value={cmpB}
-        onChange={(e) => setCmpB(e.target.value)}
-        className="field-control min-h-11 max-w-36 px-1.5 text-[12px]"
-      >
-        <option value="">Second area</option>
-        {shortlist.map((s) => (
-          <option key={s.localityId} value={s.localityId}>
-            {names(s.localityId)}
-          </option>
-        ))}
-      </select>
+        shortlist={shortlist}
+        names={names}
+        onChange={setCmpB}
+      />
       <button type="submit" disabled={off || !cmpA || !cmpB || cmpA === cmpB} className={btn}>
         Compare
       </button>
     </form>
   );
+}
+
+function ComparisonResult({
+  result,
+  names,
+}: {
+  result: Extract<Explanation, { kind: "compare" }>["result"];
+  names: NameOf;
+}) {
+  return (
+    <div>
+      <p>
+        {names(result.a)} beats {names(result.b)} in about{" "}
+        <span className="tnum font-medium">{percent(result.pABeatsB)}</span> of plausible versions
+        of you.
+      </p>
+      <ul className="tnum mt-1 space-y-0.5 text-[12px]">
+        {comparisonRows(result).map((r) => (
+          <li key={r.term} className="flex justify-between">
+            <span>{termLabel(r.term)}</span>
+            <span>{yenSigned(r.value)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs text-ink-muted">
+        Yen per month, {names(result.a)} minus {names(result.b)}.
+      </p>
+    </div>
+  );
+}
+
+function RelaxResult({ options }: { options: RelaxOption[] }) {
+  if (options.length === 0) return <p>Relaxing a limit would not add areas.</p>;
+  return <RelaxList options={options} />;
 }
 
 function ExplanationResult({ ex, names }: { ex: Explanation; names: NameOf }) {
@@ -198,32 +248,8 @@ function ExplanationResult({ ex, names }: { ex: Explanation; names: NameOf }) {
       aria-live="polite"
     >
       {ex.kind === "why_not" && <p>{describeWhyNot(ex.result, names)}</p>}
-      {ex.kind === "relax" &&
-        (ex.result.length === 0 ? (
-          <p>Relaxing a limit would not add areas.</p>
-        ) : (
-          <RelaxList options={ex.result} />
-        ))}
-      {ex.kind === "compare" && (
-        <div>
-          <p>
-            {names(ex.result.a)} beats {names(ex.result.b)} in about{" "}
-            <span className="tnum font-medium">{percent(ex.result.pABeatsB)}</span> of plausible
-            versions of you.
-          </p>
-          <ul className="tnum mt-1 space-y-0.5 text-[12px]">
-            {comparisonRows(ex.result).map((r) => (
-              <li key={r.term} className="flex justify-between">
-                <span>{termLabel(r.term)}</span>
-                <span>{yenSigned(r.value)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1 text-xs text-ink-muted">
-            Yen per month, {names(ex.result.a)} minus {names(ex.result.b)}.
-          </p>
-        </div>
-      )}
+      {ex.kind === "relax" && <RelaxResult options={ex.result} />}
+      {ex.kind === "compare" && <ComparisonResult result={ex.result} names={names} />}
     </div>
   );
 }

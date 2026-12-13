@@ -1,4 +1,3 @@
-// A tile GSI does not serve (sea, outside the survey) is stored as an empty file so it is not asked for again.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -41,6 +40,7 @@ async function download({ x, y }: Tile): Promise<boolean> {
     gapMs: RETRY_GAP_MS,
   });
   await mkdir(path.dirname(file), { recursive: true });
+  // A tile GSI does not serve (sea, outside the survey) is stored empty so it is not asked for again.
   await writeFile(file, bytes ?? new Uint8Array());
   return bytes !== null;
 }

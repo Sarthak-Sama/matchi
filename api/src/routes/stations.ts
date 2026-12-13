@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import type { AppDeps } from "../application.js";
+import { rowsOf } from "../db.js";
 import { assertDevResponseShape } from "./lib/dev-response-check.js";
 import {
   escapeLikeWildcards,
@@ -60,14 +61,12 @@ export function registerStationsRoute(app: FastifyInstance, deps: AppDeps): void
     const { query, limit } = parseOrThrow(stationsQuerySchema, request.query);
     const effectiveLimit = Math.min(limit, STATIONS_MAX_LIMIT);
 
-    const result = (await deps.pool.query(STATIONS_SQL, [
+    const rows = await rowsOf<StationRow>(deps.pool, STATIONS_SQL, [
       escapeLikeWildcards(query),
       effectiveLimit,
-    ])) as {
-      rows: StationRow[];
-    };
+    ]);
 
-    const results: StationSuggestion[] = result.rows.map((row) => ({
+    const results: StationSuggestion[] = rows.map((row) => ({
       stationGroupId: row.stationGroupId,
       nameEn: row.nameEn,
       nameJa: row.nameJa,

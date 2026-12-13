@@ -40,9 +40,7 @@ export function assertMayTarget(
 
 export interface RunInfo {
   target: Target;
-  /** The script only sees the API over HTTP, so this is AGENT_MODEL in the script's own environment: set it to match the API. */
   model: string;
-  /** Null: the API sends no temperature, so the provider's default applies. */
   temperature: number | null;
   promptHash: string;
   gitSha: string;

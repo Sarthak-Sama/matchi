@@ -1,9 +1,7 @@
-// Latency and token budgets for a persona run, from client timing and the server's turn records.
 import { mean, percentile } from "../../lib/stats.js";
 import type { TurnRecordPayload } from "./turn-records.js";
 
 export const DEFAULT_MAX_P95_MS = 30_000;
-// Measured on 11 personas x 5 repeats against the local API: 18.8k to 27.2k mean tokens per turn. The gate sits above that.
 export const DEFAULT_MAX_TOKENS_PER_TURN = 35_000;
 
 export interface Spread {
@@ -25,7 +23,6 @@ const spreadOf = (values: readonly number[]): Spread | null =>
 
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 
-/** Null when no model call in the turn reported usage. */
 function tokensOfTurn(record: TurnRecordPayload): number | null {
   const counts: number[] = [];
   for (const call of record.modelCalls) {
@@ -33,6 +30,11 @@ function tokensOfTurn(record: TurnRecordPayload): number | null {
       counts.push(call.promptTokens + call.completionTokens);
   }
   return counts.length === 0 ? null : sum(counts);
+}
+
+function tokenSummary(tokens: readonly number[]): PerfSummary["tokensPerTurn"] {
+  if (tokens.length === 0) return null;
+  return { mean: mean(tokens), p95: percentile(tokens, 0.95), turns: tokens.length };
 }
 
 export function summarisePerf(
@@ -45,10 +47,7 @@ export function summarisePerf(
   return {
     clientMs: client && { ...client, turns: clientMs.length },
     modelMs: spreadOf(called.map((r) => sum(r.modelCalls.map((c) => c.ms)))),
-    tokensPerTurn:
-      tokens.length === 0
-        ? null
-        : { mean: mean(tokens), p95: percentile(tokens, 0.95), turns: tokens.length },
+    tokensPerTurn: tokenSummary(tokens),
   };
 }
 

@@ -4,9 +4,6 @@ import { groupLocalityFeatures, localityId, readLocalityFeatures } from "./impor
 import { runIfMain } from "./lib/cli.js";
 import { createPool } from "./lib/db.js";
 
-// Fills localities.population, households and area_sqm from the census
-// boundary file without re-importing the boundaries, which would cascade
-// away every locality-derived row. Run `pnpm derive --only=people` after.
 export async function backfillLocalityPeople(
   pool: Pool,
   path = "data/localities.geojson",

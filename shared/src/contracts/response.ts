@@ -34,7 +34,6 @@ export const rentEstimateSchema = z.object({
   source: z.string(),
   sourcePeriod: z.string(),
   confidence: confidenceSchema,
-
   label: z.literal(RENT_LABEL),
 });
 export type RentEstimate = z.infer<typeof rentEstimateSchema>;
@@ -42,15 +41,12 @@ export type RentEstimate = z.infer<typeof rentEstimateSchema>;
 export const commuteEstimateSchema = z.object({
   mode: z.enum(["walk", "transit"]),
   totalMinutes: z.number(),
-
   rangeMinutes: z.object({ min: z.number(), max: z.number() }),
-
   accessWalkMinutes: z.number(),
   railMinutes: z.number(),
   waitMinutes: z.number(),
   transferCount: z.number(),
   transferPenaltyMinutes: z.number(),
-
   destinationWalkMinutes: z.number(),
   confidence: confidenceSchema,
   label: z.string(),
@@ -68,7 +64,6 @@ export type CommuteEstimate = z.infer<typeof commuteEstimateSchema>;
 export const neighborhoodResultSchema = z.object({
   rank: z.number(),
   localityId: z.string(),
-
   stationGroupId: z.string().optional(),
   nameEn: z.string(),
   nameJa: z.string(),
@@ -95,7 +90,6 @@ export const neighborhoodResultSchema = z.object({
   reasonsFor: z.array(z.string()),
   reasonsAgainst: z.array(z.string()),
   catchmentLabel: z.string(),
-
   isDestinationAccessStation: z.boolean().optional(),
 });
 export type NeighborhoodResult = z.infer<typeof neighborhoodResultSchema>;
@@ -139,12 +133,9 @@ export type StationsResponse = z.infer<typeof stationsResponseSchema>;
 
 export const placeSuggestionSchema = z.object({
   kind: z.enum(["station", "poi"]),
-
   id: z.string(),
   name: z.string(),
-
   nameJa: z.string().nullable(),
-
   category: z.string().nullable(),
   lat: z.number(),
   lon: z.number(),

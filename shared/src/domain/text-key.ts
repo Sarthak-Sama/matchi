@@ -1,4 +1,4 @@
-/** Long vowels fold too ("Kouenji" = "Koenji"): merging a genuine "ou" is harmless because the key is only matched, never displayed. `romanizedKeySql` in the API must stay in step. */
+// romanizedKeySql in the API must stay in step with this.
 export function romanizedKey(name: string): string {
   return name
     .toLowerCase()

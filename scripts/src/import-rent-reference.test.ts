@@ -16,7 +16,6 @@ const ref = (
 });
 
 describe("fitMarketFactors", () => {
-  // The reference is rent without the management fee, like the per-sqm part; the fee is added on top by the engine.
   const modelled = () => ({ perSqmPart: 50_000, feeYen: 8_000 });
 
   it("is reference / per-sqm part, median over the ward's layouts, with the fee left out", () => {

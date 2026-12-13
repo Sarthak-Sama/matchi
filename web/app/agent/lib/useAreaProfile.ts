@@ -9,7 +9,6 @@ export type AreaProfileState =
   | { status: "error" }
   | { status: "ready"; profile: AreaProfile };
 
-/** The profile never changes within a data release, so an opened area is fetched once per page load. */
 const cache = new Map<string, AreaProfile>();
 
 export function useAreaProfile(localityId: string | undefined): AreaProfileState {

@@ -1,4 +1,4 @@
-import type { Profile, RelaxOption } from "./types";
+import type { Anchor, Profile, RelaxOption } from "./types";
 
 export interface ProfileForm {
   anchor: { label: string; stationId?: string; point?: { lat: number; lon: number } } | null;
@@ -27,6 +27,29 @@ function positive(text: string): number | null {
   return text.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
 }
 
+type FormAnchor = NonNullable<ProfileForm["anchor"]>;
+
+type AnchorLocation = Pick<FormAnchor, "stationId" | "point">;
+
+function locationOf({ stationId, point }: AnchorLocation): AnchorLocation {
+  const location: AnchorLocation = {};
+  if (stationId) location.stationId = stationId;
+  if (point) location.point = point;
+  return location;
+}
+
+function buildAnchor(anchor: FormAnchor, tripsPerWeek: number, lateReturn: boolean): Anchor {
+  const built: Anchor = {
+    id: "main",
+    label: anchor.label,
+    ...locationOf(anchor),
+    tripsPerWeek,
+    period: "peak",
+  };
+  if (lateReturn) built.lateReturn = true;
+  return built;
+}
+
 export function buildProfile(
   form: ProfileForm,
   base?: Pick<Profile, "enoughMultipliers">,
@@ -41,41 +64,25 @@ export function buildProfile(
 
   const budget = positive(form.budget);
   const cap = positive(form.commuteCap);
+  const limits: Pick<Profile, "layout" | "budget" | "commuteCap"> = {};
+  if (form.layout) limits.layout = form.layout;
+  if (budget !== null) limits.budget = { value: budget, firm: form.budgetFirm };
+  if (cap !== null) limits.commuteCap = { value: cap, firm: form.commuteCapFirm };
   const profile: Profile = {
     anchors:
-      form.anchor && trips !== null
-        ? [
-            {
-              id: "main",
-              label: form.anchor.label,
-              ...(form.anchor.stationId ? { stationId: form.anchor.stationId } : {}),
-              ...(form.anchor.point ? { point: form.anchor.point } : {}),
-              tripsPerWeek: trips,
-              period: "peak",
-              ...(form.lateReturn ? { lateReturn: true } : {}),
-            },
-          ]
-        : [],
-    ...(form.layout ? { layout: form.layout } : {}),
-    ...(budget !== null ? { budget: { value: budget, firm: form.budgetFirm } } : {}),
-    ...(cap !== null ? { commuteCap: { value: cap, firm: form.commuteCapFirm } } : {}),
+      form.anchor && trips !== null ? [buildAnchor(form.anchor, trips, form.lateReturn)] : [],
+    ...limits,
     enoughMultipliers: base?.enoughMultipliers ?? {},
   };
   return { ok: true, profile };
 }
 
 export function formFromProfile(profile: Profile): ProfileForm {
-  const a = profile.anchors[0];
+  const anchor = profile.anchors[0];
   return {
-    anchor: a
-      ? {
-          label: a.label,
-          ...(a.stationId ? { stationId: a.stationId } : {}),
-          ...(a.point ? { point: a.point } : {}),
-        }
-      : null,
-    tripsPerWeek: a ? String(a.tripsPerWeek) : EMPTY_FORM.tripsPerWeek,
-    lateReturn: a?.lateReturn ?? false,
+    anchor: anchor ? { label: anchor.label, ...locationOf(anchor) } : null,
+    tripsPerWeek: anchor ? String(anchor.tripsPerWeek) : EMPTY_FORM.tripsPerWeek,
+    lateReturn: anchor?.lateReturn ?? false,
     budget: profile.budget ? String(profile.budget.value) : "",
     budgetFirm: profile.budget?.firm ?? true,
     commuteCap: profile.commuteCap ? String(profile.commuteCap.value) : "",

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,29 +22,31 @@ interface HealthResponseBody {
   version: string;
 }
 
+async function probeDatabase(
+  pool: DbPool,
+  log: FastifyBaseLogger,
+): Promise<HealthResponseBody["database"]> {
+  const start = Date.now();
+  try {
+    await pool.query("select 1");
+    return { reachable: true, latencyMs: Date.now() - start };
+  } catch (err) {
+    log.warn({ err }, "health check: database unreachable");
+    return { reachable: false, latencyMs: null };
+  }
+}
+
 export function registerHealthRoute(app: FastifyInstance, deps: HealthRouteDeps): void {
   app.get("/health", async (request, reply) => {
-    const start = Date.now();
-    let reachable: boolean;
-    let latencyMs: number | null;
-
-    try {
-      await deps.pool.query("select 1");
-      reachable = true;
-      latencyMs = Date.now() - start;
-    } catch (err) {
-      request.log.warn({ err }, "health check: database unreachable");
-      reachable = false;
-      latencyMs = null;
-    }
+    const database = await probeDatabase(deps.pool, request.log);
 
     const body: HealthResponseBody = {
-      status: reachable ? "ok" : "degraded",
+      status: database.reachable ? "ok" : "degraded",
       uptimeSeconds: process.uptime(),
-      database: { reachable, latencyMs },
+      database,
       version: API_VERSION,
     };
 
-    reply.status(reachable ? 200 : 503).send(body);
+    reply.status(database.reachable ? 200 : 503).send(body);
   });
 }

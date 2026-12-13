@@ -10,42 +10,22 @@ interface Audit {
   readonly sql: string;
 }
 
+function unromanizedAudit(label: string, table: string, japaneseColumn = "name_ja"): Audit {
+  return {
+    label,
+    sql: `SELECT count(*)::int AS total,
+                 count(*) FILTER (WHERE name_en IS NULL OR btrim(name_en) = '' OR name_en = ${japaneseColumn}
+                                     OR name_en ~ '${CJK}')::int AS unromanized
+            FROM ${table}`,
+  };
+}
+
 const audits: readonly Audit[] = [
-  {
-    label: "localities.name_en",
-    sql: `SELECT count(*)::int AS total,
-                 count(*) FILTER (WHERE name_en IS NULL OR btrim(name_en) = '' OR name_en = name_ja
-                                     OR name_en ~ '${CJK}')::int AS unromanized
-            FROM localities`,
-  },
-  {
-    label: "station_groups.name_en",
-    sql: `SELECT count(*)::int AS total,
-                 count(*) FILTER (WHERE name_en IS NULL OR btrim(name_en) = '' OR name_en = name_ja
-                                     OR name_en ~ '${CJK}')::int AS unromanized
-            FROM station_groups`,
-  },
-  {
-    label: "wards.name_en",
-    sql: `SELECT count(*)::int AS total,
-                 count(*) FILTER (WHERE name_en IS NULL OR btrim(name_en) = '' OR name_en = name_ja
-                                     OR name_en ~ '${CJK}')::int AS unromanized
-            FROM wards`,
-  },
-  {
-    label: "rail_lines.name_en",
-    sql: `SELECT count(*)::int AS total,
-                 count(*) FILTER (WHERE name_en IS NULL OR btrim(name_en) = '' OR name_en = name_ja
-                                     OR name_en ~ '${CJK}')::int AS unromanized
-            FROM rail_lines`,
-  },
-  {
-    label: "pois.name_en (destination search)",
-    sql: `SELECT count(*)::int AS total,
-                 count(*) FILTER (WHERE name_en IS NULL OR btrim(name_en) = '' OR name_en = name
-                                     OR name_en ~ '${CJK}')::int AS unromanized
-            FROM pois`,
-  },
+  unromanizedAudit("localities.name_en", "localities"),
+  unromanizedAudit("station_groups.name_en", "station_groups"),
+  unromanizedAudit("wards.name_en", "wards"),
+  unromanizedAudit("rail_lines.name_en", "rail_lines"),
+  unromanizedAudit("pois.name_en (destination search)", "pois", "name"),
 ];
 
 export async function runAudit(pool: Pool): Promise<void> {

@@ -135,7 +135,6 @@ describe("agent tools", () => {
       const r = await tools.run("lookup", { kind: "area", query }, context);
       expect(r).toMatchObject({ ok: true, result: { matches: [{ area_id: id }] } });
     }
-    // A punctuation-only query has an empty key and must not match everything.
     const none = await tools.run("lookup", { kind: "area", query: "..." }, context);
     expect(none).toMatchObject({ ok: true, result: { matches: [] } });
   });
@@ -156,7 +155,6 @@ describe("agent tools", () => {
       result: { matches: [{ area_id: "L2", matched_via: { station: "下北沢" } }] },
     });
     expect((r as { result: { matches: unknown[] } }).result.matches).toHaveLength(1);
-    // A locality-name hit never runs the station search.
     await tools.run("lookup", { kind: "area", query: "ebi" }, context);
     expect(stationSearches(pool)).toBe(1);
   });

@@ -248,7 +248,7 @@ describe("scoreLifestyle axis selection", () => {
 
     expect(factors).toHaveLength(1);
     expect(factors[0]!.effectiveWeight).toBe(0.4);
-    expect(factors[0]!.pointContribution).toBe(28); // 70 * 0.4
+    expect(factors[0]!.pointContribution).toBe(28);
     expect(score).toBe(70);
   });
 
@@ -488,8 +488,8 @@ describe("scoreCandidate — overallScore never exceeds 100 despite per-factor r
   });
 
   const candidate = makeCandidate({
-    rent: makeRent({ medianYen: 100_000 }), // <= 0.6*200,000 -> affordability = 100
-    commute: makeCommute({ totalMinutes: 10 }), // <= 15 -> commute = 100
+    rent: makeRent({ medianYen: 100_000 }),
+    commute: makeCommute({ totalMinutes: 10 }),
     lifestyle: makeLifestyle({
       normAmenityConvenience: 100,
       normAmenitySupermarket: 100,
@@ -594,7 +594,7 @@ describe("applyHardFilters", () => {
   it("counts reconcile: excludedByDisconnected + excludedByCommute + excludedByRent + feasibleCount === candidatesConsidered", () => {
     const request = makeRequest({ monthlyBudgetYen: 200_000, maxCommuteMinutes: 60 });
     const candidates = [
-      makeCandidate({ localityId: "feasible-1" }), // rent 120k, commute 30 -> feasible
+      makeCandidate({ localityId: "feasible-1" }),
       makeCandidate({
         localityId: "rent-excluded",
         rent: makeRent({ medianYen: 250_000 }),
@@ -602,17 +602,15 @@ describe("applyHardFilters", () => {
       }),
       makeCandidate({
         localityId: "commute-excluded",
-
         rent: makeRent({ medianYen: 300_000 }),
         commute: makeCommute({ totalMinutes: 90 }),
       }),
       makeCandidate({
         localityId: "disconnected",
-
         rent: makeRent({ medianYen: 999_999 }),
         commute: null,
       }),
-      makeCandidate({ localityId: "feasible-2" }), // rent 120k, commute 30 -> feasible
+      makeCandidate({ localityId: "feasible-2" }),
     ];
 
     const { feasible, diagnostics } = applyHardFilters(candidates, request);
@@ -801,28 +799,28 @@ describe("buildReasons", () => {
     const alpha = makeFactor({
       key: "alpha",
       label: "Alpha",
-      componentScore: 90, // gap = 0.90-0.66 = 0.24
+      componentScore: 90,
       effectiveWeight: 0.3,
       rawValueLabel: "alpha raw",
     });
     const bravo = makeFactor({
       key: "bravo",
       label: "Bravo",
-      componentScore: 95, // gap = 0.29 (largest gap, smallest weight)
+      componentScore: 95,
       effectiveWeight: 0.1,
       rawValueLabel: "bravo raw",
     });
     const charlie = makeFactor({
       key: "charlie",
       label: "Charlie",
-      componentScore: 70, // gap = 0.04
+      componentScore: 70,
       effectiveWeight: 0.2,
       rawValueLabel: "charlie raw",
     });
     const delta = makeFactor({
       key: "delta",
       label: "Delta",
-      componentScore: 67, // gap = 0.01 (smallest gap, but LARGEST weight)
+      componentScore: 67,
       effectiveWeight: 0.4,
       rawValueLabel: "delta raw",
     });
@@ -830,7 +828,7 @@ describe("buildReasons", () => {
     const echo = makeFactor({
       key: "echo",
       label: "Echo",
-      componentScore: 10, // gap = 0.34-0.10 = 0.24
+      componentScore: 10,
       effectiveWeight: 0.3,
       rawValueLabel: "echo raw",
       direction: "negative",
@@ -838,7 +836,7 @@ describe("buildReasons", () => {
     const foxtrot = makeFactor({
       key: "foxtrot",
       label: "Foxtrot",
-      componentScore: 5, // gap = 0.29
+      componentScore: 5,
       effectiveWeight: 0.3,
       rawValueLabel: "foxtrot raw",
       direction: "negative",
@@ -846,7 +844,7 @@ describe("buildReasons", () => {
     const golf = makeFactor({
       key: "golf",
       label: "Golf",
-      componentScore: 33, // gap = 0.01, but weight 0.5 wins on the primary key
+      componentScore: 33,
       effectiveWeight: 0.5,
       rawValueLabel: "golf raw",
       direction: "negative",

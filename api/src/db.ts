@@ -31,7 +31,6 @@ export function createPool(
 ): Pool {
   const pool = new Pool({
     connectionString: databaseUrl,
-
     ssl: databaseSslFor(databaseUrl),
     max: options.maxConnections,
     idleTimeoutMillis: options.idleTimeoutMs,
@@ -40,13 +39,10 @@ export function createPool(
     query_timeout: STATEMENT_TIMEOUT_MS,
   });
 
-  // On Vercel Fluid Compute, close idle connections before an instance is
-  // suspended. Outside Vercel this only installs a harmless pool listener.
   attachDatabasePool(pool);
   return pool;
 }
 
-/** Production on a direct (non-pooler) Neon host with more than the 2 connections it allows each instance. */
 export function warnIfPoolTooLarge(config: Config): void {
   if (config.NODE_ENV !== "production" || config.DATABASE_POOL_MAX <= 2) return;
   if (config.DATABASE_URL.includes("-pooler")) return;
@@ -55,8 +51,6 @@ export function warnIfPoolTooLarge(config: Config): void {
   );
 }
 
-// query_areas gets its own single-connection pool on the read-only role, so the
-// database, not the SQL guard, is what keeps the model out of private tables.
 export function createAgentReadPool(config: Config): Pool | undefined {
   if (!config.AGENT_DATABASE_URL) return undefined;
   return createPool(config.AGENT_DATABASE_URL, {

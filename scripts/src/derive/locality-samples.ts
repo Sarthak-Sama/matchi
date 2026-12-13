@@ -28,11 +28,7 @@ const SAMPLES_SQL = `WITH raw_areas AS (
           FROM zoning_areas za
           WHERE za.is_residential AND ST_Intersects(za.geom, l.geom)
         ) z ON true
-      ), areas AS (
-        -- e-Stat localities and residential intersections can be
-        -- MultiPolygons. ST_GeneratePoints generates N points per polygon
-        -- component, so sample the largest component to guarantee exactly
-        -- nine representative points instead of 9*N rows.
+      ), largest_component_areas AS (
         SELECT ra.locality_id, ra.used_residential_zoning, component.geom AS sample_geom
         FROM raw_areas ra
         CROSS JOIN LATERAL (
@@ -45,7 +41,7 @@ const SAMPLES_SQL = `WITH raw_areas AS (
       ), generated AS (
         SELECT locality_id, used_residential_zoning,
           ST_GeneratePoints(sample_geom, $1, 1 + (abs(hashtext(locality_id)::bigint) % 2147483646)::integer) AS points
-        FROM areas
+        FROM largest_component_areas
         WHERE NOT ST_IsEmpty(sample_geom)
       )
       INSERT INTO locality_samples (locality_id, sample_number, point, used_residential_zoning)
@@ -92,8 +88,6 @@ export async function assignSampleStations(client: PoolClient): Promise<void> {
     LOCALITY_STATION_RADIUS_M,
     LOCALITY_STATION_LIMIT,
   ]);
-  // Localities with no station in range are kept, with honest long walks; derive/access marks
-  // their confidence 'low' (walk beyond the first radius).
   await client.query(FALLBACK_STATIONS_SQL, [
     WALK_DETOUR_FACTOR,
     WALK_SPEED_M_PER_MIN,

@@ -76,7 +76,6 @@ export const RECOMMENDATION: Recommendation = {
   priorDriven: false,
 };
 
-/** An engine whose methods are mocks over a small in-memory profile and evidence log. */
 export function stubEngine(options: { recommendation?: Recommendation; predictive?: number } = {}) {
   const recommendation = options.recommendation ?? RECOMMENDATION;
   const state: { profile: Profile; log: LoggedEvidence[] } = {
@@ -124,7 +123,6 @@ export function stubEngine(options: { recommendation?: Recommendation; predictiv
   };
 }
 
-/** Anchor times of `minutes` per area for every anchor. */
 export function fakeComputeAnchorTimes(minutes: number[] = [10, 20]) {
   return vi.fn(async (anchors: readonly { id: string }[]) => ({
     times: Object.fromEntries(anchors.map((a) => [a.id, minutes])),

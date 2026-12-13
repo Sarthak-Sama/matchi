@@ -12,6 +12,74 @@ export interface StopTimeRow {
   readonly departureMinutes: number;
 }
 
+const REQUIRED_COLUMNS = [
+  "trip_id",
+  "stop_id",
+  "stop_sequence",
+  "arrival_time",
+  "departure_time",
+] as const;
+
+interface ColumnIndexes {
+  readonly tripId: number;
+  readonly stopId: number;
+  readonly stopSequence: number;
+  readonly arrivalTime: number;
+  readonly departureTime: number;
+}
+
+function locateColumns(headerCells: readonly string[]): ColumnIndexes {
+  const header = headerCells.map((cell) => cell.trim());
+  const missing = REQUIRED_COLUMNS.filter((name) => header.indexOf(name) === -1);
+  if (missing.length > 0) {
+    throw new Error(`stop_times.txt: missing required column(s): ${missing.join(", ")}`);
+  }
+  return {
+    tripId: header.indexOf("trip_id"),
+    stopId: header.indexOf("stop_id"),
+    stopSequence: header.indexOf("stop_sequence"),
+    arrivalTime: header.indexOf("arrival_time"),
+    departureTime: header.indexOf("departure_time"),
+  };
+}
+
+function parseStopTimeRow(
+  cells: readonly string[],
+  tripId: string,
+  columns: ColumnIndexes,
+  lineNumber: number,
+): StopTimeRow | null {
+  const context = `stop_times.txt line ${String(lineNumber)}`;
+  const stopId = cells[columns.stopId];
+  const stopSequenceRaw = cells[columns.stopSequence];
+  const arrivalTimeRaw = cells[columns.arrivalTime];
+  const departureTimeRaw = cells[columns.departureTime];
+  if (
+    stopId === undefined ||
+    stopSequenceRaw === undefined ||
+    arrivalTimeRaw === undefined ||
+    departureTimeRaw === undefined
+  ) {
+    throw new Error(`${context}: row has fewer cells than the header`);
+  }
+
+  const stopSequence = Number(stopSequenceRaw);
+  if (!Number.isFinite(stopSequence)) {
+    throw new Error(`${context}: stop_sequence "${stopSequenceRaw}" is not a number`);
+  }
+
+  const isPassThroughStop = arrivalTimeRaw.trim() === "" && departureTimeRaw.trim() === "";
+  if (isPassThroughStop) return null;
+
+  return {
+    tripId,
+    stopId,
+    stopSequence,
+    arrivalMinutes: parseGtfsTime(arrivalTimeRaw, `${context} arrival_time`),
+    departureMinutes: parseGtfsTime(departureTimeRaw, `${context} departure_time`),
+  };
+}
+
 export async function streamRelevantStopTimes(
   filePath: string,
   relevantTripIds: ReadonlySet<string>,
@@ -23,13 +91,8 @@ export async function streamRelevantStopTimes(
     crlfDelay: Infinity,
   });
 
-  let header: string[] | undefined;
+  let columns: ColumnIndexes | undefined;
   let lineNumber = 0;
-  let tripIdIdx = -1;
-  let stopIdIdx = -1;
-  let stopSequenceIdx = -1;
-  let arrivalTimeIdx = -1;
-  let departureTimeIdx = -1;
 
   for await (const line of rl) {
     lineNumber++;
@@ -38,61 +101,16 @@ export async function streamRelevantStopTimes(
     const cells = parseCsv(line)[0];
     if (cells === undefined) continue;
 
-    if (header === undefined) {
-      header = cells.map((c) => c.trim());
-      tripIdIdx = header.indexOf("trip_id");
-      stopIdIdx = header.indexOf("stop_id");
-      stopSequenceIdx = header.indexOf("stop_sequence");
-      arrivalTimeIdx = header.indexOf("arrival_time");
-      departureTimeIdx = header.indexOf("departure_time");
-      const missing = [
-        ["trip_id", tripIdIdx],
-        ["stop_id", stopIdIdx],
-        ["stop_sequence", stopSequenceIdx],
-        ["arrival_time", arrivalTimeIdx],
-        ["departure_time", departureTimeIdx],
-      ]
-        .filter(([, idx]) => idx === -1)
-        .map(([name]) => name);
-      if (missing.length > 0) {
-        throw new Error(`stop_times.txt: missing required column(s): ${missing.join(", ")}`);
-      }
+    if (columns === undefined) {
+      columns = locateColumns(cells);
       continue;
     }
 
-    const tripId = cells[tripIdIdx];
+    const tripId = cells[columns.tripId];
     if (tripId === undefined || !relevantTripIds.has(tripId)) continue;
 
-    const context = `stop_times.txt line ${String(lineNumber)}`;
-    const stopId = cells[stopIdIdx];
-    const stopSequenceRaw = cells[stopSequenceIdx];
-    const arrivalTimeRaw = cells[arrivalTimeIdx];
-    const departureTimeRaw = cells[departureTimeIdx];
-    if (
-      stopId === undefined ||
-      stopSequenceRaw === undefined ||
-      arrivalTimeRaw === undefined ||
-      departureTimeRaw === undefined
-    ) {
-      throw new Error(`${context}: row has fewer cells than the header`);
-    }
-
-    const stopSequence = Number(stopSequenceRaw);
-    if (!Number.isFinite(stopSequence)) {
-      throw new Error(`${context}: stop_sequence "${stopSequenceRaw}" is not a number`);
-    }
-
-    // Pass-through stops (no pickup/drop-off) carry blank times in ODPT feeds; the train does not
-    // stop there, so they are not part of the adjacent-stop sequence.
-    if (arrivalTimeRaw.trim() === "" && departureTimeRaw.trim() === "") continue;
-
-    const row: StopTimeRow = {
-      tripId,
-      stopId,
-      stopSequence,
-      arrivalMinutes: parseGtfsTime(arrivalTimeRaw, `${context} arrival_time`),
-      departureMinutes: parseGtfsTime(departureTimeRaw, `${context} departure_time`),
-    };
+    const row = parseStopTimeRow(cells, tripId, columns, lineNumber);
+    if (row === null) continue;
 
     const rows = byTrip.get(tripId);
     if (rows) {

@@ -57,7 +57,6 @@ const TENS: Record<string, number> = {
   ninety: 90,
 };
 const WORD = `(?:${[...Object.keys(TENS), ...Object.keys(ONES)].join("|")})`;
-// "five", "twenty-five", "a hundred", "one hundred": 1 to 100.
 const NUMBER_WORDS = `(?:${WORD}(?:[\\s-]${WORD})?|(?:a|one)\\s+hundred|hundred)`;
 const SPELLED = new RegExp(
   `(?<![a-z])(${NUMBER_WORDS})(\\s+thousand)?\\s+(yen|minutes?|mins?|hours?|hrs?|percent)\\b`,
@@ -85,7 +84,6 @@ const KANJI: Record<string, number> = {
 };
 const SPELLED_JA = /([一二三四五六七八九十百]+)(万円|分|時間|パーセント|円)/g;
 
-// 1 to 100: 五, 十五, 二十五, 百. NaN when the shape is not a number.
 function kanjiToNumber(text: string): number {
   if (text === "百") return 100;
   const [tens, ones, extra] = text.split("十");
@@ -96,7 +94,7 @@ function kanjiToNumber(text: string): number {
   return (tens === "" ? 1 : digit(tens)) * 10 + digit(ones);
 }
 
-function spelledFigures(reply: string): Figure[] {
+function spelledEnglishFigures(reply: string): Figure[] {
   const figures: Figure[] = [];
   for (const m of reply.matchAll(SPELLED)) {
     const [raw, words = "", thousand, suffix = ""] = m;
@@ -105,6 +103,11 @@ function spelledFigures(reply: string): Figure[] {
     const value = wordsToNumber(words) * (thousand ? 1000 : 1);
     figures.push({ raw: raw.trim(), value, unit });
   }
+  return figures;
+}
+
+function spelledJapaneseFigures(reply: string): Figure[] {
+  const figures: Figure[] = [];
   for (const m of reply.matchAll(SPELLED_JA)) {
     const [raw, numeral = "", suffix = ""] = m;
     const n = kanjiToNumber(numeral);
@@ -118,16 +121,21 @@ function spelledFigures(reply: string): Figure[] {
   return figures;
 }
 
+function spelledFigures(reply: string): Figure[] {
+  return [...spelledEnglishFigures(reply), ...spelledJapaneseFigures(reply)];
+}
+
 export function extractFigures(reply: string): Figure[] {
   const figures: Figure[] = spelledFigures(reply.normalize("NFKC"));
   for (const match of reply.normalize("NFKC").matchAll(FIGURE)) {
     const [whole, yenPrefix, digits = "", multiplier, suffix] = match;
     const scale = multiplier ? (MULTIPLIER[multiplier.toLowerCase()] ?? 1) : 1;
     let unit = unitOf(suffix);
-    // "¥82,000", "8.2万" and "8.2万円" are yen; a bare "82k" is not a figure.
-    if (yenPrefix || multiplier === "万" || multiplier === "千") unit ??= "yen";
+    const impliesYen = yenPrefix || multiplier === "万" || multiplier === "千";
+    if (impliesYen) unit ??= "yen";
     if (unit === undefined) continue;
-    if (unit !== "yen" && multiplier && !yenPrefix) continue;
+    const isOtherUnitWithMultiplier = unit !== "yen" && multiplier && !yenPrefix;
+    if (isOtherUnitWithMultiplier) continue;
     const base = parseNumber(digits);
     if (!Number.isFinite(base)) continue;
     const value = unit === "yen" ? Math.round(base * scale) : base;
@@ -147,14 +155,13 @@ export function matches(
   const any = (test: (candidate: number) => boolean): boolean => values.some(test);
   switch (figure.unit) {
     case "yen":
-      // A negative breakdown term is written without its sign ("-4,900 yen" reads as 4,900).
-      return any(
-        (c) => near(Math.abs(c), value) || near(Math.round(Math.abs(c) / 1000) * 1000, value),
-      );
+      return any((c) => {
+        const unsigned = Math.abs(c);
+        return near(unsigned, value) || near(Math.round(unsigned / 1000) * 1000, value);
+      });
     case "minutes":
       return any((c) => near(c, value) || near(Math.round(c), value));
     case "hours":
-      // An hours figure may restate a minutes value ("1.5 hours" for 90).
       return any((c) => near(c, value) || near(Math.round(c), value * 60));
     case "percent":
       return any(

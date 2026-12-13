@@ -1,4 +1,5 @@
 import type { DbPool } from "../../db.js";
+import { rowsOf } from "../../db.js";
 import { buildGraphs } from "@tokyo/shared";
 import type { RailEdgeRow, TransitGraphs } from "@tokyo/shared";
 
@@ -19,16 +20,15 @@ const LOAD_RAIL_EDGES_SQL = `
 `;
 
 export async function loadRailEdges(pool: DbPool): Promise<RailEdgeRow[]> {
-  const result = (await pool.query(LOAD_RAIL_EDGES_SQL)) as { rows: RailEdgeRow[] };
-  return result.rows;
+  return rowsOf<RailEdgeRow>(pool, LOAD_RAIL_EDGES_SQL);
 }
 
-// Fitted by calibrate:transit; undefined leaves the default in shared/src/config/scoring.ts.
 async function loadTransferPenalty(pool: DbPool): Promise<number | undefined> {
-  const result = (await pool.query(
+  const rows = await rowsOf<{ value?: number }>(
+    pool,
     `SELECT value FROM public.transit_params WHERE key = 'transfer_penalty_minutes'`,
-  )) as { rows: { value?: number }[] };
-  return result.rows[0]?.value;
+  );
+  return rows[0]?.value;
 }
 
 export async function reloadGraph(pool: DbPool): Promise<TransitGraphs> {

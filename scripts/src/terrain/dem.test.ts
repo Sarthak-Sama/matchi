@@ -35,11 +35,9 @@ function demPng(value: (x: number, y: number) => number): Uint8Array {
 
 describe("terrain", () => {
   it("reads a tile and measures the slope of a known ramp", () => {
-    // Rises 10 cm per pixel eastward; a pixel is 4 m, so the slope is 0.1 / 4 = 2.5%.
     const tile = decodeDemTile(demPng((x) => x * 10));
     const at = (px: number, py: number) => tile[py * TILE_SIZE + px] ?? Number.NaN;
     expect(hornSlopePct(at, 100, 100, 2, 4)).toBeCloseTo(2.5, 1);
-    // The nodata value (2^23) is NaN, and a slope touching it is NaN rather than 0.
     const holed = decodeDemTile(demPng((x, y) => (x === 101 && y === 100 ? 8_388_608 : 0)));
     expect(
       hornSlopePct((px, py) => holed[py * TILE_SIZE + px] ?? Number.NaN, 100, 100, 1, 4),

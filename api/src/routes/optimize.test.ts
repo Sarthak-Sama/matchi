@@ -102,7 +102,6 @@ function fakeOptimizePool(
   overrides: {
     candidates?: unknown[];
     importRuns?: unknown[];
-
     accessStations?: { stationGroupId: string; distanceM: number }[];
   } = {},
 ): DbPool {
@@ -329,9 +328,9 @@ describe("POST /v1/optimize", () => {
         await app.close();
 
         expect(response.statusCode).toBe(400);
-        const body = response.json() as {
+        const body = response.json<{
           error: { code: string; details: { path: string }[] };
-        };
+        }>();
         expect(body.error.code).toBe("VALIDATION_ERROR");
         expect(body.error.details.some((d) => d.path === testCase.expectedPath)).toBe(true);
       });
@@ -348,7 +347,7 @@ describe("POST /v1/optimize", () => {
     await app.close();
 
     expect(response.statusCode).toBe(404);
-    const body = response.json() as { error: { code: string } };
+    const body = response.json<{ error: { code: string } }>();
     expect(body.error.code).toBe("STATION_NOT_FOUND");
   });
 
@@ -361,7 +360,6 @@ describe("POST /v1/optimize", () => {
     const response = await app.inject({
       method: "POST",
       url: "/v1/optimize",
-
       payload: baseRequest({ maxCommuteMinutes: 5 }),
     });
     await app.close();
@@ -488,7 +486,7 @@ describe("POST /v1/optimize", () => {
       await app.close();
 
       expect(response.statusCode).toBe(400);
-      const body = response.json() as { error: { code: string; message: string } };
+      const body = response.json<{ error: { code: string; message: string } }>();
       expect(body.error.code).toBe("NO_ACCESS_STATIONS");
       expect(body.error.code).not.toBe("INTERNAL_ERROR");
       expect(body.error.message).toContain("1500");
@@ -504,7 +502,7 @@ describe("POST /v1/optimize", () => {
       await app.close();
 
       expect(response.statusCode).toBe(400);
-      const body = response.json() as { error: { code: string; details: { path: string }[] } };
+      const body = response.json<{ error: { code: string; details: { path: string }[] } }>();
       expect(body.error.code).toBe("VALIDATION_ERROR");
       expect(body.error.details.some((d) => d.path === "destinationStationGroupId")).toBe(true);
     });
@@ -519,7 +517,7 @@ describe("POST /v1/optimize", () => {
       await app.close();
 
       expect(response.statusCode).toBe(400);
-      const body = response.json() as { error: { code: string; details: { path: string }[] } };
+      const body = response.json<{ error: { code: string; details: { path: string }[] } }>();
       expect(body.error.code).toBe("VALIDATION_ERROR");
       expect(body.error.details.some((d) => d.path === "destinationPoint.lat")).toBe(true);
     });
@@ -595,7 +593,7 @@ describe("POST /v1/optimize", () => {
     await app.close();
 
     expect(response.statusCode).toBe(503);
-    const body = response.json() as { error: { code: string } };
+    const body = response.json<{ error: { code: string } }>();
     expect(body.error.code).toBe("GRAPH_UNAVAILABLE");
   });
 });
@@ -747,7 +745,7 @@ describe.runIf(Boolean(databaseUrl))("POST /v1/optimize (integration)", () => {
     await app.close();
 
     expect(response.statusCode).toBe(400);
-    const body = response.json() as { error: { code: string } };
+    const body = response.json<{ error: { code: string } }>();
     expect(body.error.code).toBe("NO_ACCESS_STATIONS");
   });
 

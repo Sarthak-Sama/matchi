@@ -10,7 +10,6 @@ export interface StoredBrief {
   evidence: LoggedEvidence[];
 }
 
-// Storage may be disabled in private browsing, so every access falls back instead of throwing.
 function tryStorage<T>(fn: () => T, fallback: T): T {
   try {
     return fn();
@@ -30,7 +29,6 @@ function writeJson(key: string, value: unknown): void {
   tryStorage(() => localStorage.setItem(key, JSON.stringify(value)), undefined);
 }
 
-/** The shared link's `?s=` wins over the id this browser remembered. */
 export function savedSessionId(): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get("s");
   if (fromUrl) return fromUrl;
@@ -53,7 +51,6 @@ export function writeSessionList(key: string, sessionId: string, list: unknown[]
   writeJson(`${key}.${sessionId}`, list);
 }
 
-/** Kept per session so an outdated session (which the server cannot read) can still be forked. */
 export function readBrief(sessionId: string): StoredBrief | null {
   return readJson<StoredBrief | null>(`${BRIEF_KEY}.${sessionId}`, null);
 }

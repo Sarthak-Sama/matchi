@@ -146,7 +146,6 @@ export interface OverpassElement {
   readonly lon?: number;
   readonly center?: { readonly lat: number; readonly lon: number };
   readonly geometry?: readonly { readonly lat: number; readonly lon: number }[];
-
   readonly members?: readonly OverpassMember[];
   readonly tags?: Readonly<Record<string, unknown>>;
 }
@@ -159,29 +158,24 @@ export interface OverpassResponse {
 export interface ParsedPoi {
   readonly category: PoiCategory;
   readonly name: string | null;
-
   readonly nameEn: string | null;
   readonly osmType: OsmElementType;
   readonly osmId: number;
   readonly lon: number;
   readonly lat: number;
-
   readonly cuisine: string | null;
-
   readonly openingHours: string | null;
 }
 
 export interface ParsedRoad {
   readonly roadClass: RoadClass;
   readonly name: string | null;
-
   readonly geomWKT: string;
 }
 
 export interface ParsedGreenSpace {
   readonly leisureClass: LeisureClass;
   readonly name: string | null;
-
   readonly geomWKT: string;
 }
 
@@ -189,7 +183,6 @@ export interface ParsedOverpassData {
   readonly pois: readonly ParsedPoi[];
   readonly roads: readonly ParsedRoad[];
   readonly greenSpaces: readonly ParsedGreenSpace[];
-
   readonly skippedElements: number;
   readonly sourceUpdatedAt: Date | null;
 }

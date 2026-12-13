@@ -277,7 +277,6 @@ export function reverseDijkstra(
   return new DijkstraResult(byNode, byState);
 }
 
-/** Wait for the first train of the fastest path from a station; 0 when the path boards none. */
 export function firstWaitMinutes(result: DijkstraResult, fromStationGroupId: GraphNode): number {
   let state = result.get(fromStationGroupId);
   while (state?.previous) {

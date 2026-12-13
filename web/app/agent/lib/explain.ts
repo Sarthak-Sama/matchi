@@ -44,7 +44,6 @@ function overage(w: Extract<WhyNot, { kind: "fails_firm_limit" }>): string {
   return "";
 }
 
-/** A share as a count out of ten, never below 1 for a non-zero share. */
 export function inTen(share: number): string {
   const n = Math.round(share * 10);
   return `about ${share > 0 ? Math.max(1, n) : 0} in 10`;

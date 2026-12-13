@@ -6,6 +6,7 @@ import type { PoolClient } from "pg";
 import { CATCHMENT_RADIUS_M, WALK_DETOUR_FACTOR } from "@tokyo/shared";
 
 import { inChunks } from "../lib/chunks.js";
+import { isFileNotFound } from "../lib/files.js";
 import {
   addOverpassElements,
   BoundedDijkstra,
@@ -19,7 +20,6 @@ import type { OverpassWayElement, WalkGraph } from "../walk-network/graph.js";
 export const MAX_SNAP_M = 100;
 const INSERT_CHUNK = 20_000;
 
-// 800 m crow-flies is about 1,040 m of walking, so the walk budget is the radius times the detour factor.
 export const WALK_CATCHMENT_M = CATCHMENT_RADIUS_M * WALK_DETOUR_FACTOR;
 
 export interface WalkCatchmentResult {
@@ -37,7 +37,7 @@ export async function loadWalkGraph(dir: string = WALK_DIR): Promise<WalkGraph |
   try {
     files = (await readdir(dir)).filter((f) => f.startsWith("tile-") && f.endsWith(".json")).sort();
   } catch (err) {
-    if (err instanceof Error && "code" in err && err.code === "ENOENT") return null;
+    if (isFileNotFound(err)) return null;
     throw err;
   }
   if (files.length === 0) return null;
@@ -51,8 +51,6 @@ export async function loadWalkGraph(dir: string = WALK_DIR): Promise<WalkGraph |
   return builder.build();
 }
 
-// Samples the network cannot serve (no street within 100 m, or no downloaded network) get no rows,
-// and the locality metrics query falls back to the circle for exactly those.
 export async function runWalkCatchments(client: PoolClient): Promise<WalkCatchmentResult> {
   await client.query("DELETE FROM locality_sample_walk");
   const graph = await loadWalkGraph();
@@ -94,7 +92,6 @@ export async function runWalkCatchments(client: PoolClient): Promise<WalkCatchme
     const ids = walkCatchment(graph, dijkstra, snapped, s.lon, s.lat, WALK_CATCHMENT_M, MAX_SNAP_M);
     if (ids) served.push({ locality: s.locality_id, sample: s.sample_number, ids });
   }
-  // The link rows reference these marks, so they go in first.
   await client.query(
     `INSERT INTO locality_sample_walk (locality_id, sample_number)
      SELECT * FROM unnest($1::text[], $2::smallint[])`,

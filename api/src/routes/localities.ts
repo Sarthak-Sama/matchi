@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import type { AppDeps } from "../application.js";
+import { rowsOf } from "../db.js";
 import { ApiError } from "../errors.js";
 import { parseOrThrow } from "./lib/validation.js";
 
@@ -19,23 +20,24 @@ const batchQuerySchema = z
 const paramsSchema = z.object({ localityId: z.string().min(1) }).strict();
 
 export function registerLocalityRoute(app: FastifyInstance, deps: AppDeps): void {
-  // Polygons for a shortlist map; the order of `ids` is kept and unknown ids are skipped.
   app.get("/v1/localities", async (request) => {
     const { ids } = parseOrThrow(batchQuerySchema, request.query);
-    const result = (await deps.pool.query(
+    const results = await rowsOf<unknown>(
+      deps.pool,
       `SELECT l.locality_id AS "localityId", l.name_en AS "nameEn", l.name_ja AS "nameJa",
         ST_Y(l.centroid) AS lat, ST_X(l.centroid) AS lon, ST_AsGeoJSON(l.geom)::jsonb AS polygon
        FROM public.localities l
        JOIN unnest($1::text[]) WITH ORDINALITY AS wanted(id, position) ON wanted.id = l.locality_id
        ORDER BY wanted.position`,
       [ids],
-    )) as { rows: unknown[] };
-    return { results: result.rows };
+    );
+    return { results };
   });
 
   app.get("/v1/localities/:localityId", async (request) => {
     const { localityId } = parseOrThrow(paramsSchema, request.params);
-    const result = (await deps.pool.query(
+    const rows = await rowsOf<unknown>(
+      deps.pool,
       `SELECT l.locality_id AS "localityId", l.name_en AS "nameEn", l.name_ja AS "nameJa", l.ward_code AS "wardCode",
         w.name_en AS "wardNameEn", w.name_ja AS "wardNameJa", ST_Y(l.centroid) AS lat, ST_X(l.centroid) AS lon,
         ST_AsGeoJSON(l.geom)::jsonb AS polygon, lm.derived_at AS "derivedAt",
@@ -45,8 +47,8 @@ export function registerLocalityRoute(app: FastifyInstance, deps: AppDeps): void
        FROM public.localities l LEFT JOIN public.wards w ON w.ward_code=l.ward_code LEFT JOIN public.locality_metrics lm ON lm.locality_id=l.locality_id
        WHERE l.locality_id=$1`,
       [localityId],
-    )) as { rows: unknown[] };
-    const row = result.rows[0];
+    );
+    const row = rows[0];
     if (!row) throw new ApiError(404, "LOCALITY_NOT_FOUND", `No locality data for "${localityId}"`);
     return row;
   });

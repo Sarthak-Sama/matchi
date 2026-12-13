@@ -13,12 +13,12 @@ describe("GET /health", () => {
     await app.close();
 
     expect(response.statusCode).toBe(200);
-    const body = response.json() as {
+    const body = response.json<{
       status: string;
       uptimeSeconds: number;
       database: { reachable: boolean; latencyMs: number | null };
       version: string;
-    };
+    }>();
     expect(body.status).toBe("ok");
     expect(body.database.reachable).toBe(true);
     expect(typeof body.database.latencyMs).toBe("number");
@@ -37,10 +37,10 @@ describe("GET /health", () => {
     await app.close();
 
     expect(response.statusCode).toBe(503);
-    const body = response.json() as {
+    const body = response.json<{
       status: string;
       database: { reachable: boolean; latencyMs: number | null };
-    };
+    }>();
     expect(body.status).toBe("degraded");
     expect(body.database.reachable).toBe(false);
     expect(body.database.latencyMs).toBeNull();

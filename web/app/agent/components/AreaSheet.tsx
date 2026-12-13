@@ -18,6 +18,62 @@ import { ConfidenceNotes } from "./ConfidenceNotes";
 import { ExplanationBody } from "./ExplanationTurn";
 import { Sheet } from "./Sheet";
 
+function AreaSummary({
+  current,
+  list,
+  rank,
+  nameIsJapanese,
+  sessionId,
+}: {
+  current: ShortlistItem;
+  list: ShortlistItem[];
+  rank: number;
+  nameIsJapanese: boolean;
+  sessionId: string | null;
+}) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <p className="label-utility text-ink-muted">
+          {current.wardNameEn}
+          {rank >= 0 ? ` · Rank ${rank + 1}` : ""}
+        </p>
+        <GoogleMapsLink
+          lat={current.lat}
+          lon={current.lon}
+          name={areaName(current)}
+          onClick={() => trackArea("map_click", sessionId, current.localityId)}
+        />
+      </div>
+      {!nameIsJapanese && (
+        <p lang="ja" className="mt-1 text-sm text-ink-muted">
+          {current.nameJa}
+        </p>
+      )}
+      <AreaFacts item={current} />
+      <SafetyChips safety={current.safety} />
+      <p className="mt-3 text-sm leading-relaxed">{whyLine(current, list)}</p>
+      <p className="mt-2 text-xs text-ink-muted">
+        Chance this is your best fit: {chanceLabel(current.pBest)}
+      </p>
+    </div>
+  );
+}
+
+function MisreadCost({ item }: { item: ShortlistItem }) {
+  return (
+    <section className="border-t border-line pt-4">
+      <h3 className="font-serif text-xl">Cost if I’ve misread you</h3>
+      <p className="mt-2 text-sm leading-relaxed">
+        If I’m wrong about you, picking this could cost about {yen(item.regretYen)} a month.
+      </p>
+      <p className="mt-2 text-sm text-ink-muted">
+        Travel {item.monthlyTravelHours.toFixed(1)} h a month.
+      </p>
+    </section>
+  );
+}
+
 export function AreaSheet({
   sessionId,
   view,
@@ -59,43 +115,16 @@ export function AreaSheet({
     >
       {current && (
         <div className="space-y-6">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-x-4">
-              <p className="label-utility text-ink-muted">
-                {current.wardNameEn}
-                {index >= 0 ? ` · Rank ${index + 1}` : ""}
-              </p>
-              <GoogleMapsLink
-                lat={current.lat}
-                lon={current.lon}
-                name={areaName(current)}
-                onClick={() => trackArea("map_click", sessionId, current.localityId)}
-              />
-            </div>
-            {!nameIsJapanese && (
-              <p lang="ja" className="mt-1 text-sm text-ink-muted">
-                {current.nameJa}
-              </p>
-            )}
-            <AreaFacts item={current} />
-            <SafetyChips safety={current.safety} />
-            <p className="mt-3 text-sm leading-relaxed">{whyLine(current, list)}</p>
-            <p className="mt-2 text-xs text-ink-muted">
-              Chance this is your best fit: {chanceLabel(current.pBest)}
-            </p>
-          </div>
+          <AreaSummary
+            current={current}
+            list={list}
+            rank={index}
+            nameIsJapanese={nameIsJapanese}
+            sessionId={sessionId}
+          />
           <BreakdownBars rows={breakdownRows(current.breakdown)} total={current.breakdown.total} />
           <AreaLife state={profile} />
-          <section className="border-t border-line pt-4">
-            <h3 className="font-serif text-xl">Cost if I’ve misread you</h3>
-            <p className="mt-2 text-sm leading-relaxed">
-              If I’m wrong about you, picking this could cost about {yen(current.regretYen)} a
-              month.
-            </p>
-            <p className="mt-2 text-sm text-ink-muted">
-              Travel {current.monthlyTravelHours.toFixed(1)} h a month.
-            </p>
-          </section>
+          <MisreadCost item={current} />
           <ConfidenceNotes
             confidence={current.confidence}
             similarCount={current.similarNearby?.length ?? 0}

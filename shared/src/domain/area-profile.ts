@@ -13,23 +13,17 @@ function rounded(v: number | null | undefined, places: number): number | undefin
   return Math.round(v * 10 ** places) / 10 ** places;
 }
 
-function defined<K extends string>(o: Record<K, number | undefined>): Partial<Record<K, number>> {
-  const known: Partial<Record<K, number>> = {};
-  for (const key of Object.keys(o) as K[]) {
-    if (o[key] !== undefined) known[key] = o[key];
-  }
-  return known;
+type Defined<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
+
+function defined<T extends Record<string, unknown>>(fields: T): Defined<T> {
+  const known = Object.entries(fields).filter(([, value]) => value !== undefined);
+  return Object.fromEntries(known) as Defined<T>;
 }
 
-/**
- * Land-price trend columns merged into the feature rows by the API (migration 0050). Kept here rather than in
- * AreaFeatures: it is a fact for the user, not an input of the engine.
- */
 export interface LandTrendFields {
   land_change_1y_pct?: number | null;
   land_change_5y_pct?: number | null;
   land_change_10y_pct?: number | null;
-  /** Survey points the changes are medians over, and metres from the locality to the farthest used (0 = all inside). */
   land_trend_points?: number | null;
   land_trend_farthest_m?: number | null;
 }
@@ -79,22 +73,18 @@ export function areaProfileOf(a: AreaFeatures & LandTrendFields): AreaProfile {
       share65Plus: rounded(a.share_age_65_plus, 3),
       shareForeign: rounded(a.share_foreign, 3),
     }),
-    terrain: {
-      ...defined({
-        slopeMedianPct: rounded(a.slope_median_pct, 1),
-        slopeP90Pct: rounded(a.slope_p90_pct, 1),
-        elevationM: rounded(a.elevation_median_m, 0),
-      }),
-      ...(hilliness ? { hilliness } : {}),
-    },
-    buildings: {
-      ...defined({
-        medianYearBuilt: rounded(a.building_median_year, 0),
-        shareBefore1981: rounded(a.building_share_before_1981, 2),
-        shareSince2001: rounded(a.building_share_since_2001, 2),
-      }),
-      ...(isFiniteNumber(a.building_median_year) ? { level: "ward" as const } : {}),
-    },
+    terrain: defined({
+      slopeMedianPct: rounded(a.slope_median_pct, 1),
+      slopeP90Pct: rounded(a.slope_p90_pct, 1),
+      elevationM: rounded(a.elevation_median_m, 0),
+      hilliness,
+    }),
+    buildings: defined({
+      medianYearBuilt: rounded(a.building_median_year, 0),
+      shareBefore1981: rounded(a.building_share_before_1981, 2),
+      shareSince2001: rounded(a.building_share_since_2001, 2),
+      level: isFiniteNumber(a.building_median_year) ? ("ward" as const) : undefined,
+    }),
     ...landTrendOf(a),
     catchment: {
       radiusM: WALK_CATCHMENT_M,

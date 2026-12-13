@@ -21,8 +21,6 @@ function list(value: unknown): unknown[] {
   return [value];
 }
 
-// Parses a getStatsData response into cells. "-" is the survey's zero; any
-// other non-numeric cell (X, …, ***) is a suppressed value and fails loudly.
 export function parseStatsData(raw: unknown, tableId: string): EstatCell[] {
   const get = rec(rec(raw, "root")["GET_STATS_DATA"], "GET_STATS_DATA");
   const result = rec(get["RESULT"], "RESULT");
@@ -43,9 +41,6 @@ export function parseStatsData(raw: unknown, tableId: string): EstatCell[] {
   });
 }
 
-// Class codes and labels as published. The importer checks the live
-// metadata against these labels so a re-coded table fails instead of
-// silently shifting bands.
 export const RENT_BANDS = [
   { code: "01", label: "0円", low: 0, high: 1 },
   { code: "02", label: "1～10,000円未満", low: 1, high: 10_000 },
@@ -70,7 +65,6 @@ export const SIZE_CLASSES = [
   { code: "6", label: "30.0畳以上", min: 30, max: null },
 ] as const;
 
-// 01 (0 yen) and 99 (not stated) are left out of the medians.
 export const PER_TATAMI_BANDS = [
   { code: "02", label: "1～500円未満", low: 1, high: 500 },
   { code: "03", label: "500～750円未満", low: 500, high: 750 },
@@ -162,8 +156,8 @@ export function buildRentBands(cells: readonly EstatCell[]): RentBandRow[] {
         wardTotal: total,
       });
     }
-    // Survey counts are rounded independently, so allow a small residual.
-    if (Math.abs(sum - total) > Math.max(50, total * 0.005))
+    const allowedRoundingResidual = Math.max(50, total * 0.005);
+    if (Math.abs(sum - total) > allowedRoundingResidual)
       throw new Error(`rent bands: ward ${ward} bands sum to ${sum}, total is ${total}`);
   }
   return rows;

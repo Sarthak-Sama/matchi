@@ -8,7 +8,6 @@ export interface Interval {
 const BOOTSTRAP_RESAMPLES = 1000;
 const Z_95 = 1.96;
 
-/** Throws on an empty list and averages the two middle values exactly; `quantile` interpolates and gives NaN. */
 export function median(values: readonly number[]): number {
   if (values.length === 0) {
     throw new Error("median: cannot compute the median of an empty array");
@@ -21,11 +20,9 @@ export function median(values: readonly number[]): number {
   return ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
 }
 
-/** NaN for an empty list. */
 export const mean = (values: readonly number[]): number =>
   values.reduce((s, x) => s + x, 0) / values.length;
 
-/** Linear-interpolated quantile of a list (copy is sorted). NaN for an empty list. */
 export function quantile(values: readonly number[], q: number): number {
   if (values.length === 0) return NaN;
   const v = [...values].sort((a, b) => a - b);
@@ -35,17 +32,11 @@ export function quantile(values: readonly number[], q: number): number {
   return v[lo]! + (v[hi]! - v[lo]!) * (pos - lo);
 }
 
-/** Nearest-rank percentile (p in 0..1) of a non-empty list. */
 export function percentile(values: readonly number[], p: number): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))]!;
 }
 
-/**
- * Bootstrap over people: each resample draws people with replacement and
- * returns the mean of every column over that draw (columns stay paired, so a
- * difference of two columns gets a proper interval). Result: [resample][column].
- */
 export function bootstrapMeans(
   columns: readonly (readonly number[])[],
   seed: number,
@@ -63,12 +54,10 @@ export function bootstrapMeans(
   });
 }
 
-/** The 2.5th and 97.5th percentiles. */
 export function interval95(values: readonly number[]): Interval {
   return { low: quantile(values, 0.025), high: quantile(values, 0.975) };
 }
 
-/** Wilson score interval for `successes` out of `trials`, 95%. Behaves at 0 and `trials`, unlike the normal approximation. */
 export function wilsonInterval(successes: number, trials: number): Interval {
   if (trials === 0) return { low: 0, high: 1 };
   const p = successes / trials;
@@ -80,7 +69,6 @@ export function wilsonInterval(successes: number, trials: number): Interval {
   return { low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
 }
 
-/** Cohen's kappa for two raters over the same items: agreement beyond chance. Null when chance agreement is already 1. */
 export function cohensKappa<T>(a: readonly T[], b: readonly T[]): number | null {
   if (a.length === 0 || a.length !== b.length) return null;
   const n = a.length;

@@ -32,7 +32,6 @@ const destinationPointSchema = z
   .object({
     lat: z.number().min(-90).max(90),
     lon: z.number().min(-180).max(180),
-
     label: z.string().min(1).optional(),
   })
   .strict();
@@ -42,9 +41,7 @@ export type DestinationPoint = z.infer<typeof destinationPointSchema>;
 export const optimizationRequestSchema = z
   .object({
     destinationStationGroupId: z.string().min(1).optional(),
-
     destinationPoint: destinationPointSchema.optional(),
-
     arrivalTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     monthlyBudgetYen: z.number().int().positive().max(10_000_000),
     layout: layoutSchema,

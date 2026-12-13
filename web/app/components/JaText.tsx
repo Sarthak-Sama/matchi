@@ -4,13 +4,13 @@ import { splitJapanese } from "../../lib/japanese";
 export function JaText({ text }: { text: string }) {
   return (
     <>
-      {splitJapanese(text).map((part, i) =>
+      {splitJapanese(text).map((part, index) =>
         part.ja ? (
-          <span key={i} lang="ja">
+          <span key={index} lang="ja">
             {part.text}
           </span>
         ) : (
-          <Fragment key={i}>{part.text}</Fragment>
+          <Fragment key={index}>{part.text}</Fragment>
         ),
       )}
     </>

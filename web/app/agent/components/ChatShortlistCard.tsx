@@ -4,7 +4,6 @@ import { commuteLabel, rentRangeLabel } from "../lib/derive";
 import type { ShortlistItem } from "../lib/types";
 import { linkBtn } from "./ui";
 
-/** Phones have no shortlist pane, so the top three sit in the conversation under the latest reply. */
 export function ChatShortlistCard({
   shortlist,
   onSeeAll,

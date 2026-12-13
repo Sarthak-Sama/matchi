@@ -1,4 +1,3 @@
-// The tracked persona baseline (scripts/src/eval/personas-baseline.json) and the diff against it.
 import type { RunInfo } from "./run-info.js";
 import { wilsonInterval } from "../../lib/stats.js";
 
@@ -56,23 +55,23 @@ const label = (e: BaselineEntry | undefined): string =>
   e === undefined || e.passes === null || e.runs === null ? "none" : `${e.passes}/${e.runs}`;
 
 function classify(passes: number, runs: number, was: number): Change {
-  // Worse only when the whole 95% interval is below the old rate: five repeats are noisy.
   if (wilsonInterval(passes, runs).high < was) return "worse";
   return passes / runs > was ? "better" : "same";
+}
+
+function hasBaseline(entry: BaselineEntry | undefined): entry is BaselineEntry & {
+  passes: number;
+  runs: number;
+} {
+  return entry !== undefined && entry.passes !== null && entry.runs !== null && entry.runs !== 0;
 }
 
 export function diffBaseline(baseline: PersonaBaseline, summaries: readonly Counted[]): DiffLine[] {
   return summaries.map((s) => {
     const before = baseline.personas[s.persona];
     const after = `${s.passes}/${s.runs}`;
-    if (
-      before === undefined ||
-      before.passes === null ||
-      before.runs === null ||
-      before.runs === 0
-    ) {
+    if (!hasBaseline(before))
       return { persona: s.persona, before: label(before), after, change: "new" };
-    }
     const change = classify(s.passes, s.runs, before.passes / before.runs);
     return { persona: s.persona, before: label(before), after, change };
   });

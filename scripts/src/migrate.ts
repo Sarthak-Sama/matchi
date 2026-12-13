@@ -2,13 +2,15 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { Pool } from "pg";
+
 import { requireDatabaseUrl, runIfMain } from "./lib/cli.js";
-import { createPool, withTransaction } from "./lib/db.js";
+import { withPool, withTransaction } from "./lib/db.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.resolve(__dirname, "../../db/migrations");
 
-async function ensureMigrationsTable(pool: ReturnType<typeof createPool>): Promise<void> {
+async function ensureMigrationsTable(pool: Pool): Promise<void> {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       filename text PRIMARY KEY,
@@ -19,9 +21,6 @@ async function ensureMigrationsTable(pool: ReturnType<typeof createPool>): Promi
 
 export const DEFAULT_AGENT_SCHEMA = "agent";
 
-// Migrations name the agent-facing schema with the psql variable syntax
-// :"agent_schema" so the same file runs under `psql -v agent_schema=agent -f`
-// and here. Tests point it at a scratch schema so they never touch the real one.
 export function substituteMigrationVariables(sql: string, agentSchema: string): string {
   if (!/^[a-z_][a-z0-9_]*$/.test(agentSchema)) {
     throw new Error(`migrate: agent schema "${agentSchema}" is not a plain lower-case identifier`);
@@ -34,9 +33,33 @@ async function listMigrationFiles(dir: string): Promise<string[]> {
   return entries.filter((name) => name.endsWith(".sql")).sort((a, b) => a.localeCompare(b));
 }
 
-async function listAppliedFilenames(pool: ReturnType<typeof createPool>): Promise<Set<string>> {
+async function listAppliedFilenames(pool: Pool): Promise<Set<string>> {
   const { rows } = await pool.query<{ filename: string }>("SELECT filename FROM schema_migrations");
   return new Set(rows.map((row) => row.filename));
+}
+
+async function applyPending(
+  pool: Pool,
+  pending: readonly string[],
+  agentSchema: string,
+  dryRun: boolean,
+): Promise<void> {
+  for (const file of pending) {
+    if (dryRun) {
+      console.log(`would apply ${file}`);
+      continue;
+    }
+
+    const sql = substituteMigrationVariables(
+      await readFile(path.join(MIGRATIONS_DIR, file), "utf8"),
+      agentSchema,
+    );
+    await withTransaction(pool, async (client) => {
+      await client.query(sql);
+      await client.query("INSERT INTO schema_migrations (filename) VALUES ($1)", [file]);
+    });
+    console.log(`applied ${file}`);
+  }
 }
 
 export async function runMigrations(options: {
@@ -44,8 +67,7 @@ export async function runMigrations(options: {
   agentSchema?: string;
 }): Promise<void> {
   const agentSchema = options.agentSchema ?? DEFAULT_AGENT_SCHEMA;
-  const pool = createPool();
-  try {
+  await withPool(async (pool) => {
     await ensureMigrationsTable(pool);
 
     const files = await listMigrationFiles(MIGRATIONS_DIR);
@@ -56,26 +78,8 @@ export async function runMigrations(options: {
       console.log("up to date");
       return;
     }
-
-    for (const file of pending) {
-      if (options.dryRun) {
-        console.log(`would apply ${file}`);
-        continue;
-      }
-
-      const sql = substituteMigrationVariables(
-        await readFile(path.join(MIGRATIONS_DIR, file), "utf8"),
-        agentSchema,
-      );
-      await withTransaction(pool, async (client) => {
-        await client.query(sql);
-        await client.query("INSERT INTO schema_migrations (filename) VALUES ($1)", [file]);
-      });
-      console.log(`applied ${file}`);
-    }
-  } finally {
-    await pool.end();
-  }
+    await applyPending(pool, pending, agentSchema, options.dryRun);
+  });
 }
 
 async function main(): Promise<void> {

@@ -58,13 +58,11 @@ export interface ContextInput {
   view: AgentStateView;
   questionsAsked: number;
   columnComments: Readonly<Record<string, string>>;
-  /** Stored turns, oldest first, without the current message. */
   turns: readonly { role: "user" | "assistant"; content: string }[];
   message: string;
   queryAreasEnabled: boolean;
 }
 
-/** Turns of history sent verbatim; older user messages become a digest. */
 const CONTEXT_TURNS = 8;
 const EVIDENCE_QUOTE_CHARS = 120;
 const MAX_EVIDENCE_ITEMS = 20;
@@ -93,45 +91,48 @@ function summariseEvidence(evidence: readonly LoggedEvidence[]) {
   }));
 }
 
-export function buildStateSummary(view: AgentStateView, questionsAsked: number): string {
-  const p = view.profile;
-  const byWidth = view.belief.params
-    .flatMap((x) =>
-      x.shareOfBudget === null
-        ? []
-        : [
-            {
-              param: x.param,
-              share: x.shareOfBudget,
-              width: x.shareOfBudget.p90 - x.shareOfBudget.p10,
-            },
-          ],
-    )
+type Profile = AgentStateView["profile"];
+type Limit = NonNullable<Profile["budget"]>;
+
+const limitSummary = (limit: Limit | undefined) =>
+  limit ? { value: limit.value, firm: limit.firm } : null;
+
+function summariseProfile(profile: Profile) {
+  return {
+    anchors: profile.anchors.map((a, i) => ({
+      id: a.id,
+      label: untrusted(a.label),
+      main: i === 0,
+      station_id: a.stationId ?? null,
+      trips_per_week: a.tripsPerWeek,
+      period: a.period,
+      cap_minutes: limitSummary(a.cap),
+    })),
+    layout: profile.layout ?? null,
+    budget_yen: limitSummary(profile.budget),
+    commute_cap_minutes: limitSummary(profile.commuteCap),
+    enough_multipliers: profile.enoughMultipliers,
+  };
+}
+
+function beliefWidthsByParam(params: AgentStateView["belief"]["params"]) {
+  const widths = [];
+  for (const { param, shareOfBudget: share } of params) {
+    if (share !== null) widths.push({ param, share, width: share.p90 - share.p10 });
+  }
+  return widths
     .sort((a, b) => b.width - a.width)
     .map(({ param, share }) => ({
       param,
       p10_percent: Math.round(share.p10 * 100),
       p90_percent: Math.round(share.p90 * 100),
     }));
-  const rec = view.recommendation;
+}
+
+export function buildStateSummary(view: AgentStateView, questionsAsked: number): string {
+  const byWidth = beliefWidthsByParam(view.belief.params);
   const summary = {
-    profile: {
-      anchors: p.anchors.map((a, i) => ({
-        id: a.id,
-        label: untrusted(a.label),
-        main: i === 0,
-        station_id: a.stationId ?? null,
-        trips_per_week: a.tripsPerWeek,
-        period: a.period,
-        cap_minutes: a.cap ? { value: a.cap.value, firm: a.cap.firm } : null,
-      })),
-      layout: p.layout ?? null,
-      budget_yen: p.budget ? { value: p.budget.value, firm: p.budget.firm } : null,
-      commute_cap_minutes: p.commuteCap
-        ? { value: p.commuteCap.value, firm: p.commuteCap.firm }
-        : null,
-      enough_multipliers: p.enoughMultipliers,
-    },
+    profile: summariseProfile(view.profile),
     evidence: summariseEvidence(view.evidence),
     belief: {
       widest: byWidth.slice(0, 3),
@@ -139,7 +140,7 @@ export function buildStateSummary(view: AgentStateView, questionsAsked: number):
       unit: "percent of budget per month",
     },
     shortlist:
-      rec?.shortlist.map((s) => ({
+      view.recommendation?.shortlist.map((s) => ({
         area_id: s.localityId,
         names: { untrusted_text: { name_en: s.nameEn, name_ja: s.nameJa } },
         chance_best_percent: Math.round(s.pBest * 100),
@@ -174,7 +175,7 @@ function digestMessage(dropped: ContextInput["turns"]): ChatMessage | null {
   };
 }
 
-/** Static rules come first so the prefix caches; the per-turn state follows the history. */
+// Static rules come first so the prefix caches; the per-turn state follows the history.
 export function buildContextMessages(input: ContextInput): ChatMessage[] {
   const window = CONTEXT_TURNS * 2;
   const digest = digestMessage(input.turns.slice(0, Math.max(0, input.turns.length - window)));

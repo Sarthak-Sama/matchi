@@ -44,7 +44,7 @@ describe("GET /v1/places", () => {
     await app.close();
 
     expect(response.statusCode).toBe(400);
-    const body = response.json() as { error: { code: string; details: { path: string }[] } };
+    const body = response.json<{ error: { code: string; details: { path: string }[] } }>();
     expect(body.error.code).toBe("VALIDATION_ERROR");
     expect(body.error.details.some((d) => d.path === "query")).toBe(true);
   });
@@ -86,7 +86,7 @@ describe("GET /v1/places", () => {
 
     expect(pool.query).toHaveBeenCalledWith(expect.any(String), ["shibuya", PLACES_LIMIT]);
 
-    const sql = (pool.query as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as string;
+    const sql = vi.mocked(pool.query).mock.calls[0]![0];
     expect(sql).not.toContain("shibuya");
   });
 
@@ -96,7 +96,7 @@ describe("GET /v1/places", () => {
     await app.inject({ method: "GET", url: "/v1/places?query=bunka" });
     await app.close();
 
-    const sql = (pool.query as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as string;
+    const sql = vi.mocked(pool.query).mock.calls[0]![0];
     expect(sql).toContain("FROM unnest(p.aliases) AS alias_0");
     expect(sql).toContain("CASE WHEN p.category = 'landmark' THEN 0 ELSE 1 END");
     expect(sql).toContain("ORDER BY destination_priority ASC, score DESC, name ASC");
@@ -120,7 +120,7 @@ describe("GET /v1/places", () => {
     await app.close();
 
     expect(response.statusCode).toBe(400);
-    const body = response.json() as { error: { code: string; details: { path: string }[] } };
+    const body = response.json<{ error: { code: string; details: { path: string }[] } }>();
     expect(body.error.code).toBe("VALIDATION_ERROR");
     expect(body.error.details.some((d) => d.path === "query")).toBe(true);
   });

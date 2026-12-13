@@ -1,4 +1,3 @@
-// Elevation is encoded in the RGB value x = 65536 R + 256 G + B.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 

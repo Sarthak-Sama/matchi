@@ -1,4 +1,3 @@
-// Builders for hand-made, synthetic transcripts used by the persona tests.
 import type { AgentStateView, AgentStreamEvent, ShortlistItem } from "@tokyo/shared";
 
 import type { Probes, Transcript, Turn } from "./transcript.js";

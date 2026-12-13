@@ -1,4 +1,3 @@
-// Kept under source 'mlit-l02' so `import:mlit` leaves them alone. L02_001 is the use code ("000" = residential), L02_005 the survey year, L02_006 the price per m2; L02_004 is a serial number, not a date.
 import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
 
@@ -12,6 +11,9 @@ import { expectColumns } from "./lib/validate.js";
 export const LAND_SURVEY_SOURCE = "mlit-l02";
 
 const RESIDENTIAL_USE_CODE = "000";
+const USE_CODE_FIELD = "L02_001";
+const YEAR_FIELD = "L02_005";
+const PRICE_PER_SQM_FIELD = "L02_006";
 
 export interface LandSurveyPoint {
   readonly priceYenPerSqm: number;
@@ -42,13 +44,13 @@ function parseYear(raw: string, context: string): number {
 function parseFeature(feature: GeoJSONFeature, index: number): LandSurveyPoint | null {
   const context = `land-survey feature #${String(index)}`;
   const properties = feature.properties ?? {};
-  expectColumns(properties, ["L02_001", "L02_005", "L02_006"], context);
-  if (String(properties["L02_001"]).trim() !== RESIDENTIAL_USE_CODE) return null;
+  expectColumns(properties, [USE_CODE_FIELD, YEAR_FIELD, PRICE_PER_SQM_FIELD], context);
+  if (String(properties[USE_CODE_FIELD]).trim() !== RESIDENTIAL_USE_CODE) return null;
 
   const [lon, lat] = pointGeometryToLonLat(feature.geometry, context);
   return {
-    priceYenPerSqm: parsePrice(String(properties["L02_006"]), context),
-    year: parseYear(String(properties["L02_005"]), context),
+    priceYenPerSqm: parsePrice(String(properties[PRICE_PER_SQM_FIELD]), context),
+    year: parseYear(String(properties[YEAR_FIELD]), context),
     lon,
     lat,
   };

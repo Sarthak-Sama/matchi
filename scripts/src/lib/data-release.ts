@@ -13,7 +13,6 @@ interface ReleaseImportRun {
   readonly finishedAt: string | null;
 }
 
-// YYYYMMDD plus 8 hex of the hash: the date reads well in a log, the hash says whether the inputs changed.
 export function dataReleaseId(
   runs: readonly Pick<ReleaseImportRun, "id">[],
   catalogSha: string,
@@ -39,7 +38,6 @@ async function latestImportRuns(client: Pool | PoolClient): Promise<ReleaseImpor
   return rows;
 }
 
-// Same inputs on the same day give the same id, so a rerun is a no-op.
 export async function recordDataRelease(client: Pool | PoolClient): Promise<string> {
   const [runs, sha] = await Promise.all([latestImportRuns(client), catalogSha()]);
   const id = dataReleaseId(runs, sha);

@@ -14,7 +14,6 @@ const NEXT_STRENGTH: Record<Strength, Strength> = {
   strong: "strong",
 };
 
-/** Items equal on this key are one statement said twice. null: the type is never merged. */
 function mergeKey(e: Evidence): string | null {
   switch (e.type) {
     case "direction":
@@ -43,14 +42,12 @@ interface PendingState {
   shown: string[] | null;
 }
 
-/** What the person was last asked, and the cards they last saw. Read once, before the batch changes either. */
 function pendingState(engine: Engine): PendingState {
   const rec = recommendOrNull(engine);
   if (rec === null) return { question: null, shown: null };
   return { question: rec.nextQuestion, shown: rec.shortlist.map((s) => s.localityId) };
 }
 
-/** True when the item is the answer to the question the person was shown. A conflict question is answered by resolve-conflict, never by an item. */
 function answersQuestion(item: ModelEvidence, q: NextQuestion | null): boolean {
   if (q === null) return false;
   switch (q.kind) {
@@ -65,6 +62,36 @@ function answersQuestion(item: ModelEvidence, q: NextQuestion | null): boolean {
   }
 }
 
+type PickFromSet = Extract<ModelEvidence, { type: "pick_from_set" }>;
+
+function shownSetFor(item: PickFromSet, shown: string[] | null): string[] | undefined {
+  if (shown && shown.length >= 2 && !sameSet(item.set, shown)) return shown;
+  return undefined;
+}
+
+const chosenNotShown = (type: string, shown: string[]): Record<string, unknown> => ({
+  ok: false,
+  type,
+  error: {
+    code: "invalid_evidence",
+    message: "chosen must be one of the cards last shown.",
+    shown,
+  },
+});
+
+function mergedFields(existing: Evidence | undefined): Record<string, unknown> {
+  if (!existing) return {};
+  return {
+    merged_with: existing.id,
+    merged_label: "said before: the earlier item was strengthened, none added",
+  };
+}
+
+function replacedSetFields(shownSet: string[] | undefined): Record<string, unknown> {
+  if (!shownSet) return {};
+  return { set_replaced_with: shownSet, set_replaced_label: "the set is the cards last shown" };
+}
+
 function observeItem(
   engine: Engine,
   original: ModelEvidence,
@@ -72,26 +99,12 @@ function observeItem(
 ): Record<string, unknown> {
   let item = original;
   let shownSet: string[] | undefined;
-  // The set must be the cards the person saw, not what the model remembers.
-  if (
-    item.type === "pick_from_set" &&
-    pending.shown &&
-    pending.shown.length >= 2 &&
-    !sameSet(item.set, pending.shown)
-  ) {
-    if (!pending.shown.includes(item.chosen)) {
-      return {
-        ok: false,
-        type: item.type,
-        error: {
-          code: "invalid_evidence",
-          message: "chosen must be one of the cards last shown.",
-          shown: pending.shown,
-        },
-      };
+  if (item.type === "pick_from_set") {
+    shownSet = shownSetFor(item, pending.shown);
+    if (shownSet !== undefined) {
+      if (!shownSet.includes(item.chosen)) return chosenNotShown(item.type, shownSet);
+      item = { ...item, set: shownSet };
     }
-    shownSet = pending.shown;
-    item = { ...item, set: shownSet };
   }
   const key = mergeKey({ ...item, source: "text" });
   const existing =
@@ -110,19 +123,11 @@ function observeItem(
     how_expected_label: "chance the current belief gave this answer",
     surprising: r.surprising,
     conflicts_with: r.conflictsWith ?? null,
-    ...(existing
-      ? {
-          merged_with: existing.id,
-          merged_label: "said before: the earlier item was strengthened, none added",
-        }
-      : {}),
-    ...(shownSet
-      ? { set_replaced_with: shownSet, set_replaced_label: "the set is the cards last shown" }
-      : {}),
+    ...mergedFields(existing),
+    ...replacedSetFields(shownSet),
   };
 }
 
-// The model never sets source: it is stripped by the schema and stamped 'text' in observeItem.
 const ObserveInputSchema = z
   .object({ items: z.array(ModelEvidenceSchema).min(1).max(10) })
   .strict();

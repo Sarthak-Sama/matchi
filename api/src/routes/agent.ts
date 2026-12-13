@@ -1,5 +1,5 @@
 import type { AgentStreamEvent } from "@tokyo/shared";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
@@ -21,10 +21,8 @@ export interface AgentRouteDeps {
   getRuntime: () => Promise<AgentRuntime>;
   pool: DbPool;
   limits: AgentLimits;
-  /** Null: no model configured. */
   model: ModelClient | null;
   queryAreasEnabled: boolean;
-  /** Single-connection pool on the read-only agent role, for query_areas. */
   agentReadPool: ReadPool | undefined;
 }
 
@@ -34,14 +32,11 @@ const TurnBodySchema = z.object({
   turnId: z.uuid().optional(),
 });
 
-/** No turn runs longer than this; the abort reaches the model calls. */
 const TURN_DEADLINE_MS = 60_000;
-/** Slack on top of the deadline, so the lease outlasts the turn's final save. */
 const LEASE_MARGIN_MS = 15_000;
 
 const TURN_RATE_LIMIT = { max: 20, timeWindow: "1 minute" };
 
-/** Logged, then stored as one agent_events row. A failed write only logs: the turn already answered. */
 async function recordTurn(
   request: FastifyRequest,
   pool: DbPool,
@@ -71,7 +66,6 @@ async function recordTokens(
   }
 }
 
-/** Leases and loads the session; a failure answers as an ordinary JSON error, like the direct routes. */
 async function acquireTurnSession(
   deps: AgentRouteDeps,
   runtime: AgentRuntime,
@@ -82,7 +76,6 @@ async function acquireTurnSession(
   const lease = await acquireLease(runtime.sessions, sessionId, TURN_DEADLINE_MS + LEASE_MARGIN_MS);
   try {
     const session = await requireSession(runtime.sessions, sessionId);
-    // A replay costs no model call, so it does not count against the day's limit.
     if (findReplay(session.turns, turnId) === undefined) {
       await enforceDailyLimit(deps.pool, deps.limits, request.ip, "turn");
     }
@@ -91,6 +84,18 @@ async function acquireTurnSession(
     await releaseLease(runtime.sessions, sessionId, lease, request.log);
     throw err;
   }
+}
+
+function toolContextOf(deps: AgentRouteDeps, runtime: AgentRuntime, session: AgentSession) {
+  return {
+    session,
+    features: runtime.features,
+    computeAnchorTimes: runtime.computeAnchorTimes,
+    computeRouteFacts: runtime.computeRouteFacts,
+    pool: deps.pool,
+    queryAreasEnabled: deps.queryAreasEnabled,
+    agentReadPool: deps.agentReadPool,
+  };
 }
 
 interface TurnRun {
@@ -109,7 +114,6 @@ interface TurnRun {
   save: () => Promise<void>;
 }
 
-/** Runs the turn, streaming its events, then saves, releases the lease and ends the stream. */
 async function runAndFinish(run: TurnRun): Promise<void> {
   const { request, deps, runtime, session, sessionId, sse } = run;
   let record: TurnRecord | undefined;
@@ -120,15 +124,7 @@ async function runAndFinish(run: TurnRun): Promise<void> {
       turnId: run.turnId,
       model: run.model,
       tools: run.tools,
-      toolContext: {
-        session,
-        features: runtime.features,
-        computeAnchorTimes: runtime.computeAnchorTimes,
-        computeRouteFacts: runtime.computeRouteFacts,
-        pool: deps.pool,
-        queryAreasEnabled: deps.queryAreasEnabled,
-        agentReadPool: deps.agentReadPool,
-      },
+      toolContext: toolContextOf(deps, runtime, session),
       columnComments: runtime.features.columnComments,
       emit: (event: AgentStreamEvent) => {
         if (event.type !== "done") sse.emit(event);
@@ -139,12 +135,9 @@ async function runAndFinish(run: TurnRun): Promise<void> {
       onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
     });
   } catch (err) {
-    // runTurn reports its own failures as events; this is a last resort.
     request.log.error({ err, sessionId }, "agent turn threw");
   } finally {
-    // `done` waits for the save, so a client that sends its next message on `done` reads the saved
-    // state, and the save finishes before the response ends (a serverless instance may be frozen
-    // once it has). A replayed turn changed nothing; a failed mid-turn save already reported itself.
+    // `done` must follow the save: clients send their next message on `done`, and a serverless instance may freeze once the response ends.
     if (record?.replayed !== true) await run.save();
     await releaseLease(runtime.sessions, sessionId, run.lease, request.log);
     sse.emit({ type: "done" });
@@ -156,58 +149,70 @@ async function runAndFinish(run: TurnRun): Promise<void> {
   }
 }
 
+function replyModelNotConfigured(reply: FastifyReply): FastifyReply {
+  const sse = openSse(reply);
+  sse.emit({ type: "error", code: "MODEL_NOT_CONFIGURED", message: "no model configured" });
+  sse.emit({ type: "done" });
+  sse.end();
+  return reply;
+}
+
+function abortWhenClientCloses(reply: FastifyReply): AbortSignal {
+  const abort = new AbortController();
+  reply.raw.on("close", () => {
+    if (!reply.raw.writableFinished) abort.abort();
+  });
+  return abort.signal;
+}
+
+function createTurnSaver(
+  request: FastifyRequest,
+  runtime: AgentRuntime,
+  session: AgentSession,
+  sse: ReturnType<typeof openSse>,
+  clientAbort: AbortSignal,
+): { signal: AbortSignal; save: () => Promise<void> } {
+  const saveFailed = new AbortController();
+  const signal = AbortSignal.any([
+    clientAbort,
+    saveFailed.signal,
+    AbortSignal.timeout(TURN_DEADLINE_MS),
+  ]);
+
+  const save = async (): Promise<void> => {
+    if (saveFailed.signal.aborted) return;
+    try {
+      await runtime.sessions.save(session);
+    } catch (err) {
+      request.log.error(
+        { err, sessionId: session.id, conflict: err instanceof SessionConflictError },
+        "agent session save failed",
+      );
+      sse.emit({
+        type: "error",
+        code: "SESSION_SAVE_FAILED",
+        message: "This turn could not be saved; the next message may not see it.",
+      });
+      saveFailed.abort();
+    }
+  };
+  return { signal, save };
+}
+
 export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): void {
   const tools = createAgentTools({ queryAreasEnabled: deps.queryAreasEnabled });
 
   app.post("/v1/agent/turn", { config: { rateLimit: TURN_RATE_LIMIT } }, async (request, reply) => {
     const { sessionId, message, turnId } = parseOrThrow(TurnBodySchema, request.body);
+    const { model } = deps;
+    if (model === null) return replyModelNotConfigured(reply);
 
-    if (deps.model === null) {
-      const sse = openSse(reply);
-      sse.emit({ type: "error", code: "MODEL_NOT_CONFIGURED", message: "no model configured" });
-      sse.emit({ type: "done" });
-      sse.end();
-      return reply;
-    }
-    const model = deps.model;
-
-    const abort = new AbortController();
-    reply.raw.on("close", () => {
-      if (!reply.raw.writableFinished) abort.abort();
-    });
-
+    const clientAbort = abortWhenClientCloses(reply);
     const runtime = await deps.getRuntime();
     const { session, lease } = await acquireTurnSession(deps, runtime, request, sessionId, turnId);
 
-    // Stops the turn when a save fails mid-way: more model calls would only add to what cannot be saved.
-    const saveFailed = new AbortController();
-    const signal = AbortSignal.any([
-      abort.signal,
-      saveFailed.signal,
-      AbortSignal.timeout(TURN_DEADLINE_MS),
-    ]);
-
     const sse = openSse(reply);
-    // The save runs on every path (success, error, abort, fallback), since tools may have changed the
-    // engine on any of them, and after each round that changed it, so a killed function loses at most
-    // the round in flight.
-    const save = async (): Promise<void> => {
-      if (saveFailed.signal.aborted) return;
-      try {
-        await runtime.sessions.save(session);
-      } catch (err) {
-        request.log.error(
-          { err, sessionId, conflict: err instanceof SessionConflictError },
-          "agent session save failed",
-        );
-        sse.emit({
-          type: "error",
-          code: "SESSION_SAVE_FAILED",
-          message: "This turn could not be saved; the next message may not see it.",
-        });
-        saveFailed.abort();
-      }
-    };
+    const { signal, save } = createTurnSaver(request, runtime, session, sse, clientAbort);
     void runAndFinish({
       request,
       deps,

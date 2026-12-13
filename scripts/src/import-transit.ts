@@ -10,6 +10,7 @@ import type { ImportResult } from "./lib/import-run.js";
 import { parseDateFlag, parseFlagValues, runImportCliIfMain } from "./lib/cli.js";
 import { computeFallbackEdges } from "./import-transit/fallback-topology.js";
 import { buildGtfsPlan } from "./import-transit/gtfs-plan.js";
+import type { GtfsPlan } from "./import-transit/gtfs-plan.js";
 import { resolveGtfsSource } from "./import-transit/gtfs-source.js";
 import {
   parseGtfsCalendar,
@@ -19,6 +20,7 @@ import {
   parseGtfsTrips,
   selectWeekdayServiceIds,
 } from "./import-transit/gtfs-static.js";
+import type { GtfsStop } from "./import-transit/gtfs-static.js";
 import { streamRelevantStopTimes } from "./import-transit/gtfs-stop-times.js";
 import type {
   CandidateStationGroup,
@@ -26,7 +28,11 @@ import type {
   NewGtfsRef,
 } from "./import-transit/stop-matching.js";
 import type { RailLineCandidate } from "./import-transit/route-line-mapping.js";
-import { FALLBACK_SOURCE, GTFS_SOURCE, writeRideEdges } from "./import-transit/ride-edges.js";
+import {
+  FALLBACK_SOURCE,
+  GTFS_SOURCE,
+  replaceRideEdgesOfSource,
+} from "./import-transit/ride-edges.js";
 import type { NewRideEdge } from "./import-transit/ride-edges.js";
 import { writeTransferEdges } from "./import-transit/transfer-edges.js";
 import { validateGraph } from "./import-transit/validate-graph.js";
@@ -64,7 +70,6 @@ async function fetchCandidateGroups(client: PoolClient): Promise<CandidateStatio
   }));
 }
 
-// Stop ids are only unique within a feed, so a stored ref is "<feed>:<stop id>".
 function refPrefix(feed: string): string {
   return `${feed}:`;
 }
@@ -87,7 +92,6 @@ function feedName(gtfsPath: string): string {
   return path.basename(gtfsPath).replace(/\.zip$/i, "");
 }
 
-// data/gtfs-route-lines.json maps "<feed>:<route_id>" to a rail_line_id, where <feed> is feedName().
 async function loadRouteOverrides(feed: string): Promise<Record<string, string>> {
   const raw = await readFile(path.join(DATA_DIR, "gtfs-route-lines.json"), "utf8");
   const all = JSON.parse(raw) as Record<string, string>;
@@ -121,31 +125,92 @@ interface FeedPlan {
   readonly warnings: readonly string[];
 }
 
+const MAX_UNMATCHED_SHARE = 0.2;
+
+async function readWeekdayGtfsFeed(dir: string) {
+  const [stopsText, routesText, tripsText, calendarText, calendarDatesText] = await Promise.all([
+    readFile(path.join(dir, "stops.txt"), "utf8"),
+    readFile(path.join(dir, "routes.txt"), "utf8"),
+    readFile(path.join(dir, "trips.txt"), "utf8"),
+    readIfExists(path.join(dir, "calendar.txt")),
+    readIfExists(path.join(dir, "calendar_dates.txt")),
+  ]);
+
+  const stops = parseGtfsStops(stopsText);
+  const routes = parseGtfsRoutes(routesText);
+  const trips = parseGtfsTrips(tripsText);
+  const calendars = calendarText ? parseGtfsCalendar(calendarText) : [];
+  const calendarDates = calendarDatesText ? parseGtfsCalendarDates(calendarDatesText) : [];
+
+  const weekdayServiceIds = selectWeekdayServiceIds(calendars, calendarDates);
+  const weekdayTrips = trips.filter((trip) => weekdayServiceIds.has(trip.serviceId));
+  return { stops, routes, weekdayTrips };
+}
+
+interface UnmatchedStops {
+  readonly inCoverage: readonly string[];
+  readonly outOfCoverage: readonly string[];
+}
+
+function splitUnmatchedByCoverage(
+  unmatchedRefKeys: readonly string[],
+  stops: readonly GtfsStop[],
+  candidateGroups: readonly CandidateStationGroup[],
+): UnmatchedStops {
+  const lats = candidateGroups.map((g) => g.lat);
+  const lons = candidateGroups.map((g) => g.lon);
+  const [minLat, maxLat] = [Math.min(...lats), Math.max(...lats)];
+  const [minLon, maxLon] = [Math.min(...lons), Math.max(...lons)];
+  const stopByRefKey = new Map(stops.map((s) => [s.stopId, s]));
+  const isInCoverage = (refKey: string): boolean => {
+    const stop = stopByRefKey.get(refKey);
+    return (
+      stop === undefined ||
+      (stop.lat >= minLat && stop.lat <= maxLat && stop.lon >= minLon && stop.lon <= maxLon)
+    );
+  };
+  return {
+    inCoverage: unmatchedRefKeys.filter(isInCoverage),
+    outOfCoverage: unmatchedRefKeys.filter((refKey) => !isInCoverage(refKey)),
+  };
+}
+
+function assertUnmatchedShareWithinLimit(
+  feed: string,
+  totalRefKeys: number,
+  unmatched: UnmatchedStops,
+): void {
+  const inCoverageTotal = totalRefKeys - unmatched.outOfCoverage.length;
+  const unmatchedShare = inCoverageTotal > 0 ? unmatched.inCoverage.length / inCoverageTotal : 0;
+  if (unmatchedShare > MAX_UNMATCHED_SHARE) {
+    throw new Error(
+      `import:transit — ${String(unmatched.inCoverage.length)} of ${String(inCoverageTotal)} ` +
+        `in-coverage GTFS stations in feed "${feed}" (${(unmatchedShare * 100).toFixed(1)}%) could not be ` +
+        `matched to an existing station_group, above the 20% limit: ${unmatched.inCoverage.join(", ")}`,
+    );
+  }
+}
+
+function feedWarnings(feed: string, plan: GtfsPlan, unmatched: UnmatchedStops): string[] {
+  const warnings = plan.warnings.map((warning) => `[${feed}] ${warning}`);
+  if (plan.unmatchedRefKeys.length > 0) {
+    warnings.push(
+      `[${feed}] ${String(plan.unmatchedRefKeys.length)} GTFS station(s) could not be matched ` +
+        `to an existing station_group and were skipped (${String(unmatched.outOfCoverage.length)} outside ` +
+        `the station_groups' bounding box): ${plan.unmatchedRefKeys.join(", ")}`,
+    );
+  }
+  return warnings;
+}
+
 async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedPlan> {
   const feed = feedName(gtfsPath);
   const resolved = await resolveGtfsSource(gtfsPath);
   try {
-    const [stopsText, routesText, tripsText, calendarText, calendarDatesText] = await Promise.all([
-      readFile(path.join(resolved.dir, "stops.txt"), "utf8"),
-      readFile(path.join(resolved.dir, "routes.txt"), "utf8"),
-      readFile(path.join(resolved.dir, "trips.txt"), "utf8"),
-      readIfExists(path.join(resolved.dir, "calendar.txt")),
-      readIfExists(path.join(resolved.dir, "calendar_dates.txt")),
-    ]);
-
-    const stops = parseGtfsStops(stopsText);
-    const routes = parseGtfsRoutes(routesText);
-    const allTrips = parseGtfsTrips(tripsText);
-    const calendars = calendarText ? parseGtfsCalendar(calendarText) : [];
-    const calendarDates = calendarDatesText ? parseGtfsCalendarDates(calendarDatesText) : [];
-
-    const weekdayServiceIds = selectWeekdayServiceIds(calendars, calendarDates);
-    const trips = allTrips.filter((t) => weekdayServiceIds.has(t.serviceId));
-
-    const relevantTripIds = new Set(trips.map((t) => t.tripId));
+    const { stops, routes, weekdayTrips } = await readWeekdayGtfsFeed(resolved.dir);
     const stopTimesByTrip = await streamRelevantStopTimes(
       path.join(resolved.dir, "stop_times.txt"),
-      relevantTripIds,
+      new Set(weekdayTrips.map((trip) => trip.tripId)),
     );
 
     const [candidateGroups, existingRefs, railLines] = await Promise.all([
@@ -157,7 +222,7 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
     const plan = buildGtfsPlan({
       stops,
       routes,
-      trips,
+      trips: weekdayTrips,
       stopTimesByTrip,
       existingRefs,
       candidateGroups,
@@ -165,45 +230,12 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
       routeOverrides: await loadRouteOverrides(feed),
     });
 
-    // Stops outside the imported coverage area (e.g. the far end of Tsukuba Express) cannot match
-    // a station_group, so only unmatched stops inside the station_groups' bounding box count
-    // towards the 20% sanity limit.
-    const lats = candidateGroups.map((g) => g.lat);
-    const lons = candidateGroups.map((g) => g.lon);
-    const [minLat, maxLat] = [Math.min(...lats), Math.max(...lats)];
-    const [minLon, maxLon] = [Math.min(...lons), Math.max(...lons)];
-    const stopByRefKey = new Map(stops.map((s) => [s.stopId, s]));
-    const isInCoverage = (refKey: string): boolean => {
-      const stop = stopByRefKey.get(refKey);
-      return (
-        stop === undefined ||
-        (stop.lat >= minLat && stop.lat <= maxLat && stop.lon >= minLon && stop.lon <= maxLon)
-      );
-    };
-    const unmatchedInCoverage = plan.unmatchedRefKeys.filter(isInCoverage);
-    const outOfCoverage = plan.unmatchedRefKeys.filter((k) => !isInCoverage(k));
-    const inCoverageTotal = plan.totalRefKeys - outOfCoverage.length;
-    const unmatchedShare = inCoverageTotal > 0 ? unmatchedInCoverage.length / inCoverageTotal : 0;
-    if (unmatchedShare > 0.2) {
-      throw new Error(
-        `import:transit — ${String(unmatchedInCoverage.length)} of ${String(inCoverageTotal)} ` +
-          `in-coverage GTFS stations in feed "${feed}" (${(unmatchedShare * 100).toFixed(1)}%) could not be ` +
-          `matched to an existing station_group, above the 20% limit: ${unmatchedInCoverage.join(", ")}`,
-      );
-    }
-
-    const warnings = plan.warnings.map((w) => `[${feed}] ${w}`);
-    if (plan.unmatchedRefKeys.length > 0) {
-      warnings.push(
-        `[${feed}] ${String(plan.unmatchedRefKeys.length)} GTFS station(s) could not be matched ` +
-          `to an existing station_group and were skipped (${String(outOfCoverage.length)} outside ` +
-          `the station_groups' bounding box): ${plan.unmatchedRefKeys.join(", ")}`,
-      );
-    }
+    const unmatched = splitUnmatchedByCoverage(plan.unmatchedRefKeys, stops, candidateGroups);
+    assertUnmatchedShareWithinLimit(feed, plan.totalRefKeys, unmatched);
 
     const prefix = refPrefix(feed);
-    const newRefs = plan.newRefs.map((r) => ({ ...r, sourceId: `${prefix}${r.sourceId}` }));
-    return { edges: plan.edges, newRefs, warnings };
+    const newRefs = plan.newRefs.map((ref) => ({ ...ref, sourceId: `${prefix}${ref.sourceId}` }));
+    return { edges: plan.edges, newRefs, warnings: feedWarnings(feed, plan, unmatched) };
   } finally {
     await resolved.cleanup();
   }
@@ -232,8 +264,6 @@ async function writeStationRefs(client: PoolClient, newRefs: readonly NewGtfsRef
   });
 }
 
-// writeRideEdges removes this source's edges that the run did not write, so a second call would
-// delete the first feed's edges: every feed is planned first and all edges are written once.
 async function runGtfsMode(
   client: PoolClient,
   gtfsPaths: readonly string[],
@@ -250,7 +280,7 @@ async function runGtfsMode(
   }
 
   await writeStationRefs(client, newRefs);
-  const edgesWritten = await writeRideEdges(client, GTFS_SOURCE, sourceUpdatedAt, edges);
+  const edgesWritten = await replaceRideEdgesOfSource(client, GTFS_SOURCE, sourceUpdatedAt, edges);
   return { edgesWritten, newRefsWritten: newRefs.length, warnings };
 }
 
@@ -259,7 +289,12 @@ async function runFallbackMode(
   sourceUpdatedAt: Date | null,
 ): Promise<ModeResult> {
   const { edges, warnings } = await computeFallbackEdges(client);
-  const edgesWritten = await writeRideEdges(client, FALLBACK_SOURCE, sourceUpdatedAt, edges);
+  const edgesWritten = await replaceRideEdgesOfSource(
+    client,
+    FALLBACK_SOURCE,
+    sourceUpdatedAt,
+    edges,
+  );
   return { edgesWritten, newRefsWritten: 0, warnings: [...warnings] };
 }
 
@@ -305,7 +340,6 @@ export async function runTransitImport(
 
   let fallbackEdgesWritten = 0;
   if (source === GTFS_SOURCE && primary.edgesWritten > 0) {
-    // Rail lines no feed covers (JR, private lines) keep their topology edges.
     const fallback = await runFallbackMode(client, sourceUpdatedAt);
     fallbackEdgesWritten = fallback.edgesWritten;
     warnings.push(...fallback.warnings);

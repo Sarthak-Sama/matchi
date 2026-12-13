@@ -4,7 +4,6 @@ import { INITIAL_AGENT_STATE, agentReducer, type AgentAction, type AgentState } 
 import { engineEntry } from "./trace";
 import type { AgentStateView, LoggedEvidence, ProfileResult, WhyNot } from "./types";
 
-// MOCK: test-only view and results; not real engine output.
 const view = { evidence: [], recommendation: undefined } as unknown as AgentStateView;
 const removedItem = { id: "e1", type: "direction" } as unknown as LoggedEvidence;
 

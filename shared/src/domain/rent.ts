@@ -19,9 +19,7 @@ export type LayoutId = (typeof LAYOUT_IDS)[number];
 
 export interface LandPriceMultiplierInput {
   readonly catchmentMedianLandPrice: number | null;
-
   readonly wardMedianLandPrice: number | null;
-
   readonly pointCount: number;
 }
 
@@ -96,7 +94,6 @@ export function localLandMultiplier(
   return 1 + (m - 1) * landShrink(input.landValueNearestM);
 }
 
-/** Fitted on listing averages (LIFULL HOME'S, 23 wards x 7 layouts) with scripts/src/rent-reference/evaluate.ts; geometric mean over layouts is 1. Replaces the survey's size curve, which compared different dwellings and misread habitable rooms as floor area (median error 2.8% against 9.0% on held-out wards). */
 export const LAYOUT_RENT_FACTOR: Readonly<Record<LayoutId, number>> = {
   "1R": 1.084,
   "1K": 1.015,
@@ -143,7 +140,6 @@ export interface ModelledRentInput {
   readonly managementFeeYen: number;
   readonly landMultiplier: number;
   readonly layoutSqm: number;
-
   readonly sizeFactor: number;
 }
 
@@ -156,18 +152,13 @@ export interface RentEstimateInput {
   readonly layout: LayoutId;
   readonly wardRentPerSqmYen: number;
   readonly managementFeeYen: number;
-
   readonly landPriceMultiplier: number;
-
   readonly landPricePointCount: number;
-
   readonly landPriceUsedFallback: boolean;
   readonly source: string;
   readonly sourcePeriod: string;
   readonly baseConfidence: Confidence;
-
   readonly currentYear: number;
-
   readonly sizeFactor?: number;
 }
 

@@ -28,7 +28,6 @@ export async function runLocalitiesStep(pool: Pool): Promise<StepOutput> {
     await replaceSamples(client);
     await assignSampleStations(client);
 
-    // The samples were rebuilt above in this transaction, so the network step runs here.
     const walk = await runWalkCatchments(client);
     console.log(
       `derive/localities: walk catchments ${walk.method}: ${String(walk.networkSamples)}/${String(walk.samples)} samples, ` +

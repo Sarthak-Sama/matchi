@@ -1,7 +1,5 @@
-// createEngine: the stateful wrapper over the pure engine modules
-// (docs/plans/engine-spec.md, "Interface, defaults and tests"). The belief is
-// always prior x likelihoods of the current log, recomputed, never stored.
-import { paramWidths, replay, summarizeBelief } from "./belief.js";
+import { replay } from "./belief.js";
+import { paramWidths, summarizeBelief } from "./belief-summary.js";
 import { checkSurprise, worthAsking, type Conflict } from "./conflict.js";
 import { DEFAULTS } from "./defaults.js";
 import { bindLikelihood, memoizeLikelihood, validateEvidence } from "./evidence.js";
@@ -29,22 +27,21 @@ import {
   type Profile,
   type Recommendation,
   type RefusedAnchor,
+  type RelaxOption,
   type SessionState,
   type UtilityMatrix,
 } from "./types.js";
 
-/** Not in the shared lib's typings (no DOM or node types); every runtime this runs in has it. */
+// The shared lib has no DOM or node typings; every runtime this runs in provides structuredClone.
 declare const structuredClone: <T>(value: T) => T;
 
-/** Evidence types that answer a question the engine asks; each one in the log, tapped or typed, counts as a question asked. Only for items stored before answersQuestion existed. */
-const ANSWER_TYPES: ReadonlySet<Evidence["type"]> = new Set([
+const LEGACY_ANSWER_TYPES: ReadonlySet<Evidence["type"]> = new Set([
   "pick_from_set",
   "prefer_area",
   "reject_area",
   "time_tradeoff",
 ]);
 
-/** What the current profile fixes: the context, the prior samples with their noise-free utilities, and the likelihood bound to them. */
 interface Model {
   ctx: AreaContext;
   prior: Belief;
@@ -53,22 +50,17 @@ interface Model {
   retainLikelihood(log: readonly LoggedEvidence[]): void;
 }
 
-/** What the current log adds to the model. */
 interface Posterior {
-  /** replay(prior, log) before any move: predictive and conflict checks stay on the prior samples. */
   replayed: Belief;
-  /** The current belief, rejuvenated when the replay collapsed, and its own noise-free utilities. */
   belief: Belief;
   beliefUtil: UtilityMatrix;
 }
 
 type Built = Model &
   Posterior & {
-    /** p10-p90 width of each yen parameter under the prior, for informationShare; measured on first use. */
     priorWidths?: Float64Array;
   };
 
-/** Results that depend on the belief, the profile and the conflict; dropped whenever one changes. */
 interface Derived {
   noisy?: { k: number; util: UtilityMatrix };
   recommendation?: { k: number; rec: Recommendation };
@@ -85,7 +77,6 @@ class EngineSession implements Engine {
   private refused: RefusedAnchor[] = [];
   private log: LoggedEvidence[] = [];
   private nextId = 1;
-  /** The last observed item, when it surprised the belief and an earlier item explains it. Derived from the log, never stored. */
   private conflict: Conflict | null = null;
   private model: Built | null = null;
   private derived: Derived = {};
@@ -96,8 +87,8 @@ class EngineSession implements Engine {
     private seed: number,
   ) {}
 
-  setProfile(p: Profile, anchorTimes: AnchorTimes) {
-    this.applyProfile(p, anchorTimes);
+  setProfile(profile: Profile, anchorTimes: AnchorTimes) {
+    this.applyProfile(profile, anchorTimes);
     const { ctx } = this.built();
     let feasibleCount = 0;
     for (let a = 0; a < ctx.feasible.length; a++) feasibleCount += ctx.feasible[a]!;
@@ -110,101 +101,77 @@ class EngineSession implements Engine {
   }
 
   observe(input: Evidence): ObserveResult {
-    const m = this.built();
+    const model = this.built();
     const parsed = EvidenceSchema.safeParse(input);
-    if (!parsed.success)
+    if (!parsed.success) {
       return { ok: false, error: { code: "invalid_evidence", message: parsed.error.message } };
-    const e = parsed.data;
-    const err = validateEvidence(e, m.ctx, this.profile, m.util);
-    if (err) return { ok: false, error: err };
+    }
+    const evidence = parsed.data;
+    const error = validateEvidence(evidence, model.ctx, this.profile, model.util);
+    if (error) return { ok: false, error };
 
-    const id = e.id ?? this.newId();
-    const others = this.log.filter((x) => x.id !== id); // same id = edit
-    const item: LoggedEvidence = { ...e, id };
-    const check = this.surpriseOf(m, item, others);
+    const id = evidence.id ?? this.newId();
+    const others = this.log.filter((logged) => logged.id !== id);
+    const item: LoggedEvidence = { ...evidence, id };
+    const check = this.surpriseOf(model, item, others);
     this.log = [...others, item];
     const { conflictsWith } = check;
-    this.conflict =
-      conflictsWith !== undefined && worthAsking(item, others, conflictsWith)
-        ? { itemId: id, conflictsWith }
-        : null;
-    this.replayLog(m);
-    if (conflictsWith === undefined)
-      return { ok: true, id, predictive: check.p, surprising: check.surprising };
-    return { ok: true, id, predictive: check.p, surprising: check.surprising, conflictsWith };
+    this.conflict = this.conflictFor(item, others, conflictsWith);
+    this.replayLog(model);
+    const result = { ok: true as const, id, predictive: check.p, surprising: check.surprising };
+    if (conflictsWith === undefined) return result;
+    return { ...result, conflictsWith };
   }
 
   removeEvidence(id: string): void {
-    if (!this.log.some((x) => x.id === id)) return;
-    const m = this.built();
-    this.log = this.log.filter((x) => x.id !== id);
-    if (this.conflict && (this.conflict.itemId === id || this.conflict.conflictsWith === id))
+    if (!this.log.some((logged) => logged.id === id)) return;
+    const model = this.built();
+    this.log = this.log.filter((logged) => logged.id !== id);
+    if (this.conflict && (this.conflict.itemId === id || this.conflict.conflictsWith === id)) {
       this.conflict = null;
-    this.replayLog(m);
+    }
+    this.replayLog(model);
   }
 
   recommend(k = DEFAULTS.shortlistSize): Recommendation {
-    const m = this.built();
-    if (this.derived.recommendation?.k === k)
+    const model = this.built();
+    if (this.derived.recommendation?.k === k) {
       return structuredClone(this.derived.recommendation.rec);
-    m.priorWidths ??= paramWidths(m.prior);
-    const rec = recommend(m.belief, this.noisyUtil(m, k), m.ctx, this.profile, {
+    }
+    model.priorWidths ??= paramWidths(model.prior);
+    const rec = recommend(model.belief, this.noisyUtil(model, k), model.ctx, this.profile, {
       k,
       questionsAsked: this.questionsAsked(),
       defaults: DEFAULTS,
       log: this.log,
-      priorWidths: m.priorWidths,
+      priorWidths: model.priorWidths,
       conflict: this.conflict,
     });
-    if (rec.feasibleCount < k)
-      rec.relax = explainRelax(
-        this.areas,
-        this.params,
-        this.profile,
-        this.anchorTimes,
-        m.belief,
-        k,
-        m.ctx,
-      );
-    // Callers get a copy, so they may edit what they are given.
+    if (rec.feasibleCount < k) rec.relax = this.explainRelaxation(model, k);
     this.derived.recommendation = { k, rec: structuredClone(rec) };
     return rec;
   }
 
   whyNot(localityId: string) {
-    const m = this.built();
-    return explainWhyNot(localityId, m.belief, this.noisyUtil(m), m.ctx, this.profile);
+    const model = this.built();
+    return explainWhyNot(localityId, model.belief, this.noisyUtil(model), model.ctx, this.profile);
   }
 
   relax() {
-    const m = this.built();
-    return explainRelax(
-      this.areas,
-      this.params,
-      this.profile,
-      this.anchorTimes,
-      m.belief,
-      undefined,
-      m.ctx,
-    );
+    return this.explainRelaxation(this.built(), undefined);
   }
 
   compare(a: string, b: string) {
-    const m = this.built();
-    for (const id of [a, b])
-      if (!m.ctx.index.has(id)) throw engineError("unknown_area", `No area with id ${id}`);
-    const ia = m.ctx.index.get(a)!;
-    const ib = m.ctx.index.get(b)!;
-    // The pair's noisy values are the same whichever matrix holds them (per-area seeds), so a pair outside C is drawn alone.
-    const shared = this.noisyUtil(m);
-    const covered = shared.noisy.areaIdx.includes(ia) && shared.noisy.areaIdx.includes(ib);
-    const pairUtil = covered
-      ? shared
-      : {
-          ...m.beliefUtil,
-          noisy: noisyUtilities(m.belief, m.ctx, this.profile, this.seed, [ia, ib]),
-        };
-    return explainCompare(a, b, m.belief, pairUtil, m.ctx, this.profile);
+    const model = this.built();
+    for (const id of [a, b]) {
+      if (!model.ctx.index.has(id)) throw engineError("unknown_area", `No area with id ${id}`);
+    }
+    const indexA = model.ctx.index.get(a)!;
+    const indexB = model.ctx.index.get(b)!;
+    const shared = this.noisyUtil(model);
+    const covered = shared.noisy.areaIdx.includes(indexA) && shared.noisy.areaIdx.includes(indexB);
+    const pairUtil = covered ? shared : this.pairUtility(model, indexA, indexB);
+    return explainCompare(a, b, model.belief, pairUtil, model.ctx, this.profile);
   }
 
   beliefSummary() {
@@ -214,50 +181,79 @@ class EngineSession implements Engine {
   snapshot(): SessionState {
     return {
       profile: this.rawProfile,
-      evidence: this.log.map((x) => ({ ...x })),
+      evidence: this.log.map((logged) => ({ ...logged })),
       seed: this.seed,
       questionsAsked: this.questionsAsked(),
     };
   }
 
-  restore(s: SessionState, anchorTimes: AnchorTimes): void {
-    this.seed = s.seed;
-    this.log = s.evidence.map((x) => ({ ...x, id: x.id ?? "" }));
-    for (const x of this.log) if (!x.id) x.id = this.newId();
-    this.applyProfile(s.profile, anchorTimes);
+  restore(state: SessionState, anchorTimes: AnchorTimes): void {
+    this.seed = state.seed;
+    this.log = state.evidence.map((stored) => ({ ...stored, id: stored.id ?? "" }));
+    for (const logged of this.log) if (!logged.id) logged.id = this.newId();
+    this.applyProfile(state.profile, anchorTimes);
     this.conflict = this.deriveConflict();
-    this.derived = {}; // the conflict is part of what recommend reports
+    this.derived = {};
+  }
+
+  private explainRelaxation(model: Built, k: number | undefined): RelaxOption[] {
+    return explainRelax(
+      this.areas,
+      this.params,
+      this.profile,
+      this.anchorTimes,
+      model.belief,
+      k,
+      model.ctx,
+    );
+  }
+
+  private pairUtility(model: Built, indexA: number, indexB: number): UtilityMatrix {
+    return {
+      ...model.beliefUtil,
+      noisy: noisyUtilities(model.belief, model.ctx, this.profile, this.seed, [indexA, indexB]),
+    };
+  }
+
+  private conflictFor(
+    item: LoggedEvidence,
+    others: readonly LoggedEvidence[],
+    conflictsWith: string | undefined,
+  ): Conflict | null {
+    if (conflictsWith === undefined || !worthAsking(item, others, conflictsWith)) return null;
+    return { itemId: item.id, conflictsWith };
   }
 
   private newId(): string {
     let id: string;
     do id = `e${String(this.nextId++).padStart(4, "0")}`;
-    while (this.log.some((x) => x.id === id));
+    while (this.log.some((logged) => logged.id === id));
     return id;
   }
 
   private questionsAsked(): number {
-    return this.log.filter((x) => x.answersQuestion ?? ANSWER_TYPES.has(x.type)).length;
+    return this.log.filter(
+      (logged) => logged.answersQuestion ?? LEGACY_ANSWER_TYPES.has(logged.type),
+    ).length;
   }
 
-  private applyProfile(p: Profile, times: AnchorTimes): void {
-    const parsed = ProfileSchema.safeParse(p);
-    this.rawProfile = parsed.success ? parsed.data : p;
+  private applyProfile(profile: Profile, times: AnchorTimes): void {
+    const parsed = ProfileSchema.safeParse(profile);
+    this.rawProfile = parsed.success ? parsed.data : profile;
     this.anchorTimes = times;
     this.refused = [];
-    this.profile = withAnchors(this.rawProfile, (a) => {
-      if (hasTimes(times, a.id, this.areas.length)) return true;
+    this.profile = withAnchors(this.rawProfile, (anchor) => {
+      if (hasTimes(times, anchor.id, this.areas.length)) return true;
       this.refused.push({
-        anchorId: a.id,
+        anchorId: anchor.id,
         reason: "no_times",
-        message: `No travel times for anchor ${a.label || a.id}; it is ignored`,
+        message: `No travel times for anchor ${anchor.label || anchor.id}; it is ignored`,
       });
       return false;
     });
     this.rebuild();
   }
 
-  /** The model of the current profile. The first build waits for the first use: setProfile and restore, the usual first calls, replace it anyway. */
   private built(): Built {
     return this.model ?? this.rebuild();
   }
@@ -282,53 +278,58 @@ class EngineSession implements Engine {
     return this.model;
   }
 
-  /** Every change of the log goes through here. The only path that rejuvenates; the conflict checks replay without a move. */
-  private replayLog(m: Built): void {
-    this.model = { ...m, ...this.posterior(m) };
+  private replayLog(built: Built): void {
+    this.model = { ...built, ...this.posterior(built) };
   }
 
-  private posterior(m: Model): Posterior {
-    const replayed = replay(m.prior, this.log, m.likelihood);
+  // The only path that rejuvenates; the conflict checks replay without a move.
+  private posterior(model: Model): Posterior {
+    const replayed = replay(model.prior, this.log, model.likelihood);
     const moved = rejuvenate(
       replayed,
-      m.prior,
-      m.util,
+      model.prior,
+      model.util,
       this.log,
-      m.ctx,
+      model.ctx,
       this.profile,
       this.seed,
-      m.likelihood,
+      model.likelihood,
     );
-    m.retainLikelihood(this.log);
+    model.retainLikelihood(this.log);
     this.derived = {};
     return { replayed, belief: moved.belief, beliefUtil: moved.util };
   }
 
-  /** The noisy matrix over C for the current belief and a shortlist of k; without k, any cached size will do. */
-  private noisyUtil(m: Built, k?: number): UtilityMatrix {
+  private noisyUtil(model: Built, k?: number): UtilityMatrix {
     const cached = this.derived.noisy;
     if (cached && (k === undefined || cached.k === k)) return cached.util;
     const size = k ?? DEFAULTS.shortlistSize;
-    const util = attachNoisy(m.beliefUtil, m.belief, m.ctx, this.profile, this.seed, size);
+    const util = attachNoisy(
+      model.beliefUtil,
+      model.belief,
+      model.ctx,
+      this.profile,
+      this.seed,
+      size,
+    );
     this.derived.noisy = { k: size, util };
     return util;
   }
 
-  private surpriseOf(m: Built, item: LoggedEvidence, others: readonly LoggedEvidence[]) {
+  private surpriseOf(model: Built, item: LoggedEvidence, others: readonly LoggedEvidence[]) {
     const before =
-      others.length === this.log.length ? m.replayed : replay(m.prior, others, m.likelihood);
-    return checkSurprise(item, others, before, m.prior, m.likelihood);
+      others.length === this.log.length
+        ? model.replayed
+        : replay(model.prior, others, model.likelihood);
+    return checkSurprise(item, others, before, model.prior, model.likelihood);
   }
 
-  /** The conflict state of the last item in the log, as observe left it. */
   private deriveConflict(): Conflict | null {
     const last = this.log[this.log.length - 1];
     if (!last) return null;
     const others = this.log.slice(0, -1);
     const { conflictsWith } = this.surpriseOf(this.built(), last, others);
-    return conflictsWith !== undefined && worthAsking(last, others, conflictsWith)
-      ? { itemId: last.id, conflictsWith }
-      : null;
+    return this.conflictFor(last, others, conflictsWith);
   }
 }
 

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, type FormEvent, type RefObject } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { cheaper, closer, quieter } from "../lib/evidence";
 import type { Evidence } from "../lib/types";
 import { btn, btnPrimary, linkBtn } from "./ui";
@@ -43,6 +43,59 @@ function ChatOffNotice({
   );
 }
 
+function QuickAdjustments({
+  disabled,
+  onAdjust,
+}: {
+  disabled: boolean;
+  onAdjust: (evidence: Evidence) => void;
+}) {
+  return (
+    <div className="mb-3 flex gap-2 overflow-x-auto sm:flex-wrap">
+      {QUICK_ADJUSTMENTS.map(({ label, make }) => (
+        <button
+          key={label}
+          className={`${btn} shrink-0 bg-transparent`}
+          disabled={disabled}
+          onClick={() => onAdjust(make())}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function submitOnPlainEnter(e: KeyboardEvent<HTMLTextAreaElement>) {
+  const composing = e.nativeEvent.isComposing || e.keyCode === 229;
+  if (e.key === "Enter" && !e.shiftKey && !composing) {
+    e.preventDefault();
+    e.currentTarget.form?.requestSubmit();
+  }
+}
+
+function useComposerEffects(
+  inputRef: RefObject<HTMLTextAreaElement | null>,
+  draft: string,
+  streaming: boolean,
+) {
+  const wasStreaming = useRef(false);
+
+  useEffect(() => {
+    if (wasStreaming.current && !streaming && !document.querySelector("dialog[open]")) {
+      inputRef.current?.focus();
+    }
+    wasStreaming.current = streaming;
+  }, [streaming, inputRef]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 132)}px`;
+  }, [draft, inputRef]);
+}
+
 export function Composer({
   draft,
   onDraftChange,
@@ -72,21 +125,7 @@ export function Composer({
   onDetails: () => void;
   onRetryChat: () => void;
 }) {
-  const wasStreaming = useRef(false);
-
-  useEffect(() => {
-    if (wasStreaming.current && !streaming && !document.querySelector("dialog[open]")) {
-      inputRef.current?.focus();
-    }
-    wasStreaming.current = streaming;
-  }, [streaming, inputRef]);
-
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 132)}px`;
-  }, [draft, inputRef]);
+  useComposerEffects(inputRef, draft, streaming);
 
   if (chatOff) {
     return <ChatOffNotice message={chatOffMessage} onDetails={onDetails} onRetry={onRetryChat} />;
@@ -99,20 +138,7 @@ export function Composer({
 
   return (
     <>
-      {showAdjustments && (
-        <div className="mb-3 flex gap-2 overflow-x-auto sm:flex-wrap">
-          {QUICK_ADJUSTMENTS.map(({ label, make }) => (
-            <button
-              key={label}
-              className={`${btn} shrink-0 bg-transparent`}
-              disabled={disabled}
-              onClick={() => onAdjust(make())}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      {showAdjustments && <QuickAdjustments disabled={disabled} onAdjust={onAdjust} />}
       <form onSubmit={submit} className="flex items-end gap-2">
         <label htmlFor="agent-message" className="sr-only">
           Message to the guide
@@ -123,13 +149,7 @@ export function Composer({
           rows={1}
           value={draft}
           onChange={(e) => onDraftChange(e.target.value)}
-          onKeyDown={(e) => {
-            const composing = e.nativeEvent.isComposing || e.keyCode === 229;
-            if (e.key === "Enter" && !e.shiftKey && !composing) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
+          onKeyDown={submitOnPlainEnter}
           disabled={disabled}
           placeholder={placeholderFor(connecting, streaming)}
           className="field-control max-h-[132px] min-h-12 min-w-0 flex-1 resize-none px-3 py-3 text-base leading-[22px] disabled:opacity-60 sm:text-sm"

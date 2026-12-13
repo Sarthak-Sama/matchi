@@ -4,7 +4,6 @@ import { withTransaction } from "./db.js";
 
 export interface ImportResult {
   readonly rowsImported: number;
-
   readonly sourceUpdatedAt?: Date;
 }
 

@@ -1,6 +1,5 @@
 import { linkBtn } from "./ui";
 
-// Starters fill the draft for the person to finish; they carry no invented specifics.
 const STARTERS = [
   "I work near ",
   "My budget is about ¥",

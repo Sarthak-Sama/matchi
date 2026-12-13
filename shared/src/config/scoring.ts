@@ -174,5 +174,5 @@ export const TOKYO_23_WARDS_BBOX = {
   east: 139.92,
 } as const;
 
-/** ODPT's developer guideline requires showing when its data was retrieved. Update after `fetch:gtfs` or `fetch:last-train`. */
+// ODPT requires showing when its data was retrieved: update after `fetch:gtfs` or `fetch:last-train`.
 export const ODPT_RETRIEVED_ON = "2026-12-11";

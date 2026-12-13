@@ -2,6 +2,7 @@ import type { LifestyleAxisId, LifestyleAxisMetricsKey } from "@tokyo/shared";
 import { LIFESTYLE_AXES, LIFESTYLE_AXIS_IDS } from "@tokyo/shared";
 
 import { LIFESTYLE_AXIS_DESCRIBERS } from "../../domain/lifestyle-axis-describe.js";
+import type { LifestyleMetricsInput } from "../../domain/scoring.js";
 
 type SnakeToCamel<S extends string> = S extends `${infer Head}_${infer Tail}`
   ? `${Head}${Capitalize<SnakeToCamel<Tail>>}`
@@ -50,4 +51,17 @@ export function readLifestyleRawCounts(
     counts[alias] = row[alias] ?? 0;
   }
   return counts;
+}
+
+export function lifestyleMetricsOf(
+  row: LifestyleMetricColumns,
+  normScores: Record<LifestyleAxisMetricsKey, number>,
+  derivedAt: Date,
+): LifestyleMetricsInput {
+  return {
+    ...normScores,
+    ...readLifestyleRawCounts(row),
+    sourceDate: derivedAt.toISOString(),
+    confidence: "medium",
+  };
 }

@@ -11,10 +11,7 @@ import type {
   StoreFeatures,
 } from "../agent/session.js";
 
-/**
- * `get` returns the same object `create` returned, so mutations are visible
- * without `save`; `save` only counts calls.
- */
+// `get` returns the object `create` made, so mutations show up without `save`.
 export class MemorySessionStore implements SessionStore {
   private readonly sessions = new Map<string, AgentSession>();
   private readonly leases = new Map<string, number>();

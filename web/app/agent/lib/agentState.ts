@@ -16,7 +16,6 @@ export interface ChatMessage {
   id: number;
   role: "user" | "assistant";
   text: string;
-  /** Frozen with this reply so older cards never inherit a later shortlist. */
   choices?: QuickChoice[];
   grounding?: { pass: boolean; failures: { figure: string; context: string }[] };
 }
@@ -26,7 +25,6 @@ export type Explanation =
   | { kind: "compare"; result: Comparison }
   | { kind: "relax"; result: RelaxOption[] };
 
-/** Everything on the page, in the order it happened. `seq` is also the message id. */
 export type TimelineItem =
   | { kind: "message"; seq: number; message: ChatMessage }
   | { kind: "explanation"; seq: number; explanation: Explanation; names: NameOf }
@@ -34,7 +32,6 @@ export type TimelineItem =
 
 type MessageItem = Extract<TimelineItem, { kind: "message" }>;
 
-/** Unknown until the first turn; "off" when an error says chat cannot work (no key, daily limit). */
 export type ChatStatus = "unknown" | "on" | "off";
 
 export interface AgentState {
@@ -42,7 +39,6 @@ export interface AgentState {
   view: AgentStateView | null;
   timeline: TimelineItem[];
   nextSeq: number;
-  /** The assistant message the current turn is writing into. */
   streamingMessageId: number | null;
   removed: LoggedEvidence[];
   explanation: Explanation | null;
@@ -74,7 +70,6 @@ export type AgentAction =
   | { type: "profileSaved"; result: ProfileResult }
   | { type: "traceLogged"; entry: TraceEntry };
 
-/** Commands read the newest state through `getState`, which a closure over a render cannot. */
 export interface AgentStore {
   dispatch(action: AgentAction): void;
   getState(): AgentState;

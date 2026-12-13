@@ -1,12 +1,10 @@
 import { bootstrapMeans, interval95, mean, type Interval } from "../../lib/stats.js";
 import type { RunSample, SimulationResult } from "./simulation.js";
 
-/** One row of the agent-vs-form table: mean regret with bootstrap 95% intervals, and the paired gap (form minus agent). */
 export interface ComparisonRow {
   questions: number;
   agent: { meanYen: number; ci: Interval };
   form: { meanYen: number; ci: Interval };
-  /** Positive when the agent has less regret than the form. */
   gap: { meanYen: number; ci: Interval };
 }
 

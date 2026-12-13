@@ -36,7 +36,6 @@ describe("MemorySessionStore", () => {
     const expired = await store.acquire(id, -1);
     const successor = await store.acquire(id, 1000);
     expect(successor?.version).toBe(0);
-    // The expired holder finishing late must not free its successor's lease.
     await store.release(id, expired!);
     expect(await store.acquire(id, 1000)).toBeNull();
     expect(await store.acquire("nope", 1000)).toBeNull();

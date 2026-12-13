@@ -20,7 +20,7 @@ export interface NewRideEdge {
   readonly confidence: Confidence;
 }
 
-// Two stops of one merged station can yield the same edge twice, and one INSERT cannot touch a row twice.
+// A merged station can yield the same edge twice, and one INSERT cannot touch a row twice.
 function lastEdgePerKey(edges: readonly NewRideEdge[]): NewRideEdge[] {
   const byKey = new Map<string, NewRideEdge>();
   for (const edge of edges) {
@@ -32,7 +32,7 @@ function lastEdgePerKey(edges: readonly NewRideEdge[]): NewRideEdge[] {
   return [...byKey.values()];
 }
 
-export async function writeRideEdges(
+export async function replaceRideEdgesOfSource(
   client: PoolClient,
   source: string,
   sourceUpdatedAt: Date | null,

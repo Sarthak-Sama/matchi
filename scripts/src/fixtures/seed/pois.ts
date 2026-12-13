@@ -115,8 +115,10 @@ const EXCLUDED_FROM_FILLER = new Set(["sg-shibuya", "sg-yoga", "sg-isolated-test
 
 const DEFAULT_FILLER_RADIUS_M = 400;
 
+const DAIKANYAMA_RADIUS_OUTSIDE_SHIBUYA_CATCHMENT_M = 200;
+
 const FILLER_RADIUS_OVERRIDES: Record<string, number> = {
-  "sg-daikanyama": 200, // ~1055m from sg-shibuya; 1055 - 200 = 855m > 800m catchment.
+  "sg-daikanyama": DAIKANYAMA_RADIUS_OUTSIDE_SHIBUYA_CATCHMENT_M,
 };
 
 const filler: PoiFixture[] = STATIONS.filter(

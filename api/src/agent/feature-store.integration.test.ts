@@ -7,7 +7,6 @@ import { loadFeatureStore } from "./feature-store.js";
 import { buildGraphs } from "@tokyo/shared";
 
 // Read-only. Runs only when DATABASE_URL points at a local database.
-// The repo-wide vitest guard also requires ALLOW_DESTRUCTIVE_TESTS=1 for a non-_test database name.
 const url = process.env["DATABASE_URL"] ?? "";
 const isLocal = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
 

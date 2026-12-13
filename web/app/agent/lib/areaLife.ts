@@ -96,8 +96,7 @@ function buildingLine(profile: AreaProfile): string | null {
   return `A typical home in this ward was built around ${b.medianYearBuilt}${old}.`;
 }
 
-/** Five years is long enough to see a trend and recent enough to matter. */
-const LAND_TREND_SPANS = [5, 10, 1] as const;
+const LAND_TREND_YEARS_PREFERRING_FIVE = [5, 10, 1] as const;
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -113,7 +112,7 @@ function landTrendLine(profile: AreaProfile): string | null {
   const t = profile.landTrend;
   if (!t) return null;
   const changes = { 1: t.change1yPct, 5: t.change5yPct, 10: t.change10yPct };
-  for (const years of LAND_TREND_SPANS) {
+  for (const years of LAND_TREND_YEARS_PREFERRING_FIVE) {
     const change = changes[years];
     if (change === undefined) continue;
     const points = plural(t.pointCount, "survey point");

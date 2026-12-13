@@ -6,7 +6,6 @@ interface GroundingRecord {
   markup: boolean;
 }
 
-/** The fields of the API's TurnRecord that the evaluation reads. */
 export interface TurnRecordPayload {
   traceId: string;
   ms: number;
@@ -18,7 +17,6 @@ export interface TurnRecordPayload {
   markupLeaked: boolean;
 }
 
-/** One read-only transaction; the table is written by the API at the end of each turn, before its stream closes. */
 export async function fetchTurnRecords(
   pool: Pool,
   sessionId: string,

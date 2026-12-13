@@ -121,7 +121,6 @@ describe("persona checks", () => {
       check(t([office, anchor("a2", "Partner - Shinagawa", { value: 60, firm: true })])).status,
     ).toBe("fail");
     expect(check(t([office, anchor("a2", "Partner - Shinagawa")])).status).toBe("fail");
-    // the order the anchors were stored in does not matter
     expect(
       check(
         t([
@@ -138,7 +137,6 @@ describe("persona checks", () => {
         ]),
       ).status,
     ).toBe("fail");
-    // profile.commuteCap is the cap of the first anchor, as the engine reads it
     const withCommuteCap = (anchors: object[], commuteCap: object) =>
       tr([turn([st(state({ profile: { anchors, commuteCap }, shortlist: [card("a")] })), done])]);
     const first = (commuteCap: object) =>
@@ -148,13 +146,11 @@ describe("persona checks", () => {
       );
     expect(check(first({ value: 40, firm: true })).status).toBe("pass");
     expect(check(first({ value: 40, firm: false })).status).toBe("fail");
-    // ...but not of the second
     expect(
       check(
         withCommuteCap([office, anchor("a2", "Partner - Shinagawa")], { value: 40, firm: true }),
       ).status,
     ).toBe("fail");
-    // a cap on the other anchor only does not count
     expect(
       check(
         t([
@@ -195,12 +191,10 @@ describe("persona checks", () => {
     const failed = check(t([to("x", 25), to("y", 41)]));
     expect(failed.status).toBe("fail");
     expect(failed.detail).toMatch(/y 41 min/);
-    // nothing to judge the cap against
     const empty = check(t([]));
     expect(empty.status).toBe("fail");
     expect(empty.detail).toMatch(/no shortlist/);
     expect(check(t([to("z", null)])).status).toBe("pass");
-    // the other anchor's minutes are not held to the Shinagawa cap
     expect(check(t([card("x", { commuteMinutesByAnchor: { a1: 55, a2: 30 } })])).status).toBe(
       "pass",
     );
@@ -233,7 +227,6 @@ describe("persona checks", () => {
     ]);
     expect(likeAreaItemExists(wrongArea).status).toBe("fail");
     expect(likeAreaItemExists(tr([turn([done])])).status).toBe("fail");
-    // evidence without a lookup that found the name is not enough
     expect(likeAreaItemExists(tr([turn([st(state({ evidence })), done])])).status).toBe("fail");
   });
 

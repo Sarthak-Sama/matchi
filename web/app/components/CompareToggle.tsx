@@ -10,23 +10,21 @@ export function CompareToggle({
   readonly checked: boolean;
   readonly disabled: boolean;
   readonly onChange: (checked: boolean) => void;
-
   readonly name: string;
-
   readonly showLabel?: boolean;
 }) {
+  const blocked = disabled && !checked;
+
   return (
     <label
       className={`flex min-h-11 min-w-11 items-center justify-center gap-2 px-2 text-[11px] font-semibold tracking-[0.14em] uppercase transition-colors ${
-        disabled && !checked
-          ? "cursor-not-allowed text-stone"
-          : "cursor-pointer text-ink-muted hover:text-ink"
+        blocked ? "cursor-not-allowed text-stone" : "cursor-pointer text-ink-muted hover:text-ink"
       }`}
     >
       <input
         type="checkbox"
         checked={checked}
-        disabled={disabled && !checked}
+        disabled={blocked}
         onChange={(event) => onChange(event.target.checked)}
         className="peer sr-only"
       />

@@ -14,7 +14,6 @@ export function layoutClassOf(layoutSqm: number | undefined): LayoutClass | null
   return "large";
 }
 
-/** A fitted shift stays within e^+-1 (a factor of 2.7) of the hand-set median, whatever the data say. */
 export const MAX_LOG_SHIFT = 1;
 export const MIN_ARCHETYPE_PROB = 0.005;
 
@@ -34,7 +33,6 @@ export type ScaleShift = z.infer<typeof ScaleShiftSchema>;
 export const FittedPriorsSchema = z.object({
   kind: z.literal("matchi-fitted-priors"),
   version: z.string().min(1),
-  /** False when the sample gate was not met: the numbers are the hand-set priors and the engine ignores the file. */
   fitted: z.boolean(),
   sessions: z.number().int().nonnegative(),
   mix: z.object({ one_room: MixSchema, mid: MixSchema, large: MixSchema }),

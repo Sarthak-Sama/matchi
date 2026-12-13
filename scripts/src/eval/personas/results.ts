@@ -16,7 +16,6 @@ export interface PersonaRun {
   expected: ExpectedScore;
   checks: CheckResult[];
   transcript: Transcript;
-  /** Rubric scores of each reply, when --judge was given and the judge answered. */
   judge?: JudgeScores[];
 }
 
@@ -24,7 +23,6 @@ export interface PersonaSummary {
   persona: string;
   runs: number;
   passes: number;
-  /** Wilson 95% interval on passes / runs. */
   interval: Interval;
   expectedPassed: number;
   expectedTotal: number;
@@ -38,7 +36,6 @@ export const runChecks = (t: Transcript, persona: Persona): CheckResult[] => [
 export const personaPasses = (results: readonly CheckResult[]): boolean =>
   results.every((r) => r.status !== "fail" || r.severity === "expected");
 
-/** The heuristic checks, scored apart from the pass/fail verdict; n/a checks are not counted. */
 export function expectedScore(results: readonly CheckResult[]): ExpectedScore {
   const scored = results.filter((r) => r.severity === "expected" && r.status !== "n/a");
   return { passed: scored.filter((r) => r.status === "pass").length, total: scored.length };

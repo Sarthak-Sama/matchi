@@ -7,6 +7,9 @@ import { WARD_PLATE_VIEWBOX, WARD_SHAPES } from "../tokyo-wards";
 import { EXAMPLE_SEARCH, LOCALITY_COUNT, localityPoint } from "./tokyo-localities";
 
 const STAGE_MS = 1100;
+const SWEEP_RING_RADIUS = 132;
+const MATCH_DOT_RADIUS = 4.2;
+const EASE_OUT_SOFT = [0.22, 0.61, 0.36, 1] as const;
 
 interface Beat {
   readonly eyebrow: string;
@@ -19,14 +22,11 @@ const BEATS: readonly Beat[] = [
   { eyebrow: "The limits", line: "45 minutes · ¥200,000 · 1LDK" },
   {
     eyebrow: "The shortlist",
-
     line: `${EXAMPLE_SEARCH.funnel.qualified} fit — the best ${EXAMPLE_SEARCH.funnel.shortlisted}`,
   },
 ];
 
-export function NarrowingPlate() {
-  const reducedMotion = useReducedMotion();
-
+function useNarrowingBeat(reducedMotion: boolean | null): number {
   const [beat, setBeat] = useState(() => (reducedMotion ? BEATS.length - 1 : -1));
 
   useEffect(() => {
@@ -42,17 +42,27 @@ export function NarrowingPlate() {
     };
   }, [reducedMotion]);
 
+  return beat;
+}
+
+function localityFieldOpacity(showField: boolean, showMatches: boolean): number {
+  if (!showField) return 0;
+  return showMatches ? 0.22 : 0.72;
+}
+
+function sweepRadius(width: number, height: number): number {
+  const { x, y } = EXAMPLE_SEARCH.destination;
+  return Math.hypot(Math.max(x, width - x), Math.max(y, height - y)) + 20;
+}
+
+export function NarrowingPlate() {
+  const reducedMotion = useReducedMotion();
+  const beat = useNarrowingBeat(reducedMotion);
   const { width, height } = WARD_PLATE_VIEWBOX;
   const showField = beat >= 1;
   const showSweep = beat >= 2;
   const showMatches = beat >= 3;
-  const current = BEATS[Math.max(beat, 0)];
-
-  const sweepRadius =
-    Math.hypot(
-      Math.max(EXAMPLE_SEARCH.destination.x, width - EXAMPLE_SEARCH.destination.x),
-      Math.max(EXAMPLE_SEARCH.destination.y, height - EXAMPLE_SEARCH.destination.y),
-    ) + 20;
+  const radius = sweepRadius(width, height);
 
   return (
     <figure className="m-0">
@@ -68,35 +78,20 @@ export function NarrowingPlate() {
               <motion.circle
                 cx={EXAMPLE_SEARCH.destination.x}
                 cy={EXAMPLE_SEARCH.destination.y}
-                initial={{ r: reducedMotion ? sweepRadius : 0 }}
-                animate={{ r: showField ? sweepRadius : 0 }}
-                transition={{ duration: reducedMotion ? 0 : 1.1, ease: [0.22, 0.61, 0.36, 1] }}
+                initial={{ r: reducedMotion ? radius : 0 }}
+                animate={{ r: showField ? radius : 0 }}
+                transition={{ duration: reducedMotion ? 0 : 1.1, ease: EASE_OUT_SOFT }}
               />
             </clipPath>
           </defs>
 
-          <g className="fill-paper-soft stroke-line-strong" strokeWidth="1.1">
-            {WARD_SHAPES.map((ward, index) => (
-              <motion.path
-                key={ward.code}
-                d={ward.d}
-                fillRule="evenodd"
-                initial={{ opacity: reducedMotion ? 1 : 0 }}
-                animate={{ opacity: 1 }}
-                transition={{
-                  duration: reducedMotion ? 0 : 0.5,
-                  delay: reducedMotion ? 0 : index * 0.035,
-                  ease: "easeOut",
-                }}
-              />
-            ))}
-          </g>
+          <WardFills reducedMotion={reducedMotion} />
 
           <motion.g
             clipPath="url(#plate-sweep)"
             className="fill-moss"
             initial={{ opacity: reducedMotion ? 0.22 : 0 }}
-            animate={{ opacity: showField ? (showMatches ? 0.22 : 0.72) : 0 }}
+            animate={{ opacity: localityFieldOpacity(showField, showMatches) }}
             transition={{ duration: reducedMotion ? 0 : 0.55, ease: "easeOut" }}
           >
             {Array.from({ length: LOCALITY_COUNT }, (_, index) => {
@@ -105,89 +100,12 @@ export function NarrowingPlate() {
             })}
           </motion.g>
 
-          {showSweep && (
-            <motion.circle
-              cx={EXAMPLE_SEARCH.destination.x}
-              cy={EXAMPLE_SEARCH.destination.y}
-              fill="none"
-              className="stroke-vermilion"
-              strokeWidth="1.2"
-              strokeDasharray="3 6"
-              initial={{ r: reducedMotion ? 132 : 0, opacity: reducedMotion ? 0.5 : 0.9 }}
-              animate={{ r: 132, opacity: 0.5 }}
-              transition={{ duration: reducedMotion ? 0 : 0.85, ease: [0.22, 0.61, 0.36, 1] }}
-            />
-          )}
-
-          {showMatches &&
-            EXAMPLE_SEARCH.matchedIndices.map((localityIndex, order) => {
-              const { x, y } = localityPoint(localityIndex);
-              return (
-                <motion.circle
-                  key={localityIndex}
-                  cx={x}
-                  cy={y}
-                  className="fill-vermilion"
-                  initial={{ r: reducedMotion ? 4.2 : 0, opacity: reducedMotion ? 1 : 0 }}
-                  animate={{ r: 4.2, opacity: 1 }}
-                  transition={{
-                    duration: reducedMotion ? 0 : 0.34,
-                    delay: reducedMotion ? 0 : order * 0.035,
-                    ease: "easeOut",
-                  }}
-                />
-              );
-            })}
-
-          {showSweep && (
-            <motion.g
-              initial={{ opacity: reducedMotion ? 1 : 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: reducedMotion ? 0 : 0.3 }}
-            >
-              <rect
-                x={EXAMPLE_SEARCH.destination.x - 5}
-                y={EXAMPLE_SEARCH.destination.y - 5}
-                width="10"
-                height="10"
-                transform={`rotate(45 ${EXAMPLE_SEARCH.destination.x} ${EXAMPLE_SEARCH.destination.y})`}
-                className="fill-ink"
-              />
-              <text
-                x={EXAMPLE_SEARCH.destination.x + 12}
-                y={EXAMPLE_SEARCH.destination.y + 4}
-                className="fill-ink font-serif"
-                fontSize="15"
-              >
-                {EXAMPLE_SEARCH.destinationNameJa}
-              </text>
-            </motion.g>
-          )}
+          {showSweep && <SweepRing reducedMotion={reducedMotion} />}
+          {showMatches && <MatchedLocalities reducedMotion={reducedMotion} />}
+          {showSweep && <DestinationBadge reducedMotion={reducedMotion} />}
         </svg>
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-3">
-          <motion.p
-            key={current?.line}
-            initial={{ opacity: reducedMotion ? 1 : 0, y: reducedMotion ? 0 : 6 }}
-            animate={{ opacity: beat >= 0 ? 1 : 0, y: 0 }}
-            transition={{ duration: reducedMotion ? 0 : 0.28, ease: "easeOut" }}
-            className="bg-ink px-2.5 py-1.5 text-paper"
-          >
-            <span className="label-utility block text-[9px] text-sage">{current?.eyebrow}</span>
-            <span className="mt-0.5 block text-[13px] font-medium tnum">{current?.line}</span>
-          </motion.p>
-
-          <span className="flex gap-1.5 pb-1" aria-hidden="true">
-            {BEATS.map((item, index) => (
-              <span
-                key={item.line}
-                className={`h-0.5 w-5 transition-colors duration-300 motion-reduce:transition-none ${
-                  index <= beat ? "bg-vermilion" : "bg-line-strong"
-                }`}
-              />
-            ))}
-          </span>
-        </div>
+        <BeatCaption beat={beat} reducedMotion={reducedMotion} />
       </div>
 
       <figcaption className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-ink-muted">
@@ -201,5 +119,123 @@ export function NarrowingPlate() {
         </span>
       </figcaption>
     </figure>
+  );
+}
+
+function BeatCaption({
+  beat,
+  reducedMotion,
+}: {
+  readonly beat: number;
+  readonly reducedMotion: boolean | null;
+}) {
+  const current = BEATS[Math.max(beat, 0)];
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-3">
+      <motion.p
+        key={current?.line}
+        initial={{ opacity: reducedMotion ? 1 : 0, y: reducedMotion ? 0 : 6 }}
+        animate={{ opacity: beat >= 0 ? 1 : 0, y: 0 }}
+        transition={{ duration: reducedMotion ? 0 : 0.28, ease: "easeOut" }}
+        className="bg-ink px-2.5 py-1.5 text-paper"
+      >
+        <span className="label-utility block text-[9px] text-sage">{current?.eyebrow}</span>
+        <span className="mt-0.5 block text-[13px] font-medium tnum">{current?.line}</span>
+      </motion.p>
+
+      <span className="flex gap-1.5 pb-1" aria-hidden="true">
+        {BEATS.map((item, index) => (
+          <span
+            key={item.line}
+            className={`h-0.5 w-5 transition-colors duration-300 motion-reduce:transition-none ${
+              index <= beat ? "bg-vermilion" : "bg-line-strong"
+            }`}
+          />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+function WardFills({ reducedMotion }: { readonly reducedMotion: boolean | null }) {
+  return (
+    <g className="fill-paper-soft stroke-line-strong" strokeWidth="1.1">
+      {WARD_SHAPES.map((ward, index) => (
+        <motion.path
+          key={ward.code}
+          d={ward.d}
+          fillRule="evenodd"
+          initial={{ opacity: reducedMotion ? 1 : 0 }}
+          animate={{ opacity: 1 }}
+          transition={{
+            duration: reducedMotion ? 0 : 0.5,
+            delay: reducedMotion ? 0 : index * 0.035,
+            ease: "easeOut",
+          }}
+        />
+      ))}
+    </g>
+  );
+}
+
+function SweepRing({ reducedMotion }: { readonly reducedMotion: boolean | null }) {
+  return (
+    <motion.circle
+      cx={EXAMPLE_SEARCH.destination.x}
+      cy={EXAMPLE_SEARCH.destination.y}
+      fill="none"
+      className="stroke-vermilion"
+      strokeWidth="1.2"
+      strokeDasharray="3 6"
+      initial={{ r: reducedMotion ? SWEEP_RING_RADIUS : 0, opacity: reducedMotion ? 0.5 : 0.9 }}
+      animate={{ r: SWEEP_RING_RADIUS, opacity: 0.5 }}
+      transition={{ duration: reducedMotion ? 0 : 0.85, ease: EASE_OUT_SOFT }}
+    />
+  );
+}
+
+function MatchedLocalities({ reducedMotion }: { readonly reducedMotion: boolean | null }) {
+  return EXAMPLE_SEARCH.matchedIndices.map((localityIndex, order) => {
+    const { x, y } = localityPoint(localityIndex);
+    return (
+      <motion.circle
+        key={localityIndex}
+        cx={x}
+        cy={y}
+        className="fill-vermilion"
+        initial={{ r: reducedMotion ? MATCH_DOT_RADIUS : 0, opacity: reducedMotion ? 1 : 0 }}
+        animate={{ r: MATCH_DOT_RADIUS, opacity: 1 }}
+        transition={{
+          duration: reducedMotion ? 0 : 0.34,
+          delay: reducedMotion ? 0 : order * 0.035,
+          ease: "easeOut",
+        }}
+      />
+    );
+  });
+}
+
+function DestinationBadge({ reducedMotion }: { readonly reducedMotion: boolean | null }) {
+  const { x, y } = EXAMPLE_SEARCH.destination;
+
+  return (
+    <motion.g
+      initial={{ opacity: reducedMotion ? 1 : 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reducedMotion ? 0 : 0.3 }}
+    >
+      <rect
+        x={x - 5}
+        y={y - 5}
+        width="10"
+        height="10"
+        transform={`rotate(45 ${x} ${y})`}
+        className="fill-ink"
+      />
+      <text x={x + 12} y={y + 4} className="fill-ink font-serif" fontSize="15">
+        {EXAMPLE_SEARCH.destinationNameJa}
+      </text>
+    </motion.g>
   );
 }

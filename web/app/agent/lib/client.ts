@@ -123,7 +123,6 @@ function inactivityGuard(parent: AbortSignal | undefined, ms: number) {
   return { signal: controller.signal, poke, stop: () => clearTimeout(timer) };
 }
 
-/** A resend of the same text keeps its turn id, so the server replays the stored reply. */
 export interface SentTurn {
   message: string;
   turnId: string;
@@ -143,7 +142,20 @@ export function turnIdFor(last: SentTurn | null, message: string, resend: boolea
   return { message, turnId: newTurnId() };
 }
 
-/** Failures (bad status, no body, dropped or stalled connection) are yielded as `error` events. */
+async function errorEventFrom(response: Response): Promise<AgentStreamEvent> {
+  const fallbackMessage = `Chat is not available (status ${response.status}).`;
+  try {
+    const body = (await response.json()) as { error?: { code?: string; message?: string } };
+    return {
+      type: "error",
+      message: body.error?.message || fallbackMessage,
+      code: body.error?.code,
+    };
+  } catch {
+    return { type: "error", message: fallbackMessage, code: undefined };
+  }
+}
+
 export async function* streamTurn(
   sessionId: string,
   message: string,
@@ -174,16 +186,7 @@ export async function* streamTurn(
 
     const contentType = response.headers.get("content-type") ?? "";
     if (!response.ok || !response.body || !contentType.includes("text/event-stream")) {
-      let message = `Chat is not available (status ${response.status}).`;
-      let code: string | undefined;
-      try {
-        const body = (await response.json()) as { error?: { code?: string; message?: string } };
-        if (body.error?.message) message = body.error.message;
-        code = body.error?.code;
-      } catch {
-        // The body is not JSON; the default message stands.
-      }
-      yield { type: "error", message, code };
+      yield await errorEventFrom(response);
       return;
     }
 

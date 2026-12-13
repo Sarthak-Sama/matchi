@@ -3,7 +3,6 @@ import type { PoolClient } from "pg";
 
 import { inChunks } from "../lib/chunks.js";
 
-// Wider than the station merge radius so that neighbouring stations such as Tokyo and Otemachi connect.
 const TRANSFER_WALK_RADIUS_M = 700;
 const TRANSFER_INSERT_CHUNK = 500;
 

@@ -9,6 +9,7 @@ import { mapRoutesToLines } from "./route-line-mapping.js";
 import type { CandidateStationGroup, ExistingGtfsRef, NewGtfsRef } from "./stop-matching.js";
 import { matchStops } from "./stop-matching.js";
 import { computeAdjacentPairStats, computeHeadways, directionKey } from "./travel-stats.js";
+import type { AdjacentPairStat, HeadwayStat } from "./travel-stats.js";
 
 export interface GtfsPlanInput {
   readonly stops: readonly GtfsStop[];
@@ -40,50 +41,43 @@ function pooledMean(a: number, aCount: number, b: number, bCount: number): numbe
   return count === 0 ? a : (a * aCount + b * bCount) / count;
 }
 
-// One (from, to, line) pair is served by several direction variants (full runs, short-turns), each
-// with its own headway. Ride time is the mean over every train on the pair; the wait is the most
-// frequent variant's, since a short-turn's own headway says nothing about the trains between them.
-function mergeVariants(variants: readonly VariantEdge[]): VariantEdge[] {
+function mergeVariantPair(previous: VariantEdge, edge: VariantEdge): VariantEdge {
+  return {
+    ...edge,
+    peakTravelMinutes: pooledMean(
+      previous.peakTravelMinutes,
+      previous.peakSampleCount,
+      edge.peakTravelMinutes,
+      edge.peakSampleCount,
+    ),
+    offpeakTravelMinutes: pooledMean(
+      previous.offpeakTravelMinutes,
+      previous.offpeakSampleCount,
+      edge.offpeakTravelMinutes,
+      edge.offpeakSampleCount,
+    ),
+    peakWaitMinutes: Math.min(previous.peakWaitMinutes, edge.peakWaitMinutes),
+    offpeakWaitMinutes: Math.min(previous.offpeakWaitMinutes, edge.offpeakWaitMinutes),
+    peakSampleCount: previous.peakSampleCount + edge.peakSampleCount,
+    offpeakSampleCount: previous.offpeakSampleCount + edge.offpeakSampleCount,
+  };
+}
+
+function mergeVariantsOfSamePair(variants: readonly VariantEdge[]): VariantEdge[] {
   const byKey = new Map<string, VariantEdge>();
   for (const edge of variants) {
     const key = `${edge.fromStationGroupId}\u0000${edge.toStationGroupId}\u0000${edge.railLineId}`;
-    const prev = byKey.get(key);
-    byKey.set(
-      key,
-      prev === undefined
-        ? edge
-        : {
-            ...edge,
-            peakTravelMinutes: pooledMean(
-              prev.peakTravelMinutes,
-              prev.peakSampleCount,
-              edge.peakTravelMinutes,
-              edge.peakSampleCount,
-            ),
-            offpeakTravelMinutes: pooledMean(
-              prev.offpeakTravelMinutes,
-              prev.offpeakSampleCount,
-              edge.offpeakTravelMinutes,
-              edge.offpeakSampleCount,
-            ),
-            peakWaitMinutes: Math.min(prev.peakWaitMinutes, edge.peakWaitMinutes),
-            offpeakWaitMinutes: Math.min(prev.offpeakWaitMinutes, edge.offpeakWaitMinutes),
-            peakSampleCount: prev.peakSampleCount + edge.peakSampleCount,
-            offpeakSampleCount: prev.offpeakSampleCount + edge.offpeakSampleCount,
-          },
-    );
+    const previous = byKey.get(key);
+    byKey.set(key, previous === undefined ? edge : mergeVariantPair(previous, edge));
   }
   return [...byKey.values()];
 }
 
-// Less than one train per half hour over the 2.5-hour peak window. In the 2026 ODPT feeds reserved-seat
-// and other rare trains run at most 3 times in it, and real commuter expresses at least 8.
-const MIN_REGULAR_PEAK_TRAINS = 5;
+const MIN_PEAK_TRAINS_OF_REGULAR_SERVICE = 5;
 
-// Reserved-seat trains (Romancecar, S-TRAIN, TH Liner) share a commuter line a few times a day and
-// skip most stops. Their hops are no ordinary commute, so drop them where regular trains also call.
 function withoutOccasionalExpresses(edges: readonly VariantEdge[]): VariantEdge[] {
-  const isRegular = (e: VariantEdge): boolean => e.peakSampleCount >= MIN_REGULAR_PEAK_TRAINS;
+  const isRegular = (e: VariantEdge): boolean =>
+    e.peakSampleCount >= MIN_PEAK_TRAINS_OF_REGULAR_SERVICE;
   const stopKey = (line: string, station: string): string => `${line}\u0000${station}`;
   const regularStops = new Set(
     edges
@@ -101,20 +95,77 @@ function withoutOccasionalExpresses(edges: readonly VariantEdge[]): VariantEdge[
   );
 }
 
+interface PeriodMinutes {
+  readonly peak: number;
+  readonly offpeak: number;
+}
+
+function resolveTravelMinutes(pair: AdjacentPairStat, warnings: string[]): PeriodMinutes | null {
+  const { peakMinutes, offpeakMinutes } = pair;
+  if (peakMinutes === undefined && offpeakMinutes !== undefined) {
+    warnings.push(
+      `route ${pair.routeId} ${pair.fromStopId}->${pair.toStopId}: no peak-window samples; ` +
+        `using the off-peak mean (${String(offpeakMinutes)} min) for both periods.`,
+    );
+    return { peak: offpeakMinutes, offpeak: offpeakMinutes };
+  }
+  if (offpeakMinutes === undefined && peakMinutes !== undefined) {
+    warnings.push(
+      `route ${pair.routeId} ${pair.fromStopId}->${pair.toStopId}: no off-peak samples; ` +
+        `using the peak mean (${String(peakMinutes)} min) for both periods.`,
+    );
+    return { peak: peakMinutes, offpeak: peakMinutes };
+  }
+  if (peakMinutes === undefined || offpeakMinutes === undefined) return null;
+  return { peak: peakMinutes, offpeak: offpeakMinutes };
+}
+
+function resolveWaitMinutes(
+  pair: AdjacentPairStat,
+  headwayByKey: ReadonlyMap<string, HeadwayStat>,
+  warnedMissingHeadway: Set<string>,
+  warnings: string[],
+): PeriodMinutes {
+  const directionStartKey = directionKey(pair.routeId, pair.firstStopId);
+  const headway = headwayByKey.get(directionStartKey);
+  const peak = headway?.peakWaitMinutes;
+  const offpeak = headway?.offpeakWaitMinutes;
+  if (
+    (peak === undefined || offpeak === undefined) &&
+    !warnedMissingHeadway.has(directionStartKey)
+  ) {
+    warnedMissingHeadway.add(directionStartKey);
+    warnings.push(
+      `route ${pair.routeId} direction starting at stop ${pair.firstStopId}: not enough ` +
+        `departures to compute a headway for one or both periods; falling back to the global ` +
+        `PEAK_WAIT_MINUTES/OFFPEAK_WAIT_MINUTES constants for that period.`,
+    );
+  }
+  return { peak: peak ?? PEAK_WAIT_MINUTES, offpeak: offpeak ?? OFFPEAK_WAIT_MINUTES };
+}
+
+function skippedEdgeWarnings(unmatchedStopEdges: number, selfLoopEdges: number): string[] {
+  const warnings: string[] = [];
+  if (unmatchedStopEdges > 0) {
+    warnings.push(
+      `${String(unmatchedStopEdges)} adjacent-stop-pair edge(s) skipped because one or ` +
+        `both stops did not match a station_group.`,
+    );
+  }
+  if (selfLoopEdges > 0) {
+    warnings.push(
+      `${String(selfLoopEdges)} adjacent-stop-pair edge(s) skipped because both stops ` +
+        `matched the same station_group (e.g. two platforms of one merged station).`,
+    );
+  }
+  return warnings;
+}
+
 export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
-  const {
-    stops,
-    routes,
-    trips,
-    stopTimesByTrip,
-    existingRefs,
-    candidateGroups,
-    railLines,
-    routeOverrides,
-  } = input;
+  const { stops, routes, trips, stopTimesByTrip, existingRefs, candidateGroups, railLines } = input;
 
   const matchResult = matchStops(stops, existingRefs, candidateGroups);
-  const routeMapping = mapRoutesToLines(routes, railLines, routeOverrides);
+  const routeMapping = mapRoutesToLines(routes, railLines, input.routeOverrides);
   const pairStats = computeAdjacentPairStats(trips, stopTimesByTrip);
   const headwayStats = computeHeadways(trips, stopTimesByTrip);
   const headwayByKey = new Map(
@@ -151,73 +202,29 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
       continue;
     }
 
-    let peakMinutes = pair.peakMinutes;
-    let offpeakMinutes = pair.offpeakMinutes;
-    if (peakMinutes === undefined && offpeakMinutes !== undefined) {
-      peakMinutes = offpeakMinutes;
-      warnings.push(
-        `route ${pair.routeId} ${pair.fromStopId}->${pair.toStopId}: no peak-window samples; ` +
-          `using the off-peak mean (${String(offpeakMinutes)} min) for both periods.`,
-      );
-    } else if (offpeakMinutes === undefined && peakMinutes !== undefined) {
-      offpeakMinutes = peakMinutes;
-      warnings.push(
-        `route ${pair.routeId} ${pair.fromStopId}->${pair.toStopId}: no off-peak samples; ` +
-          `using the peak mean (${String(peakMinutes)} min) for both periods.`,
-      );
-    }
-    if (peakMinutes === undefined || offpeakMinutes === undefined) {
-      continue;
-    }
-
-    const dirKey = directionKey(pair.routeId, pair.firstStopId);
-    const headway = headwayByKey.get(dirKey);
-    let peakWaitMinutes = headway?.peakWaitMinutes;
-    let offpeakWaitMinutes = headway?.offpeakWaitMinutes;
-    if (
-      (peakWaitMinutes === undefined || offpeakWaitMinutes === undefined) &&
-      !warnedMissingHeadway.has(dirKey)
-    ) {
-      warnedMissingHeadway.add(dirKey);
-      warnings.push(
-        `route ${pair.routeId} direction starting at stop ${pair.firstStopId}: not enough ` +
-          `departures to compute a headway for one or both periods; falling back to the global ` +
-          `PEAK_WAIT_MINUTES/OFFPEAK_WAIT_MINUTES constants for that period.`,
-      );
-    }
-    peakWaitMinutes ??= PEAK_WAIT_MINUTES;
-    offpeakWaitMinutes ??= OFFPEAK_WAIT_MINUTES;
+    const travel = resolveTravelMinutes(pair, warnings);
+    if (travel === null) continue;
+    const wait = resolveWaitMinutes(pair, headwayByKey, warnedMissingHeadway, warnings);
 
     edges.push({
       fromStationGroupId: fromGroup,
       toStationGroupId: toGroup,
       railLineId,
       edgeType: "ride",
-      peakTravelMinutes: peakMinutes,
-      offpeakTravelMinutes: offpeakMinutes,
-      peakWaitMinutes,
-      offpeakWaitMinutes,
+      peakTravelMinutes: travel.peak,
+      offpeakTravelMinutes: travel.offpeak,
+      peakWaitMinutes: wait.peak,
+      offpeakWaitMinutes: wait.offpeak,
       confidence: "high",
       peakSampleCount: pair.peakSampleCount,
       offpeakSampleCount: pair.offpeakSampleCount,
     });
   }
 
-  if (skippedUnmatchedStopEdges > 0) {
-    warnings.push(
-      `${String(skippedUnmatchedStopEdges)} adjacent-stop-pair edge(s) skipped because one or ` +
-        `both stops did not match a station_group.`,
-    );
-  }
-  if (skippedSelfLoopEdges > 0) {
-    warnings.push(
-      `${String(skippedSelfLoopEdges)} adjacent-stop-pair edge(s) skipped because both stops ` +
-        `matched the same station_group (e.g. two platforms of one merged station).`,
-    );
-  }
+  warnings.push(...skippedEdgeWarnings(skippedUnmatchedStopEdges, skippedSelfLoopEdges));
 
   return {
-    edges: withoutOccasionalExpresses(mergeVariants(edges)),
+    edges: withoutOccasionalExpresses(mergeVariantsOfSamePair(edges)),
     newRefs: matchResult.newRefs,
     warnings,
     unmatchedRefKeys: matchResult.unmatchedRefKeys,

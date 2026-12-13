@@ -1,4 +1,3 @@
-// pop_foreign stays empty: the 2020 small-area tables have no nationality table.
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -24,6 +23,7 @@ const AGE_CODES = {
   a35: "0090",
   over65: "0190",
 } as const;
+const NO_FOREIGN_POPULATION = "";
 const OUT_DIR = path.join(DATA_DIR, "raw", "estat");
 const CSV_HEADER =
   "ward_code,name_ja,pop_total,pop_0_14,pop_20_39,pop_65_plus,pop_foreign,town_code";
@@ -48,7 +48,6 @@ interface MetaResponse {
   };
 }
 
-/** Null for e-Stat's secret/absent markers. */
 export function cellCount(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : null;
 }
@@ -101,7 +100,16 @@ export function censusCsvRows(
     ]);
     const under15 = cells.get(AGE_CODES.under15) ?? null;
     const over65 = cells.get(AGE_CODES.over65) ?? null;
-    rows.push([wardCode, name, total, under15 ?? "", age20to39 ?? "", over65 ?? "", "", town]);
+    rows.push([
+      wardCode,
+      name,
+      total,
+      under15 ?? "",
+      age20to39 ?? "",
+      over65 ?? "",
+      NO_FOREIGN_POPULATION,
+      town,
+    ]);
   }
   return rows;
 }

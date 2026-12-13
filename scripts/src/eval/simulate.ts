@@ -1,23 +1,3 @@
-// Simulated users: does asking questions beat the fixed form, and does the engine know how sure it is?
-//
-// Hidden people come from a model the engine does not use (simulate/users.ts). Each one fills the fixed
-// form (simulate/form.ts), scored by the API's own scoring, and is interviewed by the engine, answering the
-// question it asks next. After 0..N answers we record true regret in yen per month: the person's best
-// feasible area minus the pick, both valued with the hidden person's own parameters. Every recommendation
-// is also judged for calibration (simulate/calibration.ts).
-//
-// Runs over seeds x anchors and reports bootstrap 95% intervals. No model, no network. Real data needs the
-// LOCAL database only.
-//
-// Usage (from the repo root, never through a script that loads .env):
-//   npx tsx scripts/src/eval/simulate.ts --synthetic
-//   npx tsx scripts/src/eval/simulate.ts --check-baseline        (synthetic; what CI runs)
-//   DATABASE_URL=<local tokyo db> npx tsx scripts/src/eval/simulate.ts
-// Flags: --synthetic --check-baseline --write-baseline --people N (per seed and anchor)
-//        --seeds N --questions N --seed N --anchors ID,ID,ID --out PATH --no-write
-//        --no-stop (ignore the engine's stop rule: ask until --questions; the output records forced: true)
-//        --priors PATH (run the engine with a priors file, public statistics or a session fit, instead of the hand-set prior)
-//        --dump-samples (every person's regret per question count, for paired comparisons between runs)
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 

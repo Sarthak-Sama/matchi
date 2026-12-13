@@ -11,7 +11,6 @@ export interface Toast {
 export interface ToastOptions {
   tone?: Toast["tone"];
   undo?: () => void;
-  /** The agent's messages: at most four are kept, and "Start over" leaves them in place. */
   notice?: boolean;
 }
 

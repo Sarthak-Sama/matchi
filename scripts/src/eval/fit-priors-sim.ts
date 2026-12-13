@@ -25,7 +25,6 @@ import { loadFormScoring, type FormScoring } from "./simulate/form.js";
 import { runSimulation, type MakeUsers } from "./simulate/simulation.js";
 import type { HiddenUser } from "./simulate/users.js";
 
-/** Its mix and scales differ from the hand-set priors on purpose. */
 const TRUE_PRIORS: FittedPriors = {
   kind: "matchi-fitted-priors",
   version: "true-population",
@@ -268,7 +267,6 @@ function printRecovery(
   }
 }
 
-/** Drawn from the engine's own likelihood, so the fit's model is right: separates a wrong fit from short, noisy sessions. */
 function runExactBlock(study: Study, options: Options): FittedPriors {
   const { data, cells } = study;
   const exact: FitSession[] = [];
@@ -455,10 +453,10 @@ async function main(argv: readonly string[]): Promise<void> {
     data.scenarios.map((_, anchorIdx) => ({ cls, profileLayout: LAYOUT_OF_CLASS[cls], anchorIdx })),
   );
   const study: Study = { scoring, data, cells };
-  const truePopulation = (people: number): Population => {
-    return (cell) =>
+  const truePopulation =
+    (people: number): Population =>
+    (cell) =>
       usersFrom(TRUE_PRIORS, data.params.layoutAreaSqm[LAYOUT_OF_CLASS[cell.cls]]!, people);
-  };
   const populations = {
     training: truePopulation(options.train),
     test: truePopulation(options.test),

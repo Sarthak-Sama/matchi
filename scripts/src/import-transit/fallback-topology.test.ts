@@ -6,7 +6,6 @@ import { fallbackRideMinutes, planLineLinks } from "./fallback-topology.js";
 const YAMANOTE = "mlit-東日本旅客鉄道-山手線";
 const RING_STATIONS = 29;
 
-// An uneven ring of stations, roughly the size of the Yamanote line.
 function ring(count: number): TopologyStation[] {
   return Array.from({ length: count }, (_, i) => {
     const angle = (2 * Math.PI * (i + 0.3 * Math.sin(i))) / count;
@@ -46,7 +45,6 @@ describe("planLineLinks", () => {
 
 describe("fallbackRideMinutes", () => {
   it("adds the track detour and one station dwell to the straight-line ride time", () => {
-    // 1 km straight line x 1.15 detour at 30 km/h = 2.3 min, plus 45 s dwell.
     expect(fallbackRideMinutes(1000, 30)).toBeCloseTo(3.05, 10);
   });
 });

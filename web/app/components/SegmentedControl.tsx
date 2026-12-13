@@ -20,6 +20,7 @@ export function SegmentedControl<T extends string>({
   className = "",
 }: SegmentedControlProps<T>) {
   const name = useId();
+  const isSevenWide = wideColumns === 7 && options.length === 7;
   const gridColumns =
     wideColumns === 7
       ? "grid-cols-2 min-[480px]:grid-cols-4 min-[700px]:grid-cols-7"
@@ -35,9 +36,7 @@ export function SegmentedControl<T extends string>({
         <label
           key={option.value}
           className={`relative min-w-0 bg-paper-soft ${
-            wideColumns === 7 && options.length === 7 && index === options.length - 1
-              ? "col-span-2 min-[700px]:col-span-1"
-              : ""
+            isSevenWide && index === options.length - 1 ? "col-span-2 min-[700px]:col-span-1" : ""
           }`}
         >
           <input

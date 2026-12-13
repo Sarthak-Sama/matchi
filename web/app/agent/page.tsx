@@ -1,8 +1,8 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { ShortlistItem } from "./lib/types";
 import { presentReply } from "./lib/reply";
-import { useAgent } from "./lib/useAgent";
+import { useAgent, type Agent } from "./lib/useAgent";
 import { useRankChanges } from "./lib/useRankChanges";
 import { hasBrief } from "./lib/derive";
 import { makeShareActions } from "./lib/shareActions";
@@ -11,56 +11,38 @@ import { usePersistedFlag } from "./lib/usePersistedFlag";
 import { useToasts } from "./lib/useToasts";
 import { useViewportHeight } from "./lib/useViewportHeight";
 import { AgentHeader } from "./components/AgentHeader";
-import { AreaSheet } from "./components/AreaSheet";
-import { Chat } from "./components/Chat";
+import { AgentOverlays } from "./components/AgentOverlays";
 import { ChatShortlistCard } from "./components/ChatShortlistCard";
-import { DetailsSheet } from "./components/DetailsSheet";
-import { QuestionTurn } from "./components/QuestionTurn";
+import { ConversationPane } from "./components/ConversationPane";
 import { Sheet } from "./components/Sheet";
 import { ShortlistPane } from "./components/ShortlistPane";
 import { ShortlistPill } from "./components/ShortlistPill";
 import { Toasts } from "./components/Toasts";
-import { WorkingDrawer } from "./components/WorkingDrawer";
-import { btn } from "./components/ui";
 
 const NO_ITEMS: ShortlistItem[] = [];
 
-export default function AgentPage() {
-  const toasts = useToasts();
-  const agent = useAgent((text, options) =>
-    toasts.show(text, { ...options, notice: !options?.undo }),
-  );
-  const viewportHeight = useViewportHeight();
-  const mobile = useMediaQuery("(max-width: 1023px)");
-  const [workingOpen, setWorkingOpen] = usePersistedFlag("matchi.agent.working");
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [area, setArea] = useState<ShortlistItem | null>(null);
-  const [shortlistOpen, setShortlistOpen] = useState(false);
-
-  const shortlistItems = agent.view?.recommendation?.shortlist ?? NO_ITEMS;
-  const ranks = useRankChanges(shortlistItems, agent.sessionId);
-  const { share, copyShortlist } = makeShareActions(agent.shareLink, shortlistItems, toasts.show);
-
-  const lastMessage = agent.messages.at(-1);
-  const replyHasChoices = useMemo(
+function useReplyHasChoices(messages: Agent["messages"]): boolean {
+  const lastMessage = messages.at(-1);
+  return useMemo(
     () =>
       lastMessage?.role === "assistant" &&
       presentReply(lastMessage.text, lastMessage.choices).choices.length > 0,
     [lastMessage],
   );
+}
 
-  function restart() {
-    setArea(null);
-    setDetailsOpen(false);
-    setShortlistOpen(false);
-    toasts.clearLocal();
-    void agent.startSession();
-  }
-  async function deleteChat() {
-    if (await agent.deleteConversation()) restart();
-  }
-  const count = hasBrief(agent.view?.profile) ? shortlistItems.length : 0;
-  const shortlist = (
+function AgentShortlist({
+  agent,
+  ranks,
+  onDetails,
+  onArea,
+}: {
+  agent: Agent;
+  ranks: ReturnType<typeof useRankChanges>;
+  onDetails: () => void;
+  onArea: (localityId: string) => void;
+}) {
+  return (
     <ShortlistPane
       view={agent.view}
       sessionId={agent.sessionId}
@@ -77,15 +59,98 @@ export default function AgentPage() {
       }}
       deltas={ranks.deltas}
       summary={ranks.summary}
-      onDetails={() => setDetailsOpen(true)}
+      onDetails={onDetails}
+      onArea={onArea}
+    />
+  );
+}
+
+function AgentMain({
+  agent,
+  replyHasChoices,
+  mobileShortlist,
+  mobileSummary,
+  onDetails,
+  shortlist,
+}: {
+  agent: Agent;
+  replyHasChoices: boolean;
+  mobileShortlist: ReactNode;
+  mobileSummary: ReactNode;
+  onDetails: () => void;
+  shortlist: ReactNode;
+}) {
+  return (
+    <main className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <h1 className="sr-only">Matchi guide</h1>
+      <section aria-label="Conversation" className="min-h-0">
+        <ConversationPane
+          agent={agent}
+          replyHasChoices={replyHasChoices}
+          mobileShortlist={mobileShortlist}
+          mobileSummary={mobileSummary}
+          onDetails={onDetails}
+        />
+      </section>
+      <section
+        aria-label="Your shortlist"
+        className={`hidden min-h-0 overflow-y-auto overscroll-contain border-l border-line p-5 sm:p-8 lg:block ${agent.sessionError ? "opacity-40" : ""}`}
+      >
+        {shortlist}
+      </section>
+    </main>
+  );
+}
+
+function useOverlays(agent: Agent, toasts: ReturnType<typeof useToasts>) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [area, setArea] = useState<ShortlistItem | null>(null);
+  const [shortlistOpen, setShortlistOpen] = useState(false);
+
+  function restart() {
+    setArea(null);
+    setDetailsOpen(false);
+    setShortlistOpen(false);
+    toasts.clearLocal();
+    void agent.startSession();
+  }
+
+  return { detailsOpen, setDetailsOpen, area, setArea, shortlistOpen, setShortlistOpen, restart };
+}
+
+export default function AgentPage() {
+  const toasts = useToasts();
+  const agent = useAgent((text, options) =>
+    toasts.show(text, { ...options, notice: !options?.undo }),
+  );
+  const viewportHeight = useViewportHeight();
+  const mobile = useMediaQuery("(max-width: 1023px)");
+  const [workingOpen, setWorkingOpen] = usePersistedFlag("matchi.agent.working");
+  const { detailsOpen, setDetailsOpen, area, setArea, shortlistOpen, setShortlistOpen, restart } =
+    useOverlays(agent, toasts);
+
+  const shortlistItems = agent.view?.recommendation?.shortlist ?? NO_ITEMS;
+  const ranks = useRankChanges(shortlistItems, agent.sessionId);
+  const { share, copyShortlist } = makeShareActions(agent.shareLink, shortlistItems, toasts.show);
+  const replyHasChoices = useReplyHasChoices(agent.messages);
+
+  async function deleteChat() {
+    if (await agent.deleteConversation()) restart();
+  }
+  const openDetails = () => setDetailsOpen(true);
+  const openShortlist = () => setShortlistOpen(true);
+  const count = hasBrief(agent.view?.profile) ? shortlistItems.length : 0;
+  const shortlist = (
+    <AgentShortlist
+      agent={agent}
+      ranks={ranks}
+      onDetails={openDetails}
       onArea={(id) => setArea(shortlistItems.find((s) => s.localityId === id) ?? null)}
     />
   );
-  const pill = (
-    <ShortlistPill count={count} newTop={ranks.newTop} onOpen={() => setShortlistOpen(true)} />
-  );
+  const pill = <ShortlistPill count={count} newTop={ranks.newTop} onOpen={openShortlist} />;
   const summary = count > 0 && (
-    <ChatShortlistCard shortlist={shortlistItems} onSeeAll={() => setShortlistOpen(true)} />
+    <ChatShortlistCard shortlist={shortlistItems} onSeeAll={openShortlist} />
   );
   return (
     <div
@@ -101,57 +166,14 @@ export default function AgentPage() {
         onShare={() => void share()}
         onCopyShortlist={copyShortlist}
       />
-      <main className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <h1 className="sr-only">Matchi guide</h1>
-        <section aria-label="Conversation" className="min-h-0">
-          {agent.sessionError ? (
-            <div role="alert" className="p-5 sm:p-8">
-              <h2 className="font-serif text-3xl">I couldn’t reach the guide.</h2>
-              <p className="my-4 text-sm text-ink-muted">{agent.sessionError}</p>
-              <button className={btn} onClick={() => void agent.startSession()}>
-                Try again
-              </button>
-            </div>
-          ) : (
-            <Chat
-              key={agent.sessionId}
-              sessionId={agent.sessionId}
-              view={agent.view}
-              timeline={agent.timeline}
-              messages={agent.messages}
-              chatStatus={agent.chatStatus}
-              chatError={agent.chatError}
-              busy={agent.busy}
-              turn={agent.chat}
-              onAddEvidence={agent.addEvidence}
-              onRetryChat={agent.retryChat}
-              onContinueInNewChat={agent.continueInNewChat}
-              onDetails={() => setDetailsOpen(true)}
-              mobileShortlist={pill}
-              mobileSummary={summary}
-            >
-              <QuestionTurn
-                view={agent.view}
-                busy={agent.busy}
-                streaming={agent.chat.streaming}
-                chatStatus={agent.chatStatus}
-                onSaveProfile={agent.saveProfile}
-                onAddEvidence={agent.addEvidence}
-                onResolveConflict={agent.resolveConflict}
-                onReceipt={agent.addReceipt}
-                onDetails={() => setDetailsOpen(true)}
-                hideAreaChoices={replyHasChoices}
-              />
-            </Chat>
-          )}
-        </section>
-        <section
-          aria-label="Your shortlist"
-          className={`hidden min-h-0 overflow-y-auto overscroll-contain border-l border-line p-5 sm:p-8 lg:block ${agent.sessionError ? "opacity-40" : ""}`}
-        >
-          {!mobile && shortlist}
-        </section>
-      </main>
+      <AgentMain
+        agent={agent}
+        replyHasChoices={replyHasChoices}
+        mobileShortlist={pill}
+        mobileSummary={summary}
+        onDetails={openDetails}
+        shortlist={mobile ? null : shortlist}
+      />
       <Sheet
         open={mobile && shortlistOpen}
         onClose={() => setShortlistOpen(false)}
@@ -160,47 +182,18 @@ export default function AgentPage() {
       >
         {mobile && shortlist}
       </Sheet>
-      <DetailsSheet
-        key={agent.sessionId}
-        open={detailsOpen}
-        onClose={() => setDetailsOpen(false)}
-        profile={agent.view?.profile}
-        profileResult={agent.profileResult}
-        disabled={agent.busy || agent.chat.streaming || !agent.sessionId}
-        onSave={agent.saveProfile}
+      <AgentOverlays
+        agent={agent}
+        detailsOpen={detailsOpen}
+        onCloseDetails={() => setDetailsOpen(false)}
         onSaved={(result) => {
           setDetailsOpen(false);
           toasts.show(`${result.feasibleCount} areas fit your limits.`);
         }}
-      />
-      <AreaSheet
-        key={`${agent.sessionId}-${area?.localityId}`}
-        sessionId={agent.sessionId}
-        view={agent.view}
-        disabled={agent.busy || agent.chat.streaming}
-        explanation={agent.explanation}
-        item={area}
-        onAddEvidence={agent.addEvidence}
-        onWhyNot={agent.whyNot}
-        onClose={() => setArea(null)}
-      />
-      <WorkingDrawer
-        view={agent.view}
-        sessionId={agent.sessionId}
-        busy={agent.busy}
-        explanation={agent.explanation}
-        removed={agent.removed}
-        trace={agent.trace}
-        actions={{
-          onAddEvidence: agent.addEvidence,
-          onWhyNot: agent.whyNot,
-          onCompare: agent.compare,
-          onRecommend: agent.recommend,
-          onRelax: agent.relax,
-          onPutBack: agent.putBack,
-        }}
-        open={workingOpen}
-        onClose={() => setWorkingOpen(false)}
+        area={area}
+        onCloseArea={() => setArea(null)}
+        workingOpen={workingOpen}
+        onCloseWorking={() => setWorkingOpen(false)}
       />
       <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
     </div>

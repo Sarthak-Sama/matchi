@@ -1,26 +1,29 @@
 import { z } from "zod";
 
+import { rowsOf } from "../db.js";
 import type { ReadPool } from "../db.js";
 import { guardAgentSql } from "./sql-guard.js";
 import { fail, ok } from "./tool-types.js";
 import type { ToolDef } from "./tool-types.js";
 
-/** Runs one statement in a read-only transaction with a timeout, and rolls it back. */
 async function readOnlyQuery(pool: ReadPool, sql: string): Promise<Record<string, unknown>[]> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN READ ONLY");
     await client.query("SET LOCAL search_path = agent");
     await client.query("SET LOCAL statement_timeout = '5s'");
-    return ((await client.query(sql)) as { rows: Record<string, unknown>[] }).rows;
+    return await rowsOf<Record<string, unknown>>(client, sql);
   } finally {
-    try {
-      await client.query("ROLLBACK");
-    } catch {
-      // The connection is released either way.
-    }
+    await client.query("ROLLBACK").catch(() => undefined);
     client.release();
   }
+}
+
+function withUntrustedText(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [column, value] of Object.entries(row))
+    out[column] = typeof value === "string" ? { untrusted_text: value } : value;
+  return out;
 }
 
 const QueryAreasInputSchema = z.object({ sql: z.string().min(1).max(4000) }).strict();
@@ -39,12 +42,7 @@ export const queryAreas: ToolDef<typeof QueryAreasInputSchema> = {
     const guarded = guardAgentSql(sql);
     if (!guarded.ok) return fail("sql_rejected", guarded.reason, { guard_code: guarded.code });
     try {
-      const rows = (await readOnlyQuery(pool, guarded.sql)).map((row) => {
-        const out: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(row))
-          out[k] = typeof v === "string" ? { untrusted_text: v } : v;
-        return out;
-      });
+      const rows = (await readOnlyQuery(pool, guarded.sql)).map(withUntrustedText);
       return ok({
         row_count: rows.length,
         units_label: "see the column comments in the reference",
