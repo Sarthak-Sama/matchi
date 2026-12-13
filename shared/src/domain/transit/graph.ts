@@ -1,5 +1,9 @@
 import type { Confidence } from "../../config/scoring.js";
-import { OFFPEAK_WAIT_MINUTES, PEAK_WAIT_MINUTES } from "../../config/scoring.js";
+import {
+  OFFPEAK_WAIT_MINUTES,
+  PEAK_WAIT_MINUTES,
+  TRANSFER_PENALTY_MINUTES,
+} from "../../config/scoring.js";
 
 export type TransitPeriod = "peak" | "offpeak";
 
@@ -40,6 +44,8 @@ export interface TransitGraph {
 
   readonly reverse: ReadonlyMap<GraphNode, readonly GraphEdge[]>;
   readonly nodes: ReadonlySet<GraphNode>;
+  /** Minutes a search adds per change of train. */
+  readonly transferPenaltyMinutes: number;
 }
 
 export interface TransitGraphs {
@@ -62,7 +68,11 @@ function pushEdge(index: Map<GraphNode, GraphEdge[]>, key: GraphNode, edge: Grap
   }
 }
 
-export function buildGraph(edges: readonly RailEdgeRow[], period: TransitPeriod): TransitGraph {
+export function buildGraph(
+  edges: readonly RailEdgeRow[],
+  period: TransitPeriod,
+  transferPenaltyMinutes: number = TRANSFER_PENALTY_MINUTES,
+): TransitGraph {
   const forward = new Map<GraphNode, GraphEdge[]>();
   const reverse = new Map<GraphNode, GraphEdge[]>();
   const nodes = new Set<GraphNode>();
@@ -92,12 +102,15 @@ export function buildGraph(edges: readonly RailEdgeRow[], period: TransitPeriod)
     pushEdge(reverse, edge.to, edge);
   }
 
-  return { period, forward, reverse, nodes };
+  return { period, forward, reverse, nodes, transferPenaltyMinutes };
 }
 
-export function buildGraphs(edges: readonly RailEdgeRow[]): TransitGraphs {
+export function buildGraphs(
+  edges: readonly RailEdgeRow[],
+  transferPenaltyMinutes?: number,
+): TransitGraphs {
   return {
-    peak: buildGraph(edges, "peak"),
-    offpeak: buildGraph(edges, "offpeak"),
+    peak: buildGraph(edges, "peak", transferPenaltyMinutes),
+    offpeak: buildGraph(edges, "offpeak", transferPenaltyMinutes),
   };
 }

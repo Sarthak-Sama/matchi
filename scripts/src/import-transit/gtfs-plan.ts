@@ -30,12 +30,22 @@ export interface GtfsPlan {
   readonly unmappedRouteIds: readonly string[];
 }
 
-// One (from, to, line) pair is served by several direction variants (full runs, short-turns,
-// expresses), each with its own headway. Keep the best of each figure rather than whichever
-// variant happened to come last, which inflated waits to the short-turn variant's headway.
-function bestEdgePerKey(edges: readonly NewRideEdge[]): NewRideEdge[] {
-  const byKey = new Map<string, NewRideEdge>();
-  for (const edge of edges) {
+interface VariantEdge extends NewRideEdge {
+  readonly peakSampleCount: number;
+  readonly offpeakSampleCount: number;
+}
+
+function pooledMean(a: number, aCount: number, b: number, bCount: number): number {
+  const count = aCount + bCount;
+  return count === 0 ? a : (a * aCount + b * bCount) / count;
+}
+
+// One (from, to, line) pair is served by several direction variants (full runs, short-turns), each
+// with its own headway. Ride time is the mean over every train on the pair; the wait is the most
+// frequent variant's, since a short-turn's own headway says nothing about the trains between them.
+function mergeVariants(variants: readonly VariantEdge[]): NewRideEdge[] {
+  const byKey = new Map<string, VariantEdge>();
+  for (const edge of variants) {
     const key = `${edge.fromStationGroupId}\u0000${edge.toStationGroupId}\u0000${edge.railLineId}`;
     const prev = byKey.get(key);
     byKey.set(
@@ -44,14 +54,28 @@ function bestEdgePerKey(edges: readonly NewRideEdge[]): NewRideEdge[] {
         ? edge
         : {
             ...edge,
-            peakTravelMinutes: Math.min(prev.peakTravelMinutes, edge.peakTravelMinutes),
-            offpeakTravelMinutes: Math.min(prev.offpeakTravelMinutes, edge.offpeakTravelMinutes),
+            peakTravelMinutes: pooledMean(
+              prev.peakTravelMinutes,
+              prev.peakSampleCount,
+              edge.peakTravelMinutes,
+              edge.peakSampleCount,
+            ),
+            offpeakTravelMinutes: pooledMean(
+              prev.offpeakTravelMinutes,
+              prev.offpeakSampleCount,
+              edge.offpeakTravelMinutes,
+              edge.offpeakSampleCount,
+            ),
             peakWaitMinutes: Math.min(prev.peakWaitMinutes, edge.peakWaitMinutes),
             offpeakWaitMinutes: Math.min(prev.offpeakWaitMinutes, edge.offpeakWaitMinutes),
+            peakSampleCount: prev.peakSampleCount + edge.peakSampleCount,
+            offpeakSampleCount: prev.offpeakSampleCount + edge.offpeakSampleCount,
           },
     );
   }
-  return [...byKey.values()];
+  return [...byKey.values()].map(
+    ({ peakSampleCount: _peak, offpeakSampleCount: _offpeak, ...edge }) => edge,
+  );
 }
 
 export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
@@ -85,7 +109,7 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
     );
   }
 
-  const edges: NewRideEdge[] = [];
+  const edges: VariantEdge[] = [];
   let skippedUnmatchedStopEdges = 0;
   let skippedSelfLoopEdges = 0;
 
@@ -110,13 +134,13 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
       peakMinutes = offpeakMinutes;
       warnings.push(
         `route ${pair.routeId} ${pair.fromStopId}->${pair.toStopId}: no peak-window samples; ` +
-          `using the off-peak median (${String(offpeakMinutes)} min) for both periods.`,
+          `using the off-peak mean (${String(offpeakMinutes)} min) for both periods.`,
       );
     } else if (offpeakMinutes === undefined && peakMinutes !== undefined) {
       offpeakMinutes = peakMinutes;
       warnings.push(
         `route ${pair.routeId} ${pair.fromStopId}->${pair.toStopId}: no off-peak samples; ` +
-          `using the peak median (${String(peakMinutes)} min) for both periods.`,
+          `using the peak mean (${String(peakMinutes)} min) for both periods.`,
       );
     }
     if (peakMinutes === undefined || offpeakMinutes === undefined) {
@@ -151,6 +175,8 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
       peakWaitMinutes,
       offpeakWaitMinutes,
       confidence: "high",
+      peakSampleCount: pair.peakSampleCount,
+      offpeakSampleCount: pair.offpeakSampleCount,
     });
   }
 
@@ -168,7 +194,7 @@ export function buildGtfsPlan(input: GtfsPlanInput): GtfsPlan {
   }
 
   return {
-    edges: bestEdgePerKey(edges),
+    edges: mergeVariants(edges),
     newRefs: matchResult.newRefs,
     warnings,
     unmatchedRefKeys: matchResult.unmatchedRefKeys,

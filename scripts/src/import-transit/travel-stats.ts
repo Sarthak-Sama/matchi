@@ -34,6 +34,11 @@ function pairMapKey(k: AdjacentPairKey): string {
   return `${k.routeId}${KEY_SEPARATOR}${k.firstStopId}${KEY_SEPARATOR}${k.fromStopId}${KEY_SEPARATOR}${k.toStopId}`;
 }
 
+// ODPT times are whole minutes, so per-segment medians do not add up to the trip's real length; means do.
+function mean(values: readonly number[]): number {
+  return values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
 export function computeAdjacentPairStats(
   trips: readonly GtfsTrip[],
   stopTimesByTrip: ReadonlyMap<string, readonly StopTimeRow[]>,
@@ -86,8 +91,8 @@ export function computeAdjacentPairStats(
     const offpeak = offpeakSamples.get(mapKey);
     return {
       ...key,
-      peakMinutes: peak ? median(peak) : undefined,
-      offpeakMinutes: offpeak ? median(offpeak) : undefined,
+      peakMinutes: peak ? mean(peak) : undefined,
+      offpeakMinutes: offpeak ? mean(offpeak) : undefined,
       peakSampleCount: peak?.length ?? 0,
       offpeakSampleCount: offpeak?.length ?? 0,
     };

@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import {
   buildGraph,
   FALLBACK_SPEEDS_KMH,
+  firstWaitMinutes,
   haversineMeters,
   PEAK_WINDOW,
   reverseDijkstra,
@@ -164,7 +165,8 @@ function candidateRows(edges: readonly RideEdge[], speeds: Params["speeds"]): Ra
   });
 }
 
-// Fastest origin/destination pair among stations that share a name, as derive/commute-error does.
+// Fastest origin/destination pair among stations that share a name, as derive/commute-error does,
+// but without the first wait: journey planners start the clock when the first train leaves.
 function predict(
   edges: readonly RideEdge[],
   references: readonly Reference[],
@@ -185,9 +187,11 @@ function predict(
       );
       searches.set(key, search);
     }
-    const reached = reference.originIds
-      .map((id) => search.get(id)?.totalMinutes)
-      .filter((m): m is number => m !== undefined);
+    const found = search;
+    const reached = reference.originIds.flatMap((id) => {
+      const total = found.get(id)?.totalMinutes;
+      return total === undefined ? [] : [total - firstWaitMinutes(found, id)];
+    });
     return reached.length > 0 ? Math.min(...reached) : undefined;
   });
 }
