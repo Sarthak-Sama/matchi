@@ -30,7 +30,7 @@ const LIMITS = [
   },
   {
     title: "The commute is a typical weekday",
-    body: "Estimated from transit topology, not a live timetable. It will not know about your delayed train, and it does not promise a seat.",
+    body: "Ride times on Tokyo Metro, Toei, Rinkai and Tsukuba Express come from published timetables. JR and private lines are estimated from the rail network. Nothing is live: it will not know about your delayed train, and it does not promise a seat.",
   },
   {
     title: "Confidence is shown, not hidden",

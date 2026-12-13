@@ -1,5 +1,10 @@
 import type { OptimizeResponse } from "@tokyo/shared";
-import { IMPORTANCE_VALUES, OSM_ATTRIBUTION, OVERALL_WEIGHTS } from "@tokyo/shared";
+import {
+  IMPORTANCE_VALUES,
+  ODPT_RETRIEVED_ON,
+  OSM_ATTRIBUTION,
+  OVERALL_WEIGHTS,
+} from "@tokyo/shared";
 
 import { formatSourceDate } from "../../lib/format";
 
@@ -14,9 +19,10 @@ export function MethodologyFooter({ response }: { readonly response: OptimizeRes
           </h2>
           <p className="mt-3 max-w-xl text-[14px] leading-relaxed text-ink-muted">
             Every figure on this page is a model: rent is an area estimate from public statistics,
-            commute time is a typical weekday estimate from transit topology, and lifestyle scores
-            come from open map data. Nothing here is a live listing, a timetable promise, or a
-            substitute for walking the streets yourself.
+            commute time is a typical weekday figure (from published timetables on Tokyo Metro,
+            Toei, Rinkai and Tsukuba Express, estimated from the rail network elsewhere), and
+            lifestyle scores come from open map data. Nothing here is a live listing, a timetable
+            promise, or a substitute for walking the streets yourself.
           </p>
           <dl className="mt-5 space-y-2 text-[13px] leading-relaxed">
             <div className="flex gap-3">
@@ -55,7 +61,9 @@ export function MethodologyFooter({ response }: { readonly response: OptimizeRes
           )}
           <p className="mt-5 border-t border-line pt-4 text-[12px] text-ink-muted">
             {OSM_ATTRIBUTION} · MLIT real-estate and land-price data · e-Stat official statistics ·
-            ODPT transit data
+            Timetable data from the Public Transportation Open Data Center (ODPT) and the rail
+            operators, retrieved {ODPT_RETRIEVED_ON}. Its accuracy and completeness are not
+            guaranteed. Please do not contact the operators about this app.
           </p>
         </div>
       </div>

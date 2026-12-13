@@ -325,7 +325,7 @@ export async function runTransitCalibration(client: PoolClient): Promise<ImportR
   console.log(describe("after", result.score));
   console.log(
     `calibrate:transit — fitted ${JSON.stringify(result.params)}. Re-run ` +
-      "`pnpm import:transit --from-topology` and then `pnpm derive` to apply them.",
+      "`pnpm import:transit` with the same flags as before, then `pnpm derive`, to apply them.",
   );
 
   return { rowsImported: await writeParams(client, result.params) };

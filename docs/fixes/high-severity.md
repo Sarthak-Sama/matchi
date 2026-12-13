@@ -17,7 +17,7 @@ The first round (up to `54006d7`) left seven items in progress. The follow-up (`
 - **D6:** a refused anchor no longer stays in the stored profile. `out_of_coverage` 3/3.
 - **E11:** the grounding-retry call no longer leaks tool markup, so a good reply is not replaced by the fallback.
 - **E8:** the shortlist carries commute minutes for every anchor, so a cap on a second anchor can be checked. `two_commutes` 3/3.
-- **D1:** `import:transit --gtfs` is repeatable, so Metro and Toei can both be imported. Blocked only on the ODPT token.
+- **D1:** `import:transit --gtfs` is repeatable, so Metro and Toei can both be imported. (Later imported for real; see D1.)
 - **D2:** the line-id rule is defined once.
 - **E10:** the persona runner waits and retries on a per-minute 429. `long_conversation` 3/3.
 - Personas, 12-persona run (`--repeat 3`, local API): student 3/3, school_late_shift 2/3, two_commutes 3/3, like_shimokitazawa 2/3, contradictor 2/3, out_of_coverage 3/3, impossible_limits 3/3, ja_student 3/3, ja_commuter 3/3, ja_like_area 3/3, mixed_language 3/3, long_conversation 3/3. That is 33 of 36 runs, against 29 of 36 before, taken before the last two fixes (the `contradictor` wording and H2a).
@@ -30,10 +30,10 @@ The first round (up to `54006d7`) left seven items in progress. The follow-up (`
 | E1 | CI and nightly workflows | fixed — needs deploy step | d32b24a, b0d02dc |
 | H4 | Turn telemetry | fixed | d32b24a |
 | E12 | Feedback events and "I'd live here" | fixed | d32b24a, 25e585e |
-| D1 | Timetables for Metro and Toei | blocked on input — code complete | e810140, follow-up |
+| D1 | Timetables for Metro, Toei, Rinkai and Tsukuba Express | fixed (measured 2026-12-13) | e810140, follow-up, ODPT import commits |
 | D2 | Rail graph from line membership | fixed | e810140, 54006d7, follow-up |
 | D3 | Walking transfers and routing | partly fixed — waiting on D4 calibration | e810140 |
-| D4 | Calibration the engine reads | blocked on input — code complete | e810140, d667149 |
+| D4 | Calibration the engine reads | fixed (measured 2026-12-13) | e810140, d667149 |
 | D5 | Uninhabited areas | fixed | e810140, d667149 |
 | D6 | Honest coverage edges | fixed | e810140, follow-up, review fix |
 | D7 | One rent model, clamp and spread | fixed | e810140, d667149 |
@@ -81,7 +81,7 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 
 ## Inputs still needed
 
-`ODPT_ACCESS_TOKEN`; `data/commute-reference.csv`; `data/rent-reference.csv`. Once the token exists (run `import:mlit` first, restart the API after): `pnpm fetch:gtfs && pnpm import:transit --gtfs data/raw/gtfs/TokyoMetro-Train-GTFS.zip --gtfs data/raw/gtfs/Toei-Train-GTFS.zip`. On deploy: `TRUST_PROXY=true`; `AGENT_DB_PASSWORD`, then `pnpm db:agent-role`, then `AGENT_DATABASE_URL`; `AGENT_PROD_URL`; the `STAGING_API_URL` secret.
+`ODPT_ACCESS_TOKEN`; `data/commute-reference.csv`; `data/rent-reference.csv`. With the token (run `import:mlit` first, restart the API after), the ODPT steps are in `docs/LOCAL-DATA-SETUP.md`: `fetch:gtfs`, `import:transit` with all four `--gtfs` zips, `calibrate:transit`, `import:transit` again. On deploy: `TRUST_PROXY=true`; `AGENT_DB_PASSWORD`, then `pnpm db:agent-role`, then `AGENT_DATABASE_URL`; `AGENT_PROD_URL`; the `STAGING_API_URL` secret.
 
 ---
 
@@ -123,16 +123,28 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 
 ## Data
 
-### D1 — Timetables for Tokyo Metro and Toei
-**Status:** blocked on input — code complete (as of the follow-up commit after 9248d2b; built in e810140 and the follow-up)
+### D1 — Timetables for Tokyo Metro, Toei, Rinkai and Tsukuba Express
+**Status:** fixed (2026-12-13). Built in e810140 and the follow-up; the four ODPT feeds were imported and measured on 2026-12-13.
 **Problem:** Subway times were estimated from distance and a mode speed. Real timetables give true peak and off-peak ride times and headway-based waits. Metro and Toei ship as separate feeds, but `import:transit` took one. Ride-edge deletes are scoped by source, so importing the second feed would delete the first feed's edges. `--gtfs` runs also never ran the topology fallback, and stop ids could collide across feeds.
 **Approach:**
-- `scripts/src/fetch-gtfs.ts` (`pnpm fetch:gtfs`) downloads the two ODPT feeds into `data/raw/gtfs/`. The feed URLs sit under `feeds` in `data/catalog.json`, apart from the pinned `datasets`. It needs `ODPT_ACCESS_TOKEN`, and never prints the keyed URL.
+- `scripts/src/fetch-gtfs.ts` (`pnpm fetch:gtfs`) downloads the ODPT feeds (Tokyo Metro, Toei, Rinkai, Tsukuba Express) into `data/raw/gtfs/`. The feed URLs sit under `feeds` in `data/catalog.json`, apart from the pinned `datasets`. It needs `ODPT_ACCESS_TOKEN`, and never prints the keyed URL.
 - The topology fallback (D2) skips any line that already has `source='gtfs'` ride edges, so lines are not duplicated.
 - `scripts/src/import-transit.ts`: `--gtfs` is repeatable. Each feed is planned separately (`planGtfsFeed`, 20% unmatched-station limit per feed, warnings prefixed `[feed]`). Stored station refs are namespaced `<feedname>:<stopId>`. All feeds' edges go through one `writeRideEdges` call (one delete), and the topology fallback then fills uncovered lines in the same transaction.
 **Why this approach:** GTFS is the only source with real timetables and it is free. A hybrid was chosen with the user: GTFS for Metro and Toei, a repaired topology for JR and private lines (no open timetable), and calibration against references (D4). One delete across all feeds avoids cross-feed deletes, and namespaced refs are the only ids that outlive a feed's plan.
-**Verification:** `parseArgs` cases, and a database integration test with two generated feeds whose stop ids collide. Not run on the real feeds; no token yet.
-**Open items:** Blocked on `ODPT_ACCESS_TOKEN`. Refs from earlier single-feed runs (no prefix) are re-matched by name and distance, and the old rows remain unused. Command once the token exists is in Inputs still needed.
+**Verification:** `parseArgs` cases, and a database integration test with two generated feeds whose stop ids collide. Then the real feeds (published 2026-12-08; Rinkai 2026-09-21), imported in one run with `--gtfs` for all four zips.
+
+Measured on 2026-12-13 against 43 weekday journeys arriving 08:30, read from Yahoo! 乗換案内 (fastest of the first three routes, no paid express). The model time leaves out the first platform wait, because planners leave it out too (migration 0052 adds `station_travel_times.first_wait_minutes`). Mean absolute error in minutes:
+
+| Group   | Journeys | Before (estimates only) | After (timetables, fitted speed and penalty) |
+| ------- | -------- | ----------------------- | -------------------------------------------- |
+| Subway  | 14       | 9.75                    | 1.19                                         |
+| JR      | 10       | 12.04                   | 3.94                                         |
+| Private | 9        | 8.44                    | 3.71                                         |
+| Mixed   | 10       | 19.77                   | 3.95                                         |
+| All     | 43       | 12.34                   | 3.00                                         |
+
+The commuter-rail speed (52.5 km/h) and the transfer penalty (2 min) were fitted by `calibrate:transit` on these same 43 journeys, so the JR, private and mixed figures are in-sample. The subway figure comes from timetables, not from the fit. The estimated lines have no express services, so JR and private journeys still read about 3.5 min slow. `data/commute-reference.csv` is gitignored and stays local.
+**Open items:** JR and private lines still have no timetable (only estimates). Tama Monorail was dropped: it is outside the 23-ward coverage. The fit is in-sample; a held-out set of journeys would show how much of the JR, private and mixed figures is real. Refs from earlier single-feed runs (no prefix) are re-matched by name and distance, and the old rows remain unused. The command sequence is in `docs/LOCAL-DATA-SETUP.md`.
 
 ### D2 — Rail graph from line membership
 **Status:** fixed (as of the follow-up commit after 9248d2b; built in e810140, 54006d7 and the follow-up)
@@ -158,7 +170,7 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 **Open items:** Walking transfers and the transfer penalty are done; travel times are not yet right. Nakano to Shinjuku is still 2 to 3 times the target, so D3 does not meet the golden-journey gate. The gap closes only with per-line calibration, which needs the commute CSV (D4).
 
 ### D4 — Calibration the engine reads
-**Status:** blocked on input — code complete (as of the follow-up commit after 9248d2b; built in e810140 and d667149)
+**Status:** fixed (2026-12-13). Built in e810140 and d667149; fitted on 43 journeys on 2026-12-13.
 **Problem:** The engine assumed commute error of `max(3, 0.15 t)` minutes regardless of how reliable the path was, and nothing compared the model to real journeys. `pnpm import:commute-reference` was referenced by migration 0018 but did not exist.
 **Approach:**
 - `scripts/src/import-commute-reference.ts`: loads `data/commute-reference.csv` (header `origin_name_ja,destination_name_ja,arrival_time,reference_minutes,reference_transfers,line_note,source_note,collected_on`).
@@ -166,8 +178,8 @@ The q=3 and q=6 rows are the stop-rule run with regret carried forward after eac
 - `api/src/agent/feature-store.ts` loads `agent.commute_error_model` into `ModelParams.commuteError`; `shared/src/engine/recommend.ts` uses `p90_abs_error_minutes / 1.645` as the travel sigma, with the old constant only as fallback.
 - `scripts/src/data-validate.ts`: golden reference MAE at most 4 min and error-model rows exist. Both are skipped with a warning while `commute_reference` is empty.
 **Why this approach:** The engine's uncertainty should be the measured error of the model, by confidence level. A constant hid both overconfidence on weak paths and caution on good ones.
-**Verification:** Reference MAE cannot be measured until the CSV is loaded; the validation checks skip with a warning.
-**Open items:** Needs `data/commute-reference.csv` (about 40 journeys, mostly JR and private lines).
+**Verification:** With the CSV loaded (43 journeys), the reference MAE is 3.00 min, under the 4 min limit. The table is under D1. The fit is in-sample.
+**Open items:** `data/commute-reference.csv` is gitignored and stays local. A held-out set of journeys is still missing.
 
 ### D5 — Uninhabited areas
 **Status:** fixed (as of commit 54006d7; built in e810140, d667149)

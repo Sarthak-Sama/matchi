@@ -15,7 +15,7 @@ them before trusting any output.**
 | `pnpm import:mlit`       | MLIT (wards, stations, rail, land prices, zoning)                                                                                                                                               | `scripts/src/import-mlit.ts` and `scripts/src/import-mlit/*.ts`        |
 | `pnpm import:rent`       | e-Stat 2023 Housing & Land Survey; optional REINS                                                                                                                                               | `scripts/src/import-rent/estat.ts`, `scripts/src/import-rent/reins.ts` |
 | `pnpm import:osm`        | OpenStreetMap via Overpass                                                                                                                                                                      | `scripts/src/import-osm/parse.ts`                                      |
-| `pnpm import:transit`    | GTFS / ODPT, or MLIT topology fallback                                                                                                                                                          | `scripts/src/import-transit.ts`                                        |
+| `pnpm import:transit`    | ODPT GTFS timetables (Tokyo Metro, Toei, Rinkai, Tsukuba Express); MLIT topology estimates for JR and private lines                                                                             | `scripts/src/import-transit.ts`                                        |
 | `pnpm import:localities` | [e-Stat 2020 町丁・字等 boundaries](https://www.e-stat.go.jp/gis/statmap-search?aggregateUnitForBoundary=A&datum=2000&page=1&serveyId=A002005212020&toukeiCode=00200521&toukeiYear=2020&type=2) | `scripts/src/import-localities.ts`                                     |
 
 ## The three assumptions most worth checking first
@@ -53,7 +53,7 @@ pnpm import:mlit    # wards and stations first — other imports reference them
 pnpm import:localities data/localities.geojson
 pnpm import:rent
 pnpm import:osm
-pnpm import:transit --gtfs <dir-or-zip> [--gtfs <more>]   # or --from-topology
+pnpm import:transit --gtfs <dir-or-zip> [--gtfs <more>]   # or --from-topology, not both
 pnpm derive                        # rebuild catchments, metrics, rent estimates
 ```
 
@@ -82,3 +82,19 @@ the new columns is deployed — otherwise every candidate is dropped and
 OpenStreetMap data is © OpenStreetMap contributors and the attribution is
 rendered in the UI. MLIT, e-Stat, and ODPT each carry their own terms — check
 them before publishing anything derived from their data.
+
+Ride times on Tokyo Metro, Toei, Rinkai and Tsukuba Express come from ODPT GTFS
+timetables (feeds published 2026-12-08; Rinkai 2026-09-21). JR and private
+lines are still estimates from MLIT N02 topology, with the speed and transfer
+penalty fitted by `pnpm calibrate:transit`. Last trains for those four
+operators and Yurikamome come from the ODPT API (`data/last-trains-odpt.csv`).
+The footer follows ODPT's developer guideline
+(https://developer.odpt.org/terms/data_basic_use_guideline.html): credit the
+center, say the data is not guaranteed, show the retrieval date
+(`ODPT_RETRIEVED_ON` in shared, update it after each fetch) and tell people not
+to contact the operators. It also requires a contact address for the app, which
+is still missing from the page, and a refresh within a week of an ODPT update
+notice. The basic license forbids republishing the data itself, so the raw
+feeds stay gitignored.
+The command sequence is in `docs/LOCAL-DATA-SETUP.md`; the accuracy
+measurement is under D1 in `docs/fixes/high-severity.md`.

@@ -47,24 +47,44 @@ No application parser was modified.
 1. Decide and implement the N02 station-centroid policy and N02 line-mode mapping.
 2. Correct or preprocess the L01 and A29 field mappings.
 3. Register for e-Stat, fetch `statsDataId=0004021492`, and provide `ESTAT_APP_ID` only if API retrieval is wanted.
-4. Optionally register for ODPT later for timetable/real-time transit data. It is not needed for topology mode.
+4. Register for ODPT and put the token in `.env` as `ODPT_ACCESS_TOKEN`. It gives the timetables below. It is not needed for topology mode.
 
-Once items 1-3 are resolved, run:
-
-```bash
-pnpm import:mlit \\
-  --wards data/wards.geojson \\
-  --stations data/stations.geojson \\
-  --rail-lines data/rail-lines.geojson \\
-  --land-prices data/land-prices.geojson \\
-  --zoning data/zoning.geojson
-
-pnpm import:transit --from-topology
-```
-
-With an ODPT token (`ODPT_ACCESS_TOKEN` in `.env`), use the real Tokyo Metro and Toei timetables instead. Lines the two feeds do not cover (JR, private lines) still get topology edges in the same run:
+Once items 1-3 are resolved, the whole transit and last-train sequence is one run. It needs `ODPT_ACCESS_TOKEN` in `.env`. Without a token, replace the GTFS steps with `pnpm import:transit --from-topology` (every line is then an estimate).
 
 ```bash
-pnpm fetch:gtfs
-pnpm import:transit --gtfs data/raw/gtfs/TokyoMetro-Train-GTFS.zip --gtfs data/raw/gtfs/Toei-Train-GTFS.zip
+pnpm fetch:gtfs            # four ODPT feeds into data/raw/gtfs/
+pnpm db:migrate
+pnpm import:mlit \
+  --wards data/wards.geojson \
+  --stations data/stations.geojson \
+  --rail-lines data/rail-lines.geojson \
+  --land-prices data/land-prices.geojson \
+  --zoning data/zoning.geojson       # skip if already imported
+
+# All four feeds in one run. --gtfs and --from-topology cannot be combined.
+# Lines the feeds do not cover (JR, private) still get topology edges in the same run.
+pnpm import:transit \
+  --gtfs data/raw/gtfs/TokyoMetro-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/Toei-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/TWR-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/MIR-Train-GTFS.zip
+
+pnpm import:commute-reference   # reads data/commute-reference.csv (local only, gitignored)
+pnpm calibrate:transit          # fits commuter-rail speed and the transfer penalty
+
+# Same flags again, so the estimated lines pick up the fitted values.
+pnpm import:transit \
+  --gtfs data/raw/gtfs/TokyoMetro-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/Toei-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/TWR-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/MIR-Train-GTFS.zip
+
+pnpm derive
+pnpm fetch:last-train --odpt-only   # writes data/last-trains-odpt.csv
+pnpm import:last-train              # reads data/last-trains.csv and every data/last-trains-*.csv
+pnpm data:validate
 ```
+
+Ride times on Tokyo Metro, Toei, Rinkai (TWR) and Tsukuba Express (MIR) come from the ODPT timetables. Everything else is estimated from MLIT N02 topology. `data/commute-reference.csv` is gitignored: collect it yourself (see D4 in `docs/fixes/high-severity.md`). Restart the API after the transit import, because it builds the rail graph at startup.
+
+`fetch:last-train --odpt-only` refreshes Tokyo Metro, Toei, Rinkai, Tsukuba Express and Yurikamome. The JR East crawl, the Keio, Odakyu, Seibu and Tokyu scrapers (`pnpm fetch:last-train` without the flag) and `data/last-trains-browser.csv` are separate and unchanged.
