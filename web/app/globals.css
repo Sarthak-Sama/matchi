@@ -1,27 +1,23 @@
 @import "tailwindcss";
 
-/*
- * THE FIELD GUIDE — design tokens
- * A warm editorial system: paper canvas, ink text, moss actions,
- * vermilion accents, hairline rules instead of card shadows.
- */
+/* Railway poster palette, retaining the field guide's semantic color roles. */
 @theme {
-  /* Palette */
-  --color-paper: #f5f0e6;
-  --color-paper-soft: #fbf8f1;
-  --color-ink: #28241f;
-  --color-ink-muted: #5f574b;
-  --color-moss: #2e3f34;
-  --color-moss-deep: #223026;
-  --color-vermilion: #b7472a;
-  --color-vermilion-deep: #9a3a22;
-  --color-stone: #a89e90;
-  --color-sage: #dde2d8;
-  --color-sage-deep: #c3ccbd;
-  --color-warning: #f3e2cf;
+  --color-paper: #fbf6ea;
+  --color-paper-soft: #fffdf7;
+  --color-ink: #102d40;
+  --color-ink-muted: #40535d;
+  --color-moss: #16564f;
+  --color-moss-deep: #103f3e;
+  --color-vermilion: #cc391b;
+  --color-vermilion-deep: #a43118;
+  --color-stone: #576664;
+  --color-sage: #dceae5;
+  --color-sage-deep: #b5d2cd;
+  --color-warning: #ffead2;
   --color-brick: #8c2b1d;
-  --color-line: #d9d1c1;
-  --color-line-strong: #b9ae9a;
+  --color-line: #d9d8cc;
+  --color-line-strong: #a6aea7;
+  --ease-rail: cubic-bezier(0.23, 1, 0.32, 1);
 
   /* Type roles */
   --font-serif:
@@ -38,12 +34,12 @@
 }
 
 @layer base {
-  html {
+  html:not(:has(:focus-visible)) {
     scroll-behavior: smooth;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    html {
+    html:not(:has(:focus-visible)) {
       scroll-behavior: auto;
     }
   }
@@ -85,12 +81,12 @@
 
 @layer components {
   .field-control {
-    @apply border border-line-strong bg-paper-soft transition-[border-color,background-color,box-shadow] duration-200 hover:border-stone focus:border-ink focus:bg-white focus:outline-none;
+    @apply rounded-xl border border-line-strong bg-paper-soft transition-[border-color,background-color,box-shadow] duration-200 hover:border-stone focus:border-vermilion focus:bg-white focus:outline-none;
     box-shadow: inset 0 0 0 1px transparent;
   }
 
   .field-control:focus {
-    box-shadow: inset 3px 0 0 var(--color-vermilion);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-vermilion) 16%, transparent);
   }
 
   .time-picker-select {
@@ -160,54 +156,327 @@
   }
 }
 
-/*
- * The index band's drift.
- *
- * A CSS keyframe loop rather than a JS one: an infinite linear marquee is
- * exactly what `animation-play-state` was made for, and pausing it on
- * hover or focus — so a reader can actually stop and read a name — is one
- * declaration here versus a pile of imperative playback control. The
- * page's other motion is JS-driven, where interruption and sequencing
- * genuinely need it.
- *
- * The list is rendered twice end to end and travels exactly half its own
- * width, so the loop closes on itself with no visible jump.
- */
-@keyframes index-drift-left {
-  from {
-    transform: translateX(0);
+@layer base {
+  button:enabled,
+  label:has(input[type="radio"]) {
+    cursor: pointer;
   }
-  to {
-    transform: translateX(-50%);
+  :is(button:enabled, a) {
+    transition-property: color, background-color, border-color, scale;
+    transition-duration: 160ms;
   }
-}
-
-@keyframes index-drift-right {
-  from {
-    transform: translateX(-50%);
+  @media (prefers-reduced-motion: no-preference) {
+    :is(button:enabled, a):active {
+      scale: 0.975;
+    }
   }
-  to {
-    transform: translateX(0);
+  :is(input, textarea) {
+    caret-color: var(--color-vermilion);
+  }
+  :is(main, section, form)[id] {
+    scroll-margin-top: 5rem;
   }
 }
 
 @layer components {
-  .index-drift {
-    animation: index-drift-left linear infinite;
+  .wrap {
+    @apply mx-auto w-[88%] max-w-[1440px];
   }
 
-  .index-drift-reverse {
-    animation-name: index-drift-right;
+  .rail-link {
+    @apply min-h-11 items-center text-[15px] font-semibold;
+    background: linear-gradient(currentColor, currentColor) no-repeat left 82%/0 1.5px;
+    transition: background-size 0.22s var(--ease-rail);
   }
-
-  .index-row:hover .index-drift,
-  .index-row:focus-within .index-drift {
+  .ticket {
+    @apply inline-flex min-h-14 items-center justify-center gap-6 rounded-full border-0 bg-ink px-7 text-base font-semibold text-white transition-[background-color,scale,box-shadow] duration-200 sm:min-h-16 sm:px-8 sm:text-lg;
+  }
+  .route-label {
+    @apply inline-flex items-center gap-3 font-mono text-[10px] font-medium tracking-[.1em] text-vermilion-deep uppercase sm:text-xs;
+  }
+  .route-label::before {
+    content: "";
+    width: 48px;
+    height: 12px;
+    flex: none;
+    background:
+      radial-gradient(circle, transparent 2px, currentColor 2.5px 5px, transparent 5.5px) left /
+        12px 12px no-repeat,
+      radial-gradient(circle, transparent 2px, currentColor 2.5px 5px, transparent 5.5px) right /
+        12px 12px no-repeat,
+      linear-gradient(currentColor, currentColor) center / 28px 3px no-repeat;
+  }
+  .poster {
+    @apply relative isolate flex min-h-svh flex-col overflow-hidden;
+    background: #ffebc5;
+    transition:
+      background-color 0.55s,
+      color 0.45s;
+  }
+  .poster-copy {
+    @apply relative z-1 mx-auto w-[88%];
+    margin-top: clamp(26px, 5svh, 54px);
+  }
+  .poster h1 {
+    font-size: 12.1vw;
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    word-spacing: 0.035em;
+    line-height: 0.97;
+    margin: 22px 0 18px;
+  }
+  .poster em {
+    @apply font-serif font-medium text-[#c93115];
+    font-size: 1.095em;
+    line-height: 0.7;
+    letter-spacing: -0.06em;
+    transition: color 0.4s;
+  }
+  .poster-description {
+    @apply mb-6 max-w-[38ch] text-base leading-[1.48] text-pretty;
+  }
+  .skyline {
+    @apply pointer-events-none relative -z-10 mt-[-12px] min-h-[77vw] flex-1;
+    width: max(151vw, 88svh);
+    margin-left: calc((100vw - max(151vw, 88svh)) * 0.89);
+    mask-image: linear-gradient(transparent, black 13%);
+  }
+  .sky-control {
+    @apply grid size-11 place-items-center rounded-full transition-colors hover:bg-white/20;
+  }
+  .sky-control:focus-visible,
+  .poster[data-night="true"] :focus-visible {
+    outline-color: white;
+  }
+  .night-lights {
+    opacity: 0;
+    transition: opacity 0.6s var(--ease-rail);
+  }
+  .poster[data-night="true"] {
+    background: #031e35;
+    color: #fff3da;
+  }
+  .poster[data-night="true"] .night-lights {
+    opacity: 1;
+  }
+  .poster[data-night="true"] :is(em, .route-label) {
+    color: #ffab79;
+  }
+  .poster[data-night="true"] .ticket {
+    @apply bg-paper text-ink hover:bg-white;
+  }
+  .poster[data-paused="true"] svg * {
     animation-play-state: paused;
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    .index-drift {
-      animation: none;
+  @media (min-width: 761px) {
+    .poster {
+      min-height: max(100svh, 55vw);
     }
+    .poster-copy {
+      margin-top: clamp(32px, 6.8svh, 8vw);
+      padding-bottom: 18vw;
+    }
+    .poster h1 {
+      font-size: min(6.95vw, 11svh);
+      margin: 2vw 0 1.4vw;
+    }
+    .poster-description {
+      max-width: 34vw;
+      font-size: clamp(17px, 1.42vw, 23px);
+      margin-bottom: 2.3vw;
+    }
+    .skyline {
+      position: absolute;
+      inset: 6% 0 0;
+      width: 100%;
+      min-height: 0;
+      margin: 0;
+      mask-image: linear-gradient(transparent, black 8%);
+    }
+  }
+  @media (min-width: 761px) and (max-aspect-ratio: 1/1) {
+    .skyline {
+      width: 125%;
+      left: -19%;
+      top: auto;
+      aspect-ratio: 1672/941;
+    }
+    .poster h1 {
+      font-size: 8vw;
+    }
+    .poster-description {
+      max-width: 44vw;
+    }
+  }
+  @media (min-aspect-ratio: 2/1) and (min-width: 1000px) {
+    .poster h1 {
+      font-size: 6.6vw;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ticket:hover {
+      background: #a83218;
+      box-shadow: 0 6px 14px #592c151c;
+    }
+    .rail-link:hover {
+      background-size: 100% 1.5px;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .poster-copy > * {
+      animation: arrive 0.55s var(--ease-rail) backwards;
+    }
+    .poster-copy > :nth-child(2) {
+      animation-delay: 60ms;
+    }
+    .poster-copy > :nth-child(3) {
+      animation-delay: 115ms;
+    }
+    .poster-copy > :nth-child(4) {
+      animation-delay: 155ms;
+    }
+    .swallows {
+      animation: flight 16s linear infinite;
+    }
+    .wing {
+      animation: flap 1.3s ease-in-out infinite alternate;
+    }
+    .beacon,
+    .twinkle {
+      animation: glimmer 2.6s ease-in-out infinite alternate;
+    }
+    .sky-control:active svg {
+      transform: rotate(20deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .poster,
+    .poster *,
+    .rail-link {
+      transition: none;
+    }
+    .swallows {
+      display: none;
+    }
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes flight {
+  0% {
+    transform: translate(360px, -58px);
+    opacity: 0;
+  }
+  10%,
+  76% {
+    opacity: 0.82;
+  }
+  88%,
+  100% {
+    transform: translate(-152px, -106px);
+    opacity: 0;
+  }
+}
+@keyframes flap {
+  0%,
+  35% {
+    transform: scaleY(1);
+  }
+  65% {
+    transform: scaleY(-0.68);
+  }
+  100% {
+    transform: scaleY(0.84);
+  }
+}
+@keyframes glimmer {
+  0%,
+  25% {
+    opacity: 0.12;
+  }
+  75%,
+  100% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .index-line {
+    animation: rail-names 165s linear infinite;
+  }
+  .railway[data-paused="true"] .index-line {
+    animation-play-state: paused;
+  }
+  @media (hover: hover) {
+    .index-line:hover {
+      animation-play-state: paused;
+    }
+  }
+}
+@keyframes rail-names {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@layer components {
+  .display-heading {
+    @apply text-balance font-bold;
+    line-height: 1.04;
+    font-size: clamp(40px, 5vw, 82px);
+    letter-spacing: -0.05em;
+  }
+  .display-heading em {
+    @apply font-serif font-medium text-vermilion-deep;
+  }
+}
+
+@layer components {
+  .poster[data-night="true"] .swallows {
+    display: none;
+  }
+  .poster[data-night="false"] .twinkle {
+    animation: none;
+  }
+
+  .meteor {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .poster[data-night="true"] .meteor {
+      animation: meteor 9s linear infinite;
+    }
+  }
+  @media (max-width: 1150px) and (min-width: 761px) {
+    .poster-description {
+      max-width: 40vw;
+    }
+    .poster .ticket {
+      font-size: 16px;
+      padding-inline: 22px;
+      gap: 14px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .poster .night-lights {
+      transition: none;
+    }
+  }
+}
+@keyframes meteor {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translate(270px, -110px);
+  }
+  10% {
+    opacity: 0.85;
+  }
+  16%,
+  100% {
+    opacity: 0;
+    transform: translate(-130px, 75px);
   }
 }

@@ -1,15 +1,12 @@
 "use client";
-import Image from "next/image";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Brand } from "../../components/Masthead";
+import { useEffect, useRef, useState } from "react";
 import { SESSION_TTL_DAYS } from "@tokyo/shared";
 import { linkBtn } from "./ui";
 
 const RETENTION_NOTE = `Chats are kept for ${SESSION_TTL_DAYS} days after your last message, then deleted.`;
 /** The delete step carries a sentence to read, so it stays open longer than the start-over step. */
 const CONFIRM_MS = { restart: 4000, delete: 10_000 };
-const headerButton = `${linkBtn} min-h-11 text-xs sm:text-[12.5px]`;
-const hiddenWhileConfirming = "hidden sm:inline-flex";
 
 function DeleteConfirm({
   busy,
@@ -21,11 +18,7 @@ function DeleteConfirm({
   onCancel: () => void;
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Delete this conversation"
-      className="absolute right-5 top-full mt-1 w-[min(22rem,calc(100vw-2.5rem))] border border-line-strong bg-paper p-4 text-xs sm:right-8"
-    >
+    <div role="group" aria-label="Delete this conversation" className="p-3 leading-relaxed">
       <p className="font-medium text-ink">Delete this conversation?</p>
       <p className="mt-1 text-ink-muted">
         It is removed from our server now and cannot be restored. {RETENTION_NOTE}
@@ -60,91 +53,140 @@ export function AgentHeader({
   onCopyShortlist: () => void;
 }) {
   const [step, setStep] = useState<"restart" | "delete" | null>(null);
-  const confirm = step === "restart";
+  const menu = useRef<HTMLDetailsElement>(null);
+  const closeMenu = () => {
+    if (menu.current) menu.current.open = false;
+    setStep(null);
+  };
+  useEffect(() => {
+    function outside(event: PointerEvent) {
+      if (
+        menu.current?.open &&
+        event.target instanceof Node &&
+        !menu.current.contains(event.target)
+      )
+        closeMenu();
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, []);
   useEffect(() => {
     if (!step) return;
     const t = setTimeout(() => setStep(null), CONFIRM_MS[step]);
     return () => clearTimeout(t);
   }, [step]);
-  function toggleDelete() {
-    setStep(step === "delete" ? null : "delete");
-  }
   return (
-    <header className="sticky top-0 z-30 h-14 shrink-0 border-b border-line bg-paper/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-2 px-5 sm:px-8">
-        <div className="flex items-center gap-3">
-          <Link href="/" aria-label="Matchi home" className="flex min-h-11 items-center gap-2">
-            <Image src="/matchi-logo.png" alt="" width={28} height={28} />
-            <span className="font-serif text-lg font-semibold">Matchi</span>
-            <span lang="ja" className="hidden text-vermilion-deep sm:inline">
-              街
-            </span>
-          </Link>
-          <span className="label-utility hidden border-l border-line pl-3 sm:block">Guide</span>
+    <header className="sticky top-0 z-30 h-16 shrink-0 border-b border-line bg-paper/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-2 px-3 sm:px-8">
+        <div className="flex items-center gap-2">
+          <Brand compact />
+          <span className="text-lg font-semibold tracking-tight sm:border-l sm:border-line-strong sm:pl-3 sm:text-xl">
+            Agent
+          </span>
         </div>
-        <div className="flex items-center gap-2 sm:gap-5">
+        <div className="flex items-center gap-2 text-[13px] font-semibold sm:gap-5 sm:text-sm">
           <button
             aria-pressed={workingOpen}
-            className={`${headerButton} ${confirm ? hiddenWhileConfirming : ""}`}
+            className="rail-link inline-flex text-[13px] sm:text-sm"
             onClick={onWorking}
           >
-            Show the working
+            <span className="hidden sm:inline">Show the working</span>
+            <span className="sm:hidden">Working</span>
           </button>
           <button
             disabled={busy}
-            className={`${headerButton} ${confirm ? hiddenWhileConfirming : ""}`}
+            className="min-h-11 rounded-full bg-ink px-4 text-white hover:bg-moss disabled:opacity-60 sm:px-6"
             onClick={onShare}
           >
             Share
           </button>
-          <button
-            className={`${linkBtn} hidden min-h-11 text-[12.5px] sm:inline-flex`}
-            onClick={onCopyShortlist}
+          <details
+            ref={menu}
+            className="relative"
+            onToggle={(e) => {
+              if (!e.currentTarget.open) setStep(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                closeMenu();
+                menu.current?.querySelector("summary")?.focus();
+              }
+            }}
           >
-            Copy shortlist
-          </button>
-          {confirm ? (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-xs text-ink-muted">Start over?</span>
-              <button
-                disabled={busy}
-                className={`${linkBtn} min-h-11`}
-                onClick={() => {
-                  setStep(null);
-                  onRestart();
-                }}
+            <summary
+              aria-label="Conversation options"
+              className="grid size-11 cursor-pointer list-none place-items-center rounded-full hover:bg-sage [&::-webkit-details-marker]:hidden"
+            >
+              <svg
+                aria-hidden="true"
+                width="22"
+                height="22"
+                viewBox="0 0 22 22"
+                fill="currentColor"
               >
-                Yes
-              </button>
-              <button className={`${linkBtn} min-h-11`} onClick={() => setStep(null)}>
-                Cancel
-              </button>
+                {[4, 11, 18].map((x) => (
+                  <circle key={x} cx={x} cy="11" r="1.8" />
+                ))}
+              </svg>
+            </summary>
+            <div className="absolute top-full right-0 mt-1 grid w-[min(20rem,90vw)] origin-top-right rounded-2xl border border-line bg-paper-soft p-2 text-sm font-medium shadow-xl motion-safe:animate-[arrive_.18s_var(--ease-rail)]">
+              {step === "delete" ? (
+                <DeleteConfirm
+                  busy={busy}
+                  onDelete={() => {
+                    closeMenu();
+                    onDelete();
+                  }}
+                  onCancel={() => setStep(null)}
+                />
+              ) : step === "restart" ? (
+                <div className="flex items-center justify-between gap-2 px-3">
+                  <span>Start over?</span>
+                  <button
+                    disabled={busy}
+                    className={`${linkBtn} min-h-11`}
+                    onClick={() => {
+                      closeMenu();
+                      onRestart();
+                    }}
+                  >
+                    Yes
+                  </button>
+                  <button className={`${linkBtn} min-h-11`} onClick={() => setStep(null)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <button
+                    className="min-h-11 rounded-xl px-3 text-left hover:bg-sage"
+                    onClick={() => {
+                      onCopyShortlist();
+                      closeMenu();
+                    }}
+                  >
+                    Copy shortlist
+                  </button>
+                  <button
+                    className="min-h-11 rounded-xl px-3 text-left hover:bg-sage"
+                    disabled={busy}
+                    onClick={() => setStep("restart")}
+                  >
+                    Start over
+                  </button>
+                  <button
+                    className="min-h-11 rounded-xl px-3 text-left text-brick hover:bg-warning"
+                    disabled={busy}
+                    onClick={() => setStep("delete")}
+                  >
+                    Delete chat
+                  </button>
+                </>
+              )}
             </div>
-          ) : (
-            <button disabled={busy} className={headerButton} onClick={() => setStep("restart")}>
-              Start over
-            </button>
-          )}
-          <button
-            disabled={busy}
-            aria-expanded={step === "delete"}
-            className={`${headerButton} ${confirm ? hiddenWhileConfirming : ""}`}
-            onClick={toggleDelete}
-          >
-            Delete chat
-          </button>
+          </details>
         </div>
       </div>
-      {step === "delete" && (
-        <DeleteConfirm
-          busy={busy}
-          onDelete={() => {
-            setStep(null);
-            onDelete();
-          }}
-          onCancel={() => setStep(null)}
-        />
-      )}
     </header>
   );
 }

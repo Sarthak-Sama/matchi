@@ -238,7 +238,7 @@ test("the page loads with the starter chips and no errors", async ({ page }) => 
   for (const starter of ["I work near…", "My budget is about ¥…", "I want a park nearby and…"])
     await expect(page.getByRole("button", { name: starter })).toBeVisible();
   await expect(page.getByRole("button", { name: /I get home late/ })).toBeVisible();
-  await expect(page.getByLabel("Connecting to the guide")).toHaveCount(0);
+  await expect(page.getByLabel("Connecting to Matchi Agent")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -271,5 +271,38 @@ test("sending a message shows the reply and shortlist cards, and a card opens it
   await sheet.getByRole("button", { name: "Close Nakano" }).click();
   await expect(sheet).toBeHidden();
 
+  expect(errors).toEqual([]);
+});
+
+test("night artwork follows the primary action into Matchi Agent", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  await expect(page.locator('script[src*="operator.js"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Show nighttime" }).click();
+  await expect(page.locator('img[src="/tokyo-night.webp"]')).toHaveCSS("opacity", "1");
+  await page.getByRole("link", { name: "Start with Matchi Agent" }).first().click();
+  await expect(page).toHaveURL(/\/agent(\?|$)/);
+  const shortlist = page.getByRole("region", { name: "Your shortlist" });
+  await expect(shortlist.locator('img[src="/rooftops-night.webp"]')).toHaveCSS("opacity", "1");
+  await shortlist.getByRole("button", { name: "Show daytime" }).click();
+  await expect(shortlist.locator('img[src="/rooftops-night.webp"]')).toHaveCSS("opacity", "0");
+  await page.getByLabel("Conversation options").click();
+  await expect(page.getByRole("button", { name: "Copy shortlist" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Copy shortlist" })).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("the poster example and quick search work at phone width", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Set the limits" }).click();
+  await page.getByRole("button", { name: "See the best match" }).click();
+  await expect(page.getByText(/Gohongi/)).toBeVisible();
+  await expect(page.getByRole("img", { name: /top 20 matches/ })).toBeVisible();
+  await page.getByRole("link", { name: "Quick search" }).first().click();
+  await expect(page.getByRole("search", { name: "Neighborhood search" })).toBeVisible();
+  await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 390);
   expect(errors).toEqual([]);
 });

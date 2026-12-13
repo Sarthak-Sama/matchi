@@ -1,75 +1,89 @@
-"use client";
-
-import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import Image from "next/image";
 
-import { ArrowRightIcon } from "./icons";
-
-export function Masthead({ variant = "search" }: { readonly variant?: "search" | "landing" }) {
-  const isLanding = variant === "landing";
-  const reducedMotion = useReducedMotion();
-
+export function Brand({ compact = false }: { compact?: boolean }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-paper/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-14 max-w-[1360px] items-center justify-between px-5 sm:px-8">
-        <Link href="/" aria-label="Matchi home" className="group flex items-center gap-2.5">
-          <motion.span
-            className="inline-flex"
-            whileHover={reducedMotion ? undefined : { rotate: -7, scale: 1.05 }}
-            whileTap={reducedMotion ? undefined : { scale: 0.96 }}
-            transition={{ type: "spring", stiffness: 360, damping: 22 }}
-          >
-            <Image
-              src="/matchi-logo.png"
-              alt=""
-              width={32}
-              height={32}
-              priority
-              className="size-8 shrink-0"
-            />
-          </motion.span>
-          <span className="font-serif text-lg leading-none font-semibold tracking-editorial">
-            Matchi
-          </span>
-          <span lang="ja" className="font-serif text-sm leading-none text-vermilion-deep">
-            街
-          </span>
-        </Link>
+    <Link
+      href="/"
+      aria-label="Matchi home"
+      className="group inline-flex min-h-11 items-center gap-2"
+    >
+      <Image
+        src="/matchi-logo.png"
+        width={40}
+        height={40}
+        alt=""
+        priority
+        className={`motion-safe:transition-transform motion-safe:group-hover:scale-105 ${compact ? "size-7" : "size-8 sm:size-10"}`}
+      />
+      <span
+        className={`font-extrabold tracking-[-.055em] ${compact ? "hidden text-2xl sm:block" : "text-[26px] sm:text-[32px]"}`}
+      >
+        Matchi
+      </span>
+    </Link>
+  );
+}
 
-        <nav aria-label="Main" className="flex items-center gap-6">
-          {isLanding ? (
-            <>
-              <a
-                href="#method"
-                className="label-utility hidden text-ink-muted transition-colors hover:text-ink sm:inline-block"
-              >
-                How it works
-              </a>
-              <Link
-                href="/find"
-                className="group flex min-h-10 items-center gap-2 bg-moss px-3.5 text-white transition-colors hover:bg-moss-deep"
-              >
-                <span className="label-utility">Find my Matchi</span>
-                <ArrowRightIcon className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" />
-              </Link>
-            </>
+export function Masthead({ variant = "search" }: { readonly variant?: "landing" | "search" }) {
+  const landing = variant === "landing";
+  return (
+    <header
+      className={
+        landing
+          ? "relative z-10"
+          : "sticky top-0 z-40 border-b border-line bg-paper/95 backdrop-blur-md"
+      }
+    >
+      <div
+        className={`mx-auto flex items-center justify-between ${landing ? "h-[clamp(76px,10svh,108px)] w-[88%] border-b border-current/25" : "h-17 max-w-[1360px] px-5 sm:px-8"}`}
+      >
+        <Brand />
+        <nav
+          aria-label="Main"
+          className="flex items-center gap-7 text-[15px] font-semibold lg:gap-10"
+        >
+          <a
+            className="rail-link hidden md:inline-flex"
+            href={landing ? "#method" : "#methodology"}
+          >
+            How it works
+          </a>
+          {landing ? (
+            <a className="rail-link hidden md:inline-flex" href="#data">
+              Our data
+            </a>
           ) : (
-            <>
-              <a
-                href="#methodology"
-                className="label-utility hidden text-ink-muted transition-colors hover:text-ink sm:inline-block"
-              >
-                How it works
-              </a>
-              <a
-                href="#search"
-                className="label-utility border border-line-strong px-3 py-2 text-ink transition-colors hover:border-ink"
-              >
-                New search
-              </a>
-            </>
+            <a className="rail-link hidden sm:inline-flex" href="#search">
+              New search
+            </a>
           )}
+          <Link
+            href={landing ? "/find" : "/agent"}
+            className="group inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] border-current px-4 text-[13px] transition-colors hover:bg-ink hover:text-white sm:px-5 sm:text-[15px]"
+          >
+            {landing ? (
+              <>
+                <svg
+                  aria-hidden="true"
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <circle cx="10" cy="10" r="7" />
+                  <path d="m15 15 6 6" />
+                </svg>
+                Quick search
+              </>
+            ) : (
+              <>
+                Matchi Agent <span aria-hidden="true">↗</span>
+              </>
+            )}
+          </Link>
         </nav>
       </div>
     </header>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Railway } from "./Railway";
 import { useEffect, useState } from "react";
 
 import { usePrefersReducedMotion } from "../../lib/usePrefersReducedMotion";
@@ -24,7 +25,8 @@ export function LoadingResults() {
 
   return (
     <section aria-label="Searching for neighborhoods" className="mt-14">
-      <div className="border-t-2 border-ink pt-5">
+      <Railway />
+      <div className="pt-5">
         <p className="label-utility text-vermilion-deep">The shortlist</p>
         <div className="mt-3 flex flex-wrap items-baseline gap-x-4">
           <h2 className="font-serif text-3xl font-medium tracking-editorial sm:text-4xl">

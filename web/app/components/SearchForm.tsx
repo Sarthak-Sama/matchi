@@ -1,6 +1,7 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { usePrefersReducedMotion } from "../../lib/usePrefersReducedMotion";
 import { useEffect, useState } from "react";
 
 import type { Layout } from "@tokyo/shared";
@@ -20,7 +21,7 @@ export function SearchForm({ search }: { search: OptimizeSearch }) {
   const [monthlyBudgetText, setMonthlyBudgetText] = useState(String(search.monthlyBudgetYen));
   const [editingMaxCommute, setEditingMaxCommute] = useState(false);
   const [editingMonthlyBudget, setEditingMonthlyBudget] = useState(false);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
   const selectedPriorityCount = Object.values(search.preferences).filter(
     (value) => value !== undefined,
   ).length;
@@ -45,12 +46,7 @@ export function SearchForm({ search }: { search: OptimizeSearch }) {
     <form role="search" aria-label="Neighborhood search" onSubmit={search.handleSubmit}>
       <div className="mb-7 border-b border-line pb-5">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div>
-            <p className="label-utility text-vermilion-deep">Your Tokyo brief</p>
-            <p className="mt-1 font-serif text-[17px] tracking-editorial text-ink-muted">
-              Three decisions. One considered shortlist.
-            </p>
-          </div>
+          <h2 className="text-xl font-bold tracking-editorial">Your Tokyo brief</h2>
           <ol className="flex gap-4" aria-label="Search brief progress">
             <BriefStatus index="1" label="Place" complete={search.selectedDestination !== null} />
             <BriefStatus index="2" label="Home" complete={homeComplete} />
@@ -59,9 +55,11 @@ export function SearchForm({ search }: { search: OptimizeSearch }) {
         </div>
       </div>
       <fieldset id="search">
-        <legend className="flex items-baseline gap-3">
-          <span className="font-mono text-[11px] text-vermilion-deep">01</span>
-          <span className="font-serif text-xl font-medium tracking-editorial">The journey</span>
+        <legend className="flex flex-wrap items-center gap-3">
+          <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">
+            01
+          </span>
+          <span className="font-serif text-2xl font-medium tracking-editorial">The journey</span>
         </legend>
         <div className="mt-4">
           <DestinationField
@@ -112,7 +110,7 @@ export function SearchForm({ search }: { search: OptimizeSearch }) {
                   if (value !== "") search.setMaxCommuteMinutes(Number(value));
                 }}
                 required
-                className="field-control min-h-12 w-full px-3 py-2.5 pr-14 text-[15px] tnum"
+                className="field-control min-h-12 w-full px-3 py-2.5 pr-14 text-base tnum"
               />
               <span
                 aria-hidden="true"
@@ -126,9 +124,11 @@ export function SearchForm({ search }: { search: OptimizeSearch }) {
       </fieldset>
 
       <fieldset className="mt-8">
-        <legend className="flex items-baseline gap-3">
-          <span className="font-mono text-[11px] text-vermilion-deep">02</span>
-          <span className="font-serif text-xl font-medium tracking-editorial">The home</span>
+        <legend className="flex flex-wrap items-center gap-3">
+          <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">
+            02
+          </span>
+          <span className="font-serif text-2xl font-medium tracking-editorial">The home</span>
         </legend>
         <div className="mt-4">
           <label htmlFor="monthlyBudgetYen" className="label-utility text-ink">
@@ -156,7 +156,7 @@ export function SearchForm({ search }: { search: OptimizeSearch }) {
                 if (value !== "") search.setMonthlyBudgetYen(Number(value));
               }}
               required
-              className="field-control min-h-12 w-full py-2.5 pr-3 pl-7 text-[15px] tnum"
+              className="field-control min-h-12 w-full py-2.5 pr-3 pl-7 text-base tnum"
             />
           </div>
         </div>
@@ -188,9 +188,11 @@ export function SearchForm({ search }: { search: OptimizeSearch }) {
             onClick={() => setPrioritiesOpen((open) => !open)}
             className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
           >
-            <span className="flex items-baseline gap-3">
-              <span className="font-mono text-[11px] text-vermilion-deep">03</span>
-              <span className="font-serif text-xl font-medium tracking-editorial">
+            <span className="flex flex-wrap items-center gap-3">
+              <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">
+                03
+              </span>
+              <span className="font-serif text-2xl font-medium tracking-editorial">
                 Everyday priorities
               </span>
               {!prioritiesOpen && selectedPriorityCount > 0 && (
@@ -241,9 +243,9 @@ export function SearchForm({ search }: { search: OptimizeSearch }) {
           disabled={search.isLoading}
           whileHover={reducedMotion || search.isLoading ? undefined : "hover"}
           whileTap={reducedMotion || search.isLoading ? undefined : { scale: 0.988 }}
-          className="group flex min-h-13 w-full items-center justify-between gap-3 bg-moss px-5 py-4 text-[15px] font-semibold text-white transition-colors hover:bg-moss-deep disabled:cursor-wait disabled:opacity-70 sm:w-auto sm:min-w-72"
+          className="ticket group w-full disabled:cursor-wait disabled:opacity-70"
         >
-          {search.isLoading ? "Reading the city…" : "Find my Matchi"}
+          {search.isLoading ? "Comparing neighborhoods…" : "Find my Matchi"}
           <motion.span
             className="inline-flex"
             variants={{ hover: { x: 5 } }}
@@ -271,13 +273,13 @@ function BriefStatus({
   readonly complete: boolean;
   readonly optional?: boolean;
 }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
 
   return (
     <li className="flex items-center gap-1.5 text-[10px] text-ink-muted">
       <motion.span
         aria-hidden="true"
-        className={`size-1.5 ${complete ? "bg-vermilion" : "bg-line-strong"}`}
+        className={`size-2 rounded-full ${complete ? "bg-vermilion" : "bg-line-strong"}`}
         animate={{ scale: complete && !reducedMotion ? [1, 1.7, 1] : 1 }}
         transition={{ duration: reducedMotion ? 0 : 0.3 }}
       />

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
+import { usePrefersReducedMotion } from "../../../lib/usePrefersReducedMotion";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { linkBtn } from "./ui";
 
@@ -23,7 +24,7 @@ export function Sheet({
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
-  const reduced = useReducedMotion();
+  const reduced = usePrefersReducedMotion();
   const desktop = useMediaQuery("(min-width: 1024px)");
   useEffect(() => {
     const dialog = ref.current;
@@ -67,7 +68,7 @@ export function Sheet({
               }
         }
         transition={{ duration: reduced ? 0 : 0.2, ease: [0.22, 0.61, 0.36, 1] }}
-        className="flex h-full flex-col border-l border-line bg-paper"
+        className="flex h-full flex-col overflow-hidden rounded-t-3xl lg:rounded-none border-l border-line bg-paper"
       >
         <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-4">
           <h2 ref={heading} tabIndex={-1} id={id} lang={titleLang} className="font-serif text-2xl">

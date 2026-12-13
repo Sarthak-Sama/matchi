@@ -62,12 +62,12 @@ export function ResultsSection({
   return (
     <section aria-labelledby="results-heading" className="mt-14">
       <div className="border-t-2 border-ink pt-5">
-        <p className="label-utility text-vermilion-deep">The shortlist</p>
+        <p className="route-label">The shortlist</p>
         <h2
           id="results-heading"
           ref={headingRef}
           tabIndex={-1}
-          className="mt-2 max-w-2xl font-serif text-3xl leading-tight font-medium tracking-editorial text-balance outline-none sm:text-4xl"
+          className="mt-4 text-4xl font-bold tracking-[-.045em] text-balance outline-none sm:text-5xl"
         >
           {results.length} neighborhood{results.length === 1 ? "" : "s"} fit your search
         </h2>
@@ -101,7 +101,7 @@ export function ResultsSection({
       </AnimatePresence>
 
       <div className="mt-6 lg:hidden">
-        <div className="border border-line-strong">
+        <div className="overflow-hidden rounded-2xl border border-line-strong">
           <div className={`relative overflow-hidden ${mapExpanded ? "h-[68vh]" : "h-64"}`}>
             <ResultsMap
               pins={pins}
@@ -132,7 +132,7 @@ export function ResultsSection({
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,11fr)_minmax(0,10fr)] lg:items-start">
         <div className="sticky top-20 hidden lg:block">
-          <div className="relative aspect-[1000/720] overflow-hidden border border-line-strong">
+          <div className="relative aspect-[1000/720] overflow-hidden rounded-2xl border border-line-strong">
             <ResultsMap
               pins={pins}
               destination={

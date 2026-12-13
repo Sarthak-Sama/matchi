@@ -1,83 +1,37 @@
 "use client";
-
-import { useReducedMotion } from "motion/react";
-
-import { INDEX_NAMES, LOCALITY_COUNT } from "./tokyo-localities";
-
-const ROWS = [
-  { names: INDEX_NAMES.slice(0, 48), seconds: 78, direction: -1 },
-  { names: INDEX_NAMES.slice(48), seconds: 96, direction: 1 },
-] as const;
+import { useState } from "react";
+import { INDEX_NAMES } from "./tokyo-localities";
 
 export function IndexBand() {
-  const reducedMotion = useReducedMotion();
-
+  const [paused, setPaused] = useState(false);
   return (
-    <section aria-labelledby="index-band-heading" className="border-y border-line-strong bg-sage">
-      <div className="mx-auto max-w-[1360px] px-5 pt-8 sm:px-8">
-        <p className="label-utility text-moss">The index</p>
-        <h2 id="index-band-heading" className="sr-only">
-          A cross-section of Tokyo&rsquo;s neighborhoods
-        </h2>
-        <p className="mt-2 max-w-xl font-serif text-[19px] leading-snug tracking-editorial text-ink sm:text-[22px]">
-          Ninety-six of the {LOCALITY_COUNT}. Every one of them is somewhere a person already calls
-          home.
-        </p>
-      </div>
-
-      {reducedMotion ? (
-        <ul className="mx-auto mt-6 flex max-w-[1360px] flex-wrap gap-x-6 gap-y-2 px-5 pb-9 sm:px-8">
-          {INDEX_NAMES.map((name) => (
-            <li key={name} lang="ja" className="font-serif text-[17px] text-ink">
-              {name}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="mt-6 space-y-2 overflow-hidden pb-9">
-          {ROWS.map((row) => (
-            <MarqueeRow key={row.seconds} {...row} />
+    <div className="railway relative overflow-hidden bg-ink py-7 text-paper" data-paused={paused}>
+      <div className="overflow-x-auto motion-safe:overflow-hidden">
+        <div className="index-line flex w-max" aria-hidden="true">
+          {[0, 1].map((copy) => (
+            <div key={copy} lang="ja" className="flex gap-8 pr-8 font-serif text-xl">
+              {INDEX_NAMES.map((name) => (
+                <span
+                  key={name}
+                  className="inline-flex items-center gap-8 whitespace-nowrap before:size-2 before:rounded-full before:border-2 before:border-[#ff926c]"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
           ))}
         </div>
-      )}
-    </section>
-  );
-}
-
-function MarqueeRow({
-  names,
-  seconds,
-  direction,
-}: {
-  readonly names: readonly string[];
-  readonly seconds: number;
-  readonly direction: 1 | -1;
-}) {
-  const doubled = [...names, ...names];
-
-  return (
-    <div
-      className="index-row relative flex overflow-hidden"
-
-      tabIndex={0}
-      role="group"
-      aria-label="Drifting index of neighborhood names. Focus this row to stop it."
-    >
-      <ul
-        aria-hidden="true"
-        className={`index-drift flex shrink-0 gap-8 pr-8 ${direction === 1 ? "index-drift-reverse" : ""}`}
-        style={{ animationDuration: `${seconds}s` }}
+      </div>
+      <button
+        type="button"
+        className="absolute top-1/2 right-[6%] -translate-y-1/2 focus-visible:outline-white grid size-11 place-items-center rounded-full border border-white/40 bg-ink hover:bg-moss motion-reduce:hidden"
+        onClick={() => setPaused(!paused)}
+        aria-label={paused ? "Play neighborhood names" : "Pause neighborhood names"}
       >
-        {doubled.map((name, index) => (
-          <li
-            key={`${name}-${index}`}
-            lang="ja"
-            className="font-serif text-[22px] leading-none whitespace-nowrap text-ink/70 transition-colors duration-200 hover:text-vermilion-deep sm:text-[26px]"
-          >
-            {name}
-          </li>
-        ))}
-      </ul>
+        <svg aria-hidden="true" viewBox="0 0 18 18" className="size-4 fill-current">
+          <path d={paused ? "M4 2L16 9L4 16Z" : "M4 2h3v14H4zm7 0h3v14h-3z"} />
+        </svg>
+      </button>
     </div>
   );
 }

@@ -12,8 +12,8 @@ const QUICK_ADJUSTMENTS: { label: string; make: () => Evidence }[] = [
 
 function placeholderFor(connecting: boolean, streaming: boolean): string {
   if (connecting) return "Connecting…";
-  if (streaming) return "The guide is answering…";
-  return "Tell the guide about your week…";
+  if (streaming) return "Matchi Agent is answering…";
+  return "Tell Matchi…";
 }
 
 function ChatOffNotice({
@@ -29,7 +29,7 @@ function ChatOffNotice({
     <div className="py-2 text-sm">
       <p className="text-ink-muted">
         {message ??
-          "Chat is resting right now. You can still set your details and answer the guide’s questions."}
+          "Chat is unavailable right now. You can still set your details and answer Matchi Agent’s questions."}
       </p>
       <div className="mt-3 flex gap-3">
         <button className={btnPrimary} onClick={onDetails}>
@@ -115,7 +115,7 @@ export function Composer({
       )}
       <form onSubmit={submit} className="flex items-end gap-2">
         <label htmlFor="agent-message" className="sr-only">
-          Message to the guide
+          Message to Matchi Agent
         </label>
         <textarea
           ref={inputRef}
@@ -132,11 +132,11 @@ export function Composer({
           }}
           disabled={disabled}
           placeholder={placeholderFor(connecting, streaming)}
-          className="field-control max-h-[132px] min-h-12 min-w-0 flex-1 resize-none px-3 py-3 text-base leading-[22px] disabled:opacity-60 sm:text-sm"
+          className="field-control rounded-3xl max-h-[132px] min-h-12 min-w-0 flex-1 resize-none px-5 py-3 text-base leading-[22px] disabled:opacity-60 sm:text-sm"
         />
         <button
           type="submit"
-          className={`${btnPrimary} size-12 shrink-0 px-0`}
+          className={`${btnPrimary} size-12 shrink-0 p-0 text-xl`}
           aria-label="Send message"
           disabled={disabled || !draft.trim()}
         >

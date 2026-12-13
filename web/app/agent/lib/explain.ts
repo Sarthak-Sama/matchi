@@ -14,7 +14,7 @@ export function describeWhyNot(w: WhyNot, names: NameOf): string {
   const name = names(w.localityId);
   switch (w.kind) {
     case "unknown_area":
-      return `${w.localityId} is not an area the guide knows.`;
+      return `${w.localityId} is outside the areas Matchi Agent covers.`;
     case "is_top_pick":
       return `${name} is already the top pick.`;
     case "fails_firm_limit": {

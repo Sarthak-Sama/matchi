@@ -1,41 +1,27 @@
-"use client";
-
-import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
-
 import { ArrowRightIcon } from "../icons";
 
-export function StartButton({
-  children,
-  className = "",
-}: {
-  readonly children: React.ReactNode;
-  readonly className?: string;
-}) {
-  const reducedMotion = useReducedMotion();
-
+export function StartButton() {
   return (
-    <motion.div
-      className={`inline-flex ${className}`}
-      whileHover={reducedMotion ? undefined : "hover"}
-      whileTap={reducedMotion ? undefined : { scale: 0.985 }}
-      initial="rest"
-      animate="rest"
-      transition={{ duration: 0.18, ease: [0.22, 0.61, 0.36, 1] }}
-    >
-      <Link
-        href="/find"
-        className="flex min-h-14 w-full items-center justify-center gap-4 bg-moss px-7 text-[15px] font-semibold text-white transition-colors hover:bg-moss-deep"
+    <Link href="/agent" className="ticket group max-[360px]:gap-3 max-[360px]:px-5">
+      Start with Matchi Agent
+      <ArrowRightIcon className="size-6 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
+    </Link>
+  );
+}
+
+export function QuickSearch() {
+  return (
+    <Link href="/find" className="rail-link inline-flex gap-2 whitespace-nowrap">
+      Quick search
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        className="size-4 fill-none stroke-current"
+        strokeWidth="1.8"
       >
-        {children}
-        <motion.span
-          className="inline-flex"
-          variants={{ rest: { x: 0 }, hover: { x: 5 } }}
-          transition={{ duration: 0.18, ease: [0.22, 0.61, 0.36, 1] }}
-        >
-          <ArrowRightIcon />
-        </motion.span>
-      </Link>
-    </motion.div>
+        <path d="M4 16 16 4M5 4h11v11" />
+      </svg>
+    </Link>
   );
 }

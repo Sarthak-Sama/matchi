@@ -25,8 +25,8 @@ function waitSecondsFrom(message: string | undefined): number {
 const RESEND = "Something went wrong on my side. Your message wasn’t lost.";
 
 const RESEND_MESSAGES = {
-  MODEL_TIMEOUT: "The guide is slow to answer right now. Your message wasn’t lost.",
-  MODEL_UNAVAILABLE: "The guide is unavailable right now. Your message wasn’t lost.",
+  MODEL_TIMEOUT: "Matchi Agent is slow to answer right now. Your message wasn’t lost.",
+  MODEL_UNAVAILABLE: "Matchi Agent is unavailable right now. Your message wasn’t lost.",
   DATABASE_UNAVAILABLE: "The area data is unavailable right now. Your message wasn’t lost.",
 };
 
@@ -54,7 +54,7 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
       return {
         code,
         message:
-          "The guide has used up its budget for today. Try again tomorrow. Your shortlist still works.",
+          "Matchi Agent has used up its budget for today. Try again tomorrow. Your shortlist still works.",
         action: "none",
         disablesChat: true,
       };
@@ -62,7 +62,7 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
       return {
         code,
         message:
-          "Chat isn’t set up on this server. You can still enter details and answer the guide’s questions.",
+          "Chat isn’t set up on this server. You can still enter details and answer Matchi Agent’s questions.",
         action: "none",
         disablesChat: true,
       };

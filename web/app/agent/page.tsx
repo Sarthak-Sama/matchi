@@ -101,12 +101,15 @@ export default function AgentPage() {
         onShare={() => void share()}
         onCopyShortlist={copyShortlist}
       />
-      <main className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <h1 className="sr-only">Matchi guide</h1>
+      <main
+        id="main"
+        className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
+      >
+        <h1 className="sr-only">Matchi Agent</h1>
         <section aria-label="Conversation" className="min-h-0">
           {agent.sessionError ? (
             <div role="alert" className="p-5 sm:p-8">
-              <h2 className="font-serif text-3xl">I couldn’t reach the guide.</h2>
+              <h2 className="font-serif text-3xl">Matchi Agent couldn’t connect.</h2>
               <p className="my-4 text-sm text-ink-muted">{agent.sessionError}</p>
               <button className={btn} onClick={() => void agent.startSession()}>
                 Try again
@@ -147,7 +150,7 @@ export default function AgentPage() {
         </section>
         <section
           aria-label="Your shortlist"
-          className={`hidden min-h-0 overflow-y-auto overscroll-contain border-l border-line p-5 sm:p-8 lg:block ${agent.sessionError ? "opacity-40" : ""}`}
+          className={`hidden min-h-0 overflow-y-auto overscroll-contain border-l border-line bg-sage/35 p-5 sm:p-8 lg:block ${agent.sessionError ? "opacity-40" : ""}`}
         >
           {!mobile && shortlist}
         </section>

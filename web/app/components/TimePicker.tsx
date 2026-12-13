@@ -54,7 +54,9 @@ export function TimePicker({
           </option>
         ))}
       </select>
-      <span aria-hidden="true" className="text-ink-muted">:</span>
+      <span aria-hidden="true" className="text-ink-muted">
+        :
+      </span>
       <label className="sr-only" htmlFor={`${id}-minute`}>
         Minute
       </label>
@@ -70,7 +72,10 @@ export function TimePicker({
           </option>
         ))}
       </select>
-      <div className="ml-auto inline-flex self-stretch overflow-hidden border border-line-strong" aria-label="AM or PM">
+      <div
+        className="ml-auto inline-flex self-stretch overflow-hidden rounded-lg border border-line-strong"
+        aria-label="AM or PM"
+      >
         {(["AM", "PM"] as const).map((option) => (
           <button
             key={option}

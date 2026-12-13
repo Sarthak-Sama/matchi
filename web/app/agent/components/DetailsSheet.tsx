@@ -11,7 +11,7 @@ export function DetailsSheet({
   return (
     <Sheet open={open} onClose={onClose} title="Your details">
       <p className="mb-5 text-sm text-ink-muted">
-        The guide fills these in from the chat. Change anything here.
+        Matchi Agent fills these in from the chat. Change anything here.
       </p>
       <ProfileForm {...form} />
     </Sheet>

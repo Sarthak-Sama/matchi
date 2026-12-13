@@ -54,38 +54,30 @@ export default function Home() {
     <div id="top" className="min-h-screen">
       <Masthead />
 
-      <main>
-        <div className="mx-auto max-w-[1360px] px-5 pt-10 pb-14 sm:px-8 lg:pt-16">
-          <div className="grid gap-10 lg:grid-cols-[minmax(0,10fr)_minmax(0,11fr)] lg:gap-14">
-            <div>
-              <p className="label-utility text-vermilion-deep">Meet your Matchi.</p>
-              <h1 className="mt-4 max-w-xl font-serif text-[2.6rem] leading-[1.02] font-medium tracking-editorial text-balance sm:text-6xl">
-                Find the Tokyo neighborhood that fits your life.
-              </h1>
-              <p className="mt-5 max-w-md text-[16px] leading-relaxed text-ink-muted">
-                Compare commute, rent, and everyday rhythm — quiet streets, groceries, late nights —
-                not just listings. Tell the guide where you need to be; it will show you where you
-                could live.
-              </p>
-
-              <figure className="mt-10 hidden border border-line-strong lg:block">
-                <div className="aspect-[62/56] overflow-hidden bg-paper-soft">
-                  <HeroMapFragment />
-                </div>
-                <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-line px-3 py-2">
-                  <span className="text-[12px] text-ink-muted">
-                    The 23 special wards, and where the guide looks.
-                  </span>
-                  <span className="font-mono text-[10px] text-stone">
-                    35.69&deg; N / 139.69&deg; E
-                  </span>
-                </figcaption>
-              </figure>
+      <main id="main">
+        <div className="mx-auto grid max-w-[1360px] items-start gap-8 px-5 pt-7 pb-14 sm:px-8 lg:grid-cols-[minmax(0,10fr)_minmax(0,11fr)] lg:gap-14 lg:pt-12">
+          <div className="lg:sticky lg:top-24">
+            <p className="route-label">Quick search</p>
+            <h1 className="display-heading mt-4 lg:text-[clamp(48px,4.4vw,72px)]">
+              Your route <em>home.</em>
+            </h1>
+            <p className="mt-3 max-w-md text-ink-muted">
+              Choose a destination and a monthly budget to compare neighborhoods across Tokyo’s 23
+              wards.
+            </p>
+            <div className="mt-7 hidden lg:block">
+              <HeroMapFragment
+                onStation={(station) => {
+                  search.editDestinationQuery(station);
+                  requestAnimationFrame(() =>
+                    document.getElementById("destination-query")?.focus(),
+                  );
+                }}
+              />
             </div>
-
-            <div className="border border-line-strong bg-paper-soft px-5 py-6 sm:px-8 sm:py-7">
-              <SearchForm search={search} />
-            </div>
+          </div>
+          <div className="rounded-3xl border border-line bg-paper-soft px-4 py-6 shadow-[0_10px_40px_#55281108] sm:px-8 sm:py-7">
+            <SearchForm search={search} />
           </div>
         </div>
 

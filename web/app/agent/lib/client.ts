@@ -166,7 +166,7 @@ export async function* streamTurn(
       const stalled = guard.signal.aborted;
       yield {
         type: "error",
-        message: stalled ? "The guide stopped responding." : "Could not reach the API.",
+        message: stalled ? "Matchi Agent stopped responding." : "Could not reach the API.",
         code: stalled ? "STREAM_INTERRUPTED" : "NETWORK_ERROR",
       };
       return;

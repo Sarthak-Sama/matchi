@@ -57,7 +57,7 @@ export function ShortlistPane({
       aria-busy={streaming}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-serif text-[1.35rem]">Your shortlist</h2>
+        <h2 className="text-2xl font-bold tracking-editorial">Your shortlist</h2>
         {ready && rec && (
           <p className="tnum text-xs text-ink-muted">{rec.feasibleCount} areas fit</p>
         )}

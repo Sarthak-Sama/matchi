@@ -44,7 +44,9 @@ function TimelineEntry({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduced ? 0 : 0.24, ease: [0.22, 0.61, 0.36, 1] }}
       className={
-        isUser ? "ml-auto max-w-[85%] bg-sage/70 px-4 py-3 text-[14.5px] leading-relaxed" : ""
+        isUser
+          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-sage px-4 py-3 text-[14.5px] leading-relaxed"
+          : ""
       }
     >
       {isUser ? (
@@ -146,11 +148,12 @@ export function Chat({
   const wasStreaming = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recommendation = view?.recommendation;
-  const scroll = useStickyScroll(timeline, recommendation, chatError);
+
   // Only errors that make chat unusable (no model, daily limit) turn it off.
   const chatOff = chatStatus === "off";
   const disabled = !sessionId || turn.streaming || busy || chatOff;
   const fresh = messages.length === 0 && !hasBrief(view?.profile);
+  const scroll = useStickyScroll(timeline, recommendation, chatError, fresh);
   const replyStates = useMemo(() => replyStatesFor(messages, view), [messages, view]);
   const lastGuideText = messages.filter((m) => m.role === "assistant").at(-1)?.text ?? "";
 
@@ -197,7 +200,7 @@ export function Chat({
           className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-7 py-7 sm:py-10 ${fresh ? "justify-center" : ""}`}
         >
           {!sessionId && (
-            <div role="status" aria-label="Connecting to the guide" className="space-y-5">
+            <div role="status" aria-label="Connecting to Matchi Agent" className="space-y-5">
               <div className="skeleton h-9 w-3/4" />
               <div className="skeleton h-16 w-full" />
               <div className="skeleton h-20 w-full" />

@@ -125,7 +125,7 @@ export function ShortlistBody({
             <li
               key={item.localityId}
               data-testid="shortlist-card"
-              className="border border-line-strong bg-paper-soft p-4"
+              className="rounded-2xl border border-line-strong bg-paper-soft p-4"
             >
               {card(item, rank)}
             </li>
@@ -146,7 +146,7 @@ export function ShortlistBody({
                   hidden={!expanded && i >= COLLAPSED_COUNT}
                   key={item.localityId}
                   data-testid="shortlist-card"
-                  className={`border border-line bg-paper-soft p-4 ${rank === 0 ? "border-t-2 border-t-ink" : ""}`}
+                  className={`rounded-2xl border border-line bg-paper-soft p-4 transition-colors hover:border-line-strong ${rank === 0 ? "ring-1 ring-ink" : ""}`}
                 >
                   {card(item, rank)}
                 </motion.li>

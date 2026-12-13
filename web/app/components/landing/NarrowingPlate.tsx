@@ -1,53 +1,18 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
+import { motion } from "motion/react";
+import { usePrefersReducedMotion } from "../../../lib/usePrefersReducedMotion";
+import { useState } from "react";
 
 import { WARD_PLATE_VIEWBOX, WARD_SHAPES } from "../tokyo-wards";
 import { EXAMPLE_SEARCH, LOCALITY_COUNT, localityPoint } from "./tokyo-localities";
 
-const STAGE_MS = 1100;
-
-interface Beat {
-  readonly eyebrow: string;
-  readonly line: string;
-}
-
-const BEATS: readonly Beat[] = [
-  { eyebrow: "The ground", line: "23 special wards" },
-  { eyebrow: "The candidates", line: `${LOCALITY_COUNT} areas, weighed every search` },
-  { eyebrow: "The limits", line: "45 minutes · ¥200,000 · 1LDK" },
-  {
-    eyebrow: "The shortlist",
-
-    line: `${EXAMPLE_SEARCH.funnel.qualified} fit — the best ${EXAMPLE_SEARCH.funnel.shortlisted}`,
-  },
-];
-
-export function NarrowingPlate() {
-  const reducedMotion = useReducedMotion();
-
-  const [beat, setBeat] = useState(() => (reducedMotion ? BEATS.length - 1 : -1));
-
-  useEffect(() => {
-    if (reducedMotion) {
-      setBeat(BEATS.length - 1);
-      return;
-    }
-    const timers = BEATS.map((_, index) =>
-      setTimeout(() => setBeat(index), 350 + index * STAGE_MS),
-    );
-    return () => {
-      for (const timer of timers) clearTimeout(timer);
-    };
-  }, [reducedMotion]);
-
+export function NarrowingPlate({ step }: { step: number }) {
+  const reducedMotion = usePrefersReducedMotion();
   const { width, height } = WARD_PLATE_VIEWBOX;
-  const showField = beat >= 1;
-  const showSweep = beat >= 2;
-  const showMatches = beat >= 3;
-  const current = BEATS[Math.max(beat, 0)];
-
+  const showField = step > 0;
+  const showMatches = step === 2;
+  const [ward, setWard] = useState("");
   const sweepRadius =
     Math.hypot(
       Math.max(EXAMPLE_SEARCH.destination.x, width - EXAMPLE_SEARCH.destination.x),
@@ -56,11 +21,17 @@ export function NarrowingPlate() {
 
   return (
     <figure className="m-0">
-      <div className="relative border border-line-strong bg-sage">
+      <div className="relative overflow-hidden rounded-3xl bg-sage">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label={`A map of Tokyo's 23 special wards showing all ${LOCALITY_COUNT} areas the guide weighs. In an example search — ${EXAMPLE_SEARCH.destinationNameJa} by ${EXAMPLE_SEARCH.arrivalTime}, within ${EXAMPLE_SEARCH.maxCommuteMinutes} minutes, under ¥${EXAMPLE_SEARCH.monthlyBudgetYen.toLocaleString("en-US")} a month — ${EXAMPLE_SEARCH.funnel.qualified} areas cleared every limit, and the best ${EXAMPLE_SEARCH.funnel.shortlisted} are marked.`}
+          aria-label={
+            showMatches
+              ? "Tokyo’s 23 wards with the top 20 matches in red"
+              : showField
+                ? "937 areas around the Shibuya destination"
+                : "Shibuya Station in Tokyo’s 23 wards"
+          }
           className="block h-full w-full"
         >
           <defs>
@@ -79,6 +50,9 @@ export function NarrowingPlate() {
             {WARD_SHAPES.map((ward, index) => (
               <motion.path
                 key={ward.code}
+                className="transition-colors hover:fill-sage-deep"
+                onPointerEnter={() => setWard(ward.nameEn + " · " + ward.nameJa)}
+                onPointerLeave={() => setWard("")}
                 d={ward.d}
                 fillRule="evenodd"
                 initial={{ opacity: reducedMotion ? 1 : 0 }}
@@ -94,7 +68,7 @@ export function NarrowingPlate() {
 
           <motion.g
             clipPath="url(#plate-sweep)"
-            className="fill-moss"
+            className="pointer-events-none fill-moss"
             initial={{ opacity: reducedMotion ? 0.22 : 0 }}
             animate={{ opacity: showField ? (showMatches ? 0.22 : 0.72) : 0 }}
             transition={{ duration: reducedMotion ? 0 : 0.55, ease: "easeOut" }}
@@ -105,7 +79,7 @@ export function NarrowingPlate() {
             })}
           </motion.g>
 
-          {showSweep && (
+          {showField && (
             <motion.circle
               cx={EXAMPLE_SEARCH.destination.x}
               cy={EXAMPLE_SEARCH.destination.y}
@@ -127,7 +101,7 @@ export function NarrowingPlate() {
                   key={localityIndex}
                   cx={x}
                   cy={y}
-                  className="fill-vermilion"
+                  className="pointer-events-none fill-vermilion"
                   initial={{ r: reducedMotion ? 4.2 : 0, opacity: reducedMotion ? 1 : 0 }}
                   animate={{ r: 4.2, opacity: 1 }}
                   transition={{
@@ -139,67 +113,38 @@ export function NarrowingPlate() {
               );
             })}
 
-          {showSweep && (
-            <motion.g
-              initial={{ opacity: reducedMotion ? 1 : 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: reducedMotion ? 0 : 0.3 }}
+          <g className="pointer-events-none">
+            <rect
+              x={EXAMPLE_SEARCH.destination.x - 5}
+              y={EXAMPLE_SEARCH.destination.y - 5}
+              width="10"
+              height="10"
+              transform={`rotate(45 ${EXAMPLE_SEARCH.destination.x} ${EXAMPLE_SEARCH.destination.y})`}
+              className="fill-ink"
+            />
+            <text
+              x={EXAMPLE_SEARCH.destination.x + 12}
+              y={EXAMPLE_SEARCH.destination.y + 4}
+              className="fill-ink font-sans font-bold stroke-paper-soft stroke-[4px] [paint-order:stroke]"
+              fontSize="15"
             >
-              <rect
-                x={EXAMPLE_SEARCH.destination.x - 5}
-                y={EXAMPLE_SEARCH.destination.y - 5}
-                width="10"
-                height="10"
-                transform={`rotate(45 ${EXAMPLE_SEARCH.destination.x} ${EXAMPLE_SEARCH.destination.y})`}
-                className="fill-ink"
-              />
-              <text
-                x={EXAMPLE_SEARCH.destination.x + 12}
-                y={EXAMPLE_SEARCH.destination.y + 4}
-                className="fill-ink font-serif"
-                fontSize="15"
-              >
-                {EXAMPLE_SEARCH.destinationNameJa}
-              </text>
-            </motion.g>
-          )}
+              {EXAMPLE_SEARCH.destinationNameJa}
+            </text>
+          </g>
         </svg>
-
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 p-3">
-          <motion.p
-            key={current?.line}
-            initial={{ opacity: reducedMotion ? 1 : 0, y: reducedMotion ? 0 : 6 }}
-            animate={{ opacity: beat >= 0 ? 1 : 0, y: 0 }}
-            transition={{ duration: reducedMotion ? 0 : 0.28, ease: "easeOut" }}
-            className="bg-ink px-2.5 py-1.5 text-paper"
-          >
-            <span className="label-utility block text-[9px] text-sage">{current?.eyebrow}</span>
-            <span className="mt-0.5 block text-[13px] font-medium tnum">{current?.line}</span>
-          </motion.p>
-
-          <span className="flex gap-1.5 pb-1" aria-hidden="true">
-            {BEATS.map((item, index) => (
-              <span
-                key={item.line}
-                className={`h-0.5 w-5 transition-colors duration-300 motion-reduce:transition-none ${
-                  index <= beat ? "bg-vermilion" : "bg-line-strong"
-                }`}
-              />
-            ))}
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-between gap-2 text-xs font-semibold sm:inset-x-5 sm:bottom-5">
+          <span className="rounded-full bg-ink px-4 py-2 text-white">
+            {ward || "Tokyo · 23 wards"}
+          </span>
+          <span className="rounded-full bg-paper px-4 py-2">
+            {step === 0
+              ? "Shibuya"
+              : showMatches
+                ? EXAMPLE_SEARCH.funnel.shortlisted + " matches"
+                : LOCALITY_COUNT + " areas"}
           </span>
         </div>
       </div>
-
-      <figcaption className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-ink-muted">
-        <span className="text-[12px]">
-          A real search, run against the live engine — not an illustration.
-        </span>
-        <span className="font-mono text-[10px] text-stone">
-          {EXAMPLE_SEARCH.destinationNameJa} · {EXAMPLE_SEARCH.arrivalTime} · &le;
-          {EXAMPLE_SEARCH.maxCommuteMinutes}min · &yen;
-          {(EXAMPLE_SEARCH.monthlyBudgetYen / 1000).toFixed(0)}k · {EXAMPLE_SEARCH.layout}
-        </span>
-      </figcaption>
     </figure>
   );
 }
