@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pointWKT } from "./fixtures/seed/geo.js";
 import type { GtfsPlanInput } from "./import-transit/gtfs-plan.js";
 import { buildGtfsPlan } from "./import-transit/gtfs-plan.js";
+import type { StopTimeRow } from "./import-transit/gtfs-stop-times.js";
 import { resolveGtfsSource } from "./import-transit/gtfs-source.js";
 import {
   parseGtfsCalendar,
@@ -421,6 +422,51 @@ describe("resolveGtfsSource", () => {
       }
     },
   );
+});
+
+describe("buildGtfsPlan (reserved-seat trains)", () => {
+  it("drops a once-a-day train's skip-stop hop where regular trains call at both ends", () => {
+    const stops = ["a", "b", "c"].map((id, i) => ({
+      stopId: id,
+      name: id,
+      lat: 35.6 + i * 0.02,
+      lon: 139.7,
+      parentStation: undefined,
+    }));
+    const run = (tripId: string, start: number, ids: readonly string[]): StopTimeRow[] =>
+      ids.map((stopId, i) => ({
+        tripId,
+        stopId,
+        stopSequence: i + 1,
+        arrivalMinutes: start + i * 3,
+        departureMinutes: start + i * 3,
+      }));
+    const regular = Array.from({ length: 10 }, (_, i) => `r${String(i)}`);
+    const stopTimesByTrip = new Map([
+      ...regular.map((id, i) => [id, run(id, 480 + i * 5, ["a", "b", "c"])] as const),
+      ["express", run("express", 1200, ["a", "c"])] as const,
+    ]);
+    const plan = buildGtfsPlan({
+      stops,
+      routes: [{ routeId: "R", shortName: "R", longName: undefined }],
+      trips: [...regular, "express"].map((tripId) => ({ tripId, routeId: "R", serviceId: "wd" })),
+      stopTimesByTrip,
+      existingRefs: [],
+      candidateGroups: stops.map((s) => ({
+        stationGroupId: s.stopId,
+        nameJa: s.name,
+        nameEn: s.name,
+        lat: s.lat,
+        lon: s.lon,
+      })),
+      railLines: [{ railLineId: "L", nameJa: "R", nameEn: null }],
+      routeOverrides: {},
+    });
+    expect(plan.edges.map((e) => `${e.fromStationGroupId}>${e.toStationGroupId}`)).toEqual([
+      "a>b",
+      "b>c",
+    ]);
+  });
 });
 
 describe("buildGtfsPlan (fixture)", () => {

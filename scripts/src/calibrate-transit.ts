@@ -21,7 +21,9 @@ type Mode = keyof typeof FALLBACK_SPEEDS_KMH;
 
 const MIN_REFERENCES = 10;
 const SPEED_SCALES = Array.from({ length: 21 }, (_, i) => 0.6 + i * 0.05);
-const PENALTY_GRID_MINUTES = Array.from({ length: 25 }, (_, i) => i * 0.5);
+// Starts at 2: changing trains is never instant, and few reference journeys change within one
+// station, so the fit alone would let that cost fall to 0.
+const PENALTY_GRID_MINUTES = Array.from({ length: 21 }, (_, i) => 2 + i * 0.5);
 const MAX_ROUNDS = 5;
 
 interface RideEdge {
@@ -211,11 +213,9 @@ function score(
   };
 }
 
-// The median is flat across many candidates, so the mean breaks ties.
+// The mean, which data:validate also checks. The median is flat across many candidates, and
+// fitting it did worse on held-out journeys.
 function isBetter(candidate: Score, best: Score): boolean {
-  if (candidate.medianAbsError !== best.medianAbsError) {
-    return candidate.medianAbsError < best.medianAbsError;
-  }
   return candidate.meanAbsError < best.meanAbsError;
 }
 
