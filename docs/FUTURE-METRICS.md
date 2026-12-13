@@ -22,7 +22,7 @@ doesn't have to rediscover the decision.
 
 ### What to build next, ranked against the review's data findings (D1 to D12)
 
-1. **Last train home from a hub.** The ODPT operators are covered, but the figure is the latest departure from the nearest station in any direction. The next step is a check that a person can get home from a hub (for example Shibuya after a 23:30 dinner), which needs the train timetables and a time-dependent search. A missed last train is a hard commute constraint that no score term captures. The commute is also still about 3.5 min slow on JR and private lines, which have no express services in the estimate (D1).
+1. **Last train home from a hub.** The ODPT operators are covered, but the figure is the latest departure from the nearest station in any direction. The next step is a check that a person can get home from a hub (for example Shibuya after a 23:30 dinner), which needs the train timetables and a time-dependent search. A missed last train is a hard commute constraint that no score term captures. The commute is also still about 3 min slow on JR and private lines, which have no express services in the estimate (D1).
 2. **Direct-ride reach.** The graph exists (D2), so it costs no data; it bears on D3 (transfers), where the commute errors the review found are largest.
 3. **Liquefaction and shaking intensity (J-SHIS).** D10 covered rank, fire, flood and crime but the survey has no liquefaction, and ground failure is a different risk from collapse; new data, medium cost, high value for buyers of low-lying wards.
 4. **Crowding per station, and in the score.** R9 shows it as a fact per line; moving it into the cost needs per-station figures and the D4 calibration, otherwise a busiest-section rate overcharges the whole ride.

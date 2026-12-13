@@ -137,13 +137,13 @@ Measured on 2026-12-13 against 43 weekday journeys arriving 08:30, read from Yah
 
 | Group   | Journeys | Before (estimates only) | After (timetables, fitted speed and penalty) |
 | ------- | -------- | ----------------------- | -------------------------------------------- |
-| Subway  | 14       | 9.75                    | 1.19                                         |
-| JR      | 10       | 12.04                   | 3.94                                         |
-| Private | 9        | 8.44                    | 3.71                                         |
-| Mixed   | 10       | 19.77                   | 3.95                                         |
-| All     | 43       | 12.34                   | 3.00                                         |
+| Subway  | 14       | 9.75                    | 0.65                                         |
+| JR      | 10       | 12.04                   | 4.21                                         |
+| Private | 9        | 8.44                    | 3.32                                         |
+| Mixed   | 10       | 19.77                   | 4.10                                         |
+| All     | 43       | 12.34                   | 2.84                                         |
 
-The commuter-rail speed (52.5 km/h) and the transfer penalty (2 min) were fitted by `calibrate:transit` on these same 43 journeys, so the JR, private and mixed figures are in-sample. The subway figure comes from timetables, not from the fit. The estimated lines have no express services, so JR and private journeys still read about 3.5 min slow. `data/commute-reference.csv` is gitignored and stays local.
+The commuter-rail speed (56 km/h, the top of its range) and the transfer penalty (2 min, the floor: a change is never instant) were fitted by `calibrate:transit` on these same 43 journeys, so the JR, private and mixed figures are in-sample. The subway figure comes from timetables, not from the fit. The estimated lines have no express services, so JR and private journeys still read about 3 min slow. Trains that run fewer than 5 times in the 2.5-hour peak (Romancecar, S-TRAIN, TH Liner) are left out, since they need a reserved seat. None of the subway journeys includes a change of train, so same-station changes are untested. `data/commute-reference.csv` is gitignored and stays local.
 **Open items:** JR and private lines still have no timetable (only estimates). Tama Monorail was dropped: it is outside the 23-ward coverage. The fit is in-sample; a held-out set of journeys would show how much of the JR, private and mixed figures is real. Refs from earlier single-feed runs (no prefix) are re-matched by name and distance, and the old rows remain unused. The command sequence is in `docs/LOCAL-DATA-SETUP.md`.
 
 ### D2 — Rail graph from line membership
@@ -178,7 +178,7 @@ The commuter-rail speed (52.5 km/h) and the transfer penalty (2 min) were fitted
 - `api/src/agent/feature-store.ts` loads `agent.commute_error_model` into `ModelParams.commuteError`; `shared/src/engine/recommend.ts` uses `p90_abs_error_minutes / 1.645` as the travel sigma, with the old constant only as fallback.
 - `scripts/src/data-validate.ts`: golden reference MAE at most 4 min and error-model rows exist. Both are skipped with a warning while `commute_reference` is empty.
 **Why this approach:** The engine's uncertainty should be the measured error of the model, by confidence level. A constant hid both overconfidence on weak paths and caution on good ones.
-**Verification:** With the CSV loaded (43 journeys), the reference MAE is 3.00 min, under the 4 min limit. The table is under D1. The fit is in-sample.
+**Verification:** With the CSV loaded (43 journeys), the reference MAE is 2.84 min, under the 4 min limit. The table is under D1. The fit is in-sample.
 **Open items:** `data/commute-reference.csv` is gitignored and stays local. A held-out set of journeys is still missing.
 
 ### D5 — Uninhabited areas
