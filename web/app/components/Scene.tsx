@@ -7,8 +7,20 @@ const SceneContext = createContext<{ night: boolean; setNight: (value: boolean) 
   null,
 );
 
-export function SceneProvider({ children }: { children: ReactNode }) {
-  const [night, setNight] = useState(false);
+export function SceneProvider({
+  children,
+  initialNight,
+}: {
+  children: ReactNode;
+  initialNight: boolean;
+}) {
+  const [night, update] = useState(initialNight);
+  function setNight(value: boolean) {
+    const theme = value ? "night" : "day";
+    document.documentElement.dataset.theme = theme;
+    document.cookie = `matchi-sky=${theme}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    update(value);
+  }
   return <SceneContext.Provider value={{ night, setNight }}>{children}</SceneContext.Provider>;
 }
 
@@ -51,34 +63,44 @@ export function SceneToggle() {
   );
 }
 
-export function Rooftops({ train = false }: { train?: boolean }) {
+export function Rooftops({
+  train = false,
+  panoramic = false,
+}: {
+  train?: boolean;
+  panoramic?: boolean;
+}) {
   const { night } = useScene();
   return (
-    <div className="relative isolate aspect-[2.7] overflow-hidden rounded-2xl bg-sage">
+    <div
+      className={`relative isolate overflow-hidden bg-sage ${panoramic ? "panorama" : "aspect-[2.7] rounded-2xl"}`}
+    >
       <Image
         src="/rooftops.webp"
         alt=""
         fill
-        priority={!night}
+        priority={!panoramic && !night}
         unoptimized
-        className="object-cover"
+        className={`object-cover motion-safe:transition-opacity motion-safe:duration-500 ${night ? "opacity-0" : "opacity-100"}`}
       />
       <Image
         src="/rooftops-night.webp"
         alt=""
         fill
-        priority={night}
+        priority={!panoramic && night}
         unoptimized
         className={`object-cover motion-safe:transition-opacity motion-safe:duration-500 ${night ? "opacity-100" : "opacity-0"}`}
       />
       {train && (
         <div className="absolute inset-x-0 bottom-0">
-          <Railway scenic />
+          <Railway arrive={!panoramic} />
         </div>
       )}
-      <div className="absolute top-2 right-2 rounded-full bg-ink/85 text-white">
-        <SceneToggle />
-      </div>
+      {!panoramic && (
+        <div className="absolute top-2 right-2 rounded-full bg-harbor/85 text-cream">
+          <SceneToggle />
+        </div>
+      )}
     </div>
   );
 }

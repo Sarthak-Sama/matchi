@@ -1,4 +1,6 @@
 "use client";
+import { SceneToggle } from "../../components/Scene";
+import { SkipLink } from "../../components/SkipLink";
 import { Brand } from "../../components/Masthead";
 import { useEffect, useRef, useState } from "react";
 import { SESSION_TTL_DAYS } from "@tokyo/shared";
@@ -77,6 +79,7 @@ export function AgentHeader({
   }, [step]);
   return (
     <header className="sticky top-0 z-30 h-16 shrink-0 border-b border-line bg-paper/95 backdrop-blur-sm">
+      <SkipLink />
       <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between gap-2 px-3 sm:px-8">
         <div className="flex items-center gap-2">
           <Brand compact />
@@ -95,7 +98,7 @@ export function AgentHeader({
           </button>
           <button
             disabled={busy}
-            className="min-h-11 rounded-full bg-ink px-4 text-white hover:bg-moss disabled:opacity-60 sm:px-6"
+            className="min-h-11 rounded-full bg-ink px-4 text-paper hover:bg-moss disabled:opacity-60 sm:px-6"
             onClick={onShare}
           >
             Share
@@ -130,6 +133,12 @@ export function AgentHeader({
               </svg>
             </summary>
             <div className="absolute top-full right-0 mt-1 grid w-[min(20rem,90vw)] origin-top-right rounded-2xl border border-line bg-paper-soft p-2 text-sm font-medium shadow-xl motion-safe:animate-[arrive_.18s_var(--ease-rail)]">
+              {!step && (
+                <div className="flex items-center justify-between border-b border-line pl-3">
+                  Color theme
+                  <SceneToggle />
+                </div>
+              )}
               {step === "delete" ? (
                 <DeleteConfirm
                   busy={busy}

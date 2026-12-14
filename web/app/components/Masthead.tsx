@@ -1,3 +1,5 @@
+import { SceneToggle } from "./Scene";
+import { SkipLink } from "./SkipLink";
 import Link from "next/link";
 import Image from "next/image";
 
@@ -35,13 +37,14 @@ export function Masthead({ variant = "search" }: { readonly variant?: "landing" 
           : "sticky top-0 z-40 border-b border-line bg-paper/95 backdrop-blur-md"
       }
     >
+      <SkipLink />
       <div
-        className={`mx-auto flex items-center justify-between ${landing ? "h-[clamp(76px,10svh,108px)] w-[88%] border-b border-current/25" : "h-17 max-w-[1360px] px-5 sm:px-8"}`}
+        className={`mx-auto flex items-center justify-between ${landing ? "h-[clamp(76px,10svh,108px)] w-full border-b border-current/25" : "h-17 max-w-[1360px] px-5 sm:px-8"}`}
       >
         <Brand />
         <nav
           aria-label="Main"
-          className="flex items-center gap-7 text-[15px] font-semibold lg:gap-10"
+          className="flex items-center gap-1 sm:gap-7 text-[15px] font-semibold lg:gap-10"
         >
           <a
             className="rail-link hidden md:inline-flex"
@@ -58,9 +61,10 @@ export function Masthead({ variant = "search" }: { readonly variant?: "landing" 
               New search
             </a>
           )}
+          {!landing && <SceneToggle />}
           <Link
             href={landing ? "/find" : "/agent"}
-            className="group inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] border-current px-4 text-[13px] transition-colors hover:bg-ink hover:text-white sm:px-5 sm:text-[15px]"
+            className="group inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] border-current px-3 text-[13px] max-[355px]:px-2 transition-colors hover:bg-ink hover:text-paper sm:px-5 sm:text-[15px]"
           >
             {landing ? (
               <>

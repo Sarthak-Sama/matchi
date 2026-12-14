@@ -18,8 +18,11 @@ export function MethodSequence() {
   const reduced = usePrefersReducedMotion();
   const labels = ["Destination", "Limits", "Shortlist"];
   return (
-    <div className="mt-8 grid items-center gap-6 lg:grid-cols-[.92fr_1fr] lg:gap-16">
+    <div className="mt-7 atlas-pair">
       <div>
+        <h3 className="mb-4 font-serif text-2xl sm:text-3xl">
+          {["Your destination in Tokyo", "Your commute and budget", "Your Tokyo shortlist"][step]}
+        </h3>
         <div
           className="relative flex justify-between"
           role="group"
@@ -36,12 +39,12 @@ export function MethodSequence() {
           {labels.map((label, i) => (
             <button
               key={label}
-              className="group relative flex flex-col items-center gap-2 bg-paper px-1 text-sm font-semibold sm:px-3"
+              className="group relative flex flex-col items-center gap-2 bg-paper px-2 text-sm font-semibold first-of-type:items-start first-of-type:pl-0 last:items-end last:pr-0"
               aria-pressed={step === i}
               onClick={() => setStep(i)}
             >
               <span
-                className={`grid size-10 place-items-center rounded-full border-2 font-mono text-sm transition-colors group-hover:border-vermilion ${step === i ? "border-ink bg-ink text-white" : i < step ? "border-vermilion text-vermilion-deep" : "border-line-strong"}`}
+                className={`grid size-10 place-items-center rounded-full border-2 font-mono text-sm transition-colors group-hover:border-vermilion ${step === i ? "border-ink bg-ink text-paper" : i < step ? "border-vermilion text-vermilion-deep" : "border-line-strong"}`}
               >
                 0{i + 1}
               </span>
@@ -49,7 +52,7 @@ export function MethodSequence() {
             </button>
           ))}
         </div>
-        <div aria-live="polite" className="mt-7 lg:min-h-[260px]">
+        <div aria-live="polite" className="mt-4 lg:min-h-[226px]">
           <motion.div
             key={step}
             initial={reduced || step === 0 ? false : { opacity: 0.5, y: 6 }}
@@ -58,12 +61,10 @@ export function MethodSequence() {
           >
             {step === 0 ? (
               <>
-                <h3 className="font-serif text-3xl">Where do you need to be?</h3>
                 <p className="mt-3 max-w-md leading-relaxed text-ink-muted">
-                  Tell Matchi Agent where you need to be and when. For example, “I need to get to
-                  Shibuya by 8:30 on weekdays.”
+                  “I need to reach Shibuya Station by 8:30 every weekday.”
                 </p>
-                <div className="mt-6 flex items-center justify-between gap-2 rounded-2xl border border-line-strong bg-paper-soft p-5">
+                <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-line-strong bg-paper-soft p-4 sm:p-5">
                   <span className="font-semibold">
                     Shibuya Station{" "}
                     <span lang="ja" className="ml-2 text-vermilion-deep">
@@ -148,7 +149,7 @@ export function MethodSequence() {
           </motion.div>
         </div>
         <button
-          className="rail-link group mt-5 inline-flex gap-2 text-vermilion-deep"
+          className="rail-link group mt-3 inline-flex gap-2 text-vermilion-deep"
           onClick={() => setStep((step + 1) % 3)}
         >
           {["Set the limits", "See the best match", "Replay example"][step]}

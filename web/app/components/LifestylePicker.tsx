@@ -69,7 +69,7 @@ export function LifestylePicker({ preferences, onChange }: LifestylePickerProps)
               whileTap={reducedMotion || disabled ? undefined : { scale: 0.96 }}
               className={`flex min-h-11 items-center gap-2 rounded-full border px-3.5 text-[13px] font-medium transition-colors ${
                 isSelected
-                  ? "border-moss bg-moss text-white"
+                  ? "border-moss bg-moss text-paper"
                   : "border-line-strong text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
               }`}
             >

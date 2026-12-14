@@ -3,9 +3,11 @@ import { redirect } from "next/navigation";
 
 import { LIFESTYLE_AXES, LIFESTYLE_AXIS_IDS, OVERALL_WEIGHTS } from "@tokyo/shared";
 
-import { Railway } from "./components/Railway";
+import { Rooftops } from "./components/Scene";
 import { Poster } from "./components/landing/Poster";
-import { IndexBand } from "./components/landing/IndexBand";
+import { Street } from "./components/landing/Street";
+import { Coverage } from "./components/landing/Coverage";
+import { Statement } from "./components/landing/Statement";
 import { MethodSequence } from "./components/landing/MethodSequence";
 
 import { QuickSearch, StartButton } from "./components/landing/StartButton";
@@ -19,18 +21,18 @@ export const metadata: Metadata = {
 
 const LIMITS = [
   {
-    title: "These are not listings",
-    body: "Rent is modeled from public statistics for an area and a layout, not scraped from an agent's window. Treat the range as the shape of a neighborhood's market, then go and check real ones.",
+    title: "Rent estimates",
+    body: "Matchi models rent by neighborhood and layout from public statistics. Check current listings for actual prices.",
   },
   {
-    title: "The commute is a typical weekday",
-    body: "Ride times on Tokyo Metro, Toei, Rinkai and Tsukuba Express come from published timetables. JR and private lines are estimated from the rail network. Nothing is live: it will not know about your delayed train, and it does not promise a seat.",
+    title: "Weekday commutes",
+    body: "Metro, Toei, Rinkai and Tsukuba Express use published timetables. JR and private rail times are estimates. Live delays aren’t included.",
   },
   {
-    title: "Confidence is shown, not hidden",
-    body: "Some areas rest on thin data. Where that is true Matchi marks the estimate as low confidence.",
+    title: "Local coverage",
+    body: "A low-confidence label means the area has limited data. Check the details before signing a lease.",
   },
-] as const;
+];
 
 export default async function Landing({
   searchParams,
@@ -48,136 +50,97 @@ export default async function Landing({
   }
 
   return (
-    <div className="min-h-screen">
+    <>
       <main id="main">
         <Poster />
-        <section id="method" aria-labelledby="method-heading">
-          <IndexBand />
-          <div className="wrap py-16 lg:py-24">
+        <section id="method" className="atlas-stop" aria-labelledby="method-heading">
+          <div className="wrap">
             <p className="route-label">How it works</p>
-            <h2 id="method-heading" className="display-heading mt-5">
-              Shibuya by <em>8:30.</em>
+            <h2 id="method-heading" className="display-heading mt-3">
+              Shibuya <em>by 8:30.</em>
             </h2>
             <MethodSequence />
-            <p className="mt-7 max-w-2xl text-sm leading-relaxed text-ink-muted">
-              Quick search scores combine affordability ({OVERALL_WEIGHTS.affordability * 100}%),
-              commute ({OVERALL_WEIGHTS.commute * 100}%) and everyday life (
-              {OVERALL_WEIGHTS.lifestyle * 100}
-              %).
+            <p className="mt-4 text-sm leading-snug text-ink-muted sm:text-base">
+              Quick search score · Affordability {OVERALL_WEIGHTS.affordability * 100}% · Commute{" "}
+              {OVERALL_WEIGHTS.commute * 100}% · Daily life {OVERALL_WEIGHTS.lifestyle * 100}%.
             </p>
           </div>
         </section>
-        <section
-          id="data"
-          className="border-t border-line bg-paper-soft"
-          aria-labelledby="measures-heading"
-        >
-          <div className="wrap py-16 lg:py-20">
-            <div className="grid gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,13fr)] lg:gap-16">
+        <section id="data" className="atlas-stop bg-paper-soft" aria-labelledby="measures-heading">
+          <div className="wrap">
+            <p className="route-label">Our data</p>
+            <h2 id="measures-heading" className="display-heading mt-3">
+              Tokyo <em>on foot.</em>
+            </h2>
+            <div className="atlas-pair mt-7">
               <div>
-                <p className="label-utility text-vermilion-deep">What it measures</p>
-                <h2 id="measures-heading" className="display-heading mt-4">
-                  Everyday life, <em>counted.</em>
-                </h2>
-                <p className="mt-5 max-w-sm text-[15px] leading-relaxed text-ink-muted">
-                  Pick up to five things your week actually depends on and weigh each one — low,
-                  medium, high, or essential. Matchi scores every area against them from open map
-                  data, counted within walking distance of the station. These counts cover all 23
-                  wards.
+                <p className="max-w-lg leading-relaxed text-ink-muted">
+                  Pick up to five priorities near your station. Counts cover all 23 wards.
                 </p>
+                <Street />
               </div>
-
-              <div>
-                <ul className="border-t border-line">
-                  {LIFESTYLE_AXIS_IDS.map((id, index) => {
-                    const evidence = AXIS_EVIDENCE[id];
-                    return (
-                      <li
-                        key={id}
-                        className="group flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-line py-4 transition-colors duration-200 hover:bg-sage/60 motion-reduce:transition-none sm:flex-nowrap sm:gap-x-6"
-                      >
-                        <span className="w-6 shrink-0 font-mono text-[11px] text-stone transition-colors duration-200 group-hover:text-vermilion-deep motion-reduce:transition-none">
-                          {String(index + 1).padStart(2, "0")}
-                        </span>
-                        <span className="font-serif text-[1.35rem] leading-snug tracking-editorial">
-                          {LIFESTYLE_AXES[id].label}
-                        </span>
-
-                        {evidence && (
-                          <span className="ml-auto flex shrink-0 items-baseline gap-2 text-ink-muted">
-                            <span className="font-mono text-[13px] tnum transition-colors duration-200 group-hover:text-vermilion-deep motion-reduce:transition-none">
+              <Coverage
+                limits={
+                  <dl className="mt-6 grid gap-5">
+                    {LIMITS.map((limit) => (
+                      <div key={limit.title}>
+                        <dt className="font-serif text-2xl tracking-editorial">{limit.title}</dt>
+                        <dd className="mt-1 max-w-lg text-sm leading-relaxed text-ink-muted">
+                          {limit.body}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                }
+                counts={
+                  <ul aria-label="Tokyo data coverage" className="divide-y divide-line">
+                    {LIFESTYLE_AXIS_IDS.map((id) => {
+                      const evidence = AXIS_EVIDENCE[id];
+                      if (!evidence) return null;
+                      return (
+                        <li
+                          key={id}
+                          className="group flex items-center gap-2 py-1 sm:py-2.5 transition-colors hover:bg-sage/70"
+                        >
+                          <span className="font-serif text-lg leading-tight tracking-editorial sm:text-xl">
+                            {LIFESTYLE_AXES[id].label}
+                          </span>
+                          <span className="ml-auto text-right text-xs text-ink-muted">
+                            <span className="block font-mono text-sm font-medium text-vermilion-deep">
                               {evidence.count.toLocaleString("en-US")}
                             </span>
-                            <span className="text-[12px]">{evidence.unit}</span>
+                            {evidence.unit}
                           </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                }
+              />
             </div>
           </div>
-        </section>
-
-        <section aria-labelledby="limits-heading" className="border-t border-line-strong bg-ink">
-          <div className="wrap py-16 lg:py-20">
-            <div>
-              <p className="label-utility text-sage">Data limits</p>
-              <h2 id="limits-heading" className="display-heading mt-4 text-paper">
-                Before you sign a lease.
-              </h2>
-            </div>
-
-            <dl className="mt-12 grid gap-x-10 gap-y-9 sm:grid-cols-3">
-              {LIMITS.map((limit) => (
-                <div key={limit.title}>
-                  <dt className="border-t border-sage/30 pt-4 font-serif text-[1.3rem] leading-snug font-medium tracking-editorial text-paper">
-                    {limit.title}
-                  </dt>
-                  <dd className="mt-3 text-[14.5px] leading-relaxed text-sage">{limit.body}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </section>
-
-        <section aria-labelledby="start-heading" className="border-t border-line-strong">
-          <div className="wrap pt-16 pb-8 lg:pt-20 lg:pb-12">
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="label-utility text-vermilion-deep">Meet Matchi Agent</p>
-              <h2 id="start-heading" className="mt-4 display-heading">
-                Where in Tokyo will you <em>live?</em>
-              </h2>
-              <p className="mt-5 text-[16px] leading-relaxed text-ink-muted">
-                Start a conversation with Matchi Agent. Compare areas, ask why they fit and refine
-                your shortlist as you go. For a single commute and budget, try Quick search.
-              </p>
-              <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-7">
-                <StartButton />
-                <QuickSearch />
-              </div>
-            </div>
-          </div>
-          <Railway />
         </section>
       </main>
-
-      <footer className="border-t border-line-strong bg-paper-soft">
-        <div className="wrap flex flex-wrap items-baseline justify-between gap-x-8 gap-y-3 py-8">
-          <p className="font-serif text-[15px] tracking-editorial">
-            Matchi{" "}
-            <span lang="ja" className="ml-1 text-vermilion-deep">
-              街
-            </span>
-          </p>
-          <p className="max-w-xl text-[12px] leading-relaxed text-ink-muted">
-            Built on OpenStreetMap, MLIT real-estate and land-price data, e-Stat official
-            statistics, and ODPT transit data. Every source and its vintage is listed with your
-            results.
+      <footer className="closing atlas-stop" aria-labelledby="start-heading">
+        <div className="wrap">
+          <div>
+            <p className="route-label">Meet Matchi Agent</p>
+            <h2 id="start-heading" className="mt-3 display-heading">
+              Where in Tokyo will you <em>live?</em>
+            </h2>
+            <Statement />
+            <div className="my-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+              <StartButton />
+              <QuickSearch />
+            </div>
+            <Rooftops train panoramic />
+          </div>
+          <p className="mt-6 text-xs leading-relaxed text-ink-muted">
+            Matchi 街 · Sources include OpenStreetMap, MLIT, e-Stat and ODPT. See your results for
+            source dates.
           </p>
         </div>
       </footer>
-    </div>
+    </>
   );
 }

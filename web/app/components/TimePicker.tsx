@@ -84,7 +84,7 @@ export function TimePicker({
             onClick={() => update({ period: option })}
             className={`min-w-11 px-2 text-[11px] font-semibold tracking-[0.12em] transition-colors ${
               period === option
-                ? "bg-moss text-white"
+                ? "bg-moss text-paper"
                 : "bg-paper-soft text-ink-muted hover:bg-sage"
             }`}
           >

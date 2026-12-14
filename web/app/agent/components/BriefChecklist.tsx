@@ -23,7 +23,7 @@ export function BriefChecklist({
           <li key={label} className="flex items-center gap-3">
             <span
               aria-hidden="true"
-              className={`grid size-8 place-items-center rounded-full border font-mono text-xs transition-colors ${done ? "bg-moss text-white" : "border-line-strong text-vermilion-deep"}`}
+              className={`grid size-8 place-items-center rounded-full border font-mono text-xs transition-colors ${done ? "bg-moss text-paper" : "border-line-strong text-vermilion-deep"}`}
             >
               {done ? "✓" : "0" + (index + 1)}
             </span>

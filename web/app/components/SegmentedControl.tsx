@@ -29,7 +29,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={legend}
-      className={`grid w-full gap-1 rounded-xl bg-[#edece4] p-1 ${gridColumns} ${className}`}
+      className={`grid w-full gap-1 rounded-xl bg-line/70 p-1 ${gridColumns} ${className}`}
     >
       {options.map((option, index) => (
         <label
@@ -48,7 +48,7 @@ export function SegmentedControl<T extends string>({
             onChange={() => onChange(option.value)}
             className="peer sr-only"
           />
-          <span className="flex min-h-11 h-full rounded-lg cursor-pointer items-center justify-center px-2 text-center text-[13px] leading-tight font-medium transition-colors peer-checked:bg-ink peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-vermilion-deep hover:bg-sage/70 peer-checked:hover:bg-ink">
+          <span className="flex min-h-11 h-full rounded-lg cursor-pointer items-center justify-center px-2 text-center text-[13px] leading-tight font-medium transition-colors peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-2 peer-focus-visible:outline-vermilion-deep hover:bg-sage/70 peer-checked:hover:bg-ink">
             {option.label}
           </span>
         </label>

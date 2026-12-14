@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/next";
@@ -41,15 +42,17 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const night = (await cookies()).get("matchi-sky")?.value === "night";
   return (
     <html
+      data-theme={night ? "night" : "day"}
       data-type="software"
       lang="en"
       className={`${newsreader.variable} ${archivo.variable} ${plexMono.variable}`}
     >
       <body>
-        <ExperienceFrame>{children}</ExperienceFrame>
+        <ExperienceFrame initialNight={night}>{children}</ExperienceFrame>
         <Analytics />
       </body>
     </html>

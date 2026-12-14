@@ -306,3 +306,38 @@ test("the poster example and quick search work at phone width", async ({ page })
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 390);
   expect(errors).toEqual([]);
 });
+
+test("sky colors persist across reload, data views, search and Agent", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/");
+  const body = page.locator("body");
+  const day = "rgb(255, 235, 197)";
+  const night = "rgb(3, 30, 53)";
+  await expect(body).toHaveCSS("background-color", day);
+  await page.getByRole("button", { name: "Show nighttime" }).click();
+  await expect(body).toHaveCSS("background-color", night);
+  await expect(page.locator("#data")).toHaveCSS("background-color", "rgb(12, 43, 68)");
+  await page.reload();
+  await expect(body).toHaveCSS("background-color", night);
+  await page.getByRole("button", { name: "Estimates & limits" }).click();
+  await expect(page.getByText("Rent estimates", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Around stations" }).click();
+  await expect(page.getByText("4,086")).toBeVisible();
+  await expect(page.locator("[data-moment-mounted]")).toHaveCount(1);
+  await page.getByRole("link", { name: "Quick search" }).first().click();
+  await expect(page.getByRole("search", { name: "Neighborhood search" })).toBeVisible();
+  await expect(body).toHaveCSS("background-color", night);
+  await page.getByRole("button", { name: "Show daytime" }).click();
+  await expect(body).toHaveCSS("background-color", day);
+  await page.goto("/agent");
+  await expect(body).toHaveCSS("background-color", day);
+  await page
+    .getByRole("region", { name: "Your shortlist" })
+    .getByRole("button", { name: "Show nighttime" })
+    .click();
+  await expect(body).toHaveCSS("background-color", night);
+  await page.getByRole("link", { name: "Matchi home" }).click();
+  await expect(page.locator("[data-moment-mounted]")).toHaveCount(1);
+  await expect(body).toHaveCSS("background-color", night);
+  expect(errors).toEqual([]);
+});

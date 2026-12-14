@@ -32,7 +32,7 @@ export function NarrowingPlate({ step }: { step: number }) {
                 ? "937 areas around the Shibuya destination"
                 : "Shibuya Station in Tokyo’s 23 wards"
           }
-          className="block h-full w-full"
+          className="block h-[min(62vw,44svh)] w-full"
         >
           <defs>
             <clipPath id="plate-sweep">
@@ -132,8 +132,8 @@ export function NarrowingPlate({ step }: { step: number }) {
             </text>
           </g>
         </svg>
-        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-between gap-2 text-xs font-semibold sm:inset-x-5 sm:bottom-5">
-          <span className="rounded-full bg-ink px-4 py-2 text-white">
+        <div className="pointer-events-none flex justify-between gap-2 p-3 text-xs font-semibold">
+          <span className="rounded-full bg-ink px-4 py-2 text-paper">
             {ward || "Tokyo · 23 wards"}
           </span>
           <span className="rounded-full bg-paper px-4 py-2">

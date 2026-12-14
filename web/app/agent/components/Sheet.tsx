@@ -54,7 +54,7 @@ export function Sheet({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className={`fixed inset-x-0 top-auto bottom-0 m-0 max-h-dvh w-full max-w-none border-0 bg-transparent p-0 text-ink backdrop:bg-ink/20 lg:inset-y-0 lg:right-0 lg:left-auto lg:ml-auto lg:w-[min(480px,92vw)] ${shortlist ? "h-[85dvh]" : "h-dvh"}`}
+      className={`fixed inset-x-0 top-auto bottom-0 m-0 max-h-dvh w-full max-w-none border-0 bg-transparent p-0 text-ink backdrop:bg-harbor/55 lg:inset-y-0 lg:right-0 lg:left-auto lg:ml-auto lg:w-[min(480px,92vw)] ${shortlist ? "h-[85dvh]" : "h-dvh"}`}
     >
       <motion.div
         initial={false}

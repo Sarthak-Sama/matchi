@@ -2,21 +2,23 @@
 
 /* Railway poster palette, retaining the field guide's semantic color roles. */
 @theme {
-  --color-paper: #fbf6ea;
-  --color-paper-soft: #fffdf7;
+  --color-paper: #ffebc5;
+  --color-paper-soft: #fff2d9;
   --color-ink: #102d40;
-  --color-ink-muted: #40535d;
+  --color-ink-muted: #374c56;
   --color-moss: #16564f;
   --color-moss-deep: #103f3e;
   --color-vermilion: #cc391b;
   --color-vermilion-deep: #a43118;
-  --color-stone: #576664;
-  --color-sage: #dceae5;
-  --color-sage-deep: #b5d2cd;
-  --color-warning: #ffead2;
+  --color-stone: #485c5a;
+  --color-sage: #e4e8ce;
+  --color-sage-deep: #b7cdba;
+  --color-warning: #ffdfad;
   --color-brick: #8c2b1d;
-  --color-line: #d9d8cc;
-  --color-line-strong: #a6aea7;
+  --color-line: #d8c59f;
+  --color-line-strong: #ab9876;
+  --color-harbor: #031e35;
+  --color-cream: #fff3da;
   --ease-rail: cubic-bezier(0.23, 1, 0.32, 1);
 
   /* Type roles */
@@ -31,6 +33,26 @@
   /* Tracking presets used across the editorial system */
   --tracking-utility: 0.16em;
   --tracking-editorial: -0.028em;
+}
+
+/* Both base surfaces match the sky at the top of their respective prints. */
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --color-paper: var(--color-harbor);
+  --color-paper-soft: #0c2b44;
+  --color-ink: var(--color-cream);
+  --color-ink-muted: #c0d6e1;
+  --color-moss: #91e0cd;
+  --color-moss-deep: #b6f1db;
+  --color-vermilion: #ff915c;
+  --color-vermilion-deep: #ffb17b;
+  --color-stone: #adc6d7;
+  --color-sage: #143b51;
+  --color-sage-deep: #285970;
+  --color-warning: #503521;
+  --color-brick: #ffac8c;
+  --color-line: #30516a;
+  --color-line-strong: #688ca2;
 }
 
 @layer base {
@@ -64,7 +86,7 @@
 
   ::selection {
     background: var(--color-vermilion);
-    color: #fff;
+    color: var(--color-paper);
   }
 
   /* Native number-input spinners fight the editorial field styling. */
@@ -81,7 +103,7 @@
 
 @layer components {
   .field-control {
-    @apply rounded-xl border border-line-strong bg-paper-soft transition-[border-color,background-color,box-shadow] duration-200 hover:border-stone focus:border-vermilion focus:bg-white focus:outline-none;
+    @apply rounded-xl border border-line-strong bg-paper-soft transition-[border-color,background-color,box-shadow] duration-200 hover:border-stone focus:border-vermilion focus:bg-paper-soft focus:outline-none;
     box-shadow: inset 0 0 0 1px transparent;
   }
 
@@ -189,12 +211,12 @@
     transition: background-size 0.22s var(--ease-rail);
   }
   .ticket {
-    @apply inline-flex min-h-14 items-center justify-center gap-6 rounded-full border-0 bg-ink px-7 text-base font-semibold text-white transition-[background-color,scale,box-shadow] duration-200 sm:min-h-16 sm:px-8 sm:text-lg;
+    @apply inline-flex min-h-14 items-center justify-center gap-6 rounded-full border-0 bg-ink px-7 text-base font-semibold text-paper transition-[background-color,scale,box-shadow] duration-200 sm:min-h-16 sm:px-8 sm:text-lg;
   }
   .route-label {
     @apply inline-flex items-center gap-3 font-mono text-[10px] font-medium tracking-[.1em] text-vermilion-deep uppercase sm:text-xs;
   }
-  .route-label::before {
+  .route-label::after {
     content: "";
     width: 48px;
     height: 12px;
@@ -208,13 +230,13 @@
   }
   .poster {
     @apply relative isolate flex min-h-svh flex-col overflow-hidden;
-    background: #ffebc5;
+    background: var(--color-paper);
     transition:
       background-color 0.55s,
       color 0.45s;
   }
   .poster-copy {
-    @apply relative z-1 mx-auto w-[88%];
+    @apply relative z-1 w-full;
     margin-top: clamp(26px, 5svh, 54px);
   }
   .poster h1 {
@@ -238,13 +260,13 @@
   .skyline {
     @apply pointer-events-none relative -z-10 mt-[-12px] min-h-[77vw] flex-1;
     width: max(151vw, 88svh);
-    margin-left: calc((100vw - max(151vw, 88svh)) * 0.89);
+    margin-left: calc((100vw - max(151vw, 88svh)) * 0.89 - 6vw);
     mask-image: linear-gradient(transparent, black 13%);
   }
   .sky-control {
     @apply grid size-11 place-items-center rounded-full transition-colors hover:bg-white/20;
   }
-  .sky-control:focus-visible,
+  .poster .sky-control:focus-visible,
   .poster[data-night="true"] :focus-visible {
     outline-color: white;
   }
@@ -252,18 +274,11 @@
     opacity: 0;
     transition: opacity 0.6s var(--ease-rail);
   }
-  .poster[data-night="true"] {
-    background: #031e35;
-    color: #fff3da;
-  }
   .poster[data-night="true"] .night-lights {
     opacity: 1;
   }
   .poster[data-night="true"] :is(em, .route-label) {
     color: #ffab79;
-  }
-  .poster[data-night="true"] .ticket {
-    @apply bg-paper text-ink hover:bg-white;
   }
   .poster[data-paused="true"] svg * {
     animation-play-state: paused;
@@ -274,7 +289,7 @@
     }
     .poster-copy {
       margin-top: clamp(32px, 6.8svh, 8vw);
-      padding-bottom: 18vw;
+      padding-bottom: 16vw;
     }
     .poster h1 {
       font-size: min(6.95vw, 11svh);
@@ -287,8 +302,9 @@
     }
     .skyline {
       position: absolute;
-      inset: 6% 0 0;
-      width: 100%;
+      inset: 6% auto 0 50%;
+      transform: translateX(-50%);
+      width: 100vw;
       min-height: 0;
       margin: 0;
       mask-image: linear-gradient(transparent, black 8%);
@@ -296,8 +312,8 @@
   }
   @media (min-width: 761px) and (max-aspect-ratio: 1/1) {
     .skyline {
-      width: 125%;
-      left: -19%;
+      width: 125vw;
+      left: 42.6%;
       top: auto;
       aspect-ratio: 1672/941;
     }
@@ -315,7 +331,7 @@
   }
   @media (hover: hover) and (pointer: fine) {
     .ticket:hover {
-      background: #a83218;
+      background: var(--color-vermilion-deep);
       box-shadow: 0 6px 14px #592c151c;
     }
     .rail-link:hover {
@@ -403,24 +419,6 @@
     opacity: 1;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .index-line {
-    animation: rail-names 165s linear infinite;
-  }
-  .railway[data-paused="true"] .index-line {
-    animation-play-state: paused;
-  }
-  @media (hover: hover) {
-    .index-line:hover {
-      animation-play-state: paused;
-    }
-  }
-}
-@keyframes rail-names {
-  to {
-    transform: translateX(-50%);
-  }
-}
 @layer components {
   .display-heading {
     @apply text-balance font-bold;
@@ -478,5 +476,103 @@
   100% {
     opacity: 0;
     transform: translate(-130px, 75px);
+  }
+}
+
+@layer components {
+  .atlas-stop {
+    display: grid;
+    align-items: center;
+    min-height: 100svh;
+    padding-block: clamp(32px, 5svh, 84px);
+    scroll-margin-top: 0;
+  }
+  .atlas-pair {
+    display: grid;
+    gap: 24px;
+    align-items: start;
+  }
+  @media (min-width: 960px) {
+    .atlas-pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #data .atlas-pair {
+      align-items: stretch;
+    }
+    #data .atlas-pair > :first-child {
+      display: flex;
+      flex-direction: column;
+    }
+    #data .street {
+      flex: 1;
+      height: 0;
+      min-height: 250px;
+    }
+    .atlas-pair > :first-child {
+      padding-right: 24px;
+    }
+  }
+  .panorama {
+    height: clamp(225px, 36svh, 32vw);
+    border-radius: 20px;
+  }
+  .street {
+    --sun: #ea512c;
+    --window: #f9e3ae;
+    margin-top: 24px;
+  }
+  [data-theme="night"] .street-clouds,
+  [data-theme="day"] .street-stars {
+    display: none;
+  }
+  [data-theme="night"] .street {
+    --sun: #ffe892;
+    --window: #ffbc54;
+  }
+  [data-theme="night"] .street .cycle {
+    color: var(--color-harbor);
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .street .cycle {
+      transition: transform 0.65s var(--ease-rail);
+    }
+    .street:hover .cycle {
+      transform: translateX(82px);
+    }
+  }
+  .coverage-panel {
+    min-height: 445px;
+  }
+  @media (max-width: 959px) {
+    .atlas-stop {
+      padding-block: 24px;
+    }
+    .atlas-pair {
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .street {
+      margin-top: 12px;
+      max-height: 21svh;
+    }
+    .coverage-panel {
+      min-height: 346px;
+    }
+    #method .atlas-pair figure svg {
+      height: min(52vw, 34svh);
+    }
+  }
+  @media (min-width: 640px) and (max-width: 959px) {
+    .coverage-panel {
+      min-height: 455px;
+    }
+    #method .atlas-pair figure svg {
+      height: min(45vw, 34svh);
+    }
+  }
+  .mo-wh {
+    --ink: var(--color-ink);
+    --accent: var(--color-vermilion-deep);
+    --bg: var(--color-ink-muted);
   }
 }

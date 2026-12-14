@@ -3,20 +3,19 @@
 import { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 
-// One crossing on arrival. The timetable button lets the visitor dispatch the next train.
-export function Railway({ scenic = false }: { scenic?: boolean }) {
+// The Agent welcomes visitors with one crossing. The footer train waits for dispatch.
+export function Railway({ arrive = false }: { arrive?: boolean }) {
   const [trip, setTrip] = useState(0);
   const reduce = useReducedMotion();
   return (
     <div className="relative overflow-hidden pt-3">
-      <div className="relative h-12 border-b-[3px] border-ink bg-[repeating-linear-gradient(90deg,#102d40_0_4px,transparent_4px_12px)] bg-size-[100%_4px] bg-bottom bg-no-repeat">
+      <div className="relative h-12 text-harbor border-b-[3px] border-harbor bg-[repeating-linear-gradient(90deg,#102d40_0_4px,transparent_4px_12px)] bg-size-[100%_4px] bg-bottom bg-no-repeat">
         <motion.div
           key={trip}
           aria-hidden="true"
           className="absolute bottom-1 left-0 w-full"
-          initial={false}
-          whileInView={reduce ? undefined : { transform: ["translateX(-100%)", "translateX(0%)"] }}
-          viewport={{ once: true, amount: 0.1 }}
+          initial={reduce || (!arrive && trip === 0) ? false : { x: "-100%" }}
+          animate={{ x: "0%" }}
           transition={{ duration: 3.8, ease: [0.25, 0.5, 0.35, 1] }}
         >
           <svg
@@ -51,7 +50,7 @@ export function Railway({ scenic = false }: { scenic?: boolean }) {
         </motion.div>
         <button
           type="button"
-          className={`group absolute right-[5%] bottom-0 grid size-11 place-items-center rounded-t-lg text-ink hover:bg-sage motion-reduce:hidden ${scenic ? "bg-paper/90" : ""}`}
+          className={`group absolute right-3 bottom-0 flex size-11 items-center justify-center rounded-t-lg text-ink hover:bg-sage motion-reduce:hidden bg-paper/90`}
           title="Run the train again"
           aria-label="Run the train again"
           onClick={() => setTrip(trip + 1)}

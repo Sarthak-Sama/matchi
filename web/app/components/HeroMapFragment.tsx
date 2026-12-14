@@ -50,7 +50,7 @@ export function HeroMapFragment({ onStation }: { onStation: (station: string) =>
           className="group absolute flex min-h-11 -translate-x-1.5 -translate-y-1/2 items-center gap-1.5 rounded-full text-left text-xs font-semibold hover:z-10 focus-visible:z-10"
         >
           <span className="size-3 rounded-full border-[3px] border-vermilion bg-paper motion-safe:transition-transform group-hover:scale-125 group-focus-visible:scale-125" />
-          <span className="rounded-lg bg-paper-soft/85 px-1.5 py-1 transition-colors group-hover:bg-ink group-hover:text-white group-focus-visible:bg-ink group-focus-visible:text-white">
+          <span className="rounded-lg bg-paper-soft/85 px-1.5 py-1 transition-colors group-hover:bg-ink group-hover:text-paper group-focus-visible:bg-ink group-focus-visible:text-paper">
             {romanized}
             <span lang="ja" className="block text-[10px]">
               {nameJa}
