@@ -4,7 +4,12 @@ import { useReducedMotion } from "motion/react";
 
 const NEAR_BOTTOM_PX = 120;
 
-export function useStickyScroll(timeline: unknown, recommendation: unknown, chatError: unknown) {
+export function useStickyScroll(
+  timeline: unknown,
+  recommendation: unknown,
+  chatError: unknown,
+  fresh: boolean,
+) {
   const logRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const [newReply, setNewReply] = useState(false);
@@ -12,10 +17,10 @@ export function useStickyScroll(timeline: unknown, recommendation: unknown, chat
 
   useEffect(() => {
     const log = logRef.current;
-    if (!log) return;
+    if (!log || (fresh && !chatError)) return;
     if (nearBottom.current) log.scrollTo({ top: log.scrollHeight, behavior: "instant" });
     else setNewReply(true);
-  }, [timeline, recommendation, chatError]);
+  }, [timeline, recommendation, chatError, fresh]);
 
   function onScroll() {
     const log = logRef.current;

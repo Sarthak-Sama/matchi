@@ -52,13 +52,13 @@ const CHAT_ERRORS = new Map<string, ErrorTemplate>([
   [
     "BUDGET_EXHAUSTED",
     chatUnavailable(
-      "The guide has used up its budget for today. Try again tomorrow. Your shortlist still works.",
+      "Matchi Agent has used up its budget for today. Try again tomorrow. Your shortlist still works.",
     ),
   ],
   [
     "MODEL_NOT_CONFIGURED",
     chatUnavailable(
-      "Chat isn’t set up on this server. You can still enter details and answer the guide’s questions.",
+      "Chat isn’t set up on this server. You can still enter details and answer Matchi Agent’s questions.",
     ),
   ],
   ["TURN_LIMIT", startNewChat("This chat has reached its length limit.")],
@@ -66,8 +66,8 @@ const CHAT_ERRORS = new Map<string, ErrorTemplate>([
     "SESSION_TOKEN_LIMIT",
     startNewChat("This chat has used all its allowance. Start a new chat to keep going."),
   ],
-  ["MODEL_TIMEOUT", resend("The guide is slow to answer right now. Your message wasn’t lost.")],
-  ["MODEL_UNAVAILABLE", resend("The guide is unavailable right now. Your message wasn’t lost.")],
+  ["MODEL_TIMEOUT", resend("Matchi Agent is slow to answer right now. Your message wasn’t lost.")],
+  ["MODEL_UNAVAILABLE", resend("Matchi Agent is unavailable right now. Your message wasn’t lost.")],
   [
     "DATABASE_UNAVAILABLE",
     resend("The area data is unavailable right now. Your message wasn’t lost."),

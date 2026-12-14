@@ -7,7 +7,7 @@ import { btn } from "./ui";
 function SessionFailure({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="p-5 sm:p-8">
-      <h2 className="font-serif text-3xl">I couldn’t reach the guide.</h2>
+      <h2 className="font-serif text-3xl">Matchi Agent couldn’t connect.</h2>
       <p className="my-4 text-sm text-ink-muted">{message}</p>
       <button className={btn} onClick={onRetry}>
         Try again

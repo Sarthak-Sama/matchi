@@ -1,22 +1,27 @@
 @import "tailwindcss";
 
+/* Railway poster palette, retaining the field guide's semantic color roles. */
 @theme {
-  --color-paper: #f5f0e6;
-  --color-paper-soft: #fbf8f1;
-  --color-ink: #28241f;
-  --color-ink-muted: #5f574b;
-  --color-moss: #2e3f34;
-  --color-moss-deep: #223026;
-  --color-vermilion: #b7472a;
-  --color-vermilion-deep: #9a3a22;
-  --color-stone: #a89e90;
-  --color-sage: #dde2d8;
-  --color-sage-deep: #c3ccbd;
-  --color-warning: #f3e2cf;
+  --color-paper: #ffebc5;
+  --color-paper-soft: #fff2d9;
+  --color-ink: #102d40;
+  --color-ink-muted: #374c56;
+  --color-moss: #16564f;
+  --color-moss-deep: #103f3e;
+  --color-vermilion: #cc391b;
+  --color-vermilion-deep: #a43118;
+  --color-stone: #485c5a;
+  --color-sage: #e4e8ce;
+  --color-sage-deep: #b7cdba;
+  --color-warning: #ffdfad;
   --color-brick: #8c2b1d;
-  --color-line: #d9d1c1;
-  --color-line-strong: #b9ae9a;
+  --color-line: #d8c59f;
+  --color-line-strong: #ab9876;
+  --color-harbor: #031e35;
+  --color-cream: #fff3da;
+  --ease-rail: cubic-bezier(0.23, 1, 0.32, 1);
 
+  /* Type roles */
   --font-serif:
     var(--font-newsreader), "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", "YuMincho",
     "Noto Serif JP", serif;
@@ -25,23 +30,45 @@
     sans-serif;
   --font-mono: var(--font-plex-mono), "SF Mono", ui-monospace, "Menlo", monospace;
 
+  /* Tracking presets used across the editorial system */
   --tracking-utility: 0.16em;
   --tracking-editorial: -0.028em;
 }
 
+/* Both base surfaces match the sky at the top of their respective prints. */
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --color-paper: var(--color-harbor);
+  --color-paper-soft: #0c2b44;
+  --color-ink: var(--color-cream);
+  --color-ink-muted: #c0d6e1;
+  --color-moss: #91e0cd;
+  --color-moss-deep: #b6f1db;
+  --color-vermilion: #ff915c;
+  --color-vermilion-deep: #ffb17b;
+  --color-stone: #adc6d7;
+  --color-sage: #143b51;
+  --color-sage-deep: #285970;
+  --color-warning: #503521;
+  --color-brick: #ffac8c;
+  --color-line: #30516a;
+  --color-line-strong: #688ca2;
+}
+
 @layer base {
-  html {
+  html:not(:has(:focus-visible)) {
     scroll-behavior: smooth;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    html {
+    html:not(:has(:focus-visible)) {
       scroll-behavior: auto;
     }
   }
 
   body {
     @apply bg-paper font-sans text-ink antialiased;
+    /* Warmer, slightly darker than pure white canvas; text renders in ink. */
     text-rendering: optimizeLegibility;
   }
 
@@ -51,6 +78,7 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Unmistakable keyboard focus that fits the visual system. */
   :focus-visible {
     outline: 2px solid var(--color-vermilion-deep);
     outline-offset: 2px;
@@ -58,9 +86,10 @@
 
   ::selection {
     background: var(--color-vermilion);
-    color: #fff;
+    color: var(--color-paper);
   }
 
+  /* Native number-input spinners fight the editorial field styling. */
   input[type="number"]::-webkit-outer-spin-button,
   input[type="number"]::-webkit-inner-spin-button {
     -webkit-appearance: none;
@@ -74,12 +103,12 @@
 
 @layer components {
   .field-control {
-    @apply border border-line-strong bg-paper-soft transition-[border-color,background-color,box-shadow] duration-200 hover:border-stone focus:border-ink focus:bg-white focus:outline-none;
+    @apply rounded-xl border border-line-strong bg-paper-soft transition-[border-color,background-color,box-shadow] duration-200 hover:border-stone focus:border-vermilion focus:bg-paper-soft focus:outline-none;
     box-shadow: inset 0 0 0 1px transparent;
   }
 
   .field-control:focus {
-    box-shadow: inset 3px 0 0 var(--color-vermilion);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-vermilion) 16%, transparent);
   }
 
   .time-picker-select {
@@ -114,6 +143,7 @@
   text-wrap: balance;
 }
 
+/* Compact uppercase utility label — the workhorse of the editorial system. */
 @utility label-utility {
   font-size: 0.6875rem;
   font-weight: 600;
@@ -121,6 +151,7 @@
   text-transform: uppercase;
 }
 
+/* Staged loading shimmer — quiet, analytical, off by default for reduced motion. */
 @keyframes guide-shimmer {
   from {
     opacity: 0.45;
@@ -139,6 +170,7 @@
   }
 }
 
+/* Score ring fill transition */
 @utility transition-ring {
   transition: stroke-dashoffset 180ms ease-out;
   @media (prefers-reduced-motion: reduce) {
@@ -146,42 +178,401 @@
   }
 }
 
-/* The track holds the list twice and travels half its width, so the loop closes without a jump. */
-@keyframes index-drift-left {
-  from {
-    transform: translateX(0);
+@layer base {
+  button:enabled,
+  label:has(input[type="radio"]) {
+    cursor: pointer;
   }
-  to {
-    transform: translateX(-50%);
+  :is(button:enabled, a) {
+    transition-property: color, background-color, border-color, scale;
+    transition-duration: 160ms;
   }
-}
-
-@keyframes index-drift-right {
-  from {
-    transform: translateX(-50%);
+  @media (prefers-reduced-motion: no-preference) {
+    :is(button:enabled, a):active {
+      scale: 0.975;
+    }
   }
-  to {
-    transform: translateX(0);
+  :is(input, textarea) {
+    caret-color: var(--color-vermilion);
+  }
+  :is(main, section, form)[id] {
+    scroll-margin-top: 5rem;
   }
 }
 
 @layer components {
-  .index-drift {
-    animation: index-drift-left linear infinite;
+  .wrap {
+    @apply mx-auto w-[88%] max-w-[1440px];
   }
 
-  .index-drift-reverse {
-    animation-name: index-drift-right;
+  .rail-link {
+    @apply min-h-11 items-center text-[15px] font-semibold;
+    background: linear-gradient(currentColor, currentColor) no-repeat left 82%/0 1.5px;
+    transition: background-size 0.22s var(--ease-rail);
   }
-
-  .index-row:hover .index-drift,
-  .index-row:focus-within .index-drift {
+  .ticket {
+    @apply inline-flex min-h-14 items-center justify-center gap-6 rounded-full border-0 bg-ink px-7 text-base font-semibold text-paper transition-[background-color,scale,box-shadow] duration-200 sm:min-h-16 sm:px-8 sm:text-lg;
+  }
+  .route-label {
+    @apply inline-flex items-center gap-3 font-mono text-[10px] font-medium tracking-[.1em] text-vermilion-deep uppercase sm:text-xs;
+  }
+  .route-label::after {
+    content: "";
+    width: 48px;
+    height: 12px;
+    flex: none;
+    background:
+      radial-gradient(circle, transparent 2px, currentColor 2.5px 5px, transparent 5.5px) left /
+        12px 12px no-repeat,
+      radial-gradient(circle, transparent 2px, currentColor 2.5px 5px, transparent 5.5px) right /
+        12px 12px no-repeat,
+      linear-gradient(currentColor, currentColor) center / 28px 3px no-repeat;
+  }
+  .poster {
+    @apply relative isolate flex min-h-svh flex-col overflow-hidden;
+    background: var(--color-paper);
+    transition:
+      background-color 0.55s,
+      color 0.45s;
+  }
+  .poster-copy {
+    @apply relative z-1 w-full;
+    margin-top: clamp(26px, 5svh, 54px);
+  }
+  .poster h1 {
+    font-size: 12.1vw;
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    word-spacing: 0.035em;
+    line-height: 0.97;
+    margin: 22px 0 18px;
+  }
+  .poster em {
+    @apply font-serif font-medium text-[#c93115];
+    font-size: 1.095em;
+    line-height: 0.7;
+    letter-spacing: -0.06em;
+    transition: color 0.4s;
+  }
+  .poster-description {
+    @apply mb-6 max-w-[38ch] text-base leading-[1.48] text-pretty;
+  }
+  .skyline {
+    @apply pointer-events-none relative -z-10 mt-[-12px] min-h-[77vw] flex-1;
+    width: max(151vw, 88svh);
+    margin-left: calc((100vw - max(151vw, 88svh)) * 0.89 - 6vw);
+    mask-image: linear-gradient(transparent, black 13%);
+  }
+  .sky-control {
+    @apply grid size-11 place-items-center rounded-full transition-colors hover:bg-white/20;
+  }
+  .poster .sky-control:focus-visible,
+  .poster[data-night="true"] :focus-visible {
+    outline-color: white;
+  }
+  .night-lights {
+    opacity: 0;
+    transition: opacity 0.6s var(--ease-rail);
+  }
+  .poster[data-night="true"] .night-lights {
+    opacity: 1;
+  }
+  .poster[data-night="true"] :is(em, .route-label) {
+    color: #ffab79;
+  }
+  .poster[data-paused="true"] svg * {
     animation-play-state: paused;
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    .index-drift {
-      animation: none;
+  @media (min-width: 761px) {
+    .poster {
+      min-height: max(100svh, 55vw);
     }
+    .poster-copy {
+      margin-top: clamp(32px, 6.8svh, 8vw);
+      padding-bottom: 16vw;
+    }
+    .poster h1 {
+      font-size: min(6.95vw, 11svh);
+      margin: 2vw 0 1.4vw;
+    }
+    .poster-description {
+      max-width: 34vw;
+      font-size: clamp(17px, 1.42vw, 23px);
+      margin-bottom: 2.3vw;
+    }
+    .skyline {
+      position: absolute;
+      inset: 6% auto 0 50%;
+      transform: translateX(-50%);
+      width: 100vw;
+      min-height: 0;
+      margin: 0;
+      mask-image: linear-gradient(transparent, black 8%);
+    }
+  }
+  @media (min-width: 761px) and (max-aspect-ratio: 1/1) {
+    .skyline {
+      width: 125vw;
+      left: 42.6%;
+      top: auto;
+      aspect-ratio: 1672/941;
+    }
+    .poster h1 {
+      font-size: 8vw;
+    }
+    .poster-description {
+      max-width: 44vw;
+    }
+  }
+  @media (min-aspect-ratio: 2/1) and (min-width: 1000px) {
+    .poster h1 {
+      font-size: 6.6vw;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .ticket:hover {
+      background: var(--color-vermilion-deep);
+      box-shadow: 0 6px 14px #592c151c;
+    }
+    .rail-link:hover {
+      background-size: 100% 1.5px;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .poster-copy > * {
+      animation: arrive 0.55s var(--ease-rail) backwards;
+    }
+    .poster-copy > :nth-child(2) {
+      animation-delay: 60ms;
+    }
+    .poster-copy > :nth-child(3) {
+      animation-delay: 115ms;
+    }
+    .poster-copy > :nth-child(4) {
+      animation-delay: 155ms;
+    }
+    .swallows {
+      animation: flight 16s linear infinite;
+    }
+    .wing {
+      animation: flap 1.3s ease-in-out infinite alternate;
+    }
+    .beacon,
+    .twinkle {
+      animation: glimmer 2.6s ease-in-out infinite alternate;
+    }
+    .sky-control:active svg {
+      transform: rotate(20deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .poster,
+    .poster *,
+    .rail-link {
+      transition: none;
+    }
+    .swallows {
+      display: none;
+    }
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes flight {
+  0% {
+    transform: translate(360px, -58px);
+    opacity: 0;
+  }
+  10%,
+  76% {
+    opacity: 0.82;
+  }
+  88%,
+  100% {
+    transform: translate(-152px, -106px);
+    opacity: 0;
+  }
+}
+@keyframes flap {
+  0%,
+  35% {
+    transform: scaleY(1);
+  }
+  65% {
+    transform: scaleY(-0.68);
+  }
+  100% {
+    transform: scaleY(0.84);
+  }
+}
+@keyframes glimmer {
+  0%,
+  25% {
+    opacity: 0.12;
+  }
+  75%,
+  100% {
+    opacity: 1;
+  }
+}
+@layer components {
+  .display-heading {
+    @apply text-balance font-bold;
+    line-height: 1.04;
+    font-size: clamp(40px, 5vw, 82px);
+    letter-spacing: -0.05em;
+  }
+  .display-heading em {
+    @apply font-serif font-medium text-vermilion-deep;
+  }
+}
+
+@layer components {
+  .poster[data-night="true"] .swallows {
+    display: none;
+  }
+  .poster[data-night="false"] .twinkle {
+    animation: none;
+  }
+
+  .meteor {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .poster[data-night="true"] .meteor {
+      animation: meteor 9s linear infinite;
+    }
+  }
+  @media (max-width: 1150px) and (min-width: 761px) {
+    .poster-description {
+      max-width: 40vw;
+    }
+    .poster .ticket {
+      font-size: 16px;
+      padding-inline: 22px;
+      gap: 14px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .poster .night-lights {
+      transition: none;
+    }
+  }
+}
+@keyframes meteor {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translate(270px, -110px);
+  }
+  10% {
+    opacity: 0.85;
+  }
+  16%,
+  100% {
+    opacity: 0;
+    transform: translate(-130px, 75px);
+  }
+}
+
+@layer components {
+  .atlas-stop {
+    display: grid;
+    align-items: center;
+    min-height: 100svh;
+    padding-block: clamp(32px, 5svh, 84px);
+    scroll-margin-top: 0;
+  }
+  .atlas-pair {
+    display: grid;
+    gap: 24px;
+    align-items: start;
+  }
+  @media (min-width: 960px) {
+    .atlas-pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #data .atlas-pair {
+      align-items: stretch;
+    }
+    #data .atlas-pair > :first-child {
+      display: flex;
+      flex-direction: column;
+    }
+    #data .street {
+      flex: 1;
+      height: 0;
+      min-height: 250px;
+    }
+    .atlas-pair > :first-child {
+      padding-right: 24px;
+    }
+  }
+  .panorama {
+    height: clamp(225px, 36svh, 32vw);
+    border-radius: 20px;
+  }
+  .street {
+    --sun: #ea512c;
+    --window: #f9e3ae;
+    margin-top: 24px;
+  }
+  [data-theme="night"] .street-clouds,
+  [data-theme="day"] .street-stars {
+    display: none;
+  }
+  [data-theme="night"] .street {
+    --sun: #ffe892;
+    --window: #ffbc54;
+  }
+  [data-theme="night"] .street .cycle {
+    color: var(--color-harbor);
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .street .cycle {
+      transition: transform 0.65s var(--ease-rail);
+    }
+    .street:hover .cycle {
+      transform: translateX(82px);
+    }
+  }
+  .coverage-panel {
+    min-height: 445px;
+  }
+  @media (max-width: 959px) {
+    .atlas-stop {
+      padding-block: 24px;
+    }
+    .atlas-pair {
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .street {
+      margin-top: 12px;
+      max-height: 21svh;
+    }
+    .coverage-panel {
+      min-height: 346px;
+    }
+    #method .atlas-pair figure svg {
+      height: min(52vw, 34svh);
+    }
+  }
+  @media (min-width: 640px) and (max-width: 959px) {
+    .coverage-panel {
+      min-height: 455px;
+    }
+    #method .atlas-pair figure svg {
+      height: min(45vw, 34svh);
+    }
+  }
+  .mo-wh {
+    --ink: var(--color-ink);
+    --accent: var(--color-vermilion-deep);
+    --bg: var(--color-ink-muted);
   }
 }

@@ -74,7 +74,7 @@ function TimelineEntry({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduced ? 0 : 0.24, ease: [0.22, 0.61, 0.36, 1] }}
       className={
-        isUser ? "ml-auto max-w-[85%] bg-sage/70 px-4 py-3 text-[14.5px] leading-relaxed" : ""
+        isUser ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-sage px-4 py-3 text-[14.5px] leading-relaxed" : ""
       }
     >
       <MessageBody
@@ -146,7 +146,7 @@ function ComposerDock({
 
 function ConnectingSkeleton() {
   return (
-    <div role="status" aria-label="Connecting to the guide" className="space-y-5">
+    <div role="status" aria-label="Connecting to Matchi Agent" className="space-y-5">
       <div className="skeleton h-9 w-3/4" />
       <div className="skeleton h-16 w-full" />
       <div className="skeleton h-20 w-full" />
@@ -313,11 +313,11 @@ export function Chat({
   mobileSummary,
 }: ChatProps) {
   const recommendation = view?.recommendation;
-  const scroll = useStickyScroll(timeline, recommendation, chatError);
-  const chatOff = chatStatus === "off";
-  const disabled = !sessionId || turn.streaming || busy || chatOff;
   const briefed = hasBrief(view?.profile);
   const fresh = messages.length === 0 && !briefed;
+  const scroll = useStickyScroll(timeline, recommendation, chatError, fresh);
+  const chatOff = chatStatus === "off";
+  const disabled = !sessionId || turn.streaming || busy || chatOff;
   const replyStates = useMemo(() => replyStatesFor(messages, view), [messages, view]);
   const announcement = useFinishedReplyAnnouncement(turn.streaming, messages);
   const { draft, setDraft, inputRef, send, submitDraft, fillDraft } = useChatDraft(

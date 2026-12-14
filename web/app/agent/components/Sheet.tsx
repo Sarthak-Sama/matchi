@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
+import { usePrefersReducedMotion } from "../../../lib/usePrefersReducedMotion";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { linkBtn } from "./ui";
 
@@ -49,7 +50,7 @@ export function Sheet({
 }) {
   const { ref, heading } = useDialogOpen(open);
   const id = useId();
-  const reduced = useReducedMotion();
+  const reduced = usePrefersReducedMotion();
   const desktop = useMediaQuery("(min-width: 1024px)");
   return (
     <dialog
@@ -63,13 +64,13 @@ export function Sheet({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className={`fixed inset-x-0 top-auto bottom-0 m-0 max-h-dvh w-full max-w-none border-0 bg-transparent p-0 text-ink backdrop:bg-ink/20 lg:inset-y-0 lg:right-0 lg:left-auto lg:ml-auto lg:w-[min(480px,92vw)] ${shortlist ? "h-[85dvh]" : "h-dvh"}`}
+      className={`fixed inset-x-0 top-auto bottom-0 m-0 max-h-dvh w-full max-w-none border-0 bg-transparent p-0 text-ink backdrop:bg-harbor/55 lg:inset-y-0 lg:right-0 lg:left-auto lg:ml-auto lg:w-[min(480px,92vw)] ${shortlist ? "h-[85dvh]" : "h-dvh"}`}
     >
       <motion.div
         initial={false}
         animate={open ? { opacity: 1, x: 0, y: 0 } : closedPose(reduced, desktop)}
         transition={{ duration: reduced ? 0 : 0.2, ease: [0.22, 0.61, 0.36, 1] }}
-        className="flex h-full flex-col border-l border-line bg-paper"
+        className="flex h-full flex-col overflow-hidden rounded-t-3xl lg:rounded-none border-l border-line bg-paper"
       >
         <div className="flex shrink-0 items-center justify-between gap-4 border-b border-line px-5 py-4">
           <h2 ref={heading} tabIndex={-1} id={id} lang={titleLang} className="font-serif text-2xl">

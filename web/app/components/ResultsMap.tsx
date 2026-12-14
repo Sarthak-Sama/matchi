@@ -90,7 +90,7 @@ function MapPinButton({
       }}
     >
       <span
-        className={`grid place-items-center rounded-full font-mono font-semibold text-white shadow-[0_2px_8px_rgba(40,36,31,0.24)] transition-[transform,background-color] duration-150 motion-reduce:transition-none ${
+        className={`grid place-items-center rounded-full font-mono font-semibold text-paper shadow-[0_2px_8px_rgba(40,36,31,0.24)] transition-[transform,background-color] duration-150 motion-reduce:transition-none ${
           isTop ? "size-9 bg-vermilion text-[12px]" : "size-8 bg-moss text-[11px]"
         } ${isHighlighted ? "scale-110 bg-vermilion ring-2 ring-paper ring-offset-2 ring-offset-ink" : "ring-2 ring-paper"}`}
       >
@@ -190,7 +190,7 @@ export function ResultsMap({
     <figure className="relative isolate h-full w-full overflow-hidden bg-sage">
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-[radial-gradient(circle_at_18%_22%,rgba(251,248,241,0.72),transparent_34%),radial-gradient(circle_at_82%_76%,rgba(195,204,189,0.42),transparent_38%)]"
+        className="absolute inset-0 bg-radial-[at_18%_22%] from-paper-soft/70 to-sage-deep/40"
       />
       <LocalityShapes shapes={shapes} highlightedId={highlightedId} reducedMotion={reducedMotion} />
 

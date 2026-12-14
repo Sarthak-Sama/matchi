@@ -1,6 +1,7 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { usePrefersReducedMotion } from "../../lib/usePrefersReducedMotion";
 import type { Importance, LifestyleAxisId } from "@tokyo/shared";
 import {
   IMPORTANCE_OPTIONS,
@@ -85,7 +86,7 @@ function AxisToggleButton({
   readonly disabled: boolean;
   readonly onToggle: () => void;
 }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
 
   return (
     <motion.button
@@ -95,13 +96,13 @@ function AxisToggleButton({
       disabled={disabled}
       onClick={onToggle}
       whileTap={reducedMotion || disabled ? undefined : { scale: 0.96 }}
-      className={`flex min-h-11 items-center gap-2 border px-3.5 text-[13px] font-medium transition-colors ${
+      className={`flex min-h-11 items-center gap-2 rounded-full border px-3.5 text-[13px] font-medium transition-colors ${
         isSelected
-          ? "border-moss bg-moss text-white"
+          ? "border-moss bg-moss text-paper"
           : "border-line-strong text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
       }`}
     >
-      {isSelected && <CheckIcon className="size-3.5" />}
+      {isSelected && <CheckIcon className="size-3.5 motion-safe:animate-[arrive_.2s_var(--ease-rail)]" />}
       {LIFESTYLE_AXES[id].label}
     </motion.button>
   );
@@ -116,7 +117,7 @@ function ImportanceRatings({
   readonly selectedIds: readonly LifestyleAxisId[];
   readonly onRate: (id: LifestyleAxisId, value: Importance) => void;
 }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = usePrefersReducedMotion();
 
   return (
     <AnimatePresence initial={false}>

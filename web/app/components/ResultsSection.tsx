@@ -214,12 +214,12 @@ function ResultsHeading({
 
   return (
     <div className="border-t-2 border-ink pt-5">
-      <p className="label-utility text-vermilion-deep">The shortlist</p>
+      <p className="route-label">The shortlist</p>
       <h2
         id="results-heading"
         ref={headingRef}
         tabIndex={-1}
-        className="mt-2 max-w-2xl font-serif text-3xl leading-tight font-medium tracking-editorial text-balance outline-none sm:text-4xl"
+        className="mt-4 text-4xl font-bold tracking-[-.045em] text-balance outline-none sm:text-5xl"
       >
         {count} neighborhood{count === 1 ? "" : "s"} fit your search
       </h2>
@@ -244,7 +244,7 @@ function CompactMap({
 }) {
   return (
     <div className="mt-6 lg:hidden">
-      <div className="border border-line-strong">
+      <div className="overflow-hidden rounded-2xl border border-line-strong">
         <div className={`relative overflow-hidden ${expanded ? "h-[68vh]" : "h-64"}`}>
           <ResultsMap {...mapProps} expanded={expanded} />
         </div>
@@ -267,7 +267,7 @@ function CompactMap({
 function DesktopMap({ mapProps }: { readonly mapProps: SharedMapProps }) {
   return (
     <div className="sticky top-20 hidden lg:block">
-      <div className="relative aspect-[1000/720] overflow-hidden border border-line-strong">
+      <div className="relative aspect-[1000/720] overflow-hidden rounded-2xl border border-line-strong">
         <ResultsMap {...mapProps} expanded />
       </div>
       <div className="mt-2 flex items-start justify-between gap-5 text-[11px] leading-relaxed text-ink-muted">

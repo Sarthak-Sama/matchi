@@ -46,7 +46,7 @@ export function FeaturedResult({
     <article
       onMouseEnter={() => onHighlight(result.localityId)}
       onMouseLeave={() => onHighlight(null)}
-      className={`border transition-colors duration-200 motion-reduce:transition-none ${
+      className={`overflow-hidden rounded-2xl border transition-colors duration-200 motion-reduce:transition-none ${
         highlighted ? "border-vermilion" : "border-line-strong"
       } bg-paper-soft`}
     >
@@ -182,7 +182,7 @@ function OpenEntryButton({ onOpen }: { readonly onOpen: () => void }) {
       onClick={onOpen}
       whileHover={reducedMotion ? undefined : "hover"}
       whileTap={reducedMotion ? undefined : { scale: 0.985 }}
-      className="mt-6 flex min-h-12 w-full items-center justify-between gap-3 bg-moss px-5 py-3.5 text-[13px] font-semibold tracking-[0.08em] text-white uppercase transition-colors hover:bg-moss-deep sm:w-auto sm:min-w-64"
+          className="ticket mt-6 w-full text-sm sm:text-base"
     >
       Read the neighborhood entry
       <motion.span

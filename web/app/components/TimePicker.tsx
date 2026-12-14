@@ -75,7 +75,7 @@ export function TimePicker({
         ))}
       </select>
       <div
-        className="ml-auto inline-flex self-stretch overflow-hidden border border-line-strong"
+        className="ml-auto inline-flex self-stretch overflow-hidden rounded-lg border border-line-strong"
         aria-label="AM or PM"
       >
         {(["AM", "PM"] as const).map((option) => (
@@ -86,7 +86,7 @@ export function TimePicker({
             onClick={() => update({ period: option })}
             className={`min-w-11 px-2 text-[11px] font-semibold tracking-[0.12em] transition-colors ${
               period === option
-                ? "bg-moss text-white"
+                ? "bg-moss text-paper"
                 : "bg-paper-soft text-ink-muted hover:bg-sage"
             }`}
           >

@@ -102,7 +102,7 @@ function announcement(placesLoading: boolean, showDropdown: boolean, optionCount
 
 function useDestinationCombobox(props: DestinationFieldProps) {
   const listboxId = useId();
-  const inputId = useId();
+  const inputId = "destination-query";
   const statusId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -266,8 +266,8 @@ function QueryInput({
         onFocus={onFocus}
         onBlur={onBlur}
         onKeyDown={onKeyDown}
-        placeholder="Shibuya, 渋谷, or an office or campus name"
-        className="field-control min-h-12 w-full px-4 py-3 text-[15px] placeholder:text-stone"
+        placeholder="Station, office or campus"
+        className="field-control min-h-12 w-full px-4 py-3 text-base placeholder:text-stone"
       />
       {loading && (
         <span className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[11px] text-ink-muted">
@@ -288,7 +288,7 @@ function SelectedDestinationCard({
   readonly onChange: () => void;
 }) {
   return (
-    <div className="mt-2 flex min-h-12 items-center gap-3 border border-moss bg-paper-soft px-4 py-2.5">
+    <div className="mt-2 flex min-h-12 items-center gap-3 rounded-xl border border-moss bg-paper-soft px-4 py-2.5">
       <span className="text-vermilion">
         <DestinationMark />
       </span>
@@ -335,7 +335,7 @@ function SuggestionDropdown({
   const noOptions = options.length === 0;
 
   return (
-    <div className="absolute inset-x-0 top-full z-30 mt-1 border border-line-strong bg-paper-soft shadow-[0_16px_40px_rgba(40,36,31,0.12)]">
+    <div className="absolute inset-x-0 top-full z-30 mt-2 origin-top overflow-hidden rounded-xl motion-safe:animate-[arrive_.18s_var(--ease-rail)] border border-line-strong bg-paper-soft shadow-[0_16px_40px_rgba(40,36,31,0.12)]">
       {!noOptions && (
         <ul
           role="listbox"

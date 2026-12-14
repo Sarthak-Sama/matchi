@@ -31,7 +31,7 @@ export function CompareToggle({
       <span
         aria-hidden="true"
         className={`grid size-4 shrink-0 place-items-center border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-vermilion-deep ${
-          checked ? "border-moss bg-moss text-white" : "border-line-strong bg-paper-soft"
+          checked ? "border-moss bg-moss text-paper" : "border-line-strong bg-paper-soft"
         }`}
       >
         {checked && (

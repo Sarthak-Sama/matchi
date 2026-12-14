@@ -1,7 +1,7 @@
+import { cookies } from "next/headers";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/next";
-import Script from "next/script";
 import { Archivo, IBM_Plex_Mono, Newsreader } from "next/font/google";
 
 import "./globals.css";
@@ -28,28 +28,31 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
-const COMPANION_SCRIPT_URL = "https://perxona-site-companion.vercel.app/sdk/operator.js";
-const COMPANION_VOICE_ID = "CwhRBWXzGAHq8TQ4Fs17";
-
 export const metadata: Metadata = {
   title: "Matchi — Find the Tokyo neighborhood that fits your life",
   description:
     "Meet your Matchi. Compare Tokyo neighborhoods by commute, modeled rent, and everyday rhythm — quietness, groceries, dining, and more — not just listings.",
+  other: { "page-type": "software", "site-kind": "software" },
+  openGraph: {
+    title: "Matchi · Tokyo neighborhood finder",
+    description: "Compare Tokyo neighborhoods by rent, commute and everyday life.",
+  },
   icons: {
     icon: "/favicon.ico",
   },
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const night = (await cookies()).get("matchi-sky")?.value === "night";
   return (
-    <html lang="en" className={`${newsreader.variable} ${archivo.variable} ${plexMono.variable}`}>
+    <html
+      data-theme={night ? "night" : "day"}
+      data-type="software"
+      lang="en"
+      className={`${newsreader.variable} ${archivo.variable} ${plexMono.variable}`}
+    >
       <body>
-        <ExperienceFrame>{children}</ExperienceFrame>
-        <Script
-          src={COMPANION_SCRIPT_URL}
-          data-voice={COMPANION_VOICE_ID}
-          strategy="afterInteractive"
-        />
+        <ExperienceFrame initialNight={night}>{children}</ExperienceFrame>
         <Analytics />
       </body>
     </html>

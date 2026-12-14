@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export function GuideTurn({ children }: { children: ReactNode }) {
   return (
     <div>
-      <p className="label-utility mb-2 text-xs text-vermilion-deep">■ Guide</p>
+      <p className="route-label mb-2">Matchi Agent</p>
       <div className="font-serif text-[17px] leading-relaxed">{children}</div>
     </div>
   );

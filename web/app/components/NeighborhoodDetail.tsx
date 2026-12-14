@@ -42,7 +42,7 @@ export function NeighborhoodDetail({ result, destinationLabel, onClose }: Neighb
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="absolute inset-0 bg-ink/45 motion-reduce:transition-none"
+        className="absolute inset-0 bg-harbor/60 motion-reduce:transition-none"
       />
       <aside
         ref={panelRef}
