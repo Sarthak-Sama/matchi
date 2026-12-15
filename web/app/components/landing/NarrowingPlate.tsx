@@ -2,12 +2,13 @@
 
 import { motion } from "motion/react";
 import { usePrefersReducedMotion } from "../../../lib/usePrefersReducedMotion";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { WARD_PLATE_VIEWBOX, WARD_SHAPES } from "../tokyo-wards";
 import { EXAMPLE_SEARCH, LOCALITY_COUNT, localityPoint } from "./tokyo-localities";
 
-export function NarrowingPlate({ step }: { step: number }) {
+export function NarrowingPlate({ step, visits = false }: { step: number; visits?: boolean }) {
+  const sweepId = useId();
   const reducedMotion = usePrefersReducedMotion();
   const { width, height } = WARD_PLATE_VIEWBOX;
   const showField = step > 0;
@@ -26,16 +27,18 @@ export function NarrowingPlate({ step }: { step: number }) {
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label={
-            showMatches
-              ? "Tokyo’s 23 wards with the top 20 matches in red"
-              : showField
-                ? "937 areas around the Shibuya destination"
-                : "Shibuya Station in Tokyo’s 23 wards"
+            visits
+              ? "Work in Shibuya and visits to Ueno"
+              : showMatches
+                ? "Tokyo’s 23 wards with the top 20 matches in red"
+                : showField
+                  ? "937 areas around the Shibuya destination"
+                  : "Shibuya Station in Tokyo’s 23 wards"
           }
           className="block h-[min(62vw,44svh)] w-full"
         >
           <defs>
-            <clipPath id="plate-sweep">
+            <clipPath id={sweepId}>
               <motion.circle
                 cx={EXAMPLE_SEARCH.destination.x}
                 cy={EXAMPLE_SEARCH.destination.y}
@@ -67,7 +70,7 @@ export function NarrowingPlate({ step }: { step: number }) {
           </g>
 
           <motion.g
-            clipPath="url(#plate-sweep)"
+            clipPath={`url(#${sweepId})`}
             className="pointer-events-none fill-moss"
             initial={{ opacity: reducedMotion ? 0.22 : 0 }}
             animate={{ opacity: showField ? (showMatches ? 0.22 : 0.72) : 0 }}
@@ -113,6 +116,19 @@ export function NarrowingPlate({ step }: { step: number }) {
               );
             })}
 
+          {visits && (
+            <g className="fill-vermilion-deep">
+              <circle cx="357" cy="209" r="7" />
+              <text
+                x="369"
+                y="214"
+                fontSize="17"
+                className="font-bold stroke-paper-soft stroke-[4px] [paint-order:stroke]"
+              >
+                Ueno 上野
+              </text>
+            </g>
+          )}
           <g className="pointer-events-none">
             <rect
               x={EXAMPLE_SEARCH.destination.x - 5}
@@ -128,7 +144,7 @@ export function NarrowingPlate({ step }: { step: number }) {
               className="fill-ink font-sans font-bold stroke-paper-soft stroke-[4px] [paint-order:stroke]"
               fontSize="15"
             >
-              {EXAMPLE_SEARCH.destinationNameJa}
+              {visits ? "Shibuya 渋谷" : EXAMPLE_SEARCH.destinationNameJa}
             </text>
           </g>
         </svg>
@@ -138,7 +154,9 @@ export function NarrowingPlate({ step }: { step: number }) {
           </span>
           <span className="rounded-full bg-paper px-4 py-2">
             {step === 0
-              ? "Shibuya"
+              ? visits
+                ? "Approximate locations"
+                : "Shibuya"
               : showMatches
                 ? EXAMPLE_SEARCH.funnel.shortlisted + " matches"
                 : LOCALITY_COUNT + " areas"}

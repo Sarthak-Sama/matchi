@@ -264,7 +264,7 @@
     mask-image: linear-gradient(transparent, black 13%);
   }
   .sky-control {
-    @apply grid size-11 place-items-center rounded-full transition-colors hover:bg-white/20;
+    @apply grid size-11 place-items-center rounded-full transition-[background-color,transform] duration-200 ease-[var(--ease-rail)] hover:bg-white/20;
   }
   .poster .sky-control:focus-visible,
   .poster[data-night="true"] :focus-visible {
@@ -337,6 +337,9 @@
     .rail-link:hover {
       background-size: 100% 1.5px;
     }
+    .sky-control:hover {
+      transform: scale(1.12);
+    }
   }
   @media (prefers-reduced-motion: no-preference) {
     .poster-copy > * {
@@ -360,9 +363,6 @@
     .beacon,
     .twinkle {
       animation: glimmer 2.6s ease-in-out infinite alternate;
-    }
-    .sky-control:active svg {
-      transform: rotate(20deg);
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -574,5 +574,66 @@
     --ink: var(--color-ink);
     --accent: var(--color-vermilion-deep);
     --bg: var(--color-ink-muted);
+  }
+}
+
+.choice {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 24px;
+  border: 1px solid var(--color-line-strong);
+  font-size: 14px;
+  transition:
+    transform 140ms var(--ease-rail),
+    background-color 160ms;
+}
+.choice[aria-pressed="true"],
+.choice:hover {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+.choice:active {
+  transform: scale(0.97);
+}
+#method mark {
+  background: none;
+  color: inherit;
+  box-shadow: inset 0 -0.09em var(--color-vermilion);
+}
+.poster h1 {
+  font-size: min(5.9vw, 10svh);
+}
+@media (max-width: 760px) {
+  .poster h1 {
+    font-size: 10vw;
+  }
+  .poster-copy .rail-link {
+    min-height: 44px;
+  }
+}
+
+/* A single transparent carriage window sweeps across the native anchor scroll. */
+.rail-window {
+  position: fixed;
+  inset: 31vh 29vw;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 30;
+  border-radius: 5vmin;
+  border: 1.1vmin solid #163343;
+  box-shadow:
+    0 0 0 0.55vmin #baad92,
+    0 0 0 7vmin #ffeac5,
+    0 0 0 10vmin #d54023,
+    0 0 0 125vmax #ffebc5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-window {
+    display: none;
+  }
+  .choice,
+  .street g,
+  .street rect {
+    transition: none;
   }
 }

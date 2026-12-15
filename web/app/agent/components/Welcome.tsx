@@ -1,4 +1,5 @@
 import { Rooftops } from "../../components/Scene";
+import { StationStamps } from "./StationStamps";
 import { linkBtn } from "./ui";
 
 const STARTERS = [
@@ -53,6 +54,7 @@ export function Welcome({
           ))}
         </div>
       )}
+      <StationStamps />
       <p className="mt-5 text-xs text-ink-muted">
         Prefer a form?{" "}
         <button className={`${linkBtn} min-h-11`} onClick={onDetails}>

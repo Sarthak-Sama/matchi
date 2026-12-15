@@ -1,5 +1,5 @@
 // A shop street in the same light as the railway print.
-export function Street() {
+export function Street({ active, select }: { active: boolean[]; select: (i: number) => void }) {
   return (
     <svg
       className="street w-full rounded-2xl bg-paper"
@@ -73,8 +73,110 @@ export function Street() {
           <path d="M0-60C-39-77-16-133 0-147C4-100 16-92 0-60" fill="#659671" />
         </g>
       ))}
+      <g className="pointer-events-none">
+        <g
+          className="motion-safe:transition-transform duration-500"
+          style={{ transform: active[0] ? "translateY(-14px)" : "none" }}
+        >
+          {[112, 155, 198].map((x) => (
+            <g key={x} transform={`translate(${x} 264)`}>
+              <circle r="8" fill="#ea532c" />
+              <circle cx="14" r="8" fill="#6c944f" />
+              <path d="M-11 0h36v15h-36z" fill="#c89155" stroke="#173044" />
+            </g>
+          ))}
+        </g>
+        <g
+          className="motion-safe:transition-transform duration-500"
+          style={{
+            transformOrigin: "262px 296px",
+            transform: active[1] ? "scale(1.45)" : "scale(.55)",
+          }}
+        >
+          <path d="M262 296V213" stroke="#173044" strokeWidth="6" />
+          <ellipse cx="262" cy="221" rx="26" ry="43" fill="#497959" />
+          <ellipse cx="254" cy="207" rx="15" ry="24" fill="#9cb869" />
+        </g>
+        <rect
+          x="427"
+          y="199"
+          width="123"
+          height="25"
+          fill={active[2] ? "#ffcc56" : "#173044"}
+          className="motion-safe:transition-colors"
+        />
+        <text
+          x="488"
+          y="218"
+          textAnchor="middle"
+          fontSize="17"
+          fill={active[2] ? "#173044" : "#fff3ce"}
+        >
+          夜食堂
+        </text>
+        <path
+          d="M314 192h12v12h12v12h-12v12h-12v-12h-12v-12h12Z"
+          fill={active[3] ? "#fc5621" : "#236755"}
+        />
+        <rect
+          x="302"
+          y="249"
+          width="36"
+          height="46"
+          fill="#f9db9d"
+          stroke="#173044"
+          strokeWidth="2"
+          className="motion-safe:transition-transform"
+          style={{ transform: active[3] ? "translateX(21px)" : "none" }}
+        />
+      </g>
+      {[
+        [82, 130, 170, 165],
+        [222, 190, 54, 105],
+        [415, 165, 143, 130],
+        [276, 175, 88, 120],
+      ].map(([x, y, width, height], i) => (
+        <g key={i} className="cursor-pointer" onClick={() => select(i)}>
+          <rect
+            x={x}
+            y={y}
+            width={width}
+            height={height}
+            fill={i === 1 ? "#86df61" : "#ffba24"}
+            className="transition-opacity hover:opacity-20"
+            opacity={active[i] ? 0.35 : 0}
+          />
+          <g
+            className="transition-transform duration-200"
+            style={{
+              transform:
+                "translate(" +
+                (Number(x) + Number(width) / 2) +
+                "px," +
+                (Number(y) + (active[i] ? -10 : 10)) +
+                "px)",
+            }}
+          >
+            <circle
+              r="16"
+              fill={active[i] ? "#bd3216" : "#102d40"}
+              stroke="#fff1ca"
+              strokeWidth="2"
+            />
+            <text y="6" textAnchor="middle" fill="white" fontSize="19">
+              {active[i] ? "✓" : "+"}
+            </text>
+          </g>
+        </g>
+      ))}
       <path d="M0 314H600" className="stroke-line-strong" strokeWidth="3" strokeDasharray="32 18" />
-      <g className="cycle" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" fill="none">
+      <g
+        className="cycle pointer-events-none"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinejoin="round"
+        fill="none"
+      >
         <circle cx="327" cy="286" r="15" />
         <circle cx="380" cy="286" r="15" />
         <path d="M327 286 343 267H373L354 286H327M354 286 340 262H333M380 286 369 251H380" />

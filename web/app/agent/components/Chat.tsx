@@ -74,7 +74,9 @@ function TimelineEntry({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduced ? 0 : 0.24, ease: [0.22, 0.61, 0.36, 1] }}
       className={
-        isUser ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-sage px-4 py-3 text-[14.5px] leading-relaxed" : ""
+        isUser
+          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-sage px-4 py-3 text-[14.5px] leading-relaxed"
+          : ""
       }
     >
       <MessageBody
@@ -169,6 +171,14 @@ function useFinishedReplyAnnouncement(streaming: boolean, messages: ChatMessage[
 
 function useChatDraft(disabled: boolean, scroll: StickyScroll, turn: ChatTurn) {
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    if (disabled) return;
+    const intro = sessionStorage.getItem("matchi-intro");
+    if (intro) {
+      setDraft(intro);
+      sessionStorage.removeItem("matchi-intro");
+    }
+  }, [disabled]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   function send(text: string) {

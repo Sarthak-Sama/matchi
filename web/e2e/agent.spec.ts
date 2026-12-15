@@ -267,6 +267,9 @@ test("sending a message shows the reply and shortlist cards, and a card opens it
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText("about ¥83–101k");
   await expect(sheet).toContainText("Daycare 3");
+  await sheet.getByRole("button", { name: "Save on this device" }).click();
+  await expect(sheet.getByText("Saved places on this device (1)")).toBeVisible();
+  await sheet.getByRole("button", { name: "Remove Nakano from saved places" }).click();
   await sheet.getByRole("button", { name: "Close Nakano" }).click();
   await expect(sheet).toBeHidden();
 
@@ -278,7 +281,7 @@ test("night artwork follows the primary action into Matchi Agent", async ({ page
   await page.goto("/");
   await expect(page.locator('script[src*="operator.js"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Show nighttime" }).click();
-  await expect(page.locator('img[src="/tokyo-night.webp"]')).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-night-print]")).toHaveCSS("opacity", "1");
   await page.getByRole("link", { name: "Start with Matchi Agent" }).first().click();
   await expect(page).toHaveURL(/\/agent(\?|$)/);
   const shortlist = page.getByRole("region", { name: "Your shortlist" });
@@ -296,6 +299,7 @@ test("the poster example and quick search work at phone width", async ({ page })
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  await page.getByText(/How Quick search works/).click();
   await page.getByRole("button", { name: "Set the limits" }).click();
   await page.getByRole("button", { name: "See the best match" }).click();
   await expect(page.getByText(/Gohongi/)).toBeVisible();
@@ -322,7 +326,7 @@ test("sky colors persist across reload, data views, search and Agent", async ({ 
   await expect(page.getByText("Rent estimates", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Around stations" }).click();
   await expect(page.getByText("4,086")).toBeVisible();
-  await expect(page.locator("[data-moment-mounted]")).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Your week" })).toBeVisible();
   await page.getByRole("link", { name: "Quick search" }).first().click();
   await expect(page.getByRole("search", { name: "Neighborhood search" })).toBeVisible();
   await expect(body).toHaveCSS("background-color", night);
@@ -336,7 +340,19 @@ test("sky colors persist across reload, data views, search and Agent", async ({ 
     .click();
   await expect(body).toHaveCSS("background-color", night);
   await page.getByRole("link", { name: "Matchi home" }).click();
-  await expect(page.locator("[data-moment-mounted]")).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Your week" })).toBeVisible();
   await expect(body).toHaveCSS("background-color", night);
   expect(errors).toEqual([]);
+});
+
+test("personal choices reach the Agent without the example visitor's routine", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "+ Groceries" }).click();
+  await page.getByText("I’d take the savings").click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("textbox", { name: "Your week" }).fill("I work near Tokyo Station.");
+  await page.getByText("Continue with my draft").click();
+  await expect(page.locator("textarea")).toHaveValue(
+    "I work near Tokyo Station. I want these nearby: Groceries.",
+  );
 });

@@ -5,12 +5,12 @@ import { LIFESTYLE_AXES, LIFESTYLE_AXIS_IDS, OVERALL_WEIGHTS } from "@tokyo/shar
 
 import { Rooftops } from "./components/Scene";
 import { Poster } from "./components/landing/Poster";
-import { Street } from "./components/landing/Street";
+import { Journey, Listen, Shops, Tradeoff, Composer } from "./components/landing/Journey";
 import { Coverage } from "./components/landing/Coverage";
-import { Statement } from "./components/landing/Statement";
+
 import { MethodSequence } from "./components/landing/MethodSequence";
 
-import { QuickSearch, StartButton } from "./components/landing/StartButton";
+import { QuickSearch } from "./components/landing/StartButton";
 import { AXIS_EVIDENCE } from "./components/landing/tokyo-localities";
 
 export const metadata: Metadata = {
@@ -50,34 +50,37 @@ export default async function Landing({
   }
 
   return (
-    <>
+    <Journey>
       <main id="main">
         <Poster />
         <section id="method" className="atlas-stop" aria-labelledby="method-heading">
           <div className="wrap">
-            <p className="route-label">How it works</p>
+            <p className="route-label">Matchi Agent · Example conversation</p>
             <h2 id="method-heading" className="display-heading mt-3">
-              Shibuya <em>by 8:30.</em>
+              Tell Matchi something complicated.
             </h2>
-            <MethodSequence />
-            <p className="mt-4 text-sm leading-snug text-ink-muted sm:text-base">
-              Quick search score · Affordability {OVERALL_WEIGHTS.affordability * 100}% · Commute{" "}
-              {OVERALL_WEIGHTS.commute * 100}% · Daily life {OVERALL_WEIGHTS.lifestyle * 100}%.
-            </p>
+            <Listen />
+            <details className="mt-8 border-t border-line py-4">
+              <summary className="cursor-pointer py-3 font-semibold">
+                How Quick search works · Shibuya by 8:30
+              </summary>
+              <MethodSequence />
+              <p className="mt-4 text-sm leading-snug text-ink-muted sm:text-base">
+                Quick search score · Affordability {OVERALL_WEIGHTS.affordability * 100}% · Commute{" "}
+                {OVERALL_WEIGHTS.commute * 100}% · Daily life {OVERALL_WEIGHTS.lifestyle * 100}%.
+              </p>
+            </details>
           </div>
         </section>
         <section id="data" className="atlas-stop bg-paper-soft" aria-labelledby="measures-heading">
           <div className="wrap">
             <p className="route-label">Our data</p>
             <h2 id="measures-heading" className="display-heading mt-3">
-              Tokyo <em>on foot.</em>
+              Around the corner.
             </h2>
             <div className="atlas-pair mt-7">
               <div>
-                <p className="max-w-lg leading-relaxed text-ink-muted">
-                  Pick up to five priorities near your station. Counts cover all 23 wards.
-                </p>
-                <Street />
+                <Shops />
               </div>
               <Coverage
                 limits={
@@ -120,17 +123,17 @@ export default async function Landing({
             </div>
           </div>
         </section>
+        <Tradeoff />
       </main>
-      <footer className="closing atlas-stop" aria-labelledby="start-heading">
+      <footer id="brief" className="closing atlas-stop" aria-labelledby="start-heading">
         <div className="wrap">
           <div>
             <p className="route-label">Meet Matchi Agent</p>
             <h2 id="start-heading" className="mt-3 display-heading">
-              Where in Tokyo will you <em>live?</em>
+              Tell me about your week.
             </h2>
-            <Statement />
+            <Composer />
             <div className="my-6 flex flex-wrap items-center gap-x-6 gap-y-2">
-              <StartButton />
               <QuickSearch />
             </div>
             <Rooftops train panoramic />
@@ -141,6 +144,6 @@ export default async function Landing({
           </p>
         </div>
       </footer>
-    </>
+    </Journey>
   );
 }
