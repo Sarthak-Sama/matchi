@@ -1,5 +1,4 @@
 "use client";
-import { SceneToggle } from "../../components/Scene";
 import { SkipLink } from "../../components/SkipLink";
 import { Brand } from "../../components/Masthead";
 import { useEffect, useRef, useState } from "react";
@@ -136,12 +135,6 @@ export function AgentHeader({
               </svg>
             </summary>
             <div className="absolute top-full right-0 mt-1 grid w-[min(20rem,90vw)] origin-top-right rounded-2xl border border-line bg-paper-soft p-2 text-sm font-medium shadow-xl motion-safe:animate-[arrive_.18s_var(--ease-rail)]">
-              {!step && (
-                <div className="flex items-center justify-between border-b border-line pl-3">
-                  Color theme
-                  <SceneToggle />
-                </div>
-              )}
               {step === "delete" ? (
                 <DeleteConfirm
                   busy={busy}

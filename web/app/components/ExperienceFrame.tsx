@@ -1,6 +1,6 @@
 "use client";
 import { MotionConfig } from "motion/react";
-import { SceneProvider } from "./Scene";
+import { SceneProvider, SceneToggle } from "./Scene";
 import type { ReactNode } from "react";
 
 export function ExperienceFrame({
@@ -12,7 +12,10 @@ export function ExperienceFrame({
 }) {
   return (
     <MotionConfig reducedMotion="user">
-      <SceneProvider initialNight={initialNight}>{children}</SceneProvider>
+      <SceneProvider initialNight={initialNight}>
+        {children}
+        <SceneToggle />
+      </SceneProvider>
     </MotionConfig>
   );
 }

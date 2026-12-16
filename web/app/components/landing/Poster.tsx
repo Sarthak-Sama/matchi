@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import Image from "next/image";
 import { SkyTransition } from "./SkyTransition";
-import { SceneToggle, useScene } from "../Scene";
+import { useScene } from "../Scene";
 import { Masthead } from "../Masthead";
 import { ChevronDownIcon } from "../icons";
 import { StartButton } from "./StartButton";
@@ -150,9 +150,6 @@ export function Poster() {
               </div>
             </div>
             <Skyline />
-            <div className="poster-switch">
-              <SceneToggle />
-            </div>
           </div>
         </div>
       </section>

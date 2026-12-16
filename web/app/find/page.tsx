@@ -115,7 +115,7 @@ export default function Home() {
         </div>
       </main>
 
-      <div className="mt-4">
+      <div className="mt-4 pb-24">
         <MethodologyFooter response={response} />
       </div>
     </div>

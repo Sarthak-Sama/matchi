@@ -102,11 +102,6 @@ export function Rooftops({
           <Railway arrive={!panoramic} />
         </div>
       )}
-      {!panoramic && (
-        <div className="absolute top-1 right-2">
-          <SceneToggle />
-        </div>
-      )}
     </div>
   );
 }

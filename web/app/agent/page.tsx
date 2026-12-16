@@ -97,7 +97,7 @@ function AgentMain({
       </section>
       <section
         aria-label="Your shortlist"
-        className="hidden min-h-0 overflow-y-auto overscroll-contain border-l border-line bg-sage/35 p-5 sm:p-8 lg:block"
+        className="hidden min-h-0 overflow-y-auto overscroll-contain border-l border-line bg-sage/35 p-5 sm:p-8 lg:block lg:pb-28"
       >
         {agent.sessionError ? (
           <p className="text-sm text-ink-muted">

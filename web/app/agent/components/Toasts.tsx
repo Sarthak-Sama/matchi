@@ -56,7 +56,7 @@ export function Toasts({
   return (
     <ul
       aria-live="polite"
-      className="pointer-events-none fixed right-4 bottom-32 left-4 z-50 flex max-h-[45dvh] flex-col gap-2 overflow-y-auto sm:left-auto sm:w-96 lg:bottom-5"
+      className="pointer-events-none fixed right-4 bottom-32 left-4 z-50 flex max-h-[45dvh] flex-col gap-2 overflow-y-auto sm:left-auto sm:w-96 lg:bottom-24"
     >
       <AnimatePresence>
         {toasts.map((toast) => (

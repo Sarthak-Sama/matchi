@@ -125,7 +125,7 @@ export default async function Landing({
         </section>
         <Tradeoff />
       </main>
-      <footer id="brief" className="closing atlas-stop" aria-labelledby="start-heading">
+      <footer id="brief" className="closing atlas-stop pb-24" aria-labelledby="start-heading">
         <div className="wrap">
           <div>
             <p className="route-label">Meet Matchi Agent</p>

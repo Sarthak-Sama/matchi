@@ -263,25 +263,19 @@
     margin-left: calc((100vw - max(151vw, 88svh)) * 0.89 - 6vw);
     mask-image: linear-gradient(transparent, black 13%);
   }
-  .poster-switch {
-    position: absolute;
-    z-index: 3;
-    bottom: clamp(42px, 7svh, 85px);
-    right: 0;
-  }
   .sky-control {
     display: grid;
     align-items: center;
-    width: 84px;
-    height: 44px;
-    flex: none;
+    position: fixed;
+    right: max(24px, env(safe-area-inset-right));
+    bottom: max(20px, env(safe-area-inset-bottom));
+    z-index: 45;
+    width: 116px;
+    height: 54px;
+    border-radius: 60px;
     --dial-sky: #ffcb7c;
     --disk: #e64727;
     --peak: #538792;
-  }
-  .poster-switch .sky-control {
-    width: 116px;
-    height: 54px;
   }
   .sky-control svg {
     width: 100%;
@@ -326,30 +320,28 @@
     opacity: 0;
     transform: translateX(-26px);
   }
-  @media (hover: hover) {
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     .sky-control:hover svg {
-      transform: rotate(-4deg) scale(1.06);
+      transform: scale(1.08);
     }
     .sky-control:hover .dial-cloud {
       transform: translateX(-8px);
     }
   }
-  .sky-control:active svg {
-    transform: scale(0.94);
+  @media (prefers-reduced-motion: no-preference) {
+    .sky-control:active svg {
+      transform: scale(0.94);
+    }
   }
-  @media (max-width: 480px) {
+  @media (max-width: 1023px) {
     .sky-control {
-      width: 58px;
+      width: 84px;
+      height: 44px;
+      right: max(16px, env(safe-area-inset-right));
+      bottom: calc(max(16px, env(safe-area-inset-bottom)) + 8px);
     }
-    .poster-switch .sky-control {
-      width: 94px;
-    }
-    header:has(.sky-control) a[aria-label="Matchi home"] span {
-      font-size: 20px;
-    }
-    header:has(.sky-control) a[aria-label="Matchi home"] img {
-      width: 24px;
-      height: 24px;
+    body:has(#agent-message) .sky-control {
+      width: 72px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -358,7 +350,6 @@
       transition: none;
     }
   }
-  .poster .sky-control:focus-visible,
   .poster[data-night="true"] :focus-visible {
     outline-color: white;
   }

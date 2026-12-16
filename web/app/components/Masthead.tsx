@@ -1,4 +1,3 @@
-import { SceneToggle } from "./Scene";
 import { SkipLink } from "./SkipLink";
 import Link from "next/link";
 import Image from "next/image";
@@ -61,7 +60,6 @@ export function Masthead({ variant = "search" }: { readonly variant?: "landing" 
               New search
             </a>
           )}
-          {!landing && <SceneToggle />}
           <Link
             href={landing ? "/find" : "/agent"}
             className="group inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] border-current px-3 text-[13px] max-[355px]:px-2 transition-colors hover:bg-ink hover:text-paper sm:px-5 sm:text-[15px]"

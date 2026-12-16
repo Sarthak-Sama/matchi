@@ -181,6 +181,8 @@ async function handle(route: Route) {
   const request = route.request();
   const { pathname } = new URL(request.url());
   if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+  if (request.method() === "GET" && pathname === `/v1/agent/session/${SESSION_ID}`)
+    return route.fulfill({ json: { turns: [], view: EMPTY_VIEW }, headers: CORS });
   if (request.method() === "POST" && pathname === "/v1/agent/session")
     return route.fulfill({ json: { sessionId: SESSION_ID, view: EMPTY_VIEW }, headers: CORS });
   if (request.method() === "POST" && pathname === "/v1/agent/turn")
@@ -286,7 +288,7 @@ test("night artwork follows the primary action into Matchi Agent", async ({ page
   await expect(page).toHaveURL(/\/agent(\?|$)/);
   const shortlist = page.getByRole("region", { name: "Your shortlist" });
   await expect(shortlist.locator('img[src="/rooftops-night.webp"]')).toHaveCSS("opacity", "1");
-  await shortlist.getByRole("button", { name: "Show daytime" }).click();
+  await page.getByRole("button", { name: "Show daytime" }).click();
   await expect(shortlist.locator('img[src="/rooftops-night.webp"]')).toHaveCSS("opacity", "0");
   await page.getByLabel("Conversation options").click();
   await expect(page.getByRole("button", { name: "Copy shortlist" })).toBeVisible();
@@ -334,10 +336,7 @@ test("sky colors persist across reload, data views, search and Agent", async ({ 
   await expect(body).toHaveCSS("background-color", day);
   await page.goto("/agent");
   await expect(body).toHaveCSS("background-color", day);
-  await page
-    .getByRole("region", { name: "Your shortlist" })
-    .getByRole("button", { name: "Show nighttime" })
-    .click();
+  await page.getByRole("button", { name: "Show nighttime" }).click();
   await expect(body).toHaveCSS("background-color", night);
   await page.getByRole("link", { name: "Matchi home" }).click();
   await expect(page.getByRole("textbox", { name: "Your week" })).toBeVisible();
@@ -443,4 +442,39 @@ test("search controls expose preference ranges and support keyboard navigation",
   await expect(page.getByText(/middle 80%/)).toContainText("-4.0% to -1.0%");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Search controls" })).toBeFocused();
+});
+
+test("one floating sky switch follows the page and clears chat controls", async ({ page }) => {
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ["/", "/find", "/agent"]) {
+      await page.goto(path);
+      const toggle = page.getByRole("button", { name: /^Show (daytime|nighttime)$/ });
+      await expect(toggle).toHaveCount(1);
+      await expect(toggle).toHaveCSS("position", "fixed");
+      const rect = await toggle.boundingBox();
+      expect(rect!.x + rect!.width).toBeGreaterThan(width - 30);
+      expect(rect!.y + rect!.height).toBeGreaterThan(810);
+      if (path === "/agent") {
+        const send = page.getByRole("button", { name: "Send message" });
+        await expect(send).toBeVisible();
+        const box = await send.boundingBox();
+        expect(box!.x + box!.width).toBeLessThan(rect!.x);
+      } else {
+        await page.evaluate(() =>
+          window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }),
+        );
+        await expect(toggle).toBeInViewport();
+        expect(await toggle.boundingBox()).toEqual(rect);
+      }
+      await toggle.hover();
+      const reduced = await page.evaluate(
+        () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+      );
+      await expect(toggle.locator("svg")).toHaveCSS(
+        "transform",
+        reduced ? "none" : "matrix(1.08, 0, 0, 1.08, 0, 0)",
+      );
+    }
+  }
 });

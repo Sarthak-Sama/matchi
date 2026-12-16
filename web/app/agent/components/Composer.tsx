@@ -27,7 +27,7 @@ function ChatOffNotice({
   onRetry: () => void;
 }) {
   return (
-    <div className="py-2 text-sm">
+    <div className="py-2 text-sm max-lg:pb-16">
       <p className="text-ink-muted">
         {message ??
           "Chat is unavailable right now. You can still set your details and answer Matchi Agent’s questions."}
@@ -148,7 +148,7 @@ export function Composer({
       {showAdjustments && <QuickAdjustments disabled={disabled} onAdjust={onAdjust} />}
       <form
         onSubmit={submit}
-        className="relative flex items-end gap-2 rounded-[1.6rem] bg-paper-soft p-2 shadow-[0_6px_24px_#102d4014] ring-1 ring-line-strong has-[textarea:focus-visible]:ring-transparent motion-safe:transition-shadow"
+        className="relative max-sm:mr-[78px] sm:max-lg:mr-16 flex items-end gap-2 rounded-[1.6rem] bg-paper-soft p-2 shadow-[0_6px_24px_#102d4014] ring-1 ring-line-strong has-[textarea:focus-visible]:ring-transparent motion-safe:transition-shadow"
       >
         <label
           htmlFor="agent-message"
