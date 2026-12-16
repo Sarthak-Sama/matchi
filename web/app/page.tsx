@@ -5,12 +5,12 @@ import { LIFESTYLE_AXES, LIFESTYLE_AXIS_IDS, OVERALL_WEIGHTS } from "@tokyo/shar
 
 import { Rooftops } from "./components/Scene";
 import { Poster } from "./components/landing/Poster";
-import { Journey, Listen, Shops, Tradeoff, Composer } from "./components/landing/Journey";
+import { Daybook } from "./components/landing/Daybook";
+import "./daybook.css";
 import { Coverage } from "./components/landing/Coverage";
-
+import { Statement } from "./components/landing/Statement";
 import { MethodSequence } from "./components/landing/MethodSequence";
 
-import { QuickSearch } from "./components/landing/StartButton";
 import { AXIS_EVIDENCE } from "./components/landing/tokyo-localities";
 
 export const metadata: Metadata = {
@@ -50,38 +50,21 @@ export default async function Landing({
   }
 
   return (
-    <Journey>
+    <>
       <main id="main">
         <Poster />
-        <section id="method" className="atlas-stop" aria-labelledby="method-heading">
-          <div className="wrap">
-            <p className="route-label">Matchi Agent · Example conversation</p>
-            <h2 id="method-heading" className="display-heading mt-3">
-              Tell Matchi something complicated.
-            </h2>
-            <Listen />
-            <details className="mt-8 border-t border-line py-4">
-              <summary className="cursor-pointer py-3 font-semibold">
-                How Quick search works · Shibuya by 8:30
-              </summary>
+        <Daybook
+          details={
+            <>
               <MethodSequence />
               <p className="mt-4 text-sm leading-snug text-ink-muted sm:text-base">
                 Quick search score · Affordability {OVERALL_WEIGHTS.affordability * 100}% · Commute{" "}
                 {OVERALL_WEIGHTS.commute * 100}% · Daily life {OVERALL_WEIGHTS.lifestyle * 100}%.
               </p>
-            </details>
-          </div>
-        </section>
-        <section id="data" className="atlas-stop bg-paper-soft" aria-labelledby="measures-heading">
-          <div className="wrap">
-            <p className="route-label">Our data</p>
-            <h2 id="measures-heading" className="display-heading mt-3">
-              Around the corner.
-            </h2>
-            <div className="atlas-pair mt-7">
-              <div>
-                <Shops />
-              </div>
+            </>
+          }
+          coverage={
+            <div className="max-w-3xl py-6">
               <Coverage
                 limits={
                   <dl className="mt-6 grid gap-5">
@@ -121,29 +104,19 @@ export default async function Landing({
                 }
               />
             </div>
-          </div>
-        </section>
-        <Tradeoff />
+          }
+        >
+          <Statement />
+        </Daybook>
       </main>
-      <footer id="brief" className="closing atlas-stop pb-24" aria-labelledby="start-heading">
-        <div className="wrap">
-          <div>
-            <p className="route-label">Meet Matchi Agent</p>
-            <h2 id="start-heading" className="mt-3 display-heading">
-              Tell me about your week.
-            </h2>
-            <Composer />
-            <div className="my-6 flex flex-wrap items-center gap-x-6 gap-y-2">
-              <QuickSearch />
-            </div>
-            <Rooftops train panoramic />
-          </div>
-          <p className="mt-6 text-xs leading-relaxed text-ink-muted">
-            Matchi 街 · Sources include OpenStreetMap, MLIT, e-Stat and ODPT. See your results for
-            source dates.
-          </p>
-        </div>
+      <footer className="wrap pb-24">
+        <Rooftops train panoramic />
+
+        <p className="mt-6 text-xs leading-relaxed text-ink-muted">
+          Matchi 街 · Sources include OpenStreetMap, MLIT, e-Stat and ODPT. See your results for
+          source dates.
+        </p>
       </footer>
-    </Journey>
+    </>
   );
 }

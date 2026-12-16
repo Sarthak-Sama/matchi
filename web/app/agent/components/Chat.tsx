@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PendingBrief } from "../../components/ExperienceFrame";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { ChatErrorInfo } from "../lib/errors";
 import type { ChatMessage, ChatStatus, TimelineItem } from "../lib/agentState";
@@ -178,14 +179,12 @@ function useFinishedReplyAnnouncement(streaming: boolean, messages: ChatMessage[
 
 function useChatDraft(disabled: boolean, scroll: StickyScroll, turn: ChatTurn) {
   const [draft, setDraft] = useState("");
+  const pending = useContext(PendingBrief);
   useEffect(() => {
-    if (disabled) return;
-    const intro = sessionStorage.getItem("matchi-intro");
-    if (intro) {
-      setDraft(intro);
-      sessionStorage.removeItem("matchi-intro");
-    }
-  }, [disabled]);
+    if (disabled || !pending?.current) return;
+    setDraft(pending.current);
+    pending.current = "";
+  }, [disabled, pending]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   function send(text: string) {

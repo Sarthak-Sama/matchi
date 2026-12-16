@@ -35,7 +35,7 @@ export function Statement() {
       data-moment="word-highlight"
       className="mt-4 max-w-2xl font-serif text-2xl leading-tight tracking-editorial sm:text-3xl"
     >
-      Tell Matchi Agent about your week and build a shortlist around{" "}
+      Matchi Agent will compare neighborhoods around{" "}
       <strong>your commute, budget and daily routine.</strong>
     </p>
   );

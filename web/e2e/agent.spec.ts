@@ -301,10 +301,14 @@ test("the poster example and quick search work at phone width", async ({ page })
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByText(/How Quick search works/).click();
-  await page.getByRole("button", { name: "Set the limits" }).click();
-  await page.getByRole("button", { name: "See the best match" }).click();
-  await expect(page.getByText(/Gohongi/)).toBeVisible();
+  await page.locator("#method .itinerary").getByRole("button", { name: "Set the limits" }).click();
+  await page
+    .locator("#method .itinerary")
+    .getByRole("button", { name: "See the best match" })
+    .click();
+  await expect(page.locator(".trip-text")).toContainText("Gohongi");
+  await page.getByText("Explore the Quick search map and scores").click();
+  await page.getByRole("button", { name: /Shortlist$/ }).click();
   await expect(page.getByRole("img", { name: /top 20 matches/ })).toBeVisible();
   await page.getByRole("link", { name: "Quick search" }).first().click();
   await expect(page.getByRole("search", { name: "Neighborhood search" })).toBeVisible();
@@ -324,6 +328,7 @@ test("sky colors persist across reload, data views, search and Agent", async ({ 
   await expect(page.locator("#data")).toHaveCSS("background-color", "rgb(12, 43, 68)");
   await page.reload();
   await expect(body).toHaveCSS("background-color", night);
+  await page.getByText("Explore the data behind all eight priorities").click();
   await page.getByRole("button", { name: "Estimates & limits" }).click();
   await expect(page.getByText("Rent estimates", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Around stations" }).click();
@@ -346,13 +351,13 @@ test("sky colors persist across reload, data views, search and Agent", async ({ 
 
 test("personal choices reach the Agent without the example visitor's routine", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "+ Groceries" }).click();
-  await page.getByText("I’d take the savings").click();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.locator(".stop-list button").first().click();
+  await page.getByText("Take the savings").click();
+  await page.getByText("Take the savings").click();
   await page.getByRole("textbox", { name: "Your week" }).fill("I work near Tokyo Station.");
   await page.getByText("Continue with my draft").click();
   await expect(page.locator("textarea")).toHaveValue(
-    "I work near Tokyo Station. I want these nearby: Groceries.",
+    "I work near Tokyo Station. I’d like a grocery store nearby.",
   );
 });
 
@@ -477,4 +482,19 @@ test("one floating sky switch follows the page and clears chat controls", async 
       );
     }
   }
+});
+
+test("build a personal brief from the illustrated street and railway", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Next view" }).click();
+  await page.locator(".street-sign").click();
+  await page.locator(".stop-list button").nth(1).click();
+  await page.getByRole("slider").press("ArrowRight");
+  await page.getByRole("button", { name: "Take the savings" }).click();
+  await page.getByRole("textbox", { name: "Your week" }).fill("I work near Ueno.");
+  await page.getByRole("button", { name: "Continue with my draft" }).click();
+  await expect(page.locator("#agent-message")).toHaveValue(
+    "I work near Ueno. I’d like a grocery store and a park nearby. I’d travel 20 extra minutes each way to save ¥20,000 a month.",
+  );
 });
