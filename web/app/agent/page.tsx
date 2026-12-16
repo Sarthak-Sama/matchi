@@ -81,7 +81,10 @@ function AgentMain({
   shortlist: ReactNode;
 }) {
   return (
-    <main id="main" className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+    <main
+      id="main"
+      className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
+    >
       <h1 className="sr-only">Matchi Agent</h1>
       <section aria-label="Conversation" className="min-h-0">
         <ConversationPane
@@ -94,9 +97,15 @@ function AgentMain({
       </section>
       <section
         aria-label="Your shortlist"
-        className={`hidden min-h-0 overflow-y-auto overscroll-contain border-l border-line bg-sage/35 p-5 sm:p-8 lg:block ${agent.sessionError ? "opacity-40" : ""}`}
+        className="hidden min-h-0 overflow-y-auto overscroll-contain border-l border-line bg-sage/35 p-5 sm:p-8 lg:block"
       >
-        {shortlist}
+        {agent.sessionError ? (
+          <p className="text-sm text-ink-muted">
+            Your shortlist will appear here when you reconnect.
+          </p>
+        ) : (
+          shortlist
+        )}
       </section>
     </main>
   );

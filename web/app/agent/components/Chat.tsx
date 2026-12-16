@@ -8,6 +8,8 @@ import type { AgentStateView, Evidence } from "../lib/types";
 import type { ChatTurn } from "../lib/useChatTurn";
 import { replyStatesFor, type ReplyState } from "../lib/replyState";
 import { useStickyScroll } from "../lib/useStickyScroll";
+import { DayTrip } from "./DayTrip";
+import { SearchTicket } from "./SearchTicket";
 import { Composer } from "./Composer";
 import { ExplanationBody } from "./ExplanationTurn";
 import { GroundingNote, GuideTurn } from "./GuideTurn";
@@ -59,7 +61,11 @@ function TimelineEntry({
 }) {
   const reduced = useReducedMotion();
   if (item.kind === "receipt")
-    return <p className="border-l border-line pl-3 text-xs text-ink-muted">✓ {item.label}</p>;
+    return (
+      <p className="ml-auto rounded-xl bg-sage px-4 py-2 text-sm font-medium text-moss">
+        ✓ {item.label}
+      </p>
+    );
   if (item.kind === "explanation")
     return (
       <GuideTurn>
@@ -70,11 +76,14 @@ function TimelineEntry({
   const isUser = message.role === "user";
   return (
     <motion.div
+      data-reply={isUser ? undefined : message.id}
       initial={reduced ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduced ? 0 : 0.24, ease: [0.22, 0.61, 0.36, 1] }}
       className={
-        isUser ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-sage px-4 py-3 text-[14.5px] leading-relaxed" : ""
+        isUser
+          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-ink px-4 py-3 text-paper wrap-anywhere text-[15px] leading-relaxed"
+          : ""
       }
     >
       <MessageBody
@@ -135,7 +144,7 @@ function ComposerDock({
   children: ReactNode;
 }) {
   return (
-    <div className="shrink-0 border-t border-line bg-paper px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8">
+    <div className="shrink-0 bg-paper px-5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8">
       <div className="mx-auto max-w-[68ch]">
         {mobileShortlist}
         {children}
@@ -169,6 +178,14 @@ function useFinishedReplyAnnouncement(streaming: boolean, messages: ChatMessage[
 
 function useChatDraft(disabled: boolean, scroll: StickyScroll, turn: ChatTurn) {
   const [draft, setDraft] = useState("");
+  useEffect(() => {
+    if (disabled) return;
+    const intro = sessionStorage.getItem("matchi-intro");
+    if (intro) {
+      setDraft(intro);
+      sessionStorage.removeItem("matchi-intro");
+    }
+  }, [disabled]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   function send(text: string) {
@@ -229,6 +246,7 @@ function ChatLog({
   mobileSummary,
   children,
 }: ChatLogProps) {
+  const last = timeline.at(-1);
   return (
     <div
       ref={scroll.logRef}
@@ -238,7 +256,7 @@ function ChatLog({
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-8"
     >
       <div
-        className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-7 py-7 sm:py-10 ${fresh ? "justify-center" : ""}`}
+        className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-5 py-6 sm:py-10 ${fresh ? "justify-center" : ""}`}
       >
         {!sessionId && <ConnectingSkeleton />}
         {sessionId && fresh && (
@@ -260,7 +278,13 @@ function ChatLog({
         ))}
         {!turn.streaming && mobileSummary}
         {children}
-        {turn.streaming && <StreamingIndicator step={turn.step} onStop={turn.stop} />}
+        {turn.streaming && (
+          <StreamingIndicator
+            showScene={last?.kind === "message" && last.message.role === "user"}
+            step={turn.step}
+            onStop={turn.stop}
+          />
+        )}
         {chatError && !chatOff && (
           <ChatErrorNotice
             error={chatError}
@@ -315,7 +339,7 @@ export function Chat({
   const recommendation = view?.recommendation;
   const briefed = hasBrief(view?.profile);
   const fresh = messages.length === 0 && !briefed;
-  const scroll = useStickyScroll(timeline, recommendation, chatError, fresh);
+  const scroll = useStickyScroll(timeline, recommendation, chatError, fresh, turn.streaming);
   const chatOff = chatStatus === "off";
   const disabled = !sessionId || turn.streaming || busy || chatOff;
   const replyStates = useMemo(() => replyStatesFor(messages, view), [messages, view]);
@@ -346,9 +370,24 @@ export function Chat({
         onChoose={send}
         onDetails={onDetails}
         onNewChat={() => void onContinueInNewChat()}
-        mobileSummary={mobileSummary}
+        mobileSummary={
+          recommendation?.nextQuestion && !recommendation.shouldStop ? null : mobileSummary
+        }
       >
+        {briefed && view && !turn.streaming && (
+          <SearchTicket profile={view.profile} onDetails={onDetails} />
+        )}
         {children}
+        {!turn.streaming &&
+          !chatOff &&
+          recommendation?.shortlist[0] &&
+          (recommendation.shouldStop || !recommendation.nextQuestion) && (
+            <DayTrip
+              area={recommendation.shortlist[0]}
+              onDraft={fillDraft}
+              disabled={disabled || !!draft.trim()}
+            />
+          )}
       </ChatLog>
       {scroll.newReply && (
         <button className={`${btn} mx-auto mb-2`} onClick={scroll.scrollToBottom}>
@@ -365,7 +404,10 @@ export function Chat({
           connecting={!sessionId}
           streaming={turn.streaming}
           showAdjustments={briefed && !!recommendation?.shortlist.length}
-          onAdjust={(evidence) => void onAddEvidence([evidence])}
+          onAdjust={(evidence) => {
+            scroll.pinToBottom();
+            void onAddEvidence([evidence]);
+          }}
           chatOff={chatOff}
           chatOffMessage={chatError?.message}
           onDetails={onDetails}

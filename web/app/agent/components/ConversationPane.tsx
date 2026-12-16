@@ -44,7 +44,12 @@ export function ConversationPane({
       chatError={agent.chatError}
       busy={agent.busy}
       turn={agent.chat}
-      onAddEvidence={agent.addEvidence}
+      onAddEvidence={async (items) => {
+        const accepted = await agent.addEvidence(items);
+        if (accepted && items[0]?.quote)
+          agent.addReceipt(`Added “${items[0].quote}” to your brief`);
+        return accepted;
+      }}
       onRetryChat={agent.retryChat}
       onContinueInNewChat={agent.continueInNewChat}
       onDetails={onDetails}

@@ -1,4 +1,5 @@
 "use client";
+import { StationStamps } from "./StationStamps";
 import { useEffect } from "react";
 import { GoogleMapsLink } from "../../components/GoogleMapsLink";
 import { trackArea, trackAreaOnce } from "../lib/areaEvents";
@@ -122,6 +123,7 @@ export function AreaSheet({
             nameIsJapanese={nameIsJapanese}
             sessionId={sessionId}
           />
+          <StationStamps area={current} />
           <BreakdownBars rows={breakdownRows(current.breakdown)} total={current.breakdown.total} />
           <AreaLife state={profile} />
           <MisreadCost item={current} />

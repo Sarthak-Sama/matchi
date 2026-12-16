@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef } from "react";
 import Image from "next/image";
+import { SkyTransition } from "./SkyTransition";
 import { SceneToggle, useScene } from "../Scene";
 import { Masthead } from "../Masthead";
 import { ChevronDownIcon } from "../icons";
@@ -22,6 +23,7 @@ function Skyline() {
         className={`motion-safe:transition-opacity motion-safe:duration-500 ${night ? "opacity-0" : "opacity-100"}`}
       />
       <Image
+        data-night-print=""
         src="/tokyo-night.webp"
         alt=""
         fill
@@ -30,6 +32,7 @@ function Skyline() {
         fetchPriority={night ? "high" : "low"}
         className="night-lights"
       />
+      <SkyTransition night={night} />
       <svg
         viewBox="100.32 0 1471.36 941"
         preserveAspectRatio="none"
@@ -96,56 +99,63 @@ function Skyline() {
 
 export function Poster() {
   const { night } = useScene();
-  const [paused, setPaused] = useState(false);
+  const windowFrame = useRef<HTMLDivElement>(null);
   return (
-    <section data-enter className="poster" data-night={night} data-paused={paused}>
-      <div className="wrap relative z-1 flex flex-1 flex-col">
-        <div className="hero-text flex flex-1 flex-col">
-          <Masthead variant="landing" />
-          <div className="poster-copy">
-            <p className="route-label">Tokyo neighborhood finder</p>
-            <h1>
-              Find your place
-              <br />
-              <span>
-                in <em>Tokyo.</em>
-              </span>
-            </h1>
-            <p className="poster-description">
-              Tell Matchi Agent about your week. It compares {LOCALITY_COUNT} Tokyo neighborhoods by
-              commute, rent and daily life.
-            </p>
-            <div className="flex items-center gap-6">
-              <StartButton />
-              <a href="#method" className="rail-link group hidden gap-1.5 min-[1220px]:inline-flex">
-                See an example{" "}
-                <ChevronDownIcon className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-y-1" />
-              </a>
+    <>
+      <div className="rail-window" ref={windowFrame} aria-hidden="true" />
+      <section data-enter className="poster" data-night={night}>
+        <div className="wrap relative z-1 flex flex-1 flex-col">
+          <div className="hero-text flex flex-1 flex-col">
+            <Masthead variant="landing" />
+            <div className="poster-copy">
+              <p className="route-label">Tokyo neighborhood finder</p>
+              <h1>
+                Tokyo is big.
+                <br />
+                <span>
+                  Let’s make it <em>yours.</em>
+                </span>
+              </h1>
+              <p className="poster-description">
+                Tell Matchi Agent about your week. It compares {LOCALITY_COUNT} Tokyo neighborhoods
+                by commute, rent and daily life.
+              </p>
+              <div className="flex flex-wrap items-center gap-x-6">
+                <StartButton />
+                <a
+                  onClick={(event) => {
+                    if (
+                      !event.detail ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      matchMedia("(prefers-reduced-motion: reduce)").matches
+                    )
+                      return;
+                    windowFrame.current?.animate(
+                      [
+                        { transform: "translateX(220vmax) scale(1)", opacity: 1 },
+                        { transform: "translateX(0) scale(1)", opacity: 1, offset: 0.38 },
+                        { transform: "translateX(0) scale(1)", opacity: 1, offset: 0.56 },
+                        { transform: "translateX(0) scale(3.6)", opacity: 1 },
+                      ],
+                      { duration: 820, easing: "cubic-bezier(.48,0,.44,1)" },
+                    );
+                  }}
+                  href="#method"
+                  className="rail-link group inline-flex gap-1.5"
+                >
+                  Try an example{" "}
+                  <ChevronDownIcon className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-y-1" />
+                </a>
+              </div>
+            </div>
+            <Skyline />
+            <div className="poster-switch">
+              <SceneToggle />
             </div>
           </div>
-          <Skyline />
-          <div className="absolute z-10 right-0 bottom-6 flex [&_button:focus-visible]:outline-white rounded-full border border-white/30 bg-harbor/90 p-0.5 text-cream">
-            <SceneToggle />
-            <button
-              type="button"
-              className="sky-control motion-reduce:hidden"
-              aria-label={paused ? "Play illustration" : "Pause illustration"}
-              title={paused ? "Play illustration" : "Pause illustration"}
-              onClick={() => setPaused(!paused)}
-            >
-              <svg
-                aria-hidden="true"
-                width="18"
-                height="18"
-                viewBox="0 0 18 18"
-                fill="currentColor"
-              >
-                <path d={paused ? "M4 2L16 9L4 16Z" : "M4 2h3v14H4zm7 0h3v14h-3z"} />
-              </svg>
-            </button>
-          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </>
   );
 }

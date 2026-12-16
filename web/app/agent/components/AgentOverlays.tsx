@@ -49,7 +49,7 @@ export function AgentOverlays({
       <WorkingDrawer
         view={agent.view}
         sessionId={agent.sessionId}
-        busy={agent.busy}
+        busy={agent.busy || agent.chat.streaming || !agent.sessionId}
         explanation={agent.explanation}
         removed={agent.removed}
         trace={agent.trace}

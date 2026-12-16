@@ -2,18 +2,19 @@
 import { useEffect, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { cheaper, closer, quieter } from "../lib/evidence";
 import type { Evidence } from "../lib/types";
-import { btn, btnPrimary, linkBtn } from "./ui";
+import { Glyph } from "./JourneyArt";
+import { btnPrimary, linkBtn } from "./ui";
 
-const QUICK_ADJUSTMENTS: { label: string; make: () => Evidence }[] = [
-  { label: "Quieter", make: quieter },
-  { label: "Cheaper", make: cheaper },
-  { label: "Closer to work", make: closer },
-];
+const QUICK_ADJUSTMENTS = [
+  { label: "Quieter", icon: "calm", make: quieter },
+  { label: "Cheaper", icon: "rent", make: cheaper },
+  { label: "Closer to work", icon: "time", make: closer },
+] as const;
 
 function placeholderFor(connecting: boolean, streaming: boolean): string {
   if (connecting) return "Connecting…";
   if (streaming) return "Matchi Agent is answering…";
-  return "Tell Matchi…";
+  return "";
 }
 
 function ChatOffNotice({
@@ -51,15 +52,15 @@ function QuickAdjustments({
   onAdjust: (evidence: Evidence) => void;
 }) {
   return (
-    <div className="mb-3 flex gap-2 overflow-x-auto sm:flex-wrap">
-      {QUICK_ADJUSTMENTS.map(({ label, make }) => (
+    <div className="mb-2 flex gap-1 sm:gap-3">
+      {QUICK_ADJUSTMENTS.map(({ label, make, icon }) => (
         <button
           key={label}
-          className={`${btn} shrink-0 bg-transparent`}
+          className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-xl text-xs font-medium transition-colors hover:bg-sage motion-safe:active:scale-95 sm:flex-none sm:gap-2 sm:px-3 sm:text-sm"
           disabled={disabled}
           onClick={() => onAdjust(make())}
         >
-          {label}
+          <Glyph name={icon} className="size-4 shrink-0 text-moss" /> {label}
         </button>
       ))}
     </div>
@@ -82,7 +83,13 @@ function useComposerEffects(
   const wasStreaming = useRef(false);
 
   useEffect(() => {
-    if (wasStreaming.current && !streaming && !document.querySelector("dialog[open]")) {
+    if (
+      wasStreaming.current &&
+      !streaming &&
+      matchMedia("(pointer:fine)").matches &&
+      document.activeElement === document.body &&
+      !document.querySelector("dialog[open]")
+    ) {
       inputRef.current?.focus();
     }
     wasStreaming.current = streaming;
@@ -139,28 +146,35 @@ export function Composer({
   return (
     <>
       {showAdjustments && <QuickAdjustments disabled={disabled} onAdjust={onAdjust} />}
-      <form onSubmit={submit} className="flex items-end gap-2">
-        <label htmlFor="agent-message" className="sr-only">
-          Message to Matchi Agent
+      <form
+        onSubmit={submit}
+        className="relative flex items-end gap-2 rounded-[1.6rem] bg-paper-soft p-2 shadow-[0_6px_24px_#102d4014] ring-1 ring-line-strong has-[textarea:focus-visible]:ring-transparent motion-safe:transition-shadow"
+      >
+        <label
+          htmlFor="agent-message"
+          className={`absolute left-5 z-10 cursor-text rounded-md bg-paper-soft px-1 font-medium text-stone motion-safe:transition-transform motion-safe:duration-150 ${draft || streaming || connecting ? "-top-2 text-xs" : "top-[18px] text-base"}`}
+        >
+          {draft || streaming || connecting ? "Message Matchi" : "Tell Matchi…"}
         </label>
         <textarea
           ref={inputRef}
           id="agent-message"
+          aria-label="Message to Matchi Agent"
           rows={1}
           value={draft}
           onChange={(e) => onDraftChange(e.target.value)}
           onKeyDown={submitOnPlainEnter}
           disabled={disabled}
           placeholder={placeholderFor(connecting, streaming)}
-          className="field-control rounded-3xl max-h-[132px] min-h-12 min-w-0 flex-1 resize-none px-5 py-3 text-base leading-[22px] disabled:opacity-60 sm:text-sm"
+          className="max-h-[132px] min-h-11 min-w-0 flex-1 resize-none px-3 py-2.5 text-base leading-6 placeholder:text-stone rounded-xl focus-visible:outline-moss focus-visible:outline-offset-4"
         />
         <button
           type="submit"
-          className={`${btnPrimary} size-12 shrink-0 p-0 text-xl`}
+          className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-paper transition-[background-color,transform] duration-150 enabled:hover:bg-moss motion-safe:enabled:active:scale-95 disabled:bg-sage disabled:text-stone"
           aria-label="Send message"
           disabled={disabled || !draft.trim()}
         >
-          <span aria-hidden="true">↑</span>
+          <Glyph name="send" className="size-6" />
         </button>
       </form>
     </>

@@ -263,8 +263,100 @@
     margin-left: calc((100vw - max(151vw, 88svh)) * 0.89 - 6vw);
     mask-image: linear-gradient(transparent, black 13%);
   }
+  .poster-switch {
+    position: absolute;
+    z-index: 3;
+    bottom: clamp(42px, 7svh, 85px);
+    right: 0;
+  }
   .sky-control {
-    @apply grid size-11 place-items-center rounded-full transition-colors hover:bg-white/20;
+    display: grid;
+    align-items: center;
+    width: 84px;
+    height: 44px;
+    flex: none;
+    --dial-sky: #ffcb7c;
+    --disk: #e64727;
+    --peak: #538792;
+  }
+  .poster-switch .sky-control {
+    width: 116px;
+    height: 54px;
+  }
+  .sky-control svg {
+    width: 100%;
+    border-radius: 60px;
+    overflow: hidden;
+    border: 2px solid #fff1cd;
+    box-shadow:
+      0 0 0 1px #102d4099,
+      0 3px 10px #06172c38;
+    transition: transform 0.35s var(--ease-rail);
+  }
+  .sky-control svg * {
+    transition:
+      fill 0.5s,
+      opacity 0.38s,
+      transform 0.65s var(--ease-rail);
+  }
+  .dial-sky {
+    fill: var(--dial-sky);
+  }
+  .dial-fuji {
+    fill: var(--peak);
+  }
+  .dial-disk {
+    fill: var(--disk);
+  }
+  .dial-stars {
+    opacity: 0;
+  }
+  [data-theme="night"] .sky-control {
+    --dial-sky: #1f4869;
+    --disk: #315679;
+    --peak: #467793;
+  }
+  [data-theme="night"] .dial-orb {
+    transform: translateX(57px);
+  }
+  [data-theme="night"] .dial-stars {
+    opacity: 1;
+  }
+  [data-theme="night"] .dial-cloud {
+    opacity: 0;
+    transform: translateX(-26px);
+  }
+  @media (hover: hover) {
+    .sky-control:hover svg {
+      transform: rotate(-4deg) scale(1.06);
+    }
+    .sky-control:hover .dial-cloud {
+      transform: translateX(-8px);
+    }
+  }
+  .sky-control:active svg {
+    transform: scale(0.94);
+  }
+  @media (max-width: 480px) {
+    .sky-control {
+      width: 58px;
+    }
+    .poster-switch .sky-control {
+      width: 94px;
+    }
+    header:has(.sky-control) a[aria-label="Matchi home"] span {
+      font-size: 20px;
+    }
+    header:has(.sky-control) a[aria-label="Matchi home"] img {
+      width: 24px;
+      height: 24px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sky-control svg,
+    .sky-control svg * {
+      transition: none;
+    }
   }
   .poster .sky-control:focus-visible,
   .poster[data-night="true"] :focus-visible {
@@ -279,9 +371,6 @@
   }
   .poster[data-night="true"] :is(em, .route-label) {
     color: #ffab79;
-  }
-  .poster[data-paused="true"] svg * {
-    animation-play-state: paused;
   }
   @media (min-width: 761px) {
     .poster {
@@ -360,9 +449,6 @@
     .beacon,
     .twinkle {
       animation: glimmer 2.6s ease-in-out infinite alternate;
-    }
-    .sky-control:active svg {
-      transform: rotate(20deg);
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -575,4 +661,86 @@
     --accent: var(--color-vermilion-deep);
     --bg: var(--color-ink-muted);
   }
+}
+
+.choice {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 24px;
+  border: 1px solid var(--color-line-strong);
+  font-size: 14px;
+  transition:
+    transform 140ms var(--ease-rail),
+    background-color 160ms;
+}
+.choice[aria-pressed="true"],
+.choice:hover {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+.choice:active {
+  transform: scale(0.97);
+}
+#method mark {
+  background: none;
+  color: inherit;
+  box-shadow: inset 0 -0.09em var(--color-vermilion);
+}
+.poster h1 {
+  font-size: min(5.9vw, 10svh);
+}
+@media (max-width: 760px) {
+  .poster h1 {
+    font-size: 10vw;
+  }
+  .poster-copy .rail-link {
+    min-height: 44px;
+  }
+}
+
+/* A single transparent carriage window sweeps across the native anchor scroll. */
+.rail-window {
+  position: fixed;
+  inset: 31vh 29vw;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 30;
+  border-radius: 5vmin;
+  border: 1.1vmin solid #163343;
+  box-shadow:
+    0 0 0 0.55vmin #baad92,
+    0 0 0 7vmin #ffeac5,
+    0 0 0 10vmin #d54023,
+    0 0 0 125vmax #ffebc5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-window {
+    display: none;
+  }
+  .choice,
+  .street g,
+  .street rect {
+    transition: none;
+  }
+}
+
+/* Keep the sky above the print and the lettering on the same timeline. */
+.poster[data-ink] {
+  background: color-mix(in srgb, #031e35 var(--sky-mix), #ffebc5);
+  transition: none;
+  color: var(--color-ink);
+}
+.poster[data-ink="day"] {
+  --color-ink: #102d40;
+  --color-paper: #ffebc5;
+  --color-vermilion-deep: #a43118;
+}
+.poster[data-ink="night"] {
+  --color-ink: #fff3da;
+  --color-paper: #031e35;
+  --color-vermilion-deep: #ffb17b;
+}
+.poster[data-ink] .poster-copy :is(.route-label, em) {
+  color: var(--color-vermilion-deep);
+  transition: none;
 }

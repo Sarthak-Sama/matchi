@@ -5,3 +5,6 @@ export const btnPrimary =
 export const linkBtn =
   "text-[12.5px] text-ink-muted underline decoration-line-strong underline-offset-[3px] transition-colors motion-reduce:transition-none hover:text-ink hover:decoration-ink disabled:cursor-wait disabled:opacity-50";
 export const field = "field-control mt-2 min-h-11 w-full px-3 text-base";
+
+export const answerTile =
+  "group flex min-w-0 min-h-11 items-center justify-center gap-1 rounded-2xl border border-line bg-paper-soft p-3 text-sm font-semibold text-ink transition-[transform,background-color,border-color] duration-150 ease-rail enabled:hover:border-moss enabled:hover:bg-sage enabled:active:bg-sage-deep motion-safe:enabled:hover:-translate-y-0.5 motion-safe:enabled:active:scale-[.97] disabled:opacity-60 motion-reduce:transition-none";

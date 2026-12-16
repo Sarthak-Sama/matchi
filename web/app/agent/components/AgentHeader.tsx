@@ -4,6 +4,7 @@ import { SkipLink } from "../../components/SkipLink";
 import { Brand } from "../../components/Masthead";
 import { useEffect, useRef, useState } from "react";
 import { SESSION_TTL_DAYS } from "@tokyo/shared";
+import { Glyph } from "./JourneyArt";
 import { linkBtn } from "./ui";
 
 const RETENTION_NOTE = `Chats are kept for ${SESSION_TTL_DAYS} days after your last message, then deleted.`;
@@ -89,12 +90,14 @@ export function AgentHeader({
         </div>
         <div className="flex items-center gap-2 text-[13px] font-semibold sm:gap-5 sm:text-sm">
           <button
-            aria-pressed={workingOpen}
-            className="rail-link inline-flex text-[13px] sm:text-sm"
+            aria-expanded={workingOpen}
+            aria-haspopup="dialog"
+            aria-label="Search controls"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full hover:bg-sage sm:px-3 sm:text-sm motion-safe:active:scale-95"
             onClick={onWorking}
           >
-            <span className="hidden sm:inline">Show the working</span>
-            <span className="sm:hidden">Working</span>
+            <Glyph name="tune" />
+            <span className="hidden sm:inline">Search controls</span>
           </button>
           <button
             disabled={busy}

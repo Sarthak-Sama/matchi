@@ -12,6 +12,6 @@ The layout reads the matchi-sky cookie for the initial render. SceneProvider upd
 
 Keep the landing story in four stops. Introduce the illustrated city, walk through the Shibuya commute, explore station amenities and data limits, then invite the visitor to start with the Agent. The stops can grow for small screens, expanded information and large text. Use the same horizontal margins throughout.
 
-Use the day and night prints of the railway and rooftops. The shop street is a responsive SVG that shares the palette. The footer statement uses the design-taste-frontend word-highlight module, served locally from public/moments. The Agent’s train arrives once. The footer train waits for the visitor. Support reduced motion and keep the poster pause control available when it moves.
+Use the day and night prints of the railway and rooftops. The shop street is a responsive SVG that shares the palette. The footer statement uses the design-taste-frontend word-highlight module, served locally from public/moments. The Agent’s train arrives once. The footer train waits for the visitor. Respect system reduced-motion preferences automatically. Never add animation pause controls.
 
 Keep working screens readable with tabular figures, generous fields and thin rules between comparable values. The map and shortlist share the desktop screen. On phones, keep conversation and input together with the shortlist one tap away.

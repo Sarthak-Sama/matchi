@@ -176,6 +176,14 @@ export function ProfileForm({
     }
     setError(null);
     submittedLabel.current = form.anchor?.label ?? "";
+    // This form edits the primary trip. Keep other stops added through chat.
+    if (profile?.anchors.length && built.profile.anchors[0]) {
+      const primary = profile.anchors[0]!;
+      built.profile.anchors[0].id = primary.id;
+      built.profile.anchors[0].period = primary.period;
+      if (primary.cap) built.profile.anchors[0].cap = primary.cap;
+      built.profile.anchors.push(...profile.anchors.slice(1));
+    }
     const saved = await onSave(built.profile);
     if (saved && !saved.result.refusedAnchors.length && !saved.result.missing.length) {
       dirty.current = false;

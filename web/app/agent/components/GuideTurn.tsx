@@ -1,10 +1,16 @@
+import { TrainFace } from "./JourneyArt";
 import type { ReactNode } from "react";
 
 export function GuideTurn({ children }: { children: ReactNode }) {
   return (
     <div>
-      <p className="route-label mb-2">Matchi Agent</p>
-      <div className="font-serif text-[17px] leading-relaxed">{children}</div>
+      <p className="mb-2 flex items-center gap-2 text-sm font-bold tracking-tight">
+        <TrainFace className="size-8" />
+        Matchi
+      </p>
+      <div className="text-[16px] leading-relaxed [&>p:first-child]:text-lg [&>p:first-child]:font-medium [&>p:first-child]:tracking-tight">
+        {children}
+      </div>
     </div>
   );
 }

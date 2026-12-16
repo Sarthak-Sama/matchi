@@ -39,7 +39,7 @@ export function highlightLine(item: ShortlistItem, list: readonly ShortlistItem[
   let line = "";
   if (item.role) {
     const more = item.role.direction === "higher" ? "more" : "less";
-    line = `Best if ${plainParam(item.role.param)} matters ${more} to you.`;
+    line = `Best if you care ${more} about ${plainParam(item.role.param)}.`;
   } else {
     const features = item.breakdown.features;
     const strongest = (Object.keys(features) as FeatureKey[])

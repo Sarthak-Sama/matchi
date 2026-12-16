@@ -267,6 +267,9 @@ test("sending a message shows the reply and shortlist cards, and a card opens it
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText("about ¥83–101k");
   await expect(sheet).toContainText("Daycare 3");
+  await sheet.getByRole("button", { name: "Save on this device" }).click();
+  await expect(sheet.getByText("Saved places on this device (1)")).toBeVisible();
+  await sheet.getByRole("button", { name: "Remove Nakano from saved places" }).click();
   await sheet.getByRole("button", { name: "Close Nakano" }).click();
   await expect(sheet).toBeHidden();
 
@@ -278,7 +281,7 @@ test("night artwork follows the primary action into Matchi Agent", async ({ page
   await page.goto("/");
   await expect(page.locator('script[src*="operator.js"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Show nighttime" }).click();
-  await expect(page.locator('img[src="/tokyo-night.webp"]')).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-night-print]")).toHaveCSS("opacity", "1");
   await page.getByRole("link", { name: "Start with Matchi Agent" }).first().click();
   await expect(page).toHaveURL(/\/agent(\?|$)/);
   const shortlist = page.getByRole("region", { name: "Your shortlist" });
@@ -296,6 +299,7 @@ test("the poster example and quick search work at phone width", async ({ page })
   const errors = watchErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  await page.getByText(/How Quick search works/).click();
   await page.getByRole("button", { name: "Set the limits" }).click();
   await page.getByRole("button", { name: "See the best match" }).click();
   await expect(page.getByText(/Gohongi/)).toBeVisible();
@@ -322,7 +326,7 @@ test("sky colors persist across reload, data views, search and Agent", async ({ 
   await expect(page.getByText("Rent estimates", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Around stations" }).click();
   await expect(page.getByText("4,086")).toBeVisible();
-  await expect(page.locator("[data-moment-mounted]")).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Your week" })).toBeVisible();
   await page.getByRole("link", { name: "Quick search" }).first().click();
   await expect(page.getByRole("search", { name: "Neighborhood search" })).toBeVisible();
   await expect(body).toHaveCSS("background-color", night);
@@ -336,7 +340,107 @@ test("sky colors persist across reload, data views, search and Agent", async ({ 
     .click();
   await expect(body).toHaveCSS("background-color", night);
   await page.getByRole("link", { name: "Matchi home" }).click();
-  await expect(page.locator("[data-moment-mounted]")).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Your week" })).toBeVisible();
   await expect(body).toHaveCSS("background-color", night);
   expect(errors).toEqual([]);
+});
+
+test("personal choices reach the Agent without the example visitor's routine", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "+ Groceries" }).click();
+  await page.getByText("I’d take the savings").click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("textbox", { name: "Your week" }).fill("I work near Tokyo Station.");
+  await page.getByText("Continue with my draft").click();
+  await expect(page.locator("textarea")).toHaveValue(
+    "I work near Tokyo Station. I want these nearby: Groceries.",
+  );
+});
+
+test("the conductor keeps the reply visible and saves a floor plan without losing another stop", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const anchors = [
+    ...RESULT_VIEW.profile.anchors,
+    {
+      id: "school",
+      label: "Ueno",
+      stationId: "st-ueno",
+      tripsPerWeek: 2,
+      period: "offpeak" as const,
+    },
+  ];
+  const profile = { ...RESULT_VIEW.profile, anchors };
+  const state: AgentStateView = {
+    ...RESULT_VIEW,
+    profile,
+    recommendation: {
+      ...RESULT_VIEW.recommendation!,
+      shouldStop: false,
+      nextQuestion: { kind: "profile_fact", missing: "layout" },
+    },
+  };
+  await page.route("**/v1/agent/turn", (route) =>
+    route.request().method() === "OPTIONS"
+      ? handle(route)
+      : route.fulfill({
+          headers: { ...CORS, "content-type": "text/event-stream" },
+          body: sse([{ type: "text", delta: REPLY }, { type: "state", state }, { type: "done" }]),
+        }),
+  );
+  await page.route("**/session/*/profile", (route) =>
+    route.request().method() === "OPTIONS"
+      ? handle(route)
+      : route.fulfill({
+          headers: CORS,
+          json: {
+            result: { feasibleCount: 41, missing: [], refusedAnchors: [] },
+            view: { ...RESULT_VIEW, profile: { ...profile, layout: "1LDK" } },
+          },
+        }),
+  );
+  await page.goto("/agent");
+  const input = page.getByRole("textbox", { name: "Message to Matchi Agent" });
+  await input.fill("I study in Ueno and work near Shinjuku.");
+  await input.press("Enter");
+  await expect(page.getByTestId("chat-log").getByText(/Nakano is the best fit/)).toBeInViewport();
+  const saved = page.waitForRequest(
+    (req) => req.method() === "PUT" && req.url().endsWith("/profile"),
+  );
+  await page.getByRole("button", { name: /1LDK/ }).click();
+  expect((await saved).postDataJSON()).toMatchObject({ anchors, layout: "1LDK" });
+  await expect(page.getByText(/Your layout: 1LDK/)).toBeVisible();
+  await page.getByRole("button", { name: /Last train/ }).click();
+  await expect(input).toHaveValue(/back to Nakano at night/);
+  await page.getByRole("button", { name: "Edit your search ticket" }).click();
+  await expect(page.getByRole("dialog", { name: "Your details" })).toBeVisible();
+});
+
+test("search controls expose preference ranges and support keyboard navigation", async ({
+  page,
+}) => {
+  const range = { median: -0.02, p10: -0.04, p90: -0.01 };
+  const view = {
+    ...EMPTY_VIEW,
+    belief: {
+      ...EMPTY_VIEW.belief,
+      params: [{ param: "station_walk", ...range, shareOfBudget: range }],
+    },
+  };
+  await page.route("**/v1/agent/session", (route) =>
+    route.request().method() === "OPTIONS"
+      ? handle(route)
+      : route.fulfill({ headers: CORS, json: { sessionId: SESSION_ID, view } }),
+  );
+  await page.goto("/agent");
+  await page.getByRole("button", { name: "Search controls" }).click();
+  await page.getByRole("button", { name: "A lot" }).click();
+  await expect(page.getByRole("button", { name: "A lot" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("tab", { name: "Fine-tune" }).press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Priorities" })).toBeFocused();
+  await page.getByTestId("belief-bars").getByText("Walk to station").click();
+  await expect(page.getByText(/middle 80%/)).toContainText("-4.0% to -1.0%");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Search controls" })).toBeFocused();
 });

@@ -9,18 +9,31 @@ export function useStickyScroll(
   recommendation: unknown,
   chatError: unknown,
   fresh: boolean,
+  streaming: boolean,
 ) {
   const logRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const [newReply, setNewReply] = useState(false);
+  const lastReply = useRef<string | undefined>(undefined);
   const reduced = useReducedMotion();
 
   useEffect(() => {
     const log = logRef.current;
     if (!log || (fresh && !chatError)) return;
-    if (nearBottom.current) log.scrollTo({ top: log.scrollHeight, behavior: "instant" });
-    else setNewReply(true);
-  }, [timeline, recommendation, chatError, fresh]);
+    const reply = Array.from(log.querySelectorAll<HTMLElement>("[data-reply]")).at(-1);
+    const arriving = reply && reply.dataset.reply !== lastReply.current;
+    if (!streaming) lastReply.current = reply?.dataset.reply;
+    if (!nearBottom.current) {
+      setNewReply(true);
+      return;
+    }
+    // Leave the start of a long reply in view when the answer picker appears.
+    const top =
+      arriving && !streaming && !chatError
+        ? log.scrollTop + reply.getBoundingClientRect().top - log.getBoundingClientRect().top - 20
+        : log.scrollHeight;
+    log.scrollTo({ top, behavior: "instant" });
+  }, [timeline, recommendation, chatError, fresh, streaming]);
 
   function onScroll() {
     const log = logRef.current;

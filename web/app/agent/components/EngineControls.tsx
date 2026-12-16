@@ -24,15 +24,16 @@ import {
   type Strength,
 } from "../lib/types";
 import { RelaxList } from "./RelaxList";
-import { btn } from "./ui";
+import { Glyph } from "./JourneyArt";
+import { answerTile, btn } from "./ui";
 
 type AddEvidence = (items: Evidence[]) => Promise<boolean>;
 
 const DIRECTION_BUTTONS = [
-  { label: "Quieter", make: quieter },
-  { label: "Cheaper", make: cheaper },
-  { label: "Closer", make: closer },
-];
+  { label: "Quieter", icon: "calm", make: quieter },
+  { label: "Cheaper", icon: "rent", make: cheaper },
+  { label: "Closer", icon: "time", make: closer },
+] as const;
 
 const FEATURE_BUTTONS = [
   { label: "More", direction: 1 },
@@ -43,44 +44,70 @@ function PreferenceControls({ off, onAddEvidence }: { off: boolean; onAddEvidenc
   const [strength, setStrength] = useState<Strength>("normal");
   const [feature, setFeature] = useState<FeatureKey>("green_space");
 
+  const [feedback, setFeedback] = useState("");
+  async function apply(evidence: Evidence) {
+    setFeedback("Updating your search…");
+    const ok = await onAddEvidence([evidence]);
+    setFeedback(
+      ok ? `Added “${evidence.quote}” to your brief.` : "Couldn’t apply that change. Try again.",
+    );
+  }
   return (
     <>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {DIRECTION_BUTTONS.map(({ label, make }) => (
+      <h3 className="text-xl font-semibold tracking-tight">Which way should we go?</h3>
+      <p className="mt-1 text-sm text-ink-muted">
+        Choose how much it matters, then tap a preference to apply it.
+      </p>
+      <div
+        role="group"
+        aria-label="Strength"
+        className="mt-4 grid grid-cols-3 rounded-2xl bg-sage p-1"
+      >
+        {(["weak", "normal", "strong"] as const).map((value, i) => (
+          <button
+            key={value}
+            aria-pressed={strength === value}
+            onClick={() => setStrength(value)}
+            className="flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-medium transition-colors aria-pressed:bg-moss aria-pressed:text-paper"
+          >
+            <span aria-hidden className="flex h-4 items-end gap-0.5">
+              {[0, 1, 2].map((n) => (
+                <span
+                  key={n}
+                  style={{ height: 6 + n * 4, opacity: n <= i ? 1 : 0.25 }}
+                  className="w-[3px] rounded bg-current"
+                />
+              ))}
+            </span>
+            {["A little", "Some", "A lot"][i]}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        {DIRECTION_BUTTONS.map(({ label, make, icon }) => (
           <button
             key={label}
-            type="button"
             disabled={off}
-            className={btn}
-            onClick={() => void onAddEvidence([make(strength)])}
+            className={`${answerTile} flex-col gap-2 py-4`}
+            onClick={() => void apply(make(strength))}
           >
+            <Glyph name={icon} className="size-7 text-moss" />
             {label}
           </button>
         ))}
-        <label className="ml-auto flex items-center gap-1.5 text-[12px]">
-          Strength
-          <select
-            value={strength}
-            onChange={(e) => setStrength(e.target.value as Strength)}
-            className="field-control min-h-11 px-1.5 text-[12px]"
-          >
-            <option value="weak">weak</option>
-            <option value="normal">normal</option>
-            <option value="strong">strong</option>
-          </select>
-        </label>
       </div>
-      <p className="mt-1 text-xs text-ink-muted">
-        Cheaper and closer answer one question: would you pay ¥10,000 a month to save 10 minutes
-        each way?
+      <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">
+        “Closer” trades ¥10,000 a month for 10 minutes saved each way. “Cheaper” keeps the money.
       </p>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <label htmlFor="agent-feature" className="mt-5 block font-semibold">
+        What else matters nearby?
+      </label>
+      <div className="mt-2 flex flex-wrap gap-2">
         <select
-          aria-label="Feature"
+          id="agent-feature"
           value={feature}
           onChange={(e) => setFeature(e.target.value as FeatureKey)}
-          className="field-control min-h-11 px-1.5 text-[12px]"
+          className="field-control min-h-11 min-w-0 flex-1 basis-36 px-2 text-sm"
         >
           {FEATURE_KEY_LIST.map((k) => (
             <option key={k} value={k}>
@@ -88,18 +115,23 @@ function PreferenceControls({ off, onAddEvidence }: { off: boolean; onAddEvidenc
             </option>
           ))}
         </select>
-        {FEATURE_BUTTONS.map(({ label, direction }) => (
-          <button
-            key={label}
-            type="button"
-            disabled={off}
-            className={btn}
-            onClick={() => void onAddEvidence([featureDirection(feature, direction, strength)])}
-          >
-            {label}
-          </button>
-        ))}
+        <div className="flex grow gap-2">
+          {FEATURE_BUTTONS.map(({ label, direction }) => (
+            <button
+              key={label}
+              disabled={off}
+              className={`${answerTile} flex-1 px-2`}
+              onClick={() => void apply(featureDirection(feature, direction, strength))}
+            >
+              <span aria-hidden>{direction === 1 ? "+" : "−"}</span>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
+      <p role="status" className="mt-2 text-sm font-medium text-moss">
+        {feedback}
+      </p>
     </>
   );
 }
@@ -149,7 +181,7 @@ function AreaSelect({
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="field-control min-h-11 max-w-36 px-1.5 text-[12px]"
+      className="field-control min-h-11 min-w-0 px-2 text-sm"
     >
       <option value="">{placeholder}</option>
       {shortlist.map((s) => (
@@ -177,7 +209,7 @@ function CompareForm({
 
   return (
     <form
-      className="mt-2 flex flex-wrap items-center gap-2"
+      className="mt-2 grid grid-cols-2 gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (cmpA && cmpB && cmpA !== cmpB) void onCompare(cmpA, cmpB);
@@ -199,7 +231,11 @@ function CompareForm({
         names={names}
         onChange={setCmpB}
       />
-      <button type="submit" disabled={off || !cmpA || !cmpB || cmpA === cmpB} className={btn}>
+      <button
+        type="submit"
+        disabled={off || !cmpA || !cmpB || cmpA === cmpB}
+        className={`${answerTile} col-span-2`}
+      >
         Compare
       </button>
     </form>
@@ -243,7 +279,7 @@ function RelaxResult({ options }: { options: RelaxOption[] }) {
 function ExplanationResult({ ex, names }: { ex: Explanation; names: NameOf }) {
   return (
     <div
-      className="mt-3 border border-line bg-paper p-3 text-[13px]"
+      className="mt-3 rounded-xl bg-sage p-4 text-[13px]"
       data-testid="explanation"
       aria-live="polite"
     >
@@ -273,10 +309,29 @@ export function EngineControls({
 
   return (
     <section aria-label="Quick answers" className="py-3">
-      <h2 className="label-utility text-ink">Quick answers (no model)</h2>
       <PreferenceControls off={disabled} onAddEvidence={onAddEvidence} />
-      <WhyNotForm off={disabled} onWhyNot={onWhyNot} />
-      <CompareForm off={disabled} shortlist={shortlist} names={names} onCompare={onCompare} />
+      <div className="mt-5 border-y border-line">
+        {shortlist.length >= 2 && (
+          <details className="border-b border-line open:pb-4">
+            <summary className="cursor-pointer py-4 font-semibold hover:text-moss">
+              Compare two neighborhoods
+            </summary>
+            <CompareForm
+              key={shortlist.map((s) => s.localityId).join(",")}
+              off={disabled}
+              shortlist={shortlist}
+              names={names}
+              onCompare={onCompare}
+            />
+          </details>
+        )}
+        <details className="open:pb-4">
+          <summary className="cursor-pointer py-4 font-semibold hover:text-moss">
+            Check an area by ID
+          </summary>
+          <WhyNotForm off={disabled} onWhyNot={onWhyNot} />
+        </details>
+      </div>
       {explanation && <ExplanationResult ex={explanation} names={names} />}
     </section>
   );

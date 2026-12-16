@@ -32,11 +32,17 @@ function AreaTitle({
   return (
     <div className="flex items-start justify-between gap-2">
       <div>
-        <p className="label-utility mb-2 text-xs text-ink-muted">
-          <span className="font-mono">{index < 0 ? "Pinned" : index + 1}</span>
-          {index === 0 ? " · Top pick" : ""}
-        </p>
-        <h3 className="font-serif text-[1.35rem] leading-tight">{areaName(item)}</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`grid min-h-7 min-w-7 place-items-center rounded-full px-1.5 text-xs font-bold ${index === 0 ? "bg-moss text-paper" : "bg-sage text-moss"}`}
+          >
+            {index < 0 ? "Pinned" : index + 1}
+          </span>
+          <h3 className="text-[1.35rem] font-semibold leading-tight tracking-tight">
+            {areaName(item)}
+          </h3>
+          {index === 0 && <span className="text-xs font-semibold text-moss">Top pick</span>}
+        </div>
         <p className="mt-1 text-xs text-ink-muted">
           {item.nameJa !== areaName(item) && (
             <>

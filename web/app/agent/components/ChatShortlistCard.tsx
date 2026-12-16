@@ -13,10 +13,7 @@ export function ChatShortlistCard({
 }) {
   if (shortlist.length === 0) return null;
   return (
-    <section
-      aria-label="Top of your shortlist"
-      className="border border-line bg-paper-soft p-4 lg:hidden"
-    >
+    <section aria-label="Top of your shortlist" className="rounded-2xl bg-paper-soft p-4 lg:hidden">
       <ol className="tnum divide-y divide-line">
         {shortlist.slice(0, 3).map((item, i) => {
           const commute = commuteLabel(item);

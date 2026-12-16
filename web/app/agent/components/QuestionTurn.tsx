@@ -1,15 +1,16 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import { LAYOUT_IDS, LAYOUTS } from "@tokyo/shared";
-import { answersFor, describeEvidence, makeNameOf, type NameOf } from "../lib/evidence";
+import { areaName, answersFor, describeEvidence, makeNameOf, type NameOf } from "../lib/evidence";
 import { buildProfile, formFromProfile, type ProfileForm } from "../lib/profile";
-import { confidenceMeter, hasBrief } from "../lib/derive";
+import { confidenceMeter, hasBrief, highlightLine, tradeoffLine } from "../lib/derive";
 import { aboutYen, yen } from "../lib/format";
 import type { AgentStateView, Evidence, NextQuestion, Recommendation } from "../lib/types";
 import type { ChatStatus } from "../lib/agentState";
 import type { SaveProfile } from "../lib/useEvidenceActions";
 import { GuideTurn } from "./GuideTurn";
-import { btn, btnPrimary } from "./ui";
+import { FloorPlan, Glyph, planNames } from "./JourneyArt";
+import { answerTile, btnPrimary } from "./ui";
 
 type ProfileFact = Extract<NextQuestion, { kind: "profile_fact" }>;
 type ConflictQuestion = Extract<NextQuestion, { kind: "clarify_conflict" }>;
@@ -18,10 +19,10 @@ type ChoiceQuestion = Exclude<NextQuestion, ProfileFact | ConflictQuestion>;
 const TRIP_DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 function profileFactPrompt(missing: ProfileFact["missing"]): string {
-  if (missing === "layout") return "What layout do you need?";
-  if (missing === "budget") return "What can you spend on rent each month?";
+  if (missing === "layout") return "Next stop, home. How much room feels right?";
+  if (missing === "budget") return "What’s your monthly rent limit?";
   if (missing === "trips_per_week") return "How many days a week do you make that trip?";
-  return "Where do you need to be?";
+  return "First stop! Where does your day take you?";
 }
 
 function choicePrompt(q: ChoiceQuestion): string {
@@ -29,7 +30,7 @@ function choicePrompt(q: ChoiceQuestion): string {
   if (q.kind === "time_tradeoff") {
     return `Would you pay ${yen(q.yen)} more a month to save ${q.minutes} minutes each way?`;
   }
-  return "Which of these would you pick?";
+  return "Which neighborhood would you try first?";
 }
 
 function answerIdFor(q: ChoiceQuestion, index: number): string | undefined {
@@ -63,24 +64,35 @@ const gotItOr = (pendingLabel: string | null, label: string, idle: ReactNode) =>
 
 function LayoutAnswers({ disabled, pendingLabel, onSave, onDetails }: ProfileFactAnswersProps) {
   return (
-    <>
-      {LAYOUT_IDS.map((id) => {
-        const label = `Your layout: ${LAYOUTS[id].label}`;
-        return (
-          <button
-            key={id}
-            className={btn}
-            disabled={disabled}
-            onClick={() => onSave({ layout: id }, label)}
-          >
-            {gotItOr(pendingLabel, label, LAYOUTS[id].label)}
-          </button>
-        );
-      })}
-      <button className={btn} onClick={onDetails}>
-        Other…
-      </button>
-    </>
+    <div className="@container w-full">
+      <div className="grid grid-cols-2 gap-2 @min-[450px]:grid-cols-4">
+        {LAYOUT_IDS.map((id, i) => {
+          const label = `Your layout: ${LAYOUTS[id].label}`;
+          return (
+            <button
+              key={id}
+              disabled={disabled}
+              style={{ animationDelay: i * 24 + "ms" }}
+              className={`${answerTile} flex-col px-1 motion-safe:animate-[arrive_.24s_var(--ease-rail)_backwards]`}
+              onClick={() => onSave({ layout: id }, label)}
+            >
+              <FloorPlan id={id} />
+              <span className="text-base">{gotItOr(pendingLabel, label, LAYOUTS[id].label)}</span>
+              <span className="text-xs font-normal text-ink-muted">{planNames[id]}</span>
+            </button>
+          );
+        })}
+        <button
+          className={`${answerTile} flex-col border-dashed border-line-strong bg-transparent`}
+          disabled={disabled}
+          onClick={onDetails}
+        >
+          <Glyph name="edit" className="h-12 w-6 text-moss" />
+          <span className="text-base">Other…</span>
+          <span className="text-xs font-normal text-ink-muted">Edit details</span>
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -88,27 +100,42 @@ function BudgetAnswer({ disabled, pendingLabel, onSave }: ProfileFactAnswersProp
   const [budget, setBudget] = useState("");
   return (
     <form
-      className="flex min-w-0 gap-2"
+      className="flex w-full flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         onSave({ budget }, `Your budget: ${yen(Number(budget))}`);
       }}
     >
-      <label className="sr-only" htmlFor="question-budget">
+      <label className="w-full text-sm text-ink-muted" htmlFor="question-budget">
         Monthly budget in yen
       </label>
       <input
         id="question-budget"
         type="number"
+        inputMode="numeric"
+        placeholder="¥"
         min={1}
         required
         value={budget}
         onChange={(e) => setBudget(e.target.value)}
-        className="field-control min-h-11 min-w-0 w-40 px-3 text-base"
+        className="field-control min-h-11 min-w-0 flex-1 px-3 text-base"
       />
       <button className={btnPrimary} disabled={disabled}>
         {pendingLabel ? "Got it…" : "Set"}
       </button>
+      <div className="flex w-full flex-wrap gap-2">
+        {[80000, 100000, 120000, 150000].map((value) => (
+          <button
+            type="button"
+            key={value}
+            disabled={disabled}
+            className={`${answerTile} flex-1 px-2`}
+            onClick={() => setBudget(String(value))}
+          >
+            {yen(value)}
+          </button>
+        ))}
+      </div>
     </form>
   );
 }
@@ -119,11 +146,12 @@ function TripDayAnswers({ disabled, pendingLabel, onSave }: ProfileFactAnswersPr
     return (
       <button
         key={n}
-        className={btn}
+        className={`${answerTile} flex-1 basis-11 flex-col px-1`}
         disabled={disabled}
         onClick={() => onSave({ tripsPerWeek: String(n) }, label)}
       >
-        {gotItOr(pendingLabel, label, n)}
+        <span className="text-lg">{gotItOr(pendingLabel, label, n)}</span>
+        <span className="text-xs font-normal text-ink-muted">{n === 1 ? "day" : "days"}</span>
       </button>
     );
   });
@@ -195,7 +223,7 @@ function ConflictQuestionView({
           return (
             <button
               key={keepId}
-              className={`${btn} items-start py-3 text-left`}
+              className={`${answerTile} justify-start py-3 text-left`}
               disabled={disabled}
               onClick={() => onResolve(keepId, dropId)}
             >
@@ -232,19 +260,62 @@ function ChoiceQuestionView({
           const id = answerIdFor(q, i);
           const item = rec.shortlist.find((s) => s.localityId === id);
           const receipt = receiptFor(q, answer.label);
+          const top = rec.shortlist[0];
+          const difference = item && top ? tradeoffLine(item, top) : "";
           return (
             <button
               key={id ?? answer.label}
-              className={`${btn} flex-col items-start py-3 text-left`}
+              style={{ animationDelay: i * 32 + "ms" }}
+              className={`${answerTile} relative flex-col items-start py-3 text-left wrap-anywhere motion-safe:animate-[arrive_.24s_var(--ease-rail)_backwards] ${q.kind === "pick_from_shortlist" ? "pl-12 pr-9" : ""}`}
               disabled={disabled}
               onClick={() => onAnswer(answer.evidence, receipt)}
             >
-              <span>{pendingLabel === receipt ? "Got it…" : answer.label}</span>
-              {item && (
+              {q.kind === "time_tradeoff" && (
+                <Glyph name={i === 0 ? "time" : "rent"} className="mb-1 size-6 text-moss" />
+              )}
+              {q.kind === "pick_from_shortlist" && (
+                <>
+                  <span
+                    aria-hidden
+                    className="absolute left-5 top-0 bottom-0 w-1 bg-moss group-[:first-child]:top-1/2 group-[:last-child]:bottom-1/2"
+                  />
+                  <span
+                    aria-hidden
+                    className="absolute left-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full border-[3px] border-moss bg-paper-soft font-mono text-xs text-moss group-hover:bg-moss group-hover:text-paper"
+                  >
+                    {String.fromCharCode(65 + i)}
+                  </span>
+                  <Glyph
+                    name="next"
+                    className="absolute right-3 top-1/2 size-4 -translate-y-1/2 text-moss motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+                  />
+                </>
+              )}
+              <span className="text-base">
+                {pendingLabel === receipt ? "Got it…" : answer.label}
+              </span>
+              {q.kind === "time_tradeoff" && (
                 <span className="text-xs font-normal text-ink-muted">
-                  {aboutYen(item.rentYen)} /mo
-                  {item.commuteMinutes !== null ? ` · ${Math.round(item.commuteMinutes)} min` : ""}
+                  {i === 0 ? `Save ${q.minutes} min each way` : `Keep ${yen(q.yen)} a month`}
                 </span>
+              )}
+              {item && (
+                <>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] font-medium text-ink-muted">
+                    <span>{aboutYen(item.rentYen)} /mo</span>
+                    {item.commuteMinutes !== null && (
+                      <span className="inline-flex items-center gap-1">
+                        <Glyph name="time" className="size-4" />
+                        {Math.round(item.commuteMinutes)} min
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-[13px] font-normal leading-snug text-moss">
+                    {difference && top
+                      ? `Compared with ${areaName(top)}: ${difference}`
+                      : highlightLine(item, rec.shortlist) || item.wardNameEn}
+                  </span>
+                </>
               )}
             </button>
           );
@@ -257,10 +328,10 @@ function ChoiceQuestionView({
 const isFinished = (rec: Recommendation) => rec.shortlist.length === 0 || rec.shouldStop;
 
 function ClosingNote({ rec }: { rec: Recommendation }) {
-  const text =
-    rec.shortlist.length === 0
-      ? "Your shortlist shows which limit to loosen."
-      : `${confidenceMeter(rec).caption} Love or reject a few to fine-tune, or open any area for the details.`;
+  const top = rec.shortlist[0];
+  const text = !top
+    ? "We’ve hit the end of this line. Your shortlist shows which limit could open up more stops."
+    : `Next stop, ${areaName(top)}. ${confidenceMeter(rec).caption} Open an area to explore, or tell me what you’d change.`;
   return (
     <GuideTurn>
       <p>{text}</p>
@@ -289,9 +360,17 @@ function useQuestionAnswers(
       setError(built.error);
       return;
     }
+    const profile = { ...view.profile };
+    if (patch.layout) profile.layout = patch.layout;
+    if (patch.budget)
+      profile.budget = { value: Number(patch.budget), firm: profile.budget?.firm ?? true };
+    if (patch.tripsPerWeek)
+      profile.anchors = profile.anchors.map((anchor, i) =>
+        i === 0 ? { ...anchor, tripsPerWeek: Number(patch.tripsPerWeek) } : anchor,
+      );
     setError("");
     void answer(label, async () => {
-      const saved = await onSaveProfile(built.profile);
+      const saved = await onSaveProfile(profile);
       return saved !== null && patchApplied(saved.view, patch);
     });
   }
@@ -332,6 +411,7 @@ export function QuestionTurn({
   );
   const disabled = busy || streaming || pendingLabel !== null;
 
+  if (streaming) return null;
   if (!hasBrief(view?.profile) && chatStatus !== "off") return null;
 
   if (rec && isFinished(rec)) return <ClosingNote rec={rec} />;

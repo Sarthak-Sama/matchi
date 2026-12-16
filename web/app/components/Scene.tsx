@@ -40,24 +40,30 @@ export function SceneToggle() {
       className="sky-control"
       onClick={() => setNight(!night)}
     >
-      <svg
-        aria-hidden="true"
-        width="20"
-        height="20"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      >
-        {night ? (
-          <>
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
-          </>
-        ) : (
-          <path d="M20.6 14.6A9 9 0 0 1 9.4 3.4a9 9 0 1 0 11.2 11.2Z" />
-        )}
+      <svg aria-hidden="true" viewBox="0 0 104 44">
+        <rect width="104" height="44" className="dial-sky" />
+        <g className="dial-stars" fill="#ffefc1">
+          <path d="M29 6l1 4 4 1-4 1-1 4-1-4-4-1 4-1zM49 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1z" />
+          <circle cx="63" cy="11" r="1.2" />
+          <circle cx="13" cy="16" r="1.4" />
+          <circle cx="38" cy="19" r="1" />
+        </g>
+        <g className="dial-orb">
+          <circle cx="23" cy="20" r="17" className="dial-disk" />
+          <path
+            d="M20 10a11 11 0 1 0 13 14A12 12 0 0 1 20 10"
+            fill="#fff5c6"
+            className="dial-stars"
+          />
+        </g>
+        <path d="M0 35Q13 26 33 30L49 18L55 18L81 34L104 28V44H0" className="dial-fuji" />
+        <path fill="#fff4d0" d="M39 26 49 18H55L65 25 56 23 55 26 51 22 47 25 46 23Z" />
+        <path fill="#154859" d="M0 27Q26 30 47 37Q80 26 104 26V44H0Z" />
+        <g className="dial-cloud" fill="#fff5d5">
+          <path d="M60 15h32q-1-3-8-3-5-9-13-1-6-1-11 4M39 11h17q-7-6-17 0" />
+        </g>
+        <path d="M0 38L104 32V44H0Z" fill="#082e40" />
+        <path d="M4 40L100 35" stroke="#ffb360" strokeWidth="1.6" strokeDasharray="3 5" />
       </svg>
     </button>
   );
@@ -97,7 +103,7 @@ export function Rooftops({
         </div>
       )}
       {!panoramic && (
-        <div className="absolute top-2 right-2 rounded-full bg-harbor/85 text-cream">
+        <div className="absolute top-1 right-2">
           <SceneToggle />
         </div>
       )}

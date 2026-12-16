@@ -1,4 +1,5 @@
 "use client";
+import { motion, useReducedMotion } from "motion/react";
 import { useId, useState, type KeyboardEvent } from "react";
 import type { Explanation } from "../lib/agentState";
 import { confidenceMeter } from "../lib/derive";
@@ -12,7 +13,7 @@ import { Excluded } from "./Excluded";
 import { RemovedChips } from "./RemovedChips";
 import { Sheet } from "./Sheet";
 import { Trace } from "./Trace";
-import { btn } from "./ui";
+import { btn, btnPrimary } from "./ui";
 
 export interface FineTuneActions {
   onAddEvidence: (items: Evidence[]) => Promise<boolean>;
@@ -26,8 +27,8 @@ export interface FineTuneActions {
 function RiskLine({ rec }: { rec: Recommendation | null | undefined }) {
   if (!rec) {
     return (
-      <p className="my-4 text-sm" data-testid="risk-line">
-        Waiting for your shortlist.
+      <p className="my-5 rounded-2xl bg-sage p-4 text-sm leading-relaxed" data-testid="risk-line">
+        Add a destination to start comparing neighborhoods.
       </p>
     );
   }
@@ -36,8 +37,10 @@ function RiskLine({ rec }: { rec: Recommendation | null | undefined }) {
       ? confidenceMeter(rec).caption
       : "More answers would sharpen it.";
   return (
-    <p className="my-4 text-sm" data-testid="risk-line">
-      What I still don’t know about you is worth about {yen(rec.riskYen)} a month. {caption}
+    <p className="my-5 rounded-2xl bg-sage p-4 text-sm leading-relaxed" data-testid="risk-line">
+      <strong className="block text-base">How much could your pick change?</strong>
+      Knowing more about your preferences could improve the match by about{" "}
+      <b>{yen(rec.riskYen)} a month</b> in estimated value. {caption}
     </p>
   );
 }
@@ -70,19 +73,21 @@ function FineTunePanel({
       />
       <RiskLine rec={view?.recommendation} />
       <div className="flex flex-wrap gap-2">
-        <button className={btn} disabled={busy} onClick={() => void actions.onRecommend()}>
-          Recompute shortlist
+        <button className={btnPrimary} disabled={busy} onClick={() => void actions.onRecommend()}>
+          Refresh shortlist
         </button>
         <button className={btn} disabled={busy} onClick={() => void actions.onRelax()}>
           Relax limits
         </button>
       </div>
-      <RemovedChips
-        removed={removed}
-        names={makeNameOf(shortlist)}
-        busy={busy}
-        onPutBack={(item) => void actions.onPutBack(item)}
-      />
+      {removed.length > 0 && (
+        <RemovedChips
+          removed={removed}
+          names={makeNameOf(shortlist)}
+          busy={busy}
+          onPutBack={(item) => void actions.onPutBack(item)}
+        />
+      )}
     </>
   );
 }
@@ -124,6 +129,7 @@ function WorkingTabList({
   tab: number;
   onSelect: (index: number) => void;
 }) {
+  const reduced = useReducedMotion();
   function onKeyDown(e: KeyboardEvent, current: number) {
     const next = nextTabIndex(e.key, current, labels.length);
     if (next === null) return;
@@ -136,7 +142,7 @@ function WorkingTabList({
     <div
       role="tablist"
       aria-label="Working sections"
-      className="mb-5 flex flex-wrap border-b border-line"
+      className="grid grid-cols-4 shrink-0 gap-1 bg-harbor px-2 pb-3 text-cream"
     >
       {labels.map((label, i) => (
         <button
@@ -146,10 +152,17 @@ function WorkingTabList({
           aria-controls={`${idPrefix}-panel-${i}`}
           aria-selected={tab === i}
           tabIndex={tab === i ? 0 : -1}
-          className={`min-h-11 px-2 text-xs ${tab === i ? "border-b-2 border-moss text-moss" : "text-ink-muted"}`}
+          className={`relative isolate min-h-11 rounded-xl text-xs font-semibold hover:bg-cream/10 sm:text-sm ${tab === i ? "text-harbor" : "text-cream"}`}
           onClick={() => onSelect(i)}
           onKeyDown={(e) => onKeyDown(e, i)}
         >
+          {tab === i && (
+            <motion.span
+              layoutId={idPrefix}
+              transition={{ duration: reduced ? 0 : 0.21, ease: [0.23, 1, 0.32, 1] }}
+              className="absolute inset-0 -z-10 rounded-xl bg-cream"
+            />
+          )}
           {label}
         </button>
       ))}
@@ -194,18 +207,27 @@ export function WorkingDrawer({
         />
       ),
     },
-    { label: "What I think matters", panel: <BeliefPanel belief={view?.belief ?? null} /> },
-    { label: "Left out", panel: view?.excluded ? <Excluded excluded={view.excluded} /> : null },
+    { label: "Priorities", panel: <BeliefPanel belief={view?.belief ?? null} /> },
+    {
+      label: "Left out",
+      panel:
+        view?.excluded || view?.recommendation?.excluded ? (
+          <Excluded excluded={view.excluded ?? view.recommendation!.excluded} />
+        ) : (
+          <p>Run a search to see which areas fell outside your limits.</p>
+        ),
+    },
     { label: "Trace", panel: <TracePanel sessionId={sessionId} entries={trace} /> },
   ];
 
   return (
-    <Sheet open={open} onClose={onClose} title="Show the working">
+    <Sheet open={open} onClose={onClose} controls title="Search controls">
       <WorkingTabList idPrefix={id} labels={tabs.map((t) => t.label)} tab={tab} onSelect={setTab} />
       {tabs.map(({ label, panel }, i) => (
         <div
           key={label}
           role="tabpanel"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-sm sm:p-6 motion-safe:animate-[arrive_.2s_var(--ease-rail)]"
           id={`${id}-panel-${i}`}
           aria-labelledby={`${id}-tab-${i}`}
           hidden={tab !== i}
