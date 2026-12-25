@@ -1,6 +1,6 @@
 import { Rooftops } from "../../components/Scene";
 import type { Profile } from "../lib/types";
-import { linkBtn } from "./ui";
+import { btnPrimary } from "./ui";
 
 export function BriefChecklist({
   profile,
@@ -16,14 +16,16 @@ export function BriefChecklist({
   ];
   return (
     <div className="mt-6">
-      <Rooftops train />
-      <p className="mt-6 font-serif text-2xl">Let’s build your shortlist.</p>
-      <ul className="my-5 space-y-4 text-sm text-ink-muted">
+      <div className="[&>div]:aspect-[1.75]">
+        <Rooftops />
+      </div>
+      <p className="mt-6 font-serif text-2xl">What I’ll need from you</p>
+      <ul className="my-4 divide-y divide-line text-sm text-ink-muted">
         {items.map(({ done, label }, index) => (
-          <li key={label} className="flex items-center gap-3">
+          <li key={label} className="flex items-center gap-3 py-3">
             <span
               aria-hidden="true"
-              className={`grid size-8 place-items-center rounded-full border font-mono text-xs transition-colors ${done ? "bg-moss text-paper" : "border-line-strong text-vermilion-deep"}`}
+              className={`grid size-8 place-items-center rounded-full border font-mono text-xs transition-colors ${done ? "bg-moss text-paper" : "bg-paper-soft border-line text-vermilion-deep"}`}
             >
               {done ? "✓" : "0" + (index + 1)}
             </span>
@@ -33,9 +35,9 @@ export function BriefChecklist({
         ))}
       </ul>
       <p className="text-sm leading-relaxed text-ink-muted">
-        Share these details in chat or enter them below.
+        Tell me in chat, one detail at a time. You can change any answer later.
       </p>
-      <button className={`${linkBtn} mt-3 min-h-11`} onClick={onDetails}>
+      <button className={`${btnPrimary} mt-4 px-5`} onClick={onDetails}>
         Fill in the basics
       </button>
     </div>

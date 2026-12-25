@@ -1,8 +1,7 @@
 "use client";
 import { motion, useReducedMotion } from "motion/react";
-import { Railway } from "../../components/Railway";
+
 import { useScene } from "../../components/Scene";
-import { TrainFace } from "./JourneyArt";
 
 export function StreamingIndicator({
   step,
@@ -19,22 +18,13 @@ export function StreamingIndicator({
     <div className="overflow-hidden rounded-2xl bg-paper-soft">
       {showScene && (
         <div
-          className={`flex h-28 items-end bg-cover bg-center sm:h-36 [&>div]:w-full ${night ? "bg-[url('/rooftops-night.webp')]" : "bg-[url('/rooftops.webp')]"}`}
-        >
-          <Railway arrive />
-        </div>
+          className={`h-24 bg-cover bg-center sm:h-32 ${night ? "bg-[url('/lane-night.webp')]" : "bg-[url('/lane.webp')]"}`}
+        ></div>
       )}
       <div className="flex items-center gap-3 px-3 py-2">
-        <motion.div
-          aria-hidden
-          animate={reduced ? {} : { y: [0, -3, 0] }}
-          transition={{ duration: 0.65, repeat: 5 }}
-        >
-          <TrainFace />
-        </motion.div>
         <div role="status" className="min-w-0 flex-1 text-sm font-medium">
           <p key={step} className="motion-safe:animate-[arrive_.2s_var(--ease-rail)]">
-            {step ?? "Let’s see where your line takes us…"}
+            {step ?? "Looking through Tokyo neighborhoods…"}
           </p>
         </div>
         <button

@@ -163,7 +163,7 @@ export default function AgentPage() {
   );
   return (
     <div
-      className="relative flex h-dvh flex-col overflow-hidden"
+      className="agent-workspace relative flex h-dvh flex-col overflow-hidden"
       style={{ height: viewportHeight }}
     >
       <AgentHeader

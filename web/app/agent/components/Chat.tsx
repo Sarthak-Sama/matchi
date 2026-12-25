@@ -83,7 +83,7 @@ function TimelineEntry({
       transition={{ duration: reduced ? 0 : 0.24, ease: [0.22, 0.61, 0.36, 1] }}
       className={
         isUser
-          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-ink px-4 py-3 text-paper wrap-anywhere text-[15px] leading-relaxed"
+          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-moss px-5 py-3 text-paper-soft wrap-anywhere text-[15px] leading-relaxed"
           : ""
       }
     >
@@ -200,10 +200,11 @@ function useChatDraft(disabled: boolean, scroll: StickyScroll, turn: ChatTurn) {
   }
 
   function fillDraft(text: string) {
-    setDraft(text);
+    const next = draft.trim() ? draft.trimEnd() + "\n" + text : text;
+    setDraft(next);
     const input = inputRef.current;
     input?.focus();
-    const placeCaretAtEnd = () => input?.setSelectionRange(text.length, text.length);
+    const placeCaretAtEnd = () => input?.setSelectionRange(next.length, next.length);
     requestAnimationFrame(placeCaretAtEnd);
   }
 
@@ -255,7 +256,7 @@ function ChatLog({
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-8"
     >
       <div
-        className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-5 py-6 sm:py-10 ${fresh ? "justify-center" : ""}`}
+        className={`mx-auto flex min-h-full max-w-[68ch] flex-col gap-5 py-5 sm:py-8 ${fresh ? "justify-center-safe" : ""}`}
       >
         {!sessionId && <ConnectingSkeleton />}
         {sessionId && fresh && (

@@ -2,6 +2,7 @@
 import { useEffect, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { cheaper, closer, quieter } from "../lib/evidence";
 import type { Evidence } from "../lib/types";
+import { NearbyPicker } from "./NearbyPicker";
 import { Glyph } from "./JourneyArt";
 import { btnPrimary, linkBtn } from "./ui";
 
@@ -13,8 +14,8 @@ const QUICK_ADJUSTMENTS = [
 
 function placeholderFor(connecting: boolean, streaming: boolean): string {
   if (connecting) return "Connecting…";
-  if (streaming) return "Matchi Agent is answering…";
-  return "";
+  if (streaming) return "Replying…";
+  return "Message…";
 }
 
 function ChatOffNotice({
@@ -98,8 +99,8 @@ function useComposerEffects(
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 132)}px`;
+    input.style.height = "44px";
+    input.style.height = `${draft ? Math.min(input.scrollHeight, 132) : 44}px`;
   }, [draft, inputRef]);
 }
 
@@ -148,13 +149,25 @@ export function Composer({
       {showAdjustments && <QuickAdjustments disabled={disabled} onAdjust={onAdjust} />}
       <form
         onSubmit={submit}
-        className="relative max-sm:mr-[78px] sm:max-lg:mr-16 flex items-end gap-2 rounded-[1.6rem] bg-paper-soft p-2 shadow-[0_6px_24px_#102d4014] ring-1 ring-line-strong has-[textarea:focus-visible]:ring-transparent motion-safe:transition-shadow"
+        className="relative max-sm:mr-[78px] sm:max-lg:mr-16 flex items-end gap-1 rounded-[2rem] bg-paper-soft p-2 shadow-[0_6px_24px_#102d4014] ring-1 ring-line-strong has-[textarea:focus-visible]:ring-moss motion-safe:transition-shadow"
       >
+        {!disabled && (
+          <NearbyPicker
+            onPick={(sentence) => {
+              onDraftChange(draft.trim() ? draft.trimEnd() + "\n" + sentence : sentence);
+              inputRef.current?.focus();
+            }}
+          />
+        )}
         <label
           htmlFor="agent-message"
-          className={`absolute left-5 z-10 cursor-text rounded-md bg-paper-soft px-1 font-medium text-stone motion-safe:transition-transform motion-safe:duration-150 ${draft || streaming || connecting ? "-top-2 text-xs" : "top-[18px] text-base"}`}
+          className={
+            draft
+              ? "absolute -top-2.5 left-6 rounded-md bg-paper-soft px-1 text-xs font-medium text-moss"
+              : "sr-only"
+          }
         >
-          {draft || streaming || connecting ? "Message Matchi" : "Tell Matchi…"}
+          Message Matchi
         </label>
         <textarea
           ref={inputRef}
@@ -166,11 +179,11 @@ export function Composer({
           onKeyDown={submitOnPlainEnter}
           disabled={disabled}
           placeholder={placeholderFor(connecting, streaming)}
-          className="max-h-[132px] min-h-11 min-w-0 flex-1 resize-none px-3 py-2.5 text-base leading-6 placeholder:text-stone rounded-xl focus-visible:outline-moss focus-visible:outline-offset-4"
+          className="max-h-[132px] min-h-11 min-w-0 flex-1 resize-none px-1 py-2.5 text-base leading-6 placeholder:text-stone rounded-xl focus-visible:outline-2 focus-visible:outline-moss focus-visible:outline-offset-1"
         />
         <button
           type="submit"
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-paper transition-[background-color,transform] duration-150 enabled:hover:bg-moss motion-safe:enabled:active:scale-95 disabled:bg-sage disabled:text-stone"
+          className="grid size-11 shrink-0 place-items-center rounded-full bg-vermilion-deep text-paper-soft transition-[background-color,transform] duration-150 enabled:hover:bg-moss motion-safe:enabled:active:scale-95 disabled:bg-sage disabled:text-stone"
           aria-label="Send message"
           disabled={disabled || !draft.trim()}
         >
