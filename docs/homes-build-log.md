@@ -23,7 +23,8 @@ No failures existed before this work, so any failure is new.
 | 0.3 New preferences and evidence | Done | `eval:sim --synthetic` output is identical, digit for digit |
 | 0.4 Schema | Done | 0053 applied on Postgres 17 locally, on the dev database and three empty ones. Postgres 16 is only proven when CI runs |
 | 0.5 Flags, region, cache, script names | Done | `api/src/config.ts`, `api/vercel.json`, `package.json` |
-| 1.1, 1.2, 1.5, 1.6, 1.8, 1.9, 1.12, 1.16 | Running, each in its own worktree | Started Dec 26 from commit c646479; merge one by one after review |
+| 1.1, 1.2, 1.5, 1.6, 1.9, 1.12, 1.16 | Running, each in its own worktree | Started Dec 26 from commit c646479; merge one by one after review |
+| 1.8 Where to look, and the person's door | Merged (4ad3b61), not yet reachable in the app | Typecheck, lint and the existing 1,034 tests pass. **Still to do:** 1.4 registers its routes (`briefWithWards` then `doorsFor`; `addHomes`), swaps the pass-through `checkRooms` in `member-homes.ts` for the reader's, and passes the Composer `onReadPage`; 1.6 places the `Doors` panel; 1.13 adds the four closed sites to `SITES`. **Unproven:** the four start addresses were never opened; share house or flat is guessed from the layout |
 | Terms of eight sites | Done | `docs/source-terms.md`. Oakhouse, COURI, Able, Housecom, goodroom: no ban found. R-Store: rights reserved, as the plan said. **Tokyo Sharehouse and CHINTAI are held**: their terms cover any unpermitted use, not only copying |
 | 1.3, 1.4, 1.7, 1.10, 1.11, 1.13, 1.14, 1.15 | Waiting | On the tasks above |
 
@@ -38,6 +39,8 @@ No failures existed before this work, so any failure is new.
 | 3.1, saving | The cap of 1.5 is a truncation, so "as cheap as possible" averages about 1.0, not 1.2 | A pile of people at exactly 1.5 would break the density used when the belief moves |
 | 2.6 | Tokyo Sharehouse and CHINTAI readers are built from the plan's notes but open nothing yet | The plan told the owner these sites forbid copying. They forbid any use without permission, so the owner's yes rested on a weaker reading |
 | 2.6, photos | A photo host whose own robots.txt answers 403 is not opened | Seen on `img.able.co.jp`, the Oakhouse and Tokyo Sharehouse S3 hosts and `livingpass-image.goodrooms.jp`. Those may not be the listing photo hosts |
+| 2.8, doors | The panel does not yet say "a screenshot works too" or "your filters are set" | Neither is true until 2.7 and 1.13 |
+| 2.8, wards | A named place overrides the commute limit; with no limit given, 30 minutes by train is used | A named place is where they want to live. The long commute still shows in the minutes |
 | Tooling | `eval:sim` runs its seeds in up to four processes | 41 s became 17 s with the same digits |
 
 ## Needed from you
