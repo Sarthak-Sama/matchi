@@ -16,24 +16,65 @@ const SPACE_KINDS = [
   "other",
 ] as const;
 
-export const PlanReadingSchema = z.object({
-  spaces: z.array(
+const SpaceSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(SPACE_KINDS),
+  tatami: z.number().nullable(),
+});
+
+const DoorSchema = z.object({ from: z.string(), to: z.string() });
+
+export interface PlanReading {
+  spaces: z.infer<typeof SpaceSchema>[];
+  doors: z.infer<typeof DoorSchema>[];
+}
+
+const NOT_A_DOOR = new Set(["solid wall", "window"]);
+
+// What the model is asked for. Going round each room wall by wall finds far fewer doors that aren't
+// there than asking for a list of doors does.
+const AnswerSchema = z.object({
+  spaces: z.array(SpaceSchema),
+  rooms: z.array(
     z.object({
       id: z.string(),
-      label: z.string(),
-      kind: z.enum(SPACE_KINDS),
-      tatami: z.number().nullable(),
+      walls: z.array(
+        z.object({
+          side: z.enum(["top", "right", "bottom", "left"]),
+          beyond: z.string(),
+          drawn: z.enum([
+            "solid wall",
+            "swing door",
+            "sliding door",
+            "folding door",
+            "open gap",
+            "window",
+          ]),
+        }),
+      ),
     }),
   ),
-  doors: z.array(z.object({ from: z.string(), to: z.string() })),
+  others: z.array(DoorSchema),
 });
-export type PlanReading = z.infer<typeof PlanReadingSchema>;
+
+// A room's doors come from its own walls only.
+function readingFrom(answer: z.infer<typeof AnswerSchema>): PlanReading {
+  const rooms = new Set(answer.spaces.filter((s) => s.kind === "room").map((s) => s.id));
+  const between = answer.others.filter((door) => !rooms.has(door.from) && !rooms.has(door.to));
+  const ofRooms = answer.rooms.flatMap((room) =>
+    room.walls
+      .filter((wall) => !NOT_A_DOOR.has(wall.drawn))
+      .map((wall) => ({ from: room.id, to: wall.beyond })),
+  );
+  return { spaces: answer.spaces, doors: [...between, ...ofRooms] };
+}
 
 const PROMPT = `This is the floor plan of a Japanese rental flat. Copy what is drawn into data. Do not judge the flat and do not fill in what a usual flat would have.
 
 spaces: every separate area of the plan, each with its own id (s1, s2, ...), the text printed on it, its kind and its size.
 - entrance: 玄関, where you come in from outside.
-- hall: 廊下, ホール or a passage.
+- hall: 廊下, ホール or a passage, often with no text on it.
 - kitchen: K, DK, LDK, キッチン, リビング.
 - room: 洋室, 和室, 洋, 和. Each one is its own space, even when two are side by side.
 - washroom, bath, toilet: 洗面, 浴室 or UB, トイレ or WC.
@@ -41,11 +82,9 @@ spaces: every separate area of the plan, each with its own id (s1, s2, ...), the
 - balcony: バルコニー, ベランダ.
 tatami: the size in mats printed on that space (洋6, 6帖, 6J, 6畳 all mean 6). null when no number is printed for it. Never convert square metres.
 
-doors: every pair of spaces you can walk between directly. Look at each wall in turn.
-- A swinging door is drawn as a quarter circle. A sliding door or 襖 is drawn as thin overlapping lines inside a gap in the wall. A folding door is a zigzag. A wide gap with no wall is also a way through.
-- A thick unbroken wall is not a door, even when the two spaces touch.
-- A window is not a door, except the large one onto a balcony.
-- List a pair only when you can see the opening between those two spaces.`;
+rooms: for every space of kind room, go round its four walls (top, right, bottom, left of the picture). For each wall list every space on the other side of it, or "outside", and what is drawn on the stretch of wall between the two. A swinging door is a quarter circle in a gap. A sliding door or 襖 is thin overlapping lines inside a gap in the wall. A folding door is a zigzag. A wide gap with no wall is also a way through. A thick unbroken wall is not a door, even when the two spaces touch.
+
+others: every pair of spaces that are not rooms and that you can walk between directly.`;
 
 // Nobody reaches a bedroom through these.
 const NOT_A_WAY_THROUGH = new Set(["balcony", "bath", "toilet"]);
@@ -114,6 +153,6 @@ export async function readPlan(
   options: VisionOptions = {},
 ): Promise<Bedroom[]> {
   if (statedTatami.length === 0) return [];
-  const reading = await visionJson("read_plan", [plan], PROMPT, PlanReadingSchema, options);
-  return reading ? bedroomsFromPlan(reading, statedTatami) : unread(statedTatami);
+  const answer = await visionJson("read_plan", [plan], PROMPT, AnswerSchema, options);
+  return answer ? bedroomsFromPlan(readingFrom(answer), statedTatami) : unread(statedTatami);
 }
