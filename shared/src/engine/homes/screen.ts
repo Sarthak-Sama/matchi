@@ -146,7 +146,8 @@ function travelOf(open: OpenInventory, profile: Profile, ctx: AreaContext, party
       row[h] = stated >= 0 ? stated : (ctx.minutes[m]?.[numbers.locality[h]!] ?? NaN);
     }
     const known = Array.from(row).filter(Number.isFinite);
-    const standIn = known.length > 0 ? quantile(known, UNKNOWN_COMMUTE_QUANTILE) : 0;
+    const isStandInUsed = known.length > 0 && known.length < count;
+    const standIn = isStandInUsed ? quantile(known, UNKNOWN_COMMUTE_QUANTILE) : 0;
     const cap = caps[m];
     const capHours = cap ? monthlyHours(cap.value, anchor.tripsPerWeek) : Infinity;
     for (let h = 0; h < count; h++) {

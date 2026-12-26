@@ -29,8 +29,9 @@ const PAIR_POOL = 6;
 const MANY_HOMES = 300;
 const KINDS_SEEN_IN = 10;
 const TAP = { strength: "normal", source: "tap" } as const;
-// How often someone turns out to need a thing they did not mention.
-const NEEDS_IT = 0.2;
+// How often someone turns out to need one given thing they did not mention. A guess: a person has a
+// few such needs among some eighty facts.
+const NEEDS_IT = 0.05;
 const STAYS = [3, 6, 12, 24] as const;
 const PEOPLE_FOR_WORDS = 256;
 // Words tell us part of what a person likes, not all of it.

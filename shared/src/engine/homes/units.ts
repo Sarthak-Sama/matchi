@@ -272,22 +272,22 @@ const roomWorth = (row: UnitRow, theta: ArrayLike<number>, liked: number): numbe
   row.missYen -
   row.waitYen;
 
-function middlePrice(screened: Screened): number {
+function middlePrice(search: Search, screened: Screened): number {
   const prices = screened.monthlyYen.filter((_, p) => screened.failed[p] === 0).sort();
-  return prices[(prices.length - 1) >> 1] ?? NaN;
+  const middle = prices[(prices.length - 1) >> 1] ?? 0;
+  return middle > 0 ? middle * search.party.unit : search.belief.scale;
 }
 
 export function buildScene(search: Search, screened: Screened, taste: Taste | null): Scene {
   const { catalog, space, buildings } = search;
   const averageArea = averageAreaOf(search);
-  const middle = middlePrice(screened) * search.party.unit;
   const lookOf = space ? lookReader(catalog, space) : null;
   const scene: Scene = {
     search,
     screened,
     units: emptyUnits(buildings.count, screened.rooms.length),
     taste,
-    budgetYen: search.profile.budget?.value ?? (middle > 0 ? middle : search.belief.scale),
+    budgetYen: search.profile.budget?.value ?? middlePrice(search, screened),
     walk: walkOf(search, averageArea),
     shared: sharedSpaceOf(catalog),
     averageArea,

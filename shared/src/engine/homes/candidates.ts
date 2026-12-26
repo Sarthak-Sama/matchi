@@ -16,13 +16,19 @@ import { houseOfUnit, type AveragePerson } from "./utility.js";
 
 const AREA_COUNT = FEATURE_KEYS.length;
 const MEAN_FIRST = 50;
+const MEAN_KEPT = 30;
 const SAMPLED_PEOPLE = 64;
+const FINAL_PEOPLE = 1500;
+// A second choice counts a little: it is the likeliest best home of the people not sampled.
+const RUNNER_UP = 0.1;
 const LIST_LENGTH = 60;
 const RANKED_HOUSES = 200;
 const RANK_ALL_BELOW = 300;
 const ROOMS_PER_HOUSE = 2;
 const SAMPLE_SALT = 0x1f83d9ab;
 const NO_LOOK = -1;
+// Numbers kept side by side for each unit, so that scoring reads memory in order.
+const PACKED = 8;
 const REPORTED_LAST_YEN = 1e12;
 
 // The best buildings for one person, best first, with the unit they would take in each.
@@ -39,6 +45,7 @@ export class Scorer {
   readonly values: Float64Array;
   private readonly houses: number[] = [];
   private readonly unitHouse: Int32Array;
+  private readonly packed: Float64Array;
   private readonly areaSat: Float64Array;
   private readonly houseArea: Int32Array;
   private readonly houseValue: Float64Array;
@@ -46,17 +53,25 @@ export class Scorer {
   private readonly unitLook: Int32Array;
   private readonly liked: Float64Array;
 
-  constructor(private readonly scene: Scene) {
+  // Every unit, or only the ones given; values run beside them.
+  constructor(
+    private readonly scene: Scene,
+    chosen = Int32Array.from({ length: scene.units.count }, (_, u) => u),
+  ) {
     const { units, search } = scene;
-    this.values = new Float64Array(units.count);
-    this.unitHouse = new Int32Array(units.count);
-    this.unitLook = new Int32Array(units.count).fill(NO_LOOK);
+    const { length } = chosen;
+    this.values = new Float64Array(length);
+    this.unitHouse = new Int32Array(length);
+    this.packed = new Float64Array(length * PACKED);
+    this.unitLook = new Int32Array(length).fill(NO_LOOK);
     const houseSlot = new Int32Array(search.catalog.houses.count).fill(-1);
     const lookSlot = new Map<Look, number>();
-    for (let u = 0; u < units.count; u++) {
+    for (let k = 0; k < length; k++) {
+      const u = chosen[k]!;
       const house = houseOfUnit(scene, u);
       if (houseSlot[house]! < 0) houseSlot[house] = this.houses.push(house) - 1;
-      this.unitHouse[u] = houseSlot[house]!;
+      this.unitHouse[k] = houseSlot[house]!;
+      this.pack(k, u);
       const look = units.look[u];
       if (!look || !scene.taste) continue;
       let slot = lookSlot.get(look);
@@ -64,7 +79,7 @@ export class Scorer {
         slot = this.looks.push(look) - 1;
         lookSlot.set(look, slot);
       }
-      this.unitLook[u] = slot;
+      this.unitLook[k] = slot;
     }
     this.liked = new Float64Array(this.looks.length);
     this.houseValue = new Float64Array(this.houses.length);
@@ -86,6 +101,20 @@ export class Scorer {
     );
   }
 
+  private pack(k: number, u: number): void {
+    const { units } = this.scene;
+    const at = k * PACKED;
+    const reported = units.reported[u] === 1 ? REPORTED_LAST_YEN : 0;
+    this.packed[at] = -(units.onceYen[u]! + units.missYen[u]! + units.waitYen[u]! + reported);
+    this.packed[at + 1] = units.savedYen[u]!;
+    this.packed[at + 2] = units.overYen[u]!;
+    this.packed[at + 3] = units.oddYen[u]!;
+    this.packed[at + 4] = units.condition[u]!;
+    this.packed[at + 5] = units.size[u]!;
+    this.packed[at + 6] = units.own[u]!;
+    this.packed[at + 7] = units.wishes[u]!;
+  }
+
   forAverage({ theta, capCoef }: AveragePerson): Float64Array {
     const { taste } = this.scene;
     if (taste) this.looks.forEach((look, l) => (this.liked[l] = averageLikedShare(taste, look)));
@@ -105,7 +134,8 @@ export class Scorer {
   }
 
   private score(theta: Float64Array, row: number, capCoef: number): Float64Array {
-    const { units, search, walk, shared } = this.scene;
+    const { search, walk, shared } = this.scene;
+    const { packed, values, unitHouse, unitLook, houseValue, liked } = this;
     const { hours, overCap } = search.travel;
     const areaValue = new Float64Array(this.areaSat.length / AREA_COUNT);
     for (let a = 0; a < areaValue.length; a++) {
@@ -120,7 +150,7 @@ export class Scorer {
     const sharedWeight = theta[row + PARAM.shared]!;
     for (let s = 0; s < this.houses.length; s++) {
       const h = this.houses[s]!;
-      this.houseValue[s] =
+      houseValue[s] =
         areaValue[this.houseArea[s]!]! -
         time * hours[h]! -
         capCoef * overCap[h]! +
@@ -135,24 +165,21 @@ export class Scorer {
     const size = theta[row + PARAM.size]!;
     const own = theta[row + PARAM.own]!;
     const wishes = theta[row + PARAM.wishes]!;
-    for (let u = 0; u < units.count; u++) {
-      const look = this.unitLook[u]!;
-      this.values[u] =
-        this.houseValue[this.unitHouse[u]!]! +
-        saving * units.savedYen[u]! -
-        lambda * units.overYen[u]! -
-        units.onceYen[u]! +
-        odd * units.oddYen[u]! +
-        tasteWeight * (look < 0 ? 0.5 : this.liked[look]!) +
-        condition * units.condition[u]! +
-        size * units.size[u]! +
-        own * units.own[u]! +
-        wishes * units.wishes[u]! -
-        units.missYen[u]! -
-        units.waitYen[u]! -
-        (units.reported[u] === 1 ? REPORTED_LAST_YEN : 0);
+    for (let k = 0, at = 0; k < values.length; k++, at += PACKED) {
+      const look = unitLook[k]!;
+      values[k] =
+        houseValue[unitHouse[k]!]! +
+        packed[at]! +
+        saving * packed[at + 1]! -
+        lambda * packed[at + 2]! +
+        odd * packed[at + 3]! +
+        tasteWeight * (look < 0 ? 0.5 : liked[look]!) +
+        condition * packed[at + 4]! +
+        size * packed[at + 5]! +
+        own * packed[at + 6]! +
+        wishes * packed[at + 7]!;
     }
-    return this.values;
+    return values;
   }
 }
 
@@ -202,14 +229,15 @@ function favourites(scene: Scene, values: Float64Array, length: number): Favouri
   return out;
 }
 
-function samplePeople(belief: Belief, seed: number): number[] {
+// Evenly spaced through the belief's weight, so nobody likely is missed.
+function samplePeople(belief: Belief, seed: number, count: number): number[] {
   const rng = createRng((seed ^ SAMPLE_SALT) >>> 0);
   const first = rng.next();
   const people: number[] = [];
   let reached = belief.weights[0]!;
   let i = 0;
-  for (let s = 0; s < SAMPLED_PEOPLE; s++) {
-    const point = (s + first) / SAMPLED_PEOPLE;
+  for (let s = 0; s < count; s++) {
+    const point = (s + first) / count;
     while (reached < point && i < belief.n - 1) reached += belief.weights[++i]!;
     people.push(i);
   }
@@ -221,32 +249,58 @@ export interface Candidate {
   units: number[];
 }
 
-// The homes worth ranking with every particle: the average person's favourites, then by turns the
-// favourites of 64 people drawn from the belief.
+// The homes worth ranking with every particle. A few people look at everything and each names
+// their favourites; then many people choose among those, and the homes chosen most are kept.
 export function pickCandidates(scene: Scene, scorer: Scorer, average: Float64Array): Candidate[] {
   const { units, search } = scene;
   const { belief, seed } = search;
   if (units.count < RANK_ALL_BELOW) return everyUnit(scene);
-  const chosen = new Map<number, number[]>();
-  const add = (list: Favourites, place: number, limit: number): void => {
-    if (place >= list.count) return;
-    const building = list.building[place]!;
-    const unit = list.unit[place]!;
-    const kept = chosen.get(building);
-    if (!kept) {
-      if (chosen.size < limit) chosen.set(building, [unit]);
-    } else if (kept.length < ROOMS_PER_HOUSE && !kept.includes(unit)) {
-      kept.push(unit);
+  const pool = new Map<number, number[]>();
+  const add = (list: Favourites): void => {
+    for (let place = 0; place < list.count; place++) {
+      const unit = list.unit[place]!;
+      const kept = pool.get(list.building[place]!);
+      if (!kept) pool.set(list.building[place]!, [unit]);
+      else if (kept.length < ROOMS_PER_HOUSE && !kept.includes(unit)) kept.push(unit);
     }
   };
-  const mean = favourites(scene, average, MEAN_FIRST);
-  for (let place = 0; place < mean.count; place++) add(mean, place, RANKED_HOUSES);
-  const people = [...new Set(samplePeople(belief, seed))];
-  const lists = people.map((i) => favourites(scene, scorer.forParticle(belief, i), LIST_LENGTH));
-  for (let place = 0; place < LIST_LENGTH && chosen.size < RANKED_HOUSES; place++) {
-    for (const list of lists) add(list, place, RANKED_HOUSES);
+  add(favourites(scene, average, MEAN_FIRST));
+  const byAverage = [...pool.keys()];
+  for (const i of new Set(samplePeople(belief, seed, SAMPLED_PEOPLE))) {
+    add(favourites(scene, scorer.forParticle(belief, i), LIST_LENGTH));
   }
-  return [...chosen].map(([building, kept]) => ({ building, units: kept }));
+  const candidates = [...pool].map(([building, kept]) => ({ building, units: kept }));
+  if (candidates.length <= RANKED_HOUSES) return candidates;
+  const votes = countVotes(scene, candidates);
+  const order = candidates.map((_, c) => c);
+  const kept = new Set(byAverage.slice(0, MEAN_KEPT));
+  order.sort((a, b) => votes[b]! - votes[a]! || a - b);
+  for (const c of order) if (kept.size < RANKED_HOUSES) kept.add(candidates[c]!.building);
+  return candidates.filter(({ building }) => kept.has(building));
+}
+
+// How many people would take each home, and a little for each one's second choice.
+function countVotes(scene: Scene, candidates: readonly Candidate[]): Float64Array {
+  const { belief, seed } = scene.search;
+  const scorer = new Scorer(scene, Int32Array.from(candidates.flatMap(({ units }) => units)));
+  const owner = Int32Array.from(candidates.flatMap(({ units }, c) => units.map(() => c)));
+  const votes = new Float64Array(candidates.length);
+  for (const i of samplePeople(belief, seed, FINAL_PEOPLE)) {
+    const values = scorer.forParticle(belief, i);
+    let first = -1;
+    let second = -1;
+    for (let k = 0; k < values.length; k++) {
+      if (first < 0 || values[k]! > values[first]!) {
+        if (first < 0 || owner[first] !== owner[k]) second = first;
+        first = k;
+      } else if (owner[k] !== owner[first] && (second < 0 || values[k]! > values[second]!)) {
+        second = k;
+      }
+    }
+    votes[owner[first]!] = votes[owner[first]!]! + 1;
+    if (second >= 0) votes[owner[second]!] = votes[owner[second]!]! + RUNNER_UP;
+  }
+  return votes;
 }
 
 function everyUnit(scene: Scene): Candidate[] {
