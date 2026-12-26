@@ -30,8 +30,9 @@ const SHARE_HOUSE: Record<FeeKey, Guess> = {
 const APARTMENT: Record<FeeKey, Guess> = {
   // Most flats add a management fee.
   common: [0.1, { yen: 7_000 }, 0.45],
-  // Bills go to the utility companies; a fixed charge from the landlord is rare.
-  utilities: [0.95, { yen: 9_000 }, 0.3],
+  // The landlord rarely bills them, but the person still pays the utility companies. Counting
+  // them as free would make every flat look cheaper than a share house that includes them.
+  utilities: [0.02, { yen: 10_000 }, 0.3],
   // Zero or one month.
   deposit: [0.4, { months: 1 }, 0.2],
   // Zero or one month, a little more often zero.

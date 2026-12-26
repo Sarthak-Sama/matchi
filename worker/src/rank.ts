@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildCatalog,
   createEngine,
+  placeStationsOf,
   type AreaFeatures,
   type ComputeAnchorTimes,
   type HomeRanked,
@@ -10,7 +11,7 @@ import {
   type Profile,
   type TransitGraphs,
 } from "@tokyo/shared";
-import type { CatalogRows, HuntPlan } from "@tokyo/shared/server";
+import { stationPlaces, type CatalogRows, type HuntPlan } from "@tokyo/shared/server";
 import type { Pool } from "pg";
 
 export interface Ranking {
@@ -94,7 +95,14 @@ export function createRanker(pool: Pool, asked: Profile) {
           plan.stationIds[i] ? [[anchor.id, minutesByHouse(rows, catalog.houseIds, plan, i)]] : [],
         ),
       );
-      const session = engine.homes({ parts: [{ catalog, minutes }], now: Date.now() });
+      const places = profile.home?.places ?? [];
+      const placeStations =
+        places.length > 0 ? placeStationsOf(places, await stationPlaces(pool)) : {};
+      const session = engine.homes({
+        parts: [{ catalog, minutes }],
+        now: Date.now(),
+        placeStations,
+      });
       const picks = session.recommend(PICKS);
       const list = session.list({ sort: "best", only: [], from: 0, count: ROWS });
       return {

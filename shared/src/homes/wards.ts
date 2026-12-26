@@ -90,6 +90,15 @@ export function stationsNamed(name: string, stations: readonly StationPlace[]): 
   );
 }
 
+// The stations each named place means, as the ranking wants them.
+export const placeStationsOf = (
+  places: readonly { name: string }[],
+  stations: readonly StationPlace[],
+): Record<string, string[]> =>
+  Object.fromEntries(
+    places.map(({ name }) => [name, stationsNamed(name, stations).map((s) => s.stationGroupId)]),
+  );
+
 const worst = (reached: Reached): number => Math.max(0, ...Object.values(reached.minutesByPerson));
 
 function choice(why: WardChoice["why"], wards: string[], reached: readonly Reached[]): WardChoice {

@@ -135,9 +135,11 @@ function budgetVerdict(
 ): Verdict {
   const budget = search.profile.budget;
   if (!budget) return "pass";
+  // A flat's own electricity and gas are paid to someone else, so they are no part of its price.
+  const mayAdd: FeeKey[] = house.homeType === "share_house" ? ["common", "utilities"] : ["common"];
   return withinLimit(
     knownMonthlyYen(room, search.months),
-    (z) => unstatedYen(world, house, room, ["common", "utilities"], z),
+    (z) => unstatedYen(world, house, room, mayAdd, z),
     limitFor(search, house, budget.value),
     budget.firm,
   );
@@ -221,17 +223,21 @@ function wishVerdict(house: HouseRecord, room: RoomRecord, wish: Wish): Verdict 
   return must(value === true);
 }
 
+const stationsCalled = ({ stations }: World, name: string): StationName[] =>
+  stations.filter((s) => [s.nameEn, s.nameJa].some((n) => nameKey(n) === nameKey(name)));
+
 function placeVerdict(world: World, search: Search, house: HouseRecord): Verdict {
   const { areas, places } = search.profile.home ?? {};
   if (areas?.length && !areas.includes(house.localityId ?? "")) return "fail";
   if (!places?.length) return "pass";
   return must(
     places.some((place) =>
-      house.access.some((access) => {
-        const station = world.stations.find((s) => s.stationGroupId === access.stationGroupId);
-        if (!station || access.walkMinutes > place.maxWalk) return false;
-        return [station.nameEn, station.nameJa].some((n) => nameKey(n) === nameKey(place.name));
-      }),
+      stationsCalled(world, place.name).some((station) =>
+        house.access.some(
+          (access) =>
+            access.stationGroupId === station.stationGroupId && access.walkMinutes <= place.maxWalk,
+        ),
+      ),
     ),
   );
 }
@@ -277,8 +283,12 @@ function ruleVerdict(search: Search, house: HouseRecord, room: RoomRecord): Verd
   const stated = { ...house.facts, ...room.facts };
   const asked = search.profile.home?.wishes?.some((w) => w.fact === "women_only");
   if (search.friends && stated.friends_may_share === false) return "fail";
-  if (!search.friends && search.people === 2 && house.homeType !== "share_house")
+  const isAllowed = search.friends && stated.friends_may_share === true;
+  if (search.people > 1 && house.homeType !== "share_house" && !isAllowed) {
     if (stated.two_people_ok === false) return "fail";
+    // Whether a parent and child count as a couple is for the owner to say.
+    if (!search.friends && stated.couples_ok === false) return "either";
+  }
   return stated.women_only === true && !asked ? "either" : "pass";
 }
 
@@ -374,6 +384,12 @@ const buildingOf = (house: HouseRecord): string => house.duplicateOf ?? house.ho
 
 const near = (a: number, b: number): boolean => Math.abs(a - b) <= 2;
 
+// How often a stay runs past the end of a contract.
+const renewalsOf =
+  (search: Search) =>
+  (room: RoomRecord): number =>
+    Math.ceil(search.months / (room.termMonths ?? 24)) - 1;
+
 function moneyFailures(search: Search, row: HomeRanked, house: HouseRecord, rooms: RoomRecord[]) {
   const wrong: string[] = [];
   const by = sharedBy(search, house);
@@ -387,7 +403,8 @@ function moneyFailures(search: Search, row: HomeRanked, house: HouseRecord, room
     wrong.push(`monthly ${String(row.stay.monthlyYen)}, stored ${String(Math.round(monthly[0]!))}`);
   for (const line of row.stay.lines) {
     if (line.estimated || !(FEE_KEYS as readonly string[]).includes(line.item)) continue;
-    const stored = shown(rooms.map((r) => knownYen(r, line.item as FeeKey)));
+    const times = line.item === "renewal" ? renewalsOf(search) : () => 1;
+    const stored = shown(rooms.map((r) => knownYen(r, line.item as FeeKey) * times(r)));
     // A rent term may fold the monthly fees into its own figure.
     const term = rooms.some((r) => r.rentTerms.some((t) => t.monthlyFeesYen !== null));
     if (term && line.when === "monthly") continue;
@@ -655,7 +672,14 @@ async function runCase(pool: Pool, opened: Opened, request: RequestCase): Promis
       Float32Array.from(catalog.houseIds, (id) => world.minutes(houses.get(id)!, anchor.id)),
     ]),
   );
-  return checkAnswer(world, profile, engine.homes({ parts: [{ catalog, minutes }], now }));
+  const placeStations = Object.fromEntries(
+    (profile.home?.places ?? []).map(({ name }) => [
+      name,
+      stationsCalled(world, name).map((s) => s.stationGroupId),
+    ]),
+  );
+  const session = engine.homes({ parts: [{ catalog, minutes }], now, placeStations });
+  return checkAnswer(world, profile, session);
 }
 
 interface Result {
