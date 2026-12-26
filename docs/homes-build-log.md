@@ -23,6 +23,9 @@ No failures existed before this work, so any failure is new.
 | 0.3 New preferences and evidence | Done | `eval:sim --synthetic` output is identical, digit for digit |
 | 0.4 Schema | Done | 0053 applied on Postgres 17 locally, on the dev database and three empty ones. Postgres 16 is only proven when CI runs |
 | 0.5 Flags, region, cache, script names | Done | `api/src/config.ts`, `api/vercel.json`, `package.json` |
+| 1.1, 1.2, 1.5, 1.6, 1.8, 1.9, 1.12, 1.16 | Running, each in its own worktree | Started Dec 26 from commit c646479; merge one by one after review |
+| Terms of eight sites | Running | Must land before 1.13 opens anything |
+| 1.3, 1.4, 1.7, 1.10, 1.11, 1.13, 1.14, 1.15 | Waiting | On the tasks above |
 
 ## Where the build differs from the plan
 
