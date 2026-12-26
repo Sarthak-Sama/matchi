@@ -1,0 +1,58 @@
+"use client";
+
+import type { DoorsView } from "@tokyo/shared";
+import { useEffect, useState } from "react";
+
+import { homesApi } from "../../lib/client";
+import { messageOf } from "../../lib/errors";
+import type { HomeActions } from "../../lib/useHomes";
+import { linkBtn } from "../ui";
+import { Doors } from "./Doors";
+import { PastePage } from "./PastePage";
+
+// `searched` changes whenever the search does, because every link carries its filters.
+export function WhereILooked({
+  sessionId,
+  searched,
+  actions,
+}: {
+  sessionId: string;
+  searched: string;
+  actions: HomeActions;
+}) {
+  const [doors, setDoors] = useState<DoorsView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setError(null);
+    homesApi
+      .doors(sessionId)
+      .then((view) => active && setDoors(view))
+      .catch((err: unknown) => active && setError(messageOf(err)));
+    return () => {
+      active = false;
+    };
+  }, [sessionId, searched, attempt]);
+
+  if (error)
+    return (
+      <p role="status" className="border-t border-line-strong pt-4 text-sm">
+        I couldn’t load where I looked. {error}{" "}
+        <button className={`${linkBtn} min-h-11`} onClick={() => setAttempt(attempt + 1)}>
+          Try again
+        </button>
+      </p>
+    );
+  if (!doors) return null;
+  return (
+    <Doors view={doors} hasExtension={false}>
+      <PastePage
+        result={actions.pasted}
+        onResult={(result) => void actions.addPage(result)}
+        onCorrect={(room, from) => void actions.addCorrected(room, from)}
+      />
+    </Doors>
+  );
+}

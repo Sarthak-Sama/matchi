@@ -302,6 +302,16 @@ function answer(world: World, route: Route) {
         { type: "done" },
       ]),
     });
+  if (call === `GET ${HOMES_PATH}/doors`)
+    return json({
+      looked: [
+        { site: "Example Rooms", rooms: 41, free: 9, at: new Date().toISOString(), unread: 3 },
+      ],
+      open: [
+        { site: "Closed Site", url: "https://closed.example/search", covers: "Nakano, 2 rooms" },
+      ],
+      agentMessage: { ja: "お部屋探しのご相談です。", en: "I would like help finding a home." },
+    });
   if (call === `GET ${HOMES_PATH}/list`) {
     const from = Number(url.searchParams.get("from"));
     const rows = rankedRows(world);
@@ -406,6 +416,16 @@ test("a home search, from the first answer to a home worth asking about", async 
     await pane.getByRole("button", { name: "Show 4 more" }).click();
     await expect(rows).toHaveCount(44);
     await expect(pane.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
+  });
+
+  await test.step("it says where it looked, and what only the person can open", async () => {
+    const where = pane.getByRole("region", { name: "Where I looked" });
+    await expect(where).toContainText("Example Rooms · 41 rooms");
+    await expect(where.getByRole("link", { name: "Open Closed Site" })).toHaveAttribute(
+      "href",
+      "https://closed.example/search",
+    );
+    await expect(where).toContainText("お部屋探しのご相談です。");
   });
 
   await test.step("choosing a home sends its id and moves nothing", async () => {

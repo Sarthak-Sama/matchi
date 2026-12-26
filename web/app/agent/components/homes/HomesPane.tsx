@@ -12,6 +12,7 @@ import { HomeList, REORDER } from "./HomeList";
 import { HomesMap } from "./HomesMap";
 import { LeftOut, NothingFits, OrderChanged } from "./HomesNotice";
 import { WaitingList } from "./WaitingList";
+import { WhereILooked } from "./WhereILooked";
 
 const NO_EVIDENCE: LoggedEvidence[] = [];
 const FACTS_AGE_MS = 60_000;
@@ -292,7 +293,11 @@ export function HomesPane({
       />
       {!nothing && <LeftOut homes={homes} profile={view.profile} onAsk={onAsk} />}
       <WaitingList waiting={homes.recommendation.waiting} cards={list.cards} />
-      {/* SLOT for task 1.8: <Doors sessionId={sessionId} /> goes here, under every home. */}
+      <WhereILooked
+        sessionId={sessionId}
+        searched={JSON.stringify(view.profile)}
+        actions={actions}
+      />
     </div>
   );
 }

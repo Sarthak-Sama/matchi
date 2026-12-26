@@ -7,18 +7,23 @@ import type {
   HomeRanked,
   HomeSort,
   HomesView,
+  ReadRoom,
   RejectReason,
 } from "@tokyo/shared";
 import type { AgentStore } from "./agentState";
 import { homesApi, agentApi, type HomeEvidence, type HomeListPage } from "./client";
 import { messageOf } from "./errors";
 import { withoutId } from "./evidence";
-import { HOMES_PER_PAGE, describeHomeChange, homeOrder, verdictOn } from "./homes";
+import { HOMES_PER_PAGE, describeHomeChange, homeOrder, plural, verdictOn } from "./homes";
+import { readPaste, type PasteResult } from "./readPaste";
 import { engineEntry, type TraceEntry } from "./trace";
 import type { AgentStateView, LoggedEvidence } from "./types";
 import type { RunEngine } from "./useSession";
+import type { Notify } from "./useToasts";
 
 const MAX_COMPARED = 5;
+
+type ReadPage = Extract<PasteResult, { state: "read" }>;
 
 export type HomeFilterKey = FactKey | "confirmed_today";
 
@@ -26,11 +31,13 @@ interface HomeActionDeps {
   store: AgentStore;
   run: RunEngine;
   log: (entry: TraceEntry) => void;
+  notify: Notify;
 }
 
-export function useHomes({ store, run, log }: HomeActionDeps) {
+export function useHomes({ store, run, log, notify }: HomeActionDeps) {
   const { dispatch, getState } = store;
   const [removedWord, setRemovedWord] = useState<LoggedEvidence | null>(null);
+  const [pasted, setPasted] = useState<PasteResult | null>(null);
 
   const show = useCallback(
     (view: AgentStateView, keepHomeOrder = false) =>
@@ -127,8 +134,59 @@ export function useHomes({ store, run, log }: HomeActionDeps) {
     return res !== null;
   }, [run, show]);
 
+  const addRooms = useCallback(
+    async ({ via, sourceUrl, seenAt }: ReadPage, rooms: ReadRoom[]) => {
+      const res = await run("Add the homes you found", (id) =>
+        homesApi.addHomes(id, { via, sourceUrl, seenAt, rooms }),
+      );
+      if (!res) return null;
+      show(res.view);
+      log(engineEntry(`added ${rooms.length - res.leftOut.length} homes from a page`));
+      return res.leftOut;
+    },
+    [run, show, log],
+  );
+
+  const addPage = useCallback(
+    async (result: PasteResult) => {
+      if (result.state !== "read" || result.rooms.length === 0) {
+        setPasted(result);
+        return 0;
+      }
+      const leftOut = await addRooms(result, result.rooms);
+      if (!leftOut) return 0;
+      // Rows the API turned down join the ones the reader was unsure of. Only the count is shown.
+      const rooms = result.rooms.slice(leftOut.length);
+      setPasted({ ...result, rooms, unclear: [...result.unclear, ...leftOut] });
+      return rooms.length;
+    },
+    [addRooms],
+  );
+
+  const addCorrected = useCallback(
+    async (room: ReadRoom, from: ReadPage) => (await addRooms(from, [room]))?.length === 0,
+    [addRooms],
+  );
+
+  const readPage = useCallback(
+    async (html: string) => {
+      const result = readPaste(html);
+      const added = await addPage(result);
+      notify(
+        added > 0
+          ? `Added ${plural(added, "home")} from that page.`
+          : "I couldn’t find any homes on that page.",
+      );
+    },
+    [addPage, notify],
+  );
+
   return useMemo(
     () => ({
+      pasted,
+      addPage,
+      addCorrected,
+      readPage,
       choose,
       reject,
       prefer,
@@ -140,6 +198,10 @@ export function useHomes({ store, run, log }: HomeActionDeps) {
       updateOrder,
     }),
     [
+      pasted,
+      addPage,
+      addCorrected,
+      readPage,
       choose,
       reject,
       prefer,
