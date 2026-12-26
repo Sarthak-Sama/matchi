@@ -3,6 +3,8 @@ packages:
   - "api"
   - "shared"
   - "scripts"
+  - "worker"
+  - "extension"
 allowBuilds:
   esbuild: true
   sharp: false
