@@ -1,0 +1,296 @@
+# Source terms and robots.txt
+
+Checked **Dec 26, 2026**, before any listing page was read. **This is not legal advice.** It records what the pages listed here said on that day. Check again before a reader is enabled.
+
+No listing, search or detail page was opened. The reader named itself `MatchiBot/0.1 (+personal testing; no contact address configured)` and waited at least 3 seconds between requests to a host. Home pages were opened only to find their footer links. goodroom's terms pages show no text without scripts, so they were rendered once each in a headless browser under the same name.
+
+## Verdicts
+
+| Site             | Verdict           | Who it may be used for, under the build plan                                         |
+| ---------------- | ----------------- | ------------------------------------------------------------------------------------ |
+| Oakhouse         | `no_ban_found`    | Door 1. See the note on the footer line                                              |
+| COURI            | `no_ban_found`    | Door 1                                                                               |
+| Able             | `no_ban_found`    | Door 2                                                                               |
+| Housecom         | `no_ban_found`    | Door 2                                                                               |
+| goodroom         | `no_ban_found`    | Door 2. It has terms for the rental site that the plan missed                        |
+| Tokyo Sharehouse | `rights_reserved` | The owner's own testing only. **Read the note: the wording forbids unpermitted use** |
+| CHINTAI          | `rights_reserved` | The owner's own testing only. **Same note**                                          |
+| R-Store          | `rights_reserved` | The owner's own testing only                                                         |
+
+How the verdicts were chosen:
+
+- `no_ban_found`: no sentence on the pages read bans automated reading, reuse or commercial use of the listings. This is not permission. A footer copyright line alone counts here.
+- `rights_reserved`: the site's terms claim rights in its content and call unpermitted copying infringement, or threaten action, without naming automated reading.
+- `banned` or `terms_allow`: none of the eight. No site's terms allow this use either.
+
+No site's `robots.txt` sets a crawl-delay. None of the pages opened carried `noimageindex`, `max-image-preview:none` or an `X-Robots-Tag` header. Listing pages were not opened, so **their page signals are unchecked** and the reader must check each one.
+
+## Two things to decide or fix
+
+1. **Tokyo Sharehouse and CHINTAI forbid more than copying.** Both say that using posted information "or any other use" (利用) without permission is infringement. The plan summarises this as "unauthorised copying". The stated consequence is copyright infringement, which is why the verdict is `rights_reserved` and not `banned`. If the plan's rule "a reuse ban means Matchi does not open the site" is meant to cover this wording, both are `banned`. The plan lists Hituji among refused sites for prohibiting unpermitted reuse, so the owner or lawyer should settle this before either is enabled.
+2. **Footer lines and the database rule.** Sources marked `rights_reserved` cannot use the stored door (migration 0053). Oakhouse, Able, Housecom, CHINTAI and R-Store all print "All rights reserved" in a footer. The plan's table words Oakhouse as "all rights reserved" but puts it in door 1, so a footer line alone is treated here as `no_ban_found`.
+
+## Photo hosts
+
+Only the hosts seen on home pages are known. **Which host serves listing photos is unverified** for every site, because no listing page was opened. A host's `robots.txt` answering 403 is recorded as a stop: nothing else was asked of it.
+
+| Host                                                 | Seen on          | Its `robots.txt`      |
+| ---------------------------------------------------- | ---------------- | --------------------- |
+| `www.oakhouse.jp`                                    | Oakhouse         | Same file as the site |
+| `oakhouse-moc.s3.ap-northeast-1.amazonaws.com`       | Oakhouse         | 403 (AccessDenied)    |
+| `couri-s.com`                                        | COURI            | Same file as the site |
+| `www.able.co.jp`                                     | Able             | Same file as the site |
+| `img.able.co.jp`                                     | Able             | 403 (AccessDenied)    |
+| `www.housecom.jp`                                    | Housecom         | Same file as the site |
+| `www.goodrooms.jp`                                   | goodroom         | Same file as the site |
+| `d1sw4fcdq5we39.cloudfront.net`                      | goodroom         | 404, none             |
+| `livingpass-image.goodrooms.jp`                      | goodroom         | 403 (AccessDenied)    |
+| `tokyosharehouse.com`                                | Tokyo Sharehouse | Same file as the site |
+| `d7r2f1uovvuak.cloudfront.net`                       | Tokyo Sharehouse | 200, no rules         |
+| `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`) | Tokyo Sharehouse | 403 (AccessDenied)    |
+| `www.chintai.net`                                    | CHINTAI          | Same file as the site |
+| `cf.r-store.jp`                                      | R-Store          | 200, `Allow: /`       |
+
+An object store often answers 403 when a file simply does not exist. It is still recorded as a stop, so those photo folders are **not confirmed open**.
+
+## Oakhouse
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://www.oakhouse.jp/robots.txt
+- https://www.oakhouse.jp/ (footer links)
+- https://www.oakhouse.jp/sitemap
+- https://www.oakhouse.jp/about
+- https://www.oakhouse.jp/privacy
+- https://www.oakhouse.jp/tradelaw
+- https://www.oakhouse.jp/smart/agreement (a rent discount scheme for tenants; nothing about the website)
+- https://www.oakhouse.jp/helpcenter
+
+Wording: no site terms were found. The footer says:
+
+> Copyright © OAKHOUSE All Right Reserved.
+
+Meaning: a plain copyright line. Nothing found on copying, automated reading, linking or commercial use.
+
+`robots.txt`, group `*`: `Disallow: *p=`, `*?fid=`, `*/booster/`.
+
+- `/house/{id}` and `/apartment/{id}`: allowed.
+- Sitemap: allowed (listed in the file).
+- Any address containing `p=` is closed, so never add such a query.
+
+Plan table: "No site terms found; all rights reserved". Agrees.
+
+## COURI
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://couri-s.com/robots.txt
+- https://couri-s.com/ (footer links)
+- https://share-company.com/robots.txt
+- https://share-company.com/ (the operator)
+- https://share-company.com/privacypolicy/
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer links a privacy policy, a harassment policy (on Google Sites, not opened) and the operator.
+
+`robots.txt`, group `*`: `Disallow: /wp-admin/`, `Allow: /wp-admin/admin-ajax.php`.
+
+- `/house/{name}/`: allowed.
+- Photo folder `/wp-content/`: allowed.
+
+Page signal: `max-image-preview:large` on the COURI and operator pages.
+
+Plan table: "Only a privacy policy is linked". Agrees.
+
+## Able
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://www.able.co.jp/robots.txt
+- https://www.able.co.jp/ (footer links)
+- https://www.able.co.jp/policy/
+- https://www.able.co.jp/privacy/
+
+Wording, from the site policy:
+
+> 本サイトを利用される前に以下のご利用条件をお読み頂き、これらの条件にご同意された場合のみご利用ください。
+
+Meaning: use the site only if you accept these conditions. The conditions that follow cover how adverts are checked, personal data, security, browsers, printing and cookies. None mentions copying, automated reading, reuse, linking or commercial use.
+
+> 複数の不動産業者が媒介にあたっている部屋につきましては、情報の鮮度を保つため14日間の掲載期間をもって、一旦Web広告上から自動的に削除させております。
+
+Meaning: rooms shared with other agents come off the web adverts after 14 days.
+
+The footer says "Copyright © ABLE INC. All rights reserved."
+
+`robots.txt`, group `*`: `Disallow: /servlet/qr/QrcodeServlet`, `/display/`, `/api/`, `/common/api/`.
+
+- `/list/?…` and `/detail/Detail.do?bk=…`: allowed.
+- Photo host: the plan's "`awsorg` images" host is unverified. `img.able.co.jp` answers 403 for `robots.txt`.
+
+Plan table: agrees ("no ban on reading or reuse"). New: the footer copyright line, and the `img.able.co.jp` 403.
+
+## Housecom
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://www.housecom.jp/robots.txt
+- https://www.housecom.jp/ (footer links)
+- https://www.housecom.jp/sitemap/
+- https://www.housecom.jp/about-housecom/
+- https://www.housecom.jp/solicitationpolicy/
+- https://www.housecom.jp/privacy/
+
+Wording: no terms page was found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> 当社を名乗る偽サイトにご注意ください
+
+Meaning: beware of fake sites using our name.
+
+> Copyright © Housecom. All Rights Reserved.
+
+`robots.txt`, group `*`: `Disallow: /js/`, `/faq/readmore/`, `/faq/favorite/`, `/here/map/`, `/toiawase/*/`, `/*/pdf/`, `/*/print/`. A second group is for bingbot only.
+
+- `/tokyo/{ward}ku-city/?…`, `/room_{id}/`, `/build_{id}/`: allowed.
+- Inquiry, map, print and PDF pages: closed.
+- Photo host: only `www.housecom.jp` seen; listing photos unverified.
+
+Plan table: agrees.
+
+## goodroom
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://www.goodrooms.jp/robots.txt
+- https://www.goodrooms.jp/ (footer links)
+- https://lp.livingpass.goodrooms.jp/robots.txt (`Allow: /`)
+- https://lp.livingpass.goodrooms.jp/202305001 (index of all terms)
+- https://lp.livingpass.goodrooms.jp/202305001/2 (privacy, linked from the footer; its text was not read beyond a keyword search of the page source)
+- https://lp.livingpass.goodrooms.jp/202305001/3 (**terms of the rental site**)
+- https://lp.livingpass.goodrooms.jp/202305001/4 (subscription stay terms, the footer's "サービス利用規約")
+- https://lp.livingpass.goodrooms.jp/202305001/12 (app policy, which repeats the rental terms)
+
+The rental terms say they cover every service offered to **viewers** of the rental brokerage site goodroom. The banned acts include:
+
+> 当社、広告主及び第三者の財産権（特許権、商標権、著作権等のあらゆる知的財産権を含む）またはプライバシーに関する権利等、あらゆる法的権利を侵害する行為
+
+Meaning: do not infringe anyone's property, copyright, privacy or other legal rights.
+
+> 本サービスの運営、当社の経営を妨げる恐れのある一切の行為
+
+Meaning: do nothing that might obstruct the service or the company's business.
+
+> その他、当社が不適切と判断する一切の行為
+
+Meaning: nothing else the company judges inappropriate. The company may then stop serving that user.
+
+No sentence names copying, automated reading, reuse of listings, linking or commercial use. The last two sentences are wide: goodroom could decide that automated reading falls under them.
+
+The subscription terms (page 4) ban "commercial" **bookings** and reserve intellectual property in the site; they cover paid stays, not the rental listings.
+
+`robots.txt`: Amazonbot is banned entirely. Group `*` closes account, API, auth, contact, favourite, inquiry, mypage, payment, preview, reservation, subscribe and several feature paths.
+
+- `/search?pref=…&max=…&layout=…`: allowed.
+- `/tokyo/detail/001/{id}/`: allowed.
+- Photo host: unverified (see the table above).
+
+Plan table: **differs.** The plan says "The only published terms cover its own subscription stays". There are published terms for the rental site too (page 3).
+
+## Tokyo Sharehouse
+
+**Verdict: `rights_reserved`. Owner's own testing only.**
+
+Pages read:
+
+- https://tokyosharehouse.com/robots.txt
+- https://tokyosharehouse.com/jpn/ (footer links)
+- https://tokyosharehouse.com/jpn/pages/terms/
+- https://tokyosharehouse.com/jpn/pages/privacy/
+- https://tokyosharehouse.com/jpn/pages/link/
+- https://tokyosharehouse.com/jpn/company/
+
+Wording, terms section 5:
+
+> 本サイトに掲載されるすべての情報に関する特許権、商標権、著作権、プログラムその他の知的財産権は、当社及びその他の権利者に帰属します。無断での実施、使用、複製、転載、改変、その他の利用は著作権侵害となり、著作権侵害となり、法的に罰せられるほか、損害賠償を請求されることがあります。
+
+Meaning: all rights in all posted information belong to the company and other holders. Unpermitted working, use, copying, reposting, alteration **or any other use** is copyright infringement, punishable by law, and damages may be claimed.
+
+Section 9 also bans acts that obstruct the site's operation (本サイトの運営を妨げる行為) and anything else the company judges inappropriate.
+
+Linking page:
+
+> 「東京シェアハウス」はリンクフリーですが、リンクを貼って頂いた場合は、こちらのメールアドレスにご一報いただけると幸いです。
+
+Meaning: linking is free; they would like to be told.
+
+No sentence names automated reading or commercial use.
+
+`robots.txt`, group `*`: no `Disallow` lines. Every plan address (area lists, `/house/room/{house}/empty/`, `/house/detail/{house}/`) is allowed.
+
+Plan table: "call unauthorised copying infringement; I found no ban on automated reading". The second half agrees. The first half **understates**: the sentence covers any use, not only copying.
+
+## CHINTAI
+
+**Verdict: `rights_reserved`. Owner's own testing only.**
+
+Pages read:
+
+- https://www.chintai.net/robots.txt
+- https://www.chintai.net/ (footer links)
+- https://www.chintai.net/site_info/policy/
+- https://www.chintai.net/site_info/privacy/
+
+Wording, site policy section 1:
+
+> 本サイト上で明示されている場合または当社・その他の権利者の許可を得ているものを除き、掲載情報およびこれに関する知的財産権を無断で実施、使用、複製、転載または改変その他の利用を行うことは著作権侵害となり、法的に罰せられることがあります。
+
+Meaning: unless the site says otherwise or permission is given, working, using, copying, reposting, altering **or otherwise using** the posted information and its rights is copyright infringement and may be punished.
+
+No sentence on automated reading, linking or commercial use.
+
+`robots.txt`, group `*`: `Disallow: /inquiry/`.
+
+- `/list/area/tokyo/{ward}/?…` and `/detail/bk/{id}/`: allowed.
+- `/api/` is not closed by `robots.txt`; the plan does not open it.
+- Photo host: only `www.chintai.net` seen; listing photos unverified.
+
+Page signals: the site policy page is `noindex, follow`; the home page is `index, follow`.
+
+Plan table: same understatement as Tokyo Sharehouse.
+
+## R-Store
+
+**Verdict: `rights_reserved`. Owner's own testing only.**
+
+Pages read:
+
+- https://www.r-store.jp/robots.txt
+- https://www.r-store.jp/ (footer links)
+- https://www.r-store.jp/privacy/ (titled "privacy policy and intellectual property")
+- https://www.r-store.jp/sitemap/
+- https://www.r-store.jp/company/
+
+Wording:
+
+> 本サービスを通じて提供されるコンテンツの知的財産権は、全て当社又は当社に使用許諾を与えた第三者に帰属するものとします。
+
+Meaning: all rights in the content belong to R-Store or its licensors.
+
+> 目的の如何を問わず、当社のコンテンツの無断複製、無断転載、その他の無断二次利用行為等の国内及び国外の著作権法及びその他の法令により禁止される行為が発見された場合には、当社は直ちに法的措置をとるものとします
+
+Meaning: whatever the purpose, if unpermitted copying, reposting or other secondary use **that law forbids** is found, they will take legal action at once.
+
+No sentence on automated reading, linking or commercial use.
+
+`robots.txt`, group `*`: `Allow: /`. Search and room pages are allowed; the photo host `cf.r-store.jp` also allows all.
+
+Plan table: agrees.

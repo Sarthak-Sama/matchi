@@ -24,7 +24,7 @@ No failures existed before this work, so any failure is new.
 | 0.4 Schema | Done | 0053 applied on Postgres 17 locally, on the dev database and three empty ones. Postgres 16 is only proven when CI runs |
 | 0.5 Flags, region, cache, script names | Done | `api/src/config.ts`, `api/vercel.json`, `package.json` |
 | 1.1, 1.2, 1.5, 1.6, 1.8, 1.9, 1.12, 1.16 | Running, each in its own worktree | Started Dec 26 from commit c646479; merge one by one after review |
-| Terms of eight sites | Running | Must land before 1.13 opens anything |
+| Terms of eight sites | Done | `docs/source-terms.md`. Oakhouse, COURI, Able, Housecom, goodroom: no ban found. R-Store: rights reserved, as the plan said. **Tokyo Sharehouse and CHINTAI are held**: their terms cover any unpermitted use, not only copying |
 | 1.3, 1.4, 1.7, 1.10, 1.11, 1.13, 1.14, 1.15 | Waiting | On the tasks above |
 
 ## Where the build differs from the plan
@@ -36,10 +36,13 @@ No failures existed before this work, so any failure is new.
 | 2.4, routes | Browsers send `ClientEvidenceSchema`, which has no home or style items | The direct evidence route used the full schema and would have accepted invented home numbers |
 | 2.3, 0053 | Adds `listing_sources.gone_tau_days` and `rooms.reported_gone_at` | Section 3.3 needs a per-source rate, and 2.8 needs to remember a "gone" report |
 | 3.1, saving | The cap of 1.5 is a truncation, so "as cheap as possible" averages about 1.0, not 1.2 | A pile of people at exactly 1.5 would break the density used when the belief moves |
+| 2.6 | Tokyo Sharehouse and CHINTAI readers are built from the plan's notes but open nothing yet | The plan told the owner these sites forbid copying. They forbid any use without permission, so the owner's yes rested on a weaker reading |
+| 2.6, photos | A photo host whose own robots.txt answers 403 is not opened | Seen on `img.able.co.jp`, the Oakhouse and Tokyo Sharehouse S3 hosts and `livingpass-image.goodrooms.jp`. Those may not be the listing photo hosts |
 | Tooling | `eval:sim` runs its seeds in up to four processes | 41 s became 17 s with the same digits |
 
 ## Needed from you
 
+0. **Yes or no for Tokyo Sharehouse and CHINTAI**, now that you know the wording (`docs/source-terms.md`, "Two things to decide").
 1. **Nine more briefs** from people unlike you. Put each in its own file in `data/private/briefs/`.
 2. **Three saved pages** (SUUMO, HOME'S, GaijinPot): open your real search, save as "Web page, HTML only" into `data/private/pages/`, and paste the three addresses into `data/private/pages/addresses.txt`.
 3. **Your school**: confirm it in the first brief, which marks it as a guess.
