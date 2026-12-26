@@ -29,8 +29,8 @@ const CATEGORY_KINDS: Record<string, HomeKind> = {
 // The words of the site's condition labels that answer one of our facts.
 const LABELS: readonly (readonly [RegExp, FactKey, boolean])[] = [
   [/外国人入居可/, "foreigners_ok", true],
-  [/カップル/, "couples_ok", true],
-  [/カップル|二人入居可|2名入居可/, "two_people_ok", true],
+  [/カップル(?!.*(?:不可|NG))/, "couples_ok", true],
+  [/カップル(?!.*(?:不可|NG))|二人入居可|2名入居可/, "two_people_ok", true],
   [/女性専用(?!部屋)/, "women_only", true],
   [/男性\/女性|男性専用/, "women_only", false],
   [/短期契約|マンスリー利用可/, "monthly_ok", true],

@@ -245,6 +245,15 @@ function decode(headers: Headers, bytes: Uint8Array): string {
 }
 
 const SHORT_PAGE_CHARS = 1500;
+const ALMOST_EMPTY_CHARS = 200;
+
+// A contact form loads an invisible captcha through a script and a hidden field. A page that asks
+// for one shows it, or shows next to nothing.
+const shownIn = (html: string): string =>
+  html.replace(
+    /<(script|style|noscript)\b[\s\S]*?<\/\1>|<input[^>]+type\s*=\s*["']?hidden[^>]*>/gi,
+    "",
+  );
 
 function hasPassword(tree: PageTree, html: string): boolean {
   return (
@@ -276,8 +285,10 @@ export function humanCheck(headers: Headers, html: string): string | null {
   if (/access denied/i.test(title)) return "Access denied";
   const tree = pageTreeFromHtml(html);
   if (hasPassword(tree, html)) return "Login page";
-  if (textOf(tree).length >= SHORT_PAGE_CHARS) return null;
-  if (/captcha|ロボットではありません/i.test(html)) return "Human check";
+  const { length } = textOf(tree);
+  if (length >= SHORT_PAGE_CHARS) return null;
+  const words = length < ALMOST_EMPTY_CHARS ? html : shownIn(html);
+  if (/captcha|ロボットではありません/i.test(words)) return "Human check";
   return /access denied/i.test(textOf(tree)) ? "Access denied" : null;
 }
 
