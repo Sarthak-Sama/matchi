@@ -88,10 +88,7 @@ const unread = (statedTatami: readonly number[]): Bedroom[] =>
   statedTatami.map((tatami) => ({ tatami, ownDoor: null }));
 
 // The rooms of the plan must be the rooms of the advert, one for one and size for size.
-export function bedroomsFromPlan(
-  reading: PlanReading,
-  statedTatami: readonly number[],
-): Bedroom[] {
+export function bedroomsFromPlan(reading: PlanReading, statedTatami: readonly number[]): Bedroom[] {
   const rooms = reading.spaces
     .filter((space) => space.kind === "room")
     .sort((a, b) => (a.tatami ?? 0) - (b.tatami ?? 0));
