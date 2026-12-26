@@ -60,12 +60,14 @@ const TOKYO_SHAREHOUSE_STILL_FREE = 0.74;
 export const SOURCES: readonly Source[] = [
   owner({
     id: "oakhouse",
+    termsCheckedAt: "2026-12-26",
     name: "Oakhouse",
     url: "https://www.oakhouse.jp/",
     permissionRef: "https://www.oakhouse.jp/robots.txt",
   }),
   owner({
     id: "couri",
+    termsCheckedAt: "2026-12-26",
     name: "COURI",
     url: "https://couri-s.com/",
     permissionRef: "https://couri-s.com/",
@@ -110,24 +112,28 @@ export const SOURCES: readonly Source[] = [
 
   live({
     id: "able",
+    termsCheckedAt: "2026-12-26",
     name: "Able",
     url: "https://www.able.co.jp/",
     permissionRef: "https://www.able.co.jp/policy/",
   }),
   live({
     id: "housecom",
+    termsCheckedAt: "2026-12-26",
     name: "Housecom",
     url: "https://www.housecom.jp/",
     permissionRef: "https://www.housecom.jp/robots.txt",
   }),
   live({
     id: "goodroom",
+    termsCheckedAt: "2026-12-26",
     name: "goodroom",
     url: "https://www.goodrooms.jp/",
     permissionRef: "https://www.goodrooms.jp/robots.txt",
   }),
   live({
     id: "chintai",
+    termsCheckedAt: "2026-12-26",
     name: "CHINTAI",
     url: "https://www.chintai.net/",
     kind: "portal",
@@ -136,6 +142,7 @@ export const SOURCES: readonly Source[] = [
   }),
   live({
     id: "tokyo-sharehouse",
+    termsCheckedAt: "2026-12-26",
     name: "Tokyo Sharehouse",
     url: "https://tokyosharehouse.com/",
     kind: "portal",
@@ -145,6 +152,7 @@ export const SOURCES: readonly Source[] = [
   }),
   live({
     id: "r-store",
+    termsCheckedAt: "2026-12-26",
     name: "R-Store",
     url: "https://www.r-store.jp/",
     permission: "rights_reserved",

@@ -15,7 +15,8 @@ const OVERLAP_MS = 30_000;
 const iso = (column: string): string =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
-const LIVE_HOUSE = `s.enabled AND (h.expires_at IS NULL OR h.expires_at > now())`;
+// Invented homes and real ones are never read together.
+const LIVE_HOUSE = `s.enabled AND (s.kind = 'sample') = $2 AND (h.expires_at IS NULL OR h.expires_at > now())`;
 // The nightly cleanup deletes these; until it runs they must not be read either.
 const LIVE_ROOM = `(s.keep_hours IS NULL
   OR r.last_seen_at > now() - s.keep_hours * interval '1 hour')`;
@@ -58,7 +59,7 @@ const SOURCES_SQL = `
   SELECT source_id AS "sourceId", name, url, kind, still_free AS "stillFree",
     gone_tau_days AS "goneTauDays", check_max_age_minutes AS "checkMaxAgeMinutes",
     photo_display AS "photoDisplay"
-  FROM public.listing_sources WHERE enabled ORDER BY source_id`;
+  FROM public.listing_sources WHERE enabled AND (kind = 'sample') = $1 ORDER BY source_id`;
 
 const FEE_PRIORS_SQL = `
   SELECT home_type AS "homeType", fee, p_zero AS "pZero", median_yen AS "medianYen",
@@ -68,13 +69,13 @@ const FEE_PRIORS_SQL = `
 // What ranking needs, for the API and the worker alike.
 export async function loadCatalogRows(
   db: Db,
-  { since }: { since?: Date } = {},
+  { since, sample = false }: { since?: Date; sample?: boolean } = {},
 ): Promise<CatalogRows> {
   const from = since ? new Date(since.getTime() - OVERLAP_MS) : null;
   const [houses, rooms, sources, feePriors] = await Promise.all([
-    db.query(HOUSES_SQL, [from]),
-    db.query(ROOMS_SQL, [from]),
-    db.query(SOURCES_SQL),
+    db.query(HOUSES_SQL, [from, sample]),
+    db.query(ROOMS_SQL, [from, sample]),
+    db.query(SOURCES_SQL, [sample]),
     db.query(FEE_PRIORS_SQL),
   ]);
   return {

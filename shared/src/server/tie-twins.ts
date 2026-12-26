@@ -63,7 +63,10 @@ const HOUSES_SQL = `
     CASE WHEN h.point_precision = 'block' THEN ST_X(h.point) END AS lon,
     h.duplicate_of
   FROM public.houses h JOIN public.listing_sources s USING (source_id)
-  WHERE s.enabled AND (h.expires_at IS NULL OR h.expires_at > now()) AND (
+  WHERE s.enabled AND (s.kind = 'sample') = (
+      SELECT bool_or(mine.kind = 'sample') FROM public.houses t
+      JOIN public.listing_sources mine USING (source_id) WHERE t.house_id = ANY($1::bigint[]))
+    AND (h.expires_at IS NULL OR h.expires_at > now()) AND (
     h.house_id IN (SELECT house_id FROM near)
     OR coalesce(h.duplicate_of, h.house_id) IN (SELECT root FROM near)
     OR EXISTS (SELECT 1 FROM public.rooms r WHERE r.house_id = h.house_id

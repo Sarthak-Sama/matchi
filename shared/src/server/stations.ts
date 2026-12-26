@@ -1,6 +1,7 @@
 import type { StationStop } from "../contracts/hunt.js";
 import { haversineMeters } from "../domain/geo.js";
 import { romanizedKey } from "../domain/text-key.js";
+import type { StationPlace } from "../homes/wards.js";
 import type { Db } from "./open-page.js";
 
 export interface Station {
@@ -38,6 +39,27 @@ const STATIONS_SQL = `
     SELECT l.locality_id FROM public.localities l ORDER BY l.geom <-> s.point, l.locality_id LIMIT 1
   ) near ON true
   ORDER BY s.station_group_id`;
+
+// Past the longest walk a named place may ask for: 4,800 m is under 0.06 degrees here.
+const MAX_WALK_DEGREES = 0.06;
+
+export async function stationPlaces(db: Db): Promise<StationPlace[]> {
+  const { rows } = await db.query(
+    `SELECT s.station_group_id AS "stationGroupId", s.name_ja AS "nameJa", s.name_en AS "nameEn",
+       s.ward_code AS "wardCode",
+       COALESCE((
+         -- The nearest point is found flat, which is cheap; only that distance is measured in metres.
+         SELECT jsonb_agg(jsonb_build_object('wardCode', w.ward_code, 'metres',
+           ST_Distance(ST_ClosestPoint(w.geom, s.point)::geography, s.point::geography)))
+         FROM public.wards w
+         WHERE ST_DWithin(w.geom, s.point, $1)
+       ), '[]'::jsonb) AS "nearWards"
+     FROM public.station_groups s
+     ORDER BY s.station_group_id`,
+    [MAX_WALK_DEGREES],
+  );
+  return rows as StationPlace[];
+}
 
 // Same place, two operators: 早稲田 and 早稲田 are 700 m apart.
 const ONE_PLACE_M = 1000;

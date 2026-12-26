@@ -1,13 +1,13 @@
 import { readFile } from "node:fs/promises";
 
-import { ProfileSchema, type HomeRanked, type HuntBrief, type Profile } from "@tokyo/shared";
 import {
   briefFromProfile,
-  coverageLine,
-  hunt,
-  HuntBriefSchema,
-  type CatalogRows,
-} from "@tokyo/shared/server";
+  ProfileSchema,
+  type HomeRanked,
+  type HuntBrief,
+  type Profile,
+} from "@tokyo/shared";
+import { coverageLine, hunt, HuntBriefSchema, type CatalogRows } from "@tokyo/shared/server";
 
 import { flagValue, runIfMain } from "./cli.js";
 import { withLocalPool } from "./db.js";
@@ -36,6 +36,8 @@ function profileFromBrief(brief: HuntBrief): Profile {
       moveInBy: brief.moveInBy ?? undefined,
       places: brief.places,
       wishes: brief.wishes,
+      openWishes: brief.openWishes,
+      moveInBudget: brief.moveInYen ? { value: brief.moveInYen / shares, firm: true } : undefined,
       party,
     },
   });

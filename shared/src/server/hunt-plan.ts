@@ -4,7 +4,6 @@ import { WishSchema, type FactValues } from "../contracts/facts.js";
 import { HomeKindSchema, PartySchema, PlaceSchema, type RoomRecord } from "../contracts/homes.js";
 import type { Destination, HouseCard, HuntBrief, Site } from "../contracts/hunt.js";
 import type { HomesCoverage } from "../engine/contract/home.js";
-import type { Profile } from "../engine/contract/profile.js";
 import { haversineMeters } from "../domain/geo.js";
 import { SITES } from "../homes/sites/index.js";
 import { wardsFor, type WardChoice } from "../homes/wards.js";
@@ -20,12 +19,19 @@ import {
   type ReadOptions,
 } from "./live-look.js";
 import { DAY_MS, type Db } from "./open-page.js";
-import { resolveStops, stationBook, type Station, type StationBook } from "./stations.js";
+import {
+  resolveStops,
+  stationBook,
+  stationPlaces,
+  type Station,
+  type StationBook,
+} from "./stations.js";
 
 const DestinationSchema = z.object({
   label: z.string().min(1),
   stationGroupId: z.string().optional(),
   point: z.object({ lat: z.number(), lon: z.number() }).optional(),
+  nameJa: z.string().optional(),
 });
 
 export const HuntBriefSchema: z.ZodType<HuntBrief> = z.object({
@@ -36,38 +42,18 @@ export const HuntBriefSchema: z.ZodType<HuntBrief> = z.object({
       maxMinutes: z.number().positive().nullable(),
     }),
   ),
-  places: z.array(PlaceSchema),
+  places: z.array(PlaceSchema.extend({ nameJa: z.string().optional() })),
   party: PartySchema,
   budgetYen: z.number().positive().nullable(),
   kinds: z.array(HomeKindSchema),
   stayMonths: z.number().int().positive().nullable(),
   moveInBy: z.string().nullable(),
+  moveInYen: z.number().positive().nullish(),
   wishes: z.array(WishSchema),
+  openWishes: z.array(z.string()).optional(),
   style: z.array(z.string()),
   wards: z.array(z.string().regex(/^\d{5}$/)).default([]),
 });
-
-export function briefFromProfile(profile: Profile): HuntBrief {
-  const home = profile.home;
-  const party = home?.party ?? PartySchema.parse({ people: 1, moneyIs: "total" });
-  const shares = party.moneyIs === "each" ? party.people : 1;
-  return {
-    anchors: profile.anchors.map((anchor) => ({
-      person: anchor.person ?? 1,
-      to: { label: anchor.label, stationGroupId: anchor.stationId, point: anchor.point },
-      maxMinutes: anchor.cap?.value ?? profile.commuteCap?.value ?? null,
-    })),
-    places: home?.places ?? [],
-    party,
-    budgetYen: profile.budget ? profile.budget.value * shares : null,
-    kinds: home?.types ?? [],
-    stayMonths: home?.stayMonths ?? null,
-    moveInBy: home?.moveInBy ?? null,
-    wishes: home?.wishes ?? [],
-    style: [],
-    wards: [],
-  };
-}
 
 // Minutes from each station to one place, by train and then on foot.
 export type MinutesFrom = Record<string, number>;
@@ -122,12 +108,7 @@ export async function planHunt(
   const times = Object.fromEntries(
     stations.flatMap((s, i) => (s && minutes[i] ? [[s.id, minutes[i]]] : [])),
   );
-  const places = [...book.byId.values()].map((s) => ({
-    stationGroupId: s.id,
-    nameJa: s.nameJa,
-    nameEn: s.nameEn,
-    wardCode: s.wardCode,
-  }));
+  const places = await stationPlaces(db);
   const choice = wardsFor({ ...asked, anchors: placed }, places, times, likedWards);
   const everywhere = choice.why === "anywhere" ? book.wards.map((ward) => ward.code) : [];
   const chosen = asked.wards.length > 0 ? asked.wards : choice.wards;
@@ -151,17 +132,16 @@ const BANDS: readonly (readonly [number, number])[] = [
 ];
 
 const breaksMust = (brief: HuntBrief, facts: FactValues): boolean =>
-  brief.wishes.some(({ fact, strength }) => {
-    const stated = facts[fact];
-    return (strength === "must" && stated === false) || (strength === "avoid" && stated === true);
-  });
+  brief.wishes.some(({ fact, strength }) => strength === "must" && facts[fact] === false);
 
 // A list card already says enough to leave most houses unopened.
-function cardFits(plan: HuntPlan, card: HouseCard): boolean {
+function cardFits(plan: HuntPlan, site: Site, card: HouseCard): boolean {
   const { brief } = plan;
   if (card.status === "full" || breaksMust(brief, card.facts)) return false;
   if (brief.budgetYen === null || card.rentFromYen === null) return true;
-  return card.rentFromYen <= brief.budgetYen / brief.party.people;
+  // In a share house each person rents a room. A flat is paid for together.
+  const payers = site.kindOf?.(card.url) === "share_house" ? brief.party.people : 1;
+  return card.rentFromYen <= brief.budgetYen / payers;
 }
 
 interface UnreadHouse {
@@ -259,7 +239,7 @@ export async function lookAtSite(
   );
   const houses = (await unreadHouses(db, site.id)).filter((house) => {
     const card = cards.get(pageKey(house.url));
-    if (card && !cardFits(plan, card)) return false;
+    if (card && !cardFits(plan, site, card)) return false;
     return !breaksMust(plan.brief, house.facts) && reachable(plan, book, house.stations);
   });
   if (houses.length === 0) return total;

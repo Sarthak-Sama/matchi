@@ -9,17 +9,15 @@ import {
   type HuntBrief,
   type Profile,
   type Site,
-  type StationPlace,
   type WardChoice,
 } from "@tokyo/shared";
+import { stationPlaces } from "@tokyo/shared/server";
 
-import { rowsOf, type DbPool } from "../db.js";
+import { homeDb, rowsOf, type DbPool } from "../db.js";
 import { listMemberHomes, type MemberHome } from "./member-homes.js";
 
 // Sites that only the person may open.
 const CLOSED_SITES = new Set(["suumo", "homes-co-jp", "gaijinpot", "ur"]);
-// Past the longest walk a named place may ask for: 4,800 m is under 0.06 degrees here.
-const MAX_WALK_DEGREES = 0.06;
 const OWN_FINDS_IN_MESSAGE = 5;
 
 export async function loadStationTimes(
@@ -36,24 +34,6 @@ export async function loadStationTimes(
   const times: Record<string, Record<string, number>> = {};
   for (const { to, from, minutes } of rows) (times[to] ??= {})[from] = minutes;
   return times;
-}
-
-export async function loadStations(db: DbPool): Promise<StationPlace[]> {
-  return rowsOf<StationPlace>(
-    db,
-    `SELECT s.station_group_id AS "stationGroupId", s.name_ja AS "nameJa", s.name_en AS "nameEn",
-       s.ward_code AS "wardCode",
-       COALESCE((
-         -- The nearest point is found flat, which is cheap; only that distance is measured in metres.
-         SELECT jsonb_agg(jsonb_build_object('wardCode', w.ward_code, 'metres',
-           ST_Distance(ST_ClosestPoint(w.geom, s.point)::geography, s.point::geography)))
-         FROM public.wards w
-         WHERE ST_DWithin(w.geom, s.point, $1)
-       ), '[]'::jsonb) AS "nearWards"
-     FROM public.station_groups s
-     ORDER BY s.station_group_id`,
-    [MAX_WALK_DEGREES],
-  );
 }
 
 // Each commute's station, with its Japanese name. A commute given as a point uses the nearest.
@@ -92,7 +72,7 @@ export async function briefWithWards(
   const brief = briefFromProfile(profile, await resolveDestinations(db, profile));
   const destinations = brief.anchors.flatMap((a) => a.to.stationGroupId ?? []);
   const [stations, times] = await Promise.all([
-    loadStations(db),
+    stationPlaces(homeDb(db)),
     loadStationTimes(db, destinations),
   ]);
   const places = brief.places.map((place) => {
