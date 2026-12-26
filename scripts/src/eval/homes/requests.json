@@ -1,0 +1,553 @@
+[
+  {
+    "id": "one-simple",
+    "who": "One person, simple",
+    "phrasings": {
+      "en": "I'm looking for a 1R or 1K within 30 minutes of Shibuya, up to ¥80,000 a month. Second floor or higher, and the bath must be separate from the toilet.",
+      "ja": "渋谷まで30分以内で、1Rか1Kを探しています。家賃は月8万円まで。2階以上で、バス・トイレ別が必須です。",
+      "voice": "um so i need like a one room or a one k near shibuya like half an hour max eighty thousand a month not the ground floor and uh bath and toilet separate please"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Shibuya",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 30,
+            "firm": true
+          },
+          "person": 1
+        }
+      ],
+      "layout": "1K",
+      "budget": {
+        "value": 80000,
+        "firm": true
+      },
+      "home": {
+        "types": ["apartment", "house"],
+        "wishes": [
+          {
+            "fact": "bedrooms",
+            "strength": "must",
+            "max": 1
+          },
+          {
+            "fact": "floor",
+            "strength": "must",
+            "min": 2
+          },
+          {
+            "fact": "separate_bath_toilet",
+            "strength": "must"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "foreign-student",
+    "who": "Foreign student",
+    "phrasings": {
+      "en": "I'm an international student. I need somewhere within 35 minutes of Takadanobaba for at most ¥65,000 a month. It has to accept foreign students, and I can't pay key money.",
+      "ja": "留学生です。高田馬場まで35分以内で、月6万5千円までの部屋を探しています。外国人の学生が入居できて、礼金なしの物件がいいです。",
+      "voice": "hi im a student from abroad uh takadanobaba thirty five minutes sixty five thousand max and they have to take foreigners students you know and no no key money"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Takadanobaba",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 35,
+            "firm": true
+          },
+          "person": 1
+        }
+      ],
+      "budget": {
+        "value": 65000,
+        "firm": true
+      },
+      "home": {
+        "types": [],
+        "wishes": [
+          {
+            "fact": "foreigners_ok",
+            "strength": "must"
+          },
+          {
+            "fact": "students_ok",
+            "strength": "want"
+          }
+        ],
+        "maxKeyMoney": {
+          "value": 0,
+          "firm": true
+        }
+      }
+    }
+  },
+  {
+    "id": "two-offices",
+    "who": "Couple, two offices",
+    "phrasings": {
+      "en": "We're a couple. One of us works in Otemachi and the other in Shinagawa, 35 and 40 minutes at most. A 1DK or 1LDK with auto-lock, no more than 15 years old, ¥160,000 a month together.",
+      "ja": "カップルで住む部屋を探しています。勤務先は大手町（35分以内）と品川（40分以内）です。1DKか1LDK、オートロック付き、築15年以内で、二人で月16万円まで。",
+      "voice": "ok so me and my partner i go to otemachi thirty five minutes they go to shinagawa forty one d k or one l d k with the auto lock thing not older than fifteen years one sixty total"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Otemachi",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 35,
+            "firm": true
+          },
+          "person": 1
+        },
+        {
+          "id": "a2",
+          "label": "Shinagawa",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 40,
+            "firm": true
+          },
+          "person": 2
+        }
+      ],
+      "layout": "1LDK",
+      "budget": {
+        "value": 160000,
+        "firm": true
+      },
+      "home": {
+        "types": ["apartment", "house"],
+        "party": {
+          "people": 2,
+          "ownDoors": false,
+          "moneyIs": "total",
+          "maxGapDays": 45
+        },
+        "wishes": [
+          {
+            "fact": "bedrooms",
+            "strength": "must",
+            "max": 1
+          },
+          {
+            "fact": "size_sqm",
+            "strength": "must",
+            "min": 28
+          },
+          {
+            "fact": "auto_lock",
+            "strength": "must"
+          },
+          {
+            "fact": "built_year",
+            "strength": "must",
+            "min": 2011
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "family-of-four",
+    "who": "Family of four",
+    "phrasings": {
+      "en": "We're a family of four. We need a 3LDK with car parking within 45 minutes of Shinjuku, up to ¥230,000 a month.",
+      "ja": "4人家族です。新宿まで45分以内の3LDKで、駐車場が必要です。家賃は月23万円まで。",
+      "voice": "family of four here three l d k and we have a car so parking shinjuku within forty five minutes two hundred thirty thousand a month"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Shinjuku",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 45,
+            "firm": true
+          },
+          "person": 1
+        }
+      ],
+      "layout": "3LDK",
+      "budget": {
+        "value": 230000,
+        "firm": true
+      },
+      "home": {
+        "types": ["apartment", "house"],
+        "party": {
+          "people": 4,
+          "bedrooms": 3,
+          "ownDoors": false,
+          "moneyIs": "total",
+          "maxGapDays": 45
+        },
+        "wishes": [
+          {
+            "fact": "bedrooms",
+            "strength": "must",
+            "min": 3
+          },
+          {
+            "fact": "car_parking",
+            "strength": "must"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "with-a-cat",
+    "who": "Someone with a cat",
+    "phrasings": {
+      "en": "I have a cat. I want to be within 40 minutes of Roppongi and can pay ¥130,000 a month.",
+      "ja": "猫を飼っています。六本木まで40分以内で、月13万円まで払えます。ペット可の物件を探しています。",
+      "voice": "so uh ive got a cat needs to be pets allowed roppongi forty minutes and like a hundred thirty thousand a month"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Roppongi",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 40,
+            "firm": true
+          },
+          "person": 1
+        }
+      ],
+      "budget": {
+        "value": 130000,
+        "firm": true
+      },
+      "home": {
+        "types": [],
+        "wishes": [
+          {
+            "fact": "pets_ok",
+            "strength": "must"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "works-from-home",
+    "who": "Works from home",
+    "phrasings": {
+      "en": "I work from home, so the location doesn't matter much. I'd like somewhere calm and green, a 1LDK of 35 m² or more, up to ¥120,000 a month.",
+      "ja": "在宅勤務なので、場所はどこでも大丈夫です。静かで緑の多いところで、35㎡以上の1LDK、月12万円まで。",
+      "voice": "i work from home so anywhere really just calm and like green one l d k at least thirty five square metres one twenty a month"
+    },
+    "profile": {
+      "anchors": [],
+      "layout": "1LDK",
+      "budget": {
+        "value": 120000,
+        "firm": true
+      },
+      "home": {
+        "types": ["apartment", "house"],
+        "wishes": [
+          {
+            "fact": "size_sqm",
+            "strength": "must",
+            "min": 35
+          }
+        ]
+      }
+    },
+    "areaWishes": ["residential_calm", "green_space"]
+  },
+  {
+    "id": "older-person",
+    "who": "Older person",
+    "phrasings": {
+      "en": "I'm older and want to be within 30 minutes of Ueno, up to ¥110,000 a month. The building needs a lift and the landlord has to accept older tenants.",
+      "ja": "高齢者です。上野まで30分以内で、月11万円まで。エレベーター付きで、高齢者が入居できる物件を希望します。",
+      "voice": "im getting on in years so i need a lift an elevator and somewhere that will take older people ueno half an hour one hundred ten thousand"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Ueno",
+          "tripsPerWeek": 2,
+          "period": "peak",
+          "cap": {
+            "value": 30,
+            "firm": true
+          },
+          "person": 1
+        }
+      ],
+      "budget": {
+        "value": 110000,
+        "firm": true
+      },
+      "home": {
+        "types": [],
+        "wishes": [
+          {
+            "fact": "lift",
+            "strength": "must"
+          },
+          {
+            "fact": "older_people_ok",
+            "strength": "must"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "high-end-pair",
+    "who": "High-end pair",
+    "phrasings": {
+      "en": "The two of us want something high end: 55 m² or more, within 20 minutes of Roppongi, with a lift and auto-lock, no more than 10 years old. Up to ¥450,000 a month.",
+      "ja": "二人暮らしです。六本木まで20分以内、55㎡以上、エレベーターとオートロック付き、築10年以内。家賃は月45万円まで。",
+      "voice": "the two of us want a really nice place fifty five square metres plus twenty minutes to roppongi lift auto lock newish under ten years up to four hundred fifty thousand"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Roppongi",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 20,
+            "firm": true
+          },
+          "person": 1
+        }
+      ],
+      "budget": {
+        "value": 450000,
+        "firm": true
+      },
+      "home": {
+        "types": ["apartment", "house"],
+        "party": {
+          "people": 2,
+          "ownDoors": false,
+          "moneyIs": "total",
+          "maxGapDays": 45
+        },
+        "wishes": [
+          {
+            "fact": "size_sqm",
+            "strength": "must",
+            "min": 55
+          },
+          {
+            "fact": "lift",
+            "strength": "must"
+          },
+          {
+            "fact": "auto_lock",
+            "strength": "must"
+          },
+          {
+            "fact": "built_year",
+            "strength": "must",
+            "min": 2016
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "three-friends",
+    "who": "Three friends",
+    "phrasings": {
+      "en": "Three friends moving in together near Ikebukuro, 30 minutes at most. We each need our own bedroom with its own door. ¥240,000 a month between us.",
+      "ja": "友人3人でルームシェアします。池袋まで30分以内で、それぞれ独立した寝室が3部屋必要です。3人で月24万円まで。",
+      "voice": "three of us friends ikebukuro thirty minutes everyone needs their own room with a door two hundred forty thousand all together"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Ikebukuro",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 30,
+            "firm": true
+          },
+          "person": 1
+        },
+        {
+          "id": "a2",
+          "label": "Ikebukuro",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 30,
+            "firm": true
+          },
+          "person": 2
+        },
+        {
+          "id": "a3",
+          "label": "Ikebukuro",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 30,
+            "firm": true
+          },
+          "person": 3
+        }
+      ],
+      "budget": {
+        "value": 240000,
+        "firm": true
+      },
+      "home": {
+        "types": [],
+        "party": {
+          "people": 3,
+          "bedrooms": 3,
+          "ownDoors": true,
+          "moneyIs": "total",
+          "maxGapDays": 45
+        }
+      }
+    }
+  },
+  {
+    "id": "pianist",
+    "who": "Pianist",
+    "phrasings": {
+      "en": "I play the piano, so it has to be allowed. Within 40 minutes of Shibuya, up to ¥110,000 a month.",
+      "ja": "ピアノを弾くので、ピアノ可の物件を探しています。渋谷まで40分以内、月11万円まで。",
+      "voice": "i play piano so piano has to be ok uh shibuya forty minutes hundred and ten thousand"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Shibuya",
+          "tripsPerWeek": 3,
+          "period": "peak",
+          "cap": {
+            "value": 40,
+            "firm": true
+          },
+          "person": 1
+        }
+      ],
+      "budget": {
+        "value": 110000,
+        "firm": true
+      },
+      "home": {
+        "types": [],
+        "wishes": [
+          {
+            "fact": "piano_ok",
+            "strength": "must"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "three-month-stay",
+    "who": "Three-month stay",
+    "phrasings": {
+      "en": "I'm in Tokyo for three months. I need a furnished place on a short lease within 30 minutes of Tokyo station, up to ¥150,000 a month.",
+      "ja": "東京に3か月だけ滞在します。東京駅まで30分以内の家具付きで、短期契約できる部屋を探しています。月15万円まで。",
+      "voice": "just here for three months need it furnished short lease tokyo station thirty minutes one fifty a month"
+    },
+    "profile": {
+      "anchors": [
+        {
+          "id": "a1",
+          "label": "Tokyo",
+          "tripsPerWeek": 5,
+          "period": "peak",
+          "cap": {
+            "value": 30,
+            "firm": true
+          },
+          "person": 1
+        }
+      ],
+      "budget": {
+        "value": 150000,
+        "firm": true
+      },
+      "home": {
+        "types": [],
+        "stayMonths": 3,
+        "wishes": [
+          {
+            "fact": "furnished",
+            "strength": "must"
+          },
+          {
+            "fact": "monthly_ok",
+            "strength": "want"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "knows-the-area",
+    "who": "Knows the area",
+    "phrasings": {
+      "en": "I want to live within a 15-minute walk of Shimokitazawa or Sangenjaya. 20 m² or more, up to ¥95,000 a month.",
+      "ja": "下北沢か三軒茶屋の駅から徒歩15分以内に住みたいです。20㎡以上で、月9万5千円まで。",
+      "voice": "so shimokita or sancha walking distance like fifteen minutes at least twenty square metres ninety five thousand"
+    },
+    "profile": {
+      "anchors": [],
+      "budget": {
+        "value": 95000,
+        "firm": true
+      },
+      "home": {
+        "types": [],
+        "places": [
+          {
+            "name": "Shimo-Kitazawa",
+            "maxWalk": 15
+          },
+          {
+            "name": "Sangen-Jaya",
+            "maxWalk": 15
+          }
+        ],
+        "wishes": [
+          {
+            "fact": "size_sqm",
+            "strength": "must",
+            "min": 20
+          }
+        ]
+      }
+    }
+  }
+]
