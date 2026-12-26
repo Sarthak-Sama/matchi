@@ -6,6 +6,7 @@ import {
   emptyStayPrice,
   emptyUnknownCost,
   pFeeWithin,
+  pFeesWithin,
   priceStay,
   unknownCost,
   type StayPrice,
@@ -255,7 +256,11 @@ function placeTest(search: Search): (house: number) => boolean {
   const { profile, ctx, catalog, inventory } = search;
   const areas = wantedLocalities(ctx, profile.home?.areas ?? []);
   const walks = new Map<string, number>();
-  for (const place of profile.home?.places ?? []) {
+  const places = profile.home?.places ?? [];
+  if (places.length > 0 && !inventory.placeStations) {
+    throw new Error("The inventory must say which stations the wanted places are");
+  }
+  for (const place of places) {
     for (const station of inventory.placeStations?.[place.name] ?? []) {
       walks.set(station, Math.max(place.maxWalk, walks.get(station) ?? 0));
     }
@@ -333,8 +338,9 @@ function accepted(party: Party, rules: Rules, kind: number, house: number, room:
   const two = rules.two(house, room);
   const couples = rules.couples(house, room);
   if (party.ownDoors) {
-    // Friends in a share house each have a room and a contract of their own.
-    return kind === SHARE_HOUSE || (friends !== NO && (friends === YES || two !== NO));
+    if (friends !== NOT_STATED) return friends === YES;
+    // In a share house each friend has a room and a contract of their own.
+    return kind === SHARE_HOUSE || two !== NO;
   }
   if (two === NO || couples === NO) return false;
   return kind !== SHARE_HOUSE || two === YES || couples === YES;
@@ -397,16 +403,26 @@ function feeFails(
   return pFeeWithin(table, fee, price.rentYen, total, normalCdf) < FIRM_LIMIT_CONFIDENCE;
 }
 
+// How likely the monthly fees nobody has stated still fit. A share house bills utilities with the
+// rent; in a flat they are paid to someone else and are no part of what the landlord asks.
+function pMonthlyWithin(search: Search, left: number, { terms, price }: Pricer): number {
+  const table = search.catalog.feePriors[terms.homeType];
+  const isCommonMissing = Number.isNaN(price.commonYen);
+  const isUtilityMissing = terms.homeType === "share_house" && Number.isNaN(price.utilitiesYen);
+  if (isCommonMissing && isUtilityMissing) {
+    return pFeesWithin(table, ["common", "utilities"], price.rentYen, left, normalCdf);
+  }
+  if (isCommonMissing) return pFeeWithin(table, "common", price.rentYen, left, normalCdf);
+  if (isUtilityMissing) return pFeeWithin(table, "utilities", price.rentYen, left, normalCdf);
+  return left >= 0 ? 1 : 0;
+}
+
 export function moneyFailure(search: Search, room: number, limits: Limits, pricer: Pricer): number {
   const { terms, price, extra } = pricer;
   let failed = 0;
   if (limits.budget !== null) {
     const left = limits.budget * terms.sharedBy - price.monthlyYen + ROUNDING_YEN;
-    const table = search.catalog.feePriors[terms.homeType];
-    const within = Number.isNaN(price.commonYen)
-      ? pFeeWithin(table, "common", price.rentYen, left, normalCdf) >= FIRM_LIMIT_CONFIDENCE
-      : left >= 0;
-    if (!within) failed |= BIT.budget;
+    if (pMonthlyWithin(search, left, pricer) < FIRM_LIMIT_CONFIDENCE) failed |= BIT.budget;
   }
   if (limits.cash !== null) {
     const left = limits.cash * terms.sharedBy - price.cashYen + ROUNDING_YEN;

@@ -5,6 +5,8 @@ const UNSTATED = 0.4;
 const UNSTATED_USUALLY_NO = 0.1;
 const NEAR_MISS_SHARE = 0.25;
 const FULL_LIST = 4;
+// Saying "avoid" about one of these means the person could not move in.
+const SHUTS_OUT: ReadonlySet<FactKey> = new Set(["women_only", "japanese_needed"]);
 
 export interface Fit {
   // How sure we are that the wish is met, after "avoid" is turned round.
@@ -66,7 +68,7 @@ export function readWishes(catalog: Catalog, wishes: readonly Wish[]): Wishes {
     all,
     musts: all.filter(({ wish }) => wish.strength === "must"),
     wants: all.filter(({ wish }) => wish.strength !== "must"),
-    barred: all.filter(({ wish }) => wish.strength === "avoid" && FACTS[wish.fact].group === "rule"),
+    barred: all.filter(({ wish }) => wish.strength === "avoid" && SHUTS_OUT.has(wish.fact)),
   };
 }
 

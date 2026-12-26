@@ -36,6 +36,7 @@ export interface StayTerms {
 export interface StayPrice {
   rentYen: number;
   commonYen: number;
+  utilitiesYen: number;
   monthlyYen: number;
   cashYen: number;
   furnitureYen: number;
@@ -54,6 +55,7 @@ export interface UnknownCost {
 export const emptyStayPrice = (): StayPrice => ({
   rentYen: 0,
   commonYen: 0,
+  utilitiesYen: 0,
   monthlyYen: 0,
   cashYen: 0,
   furnitureYen: 0,
@@ -108,9 +110,11 @@ export function priceStay(
   let upfront = 0;
   for (const fee of UPFRONT) upfront += known(fees[offset + fee]!);
   out.rentYen = term?.rentYen ?? terms.rentYen;
-  // NaN while the common fee is unknown.
-  out.commonYen = term?.monthlyFeesYen ?? fees[offset + COMMON]!;
-  out.monthlyYen = out.rentYen + known(out.commonYen) + known(fees[offset + UTILITIES]!);
+  // A term's own monthly fees cover the common fee and the utilities. NaN is not stated.
+  const together = term?.monthlyFeesYen ?? null;
+  out.commonYen = together ?? fees[offset + COMMON]!;
+  out.utilitiesYen = together === null ? fees[offset + UTILITIES]! : 0;
+  out.monthlyYen = out.rentYen + known(out.commonYen) + known(out.utilitiesYen);
   out.cashYen = out.monthlyYen + known(fees[offset + DEPOSIT]!) + upfront;
   out.furnitureYen = unfurnishedFlat
     ? FURNITURE_PER_HOME_YEN + FURNITURE_PER_PERSON_YEN * terms.people
@@ -185,6 +189,11 @@ function medianFee(table: Float64Array, fee: number, rentYen: number): number {
   return Number.isNaN(stated) ? table[fee * PRIOR_WIDTH + 2]! * rentYen : stated;
 }
 
+const feeOf = (fees: ArrayLike<number>, offset: number, fee: number, price: StayPrice): number => {
+  if (fee === COMMON) return price.commonYen;
+  return fee === UTILITIES ? price.utilitiesYen : fees[offset + fee]!;
+};
+
 // How likely an unstated fee is no more than `limit`. `median` and `sigma` describe it when it is charged.
 export function pFeeWithin(
   table: Float64Array,
@@ -201,6 +210,28 @@ export function pFeeWithin(
   return pZero + (1 - pZero) * normalCdf(z);
 }
 
+// Eight equally likely values of a standard normal.
+const EIGHTHS = [-1.534, -0.887, -0.489, -0.157, 0.157, 0.489, 0.887, 1.534] as const;
+
+// The same for two unstated fees together.
+export function pFeesWithin(
+  table: Float64Array,
+  [first, second]: readonly [FeeKey, FeeKey],
+  rentYen: number,
+  limit: number,
+  normalCdf: (x: number) => number,
+): number {
+  const f = FEE_KEYS.indexOf(first);
+  const pZero = table[f * PRIOR_WIDTH]!;
+  const median = medianFee(table, f, rentYen);
+  let charged = 0;
+  for (const z of EIGHTHS) {
+    const left = limit - median * Math.exp(z * table[f * PRIOR_WIDTH + 3]!);
+    charged += pFeeWithin(table, second, rentYen, left, normalCdf) / EIGHTHS.length;
+  }
+  return pZero * pFeeWithin(table, second, rentYen, limit, normalCdf) + (1 - pZero) * charged;
+}
+
 // What the unstated fees add: a mean and a variance, spread over the stay like the stated ones.
 export function unknownCost(
   fees: ArrayLike<number>,
@@ -215,7 +246,7 @@ export function unknownCost(
   out.cashMeanYen = 0;
   out.cashVariance = 0;
   for (let f = 0; f < FEE_COUNT; f++) {
-    if (!Number.isNaN(f === COMMON ? price.commonYen : fees[offset + f]!)) continue;
+    if (!Number.isNaN(feeOf(fees, offset, f, price))) continue;
     const charged = 1 - table[f * PRIOR_WIDTH]!;
     const sigma = table[f * PRIOR_WIDTH + 3]!;
     const median = medianFee(table, f, price.rentYen);
@@ -288,7 +319,7 @@ function stayLines(row: ArrayLike<number>, price: StayPrice): StayCostLine[] {
   };
   add("rent", price.rentYen, "monthly");
   FEE_KEYS.forEach((fee, f) => {
-    const stated = f === COMMON ? price.commonYen : row[f]!;
+    const stated = feeOf(row, 0, f, price);
     add(fee, f === RENEWAL ? stated * price.renewals : stated, LINE_WHEN[fee]);
   });
   add("furniture", price.furnitureYen, "move_in", true);
@@ -317,10 +348,7 @@ export function stayCostOfRow(
     cashKnownYen: each(price.cashYen),
     sunkKnownYen: each(price.sunkYen),
     perMonthOverStayYen: each(price.monthlyYen + price.sunkYen / terms.months),
-    unknown: FEE_KEYS.filter((_, f) => {
-      if (f === COMMON) return Number.isNaN(price.commonYen);
-      return Number.isNaN(row[f]!) && (f !== RENEWAL || price.renewals > 0);
-    }),
+    unknown: FEE_KEYS.filter((_, f) => Number.isNaN(feeOf(row, 0, f, price))),
     lines: stayLines(row, price).map((line) => ({ ...line, yen: each(line.yen) })),
   };
 }
