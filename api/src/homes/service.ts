@@ -1,0 +1,43 @@
+import type {
+  HomeCard,
+  HomeDetail,
+  HomeFilter,
+  HomeRanked,
+  HomeSession,
+  HomeSort,
+  HomesView,
+} from "@tokyo/shared";
+
+import type { AgentSession } from "../agent/session.js";
+
+export interface HomesPage {
+  rows: HomeRanked[];
+  cards: Record<string, HomeCard>;
+  total: number;
+  silent: HomesView["recommendation"]["silent"];
+  // Where the next page starts, or null after the last.
+  next: number | null;
+}
+
+// Everything one conversation can see, as of one moment. Opening it again after an answer or a
+// change to the profile is cheap.
+export interface OpenHomes {
+  ranking: HomeSession;
+  view(): Promise<HomesView>;
+  list(options: {
+    sort: HomeSort;
+    only: readonly HomeFilter[];
+    from: number;
+    count: number;
+  }): Promise<HomesPage>;
+  cards(houseIds: readonly string[]): Promise<Record<string, HomeCard>>;
+  // Null when the home is not one this conversation can see.
+  detail(houseId: string): Promise<HomeDetail | null>;
+}
+
+export interface HomesService {
+  // Starts loading the inventory before the first question needs it.
+  warm(): void;
+  // Never opens a website: it ranks what is stored.
+  open(session: AgentSession): Promise<OpenHomes>;
+}
