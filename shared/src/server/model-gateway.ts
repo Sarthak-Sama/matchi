@@ -46,7 +46,10 @@ const numberOr = (value: string | undefined, fallback: number): number =>
 
 function setupFrom(task: VisionTask, env: NodeJS.ProcessEnv): Setup | null {
   const apiKey = env["AGENT_MODEL_API_KEY"];
-  const model = env[`VISION_MODEL_${task.toUpperCase()}`] || env["AGENT_MODEL"];
+  const chosen = env[`VISION_MODEL_${task.toUpperCase()}`];
+  // Floor plans stay off until a model is named for them: the chat model called some walk-through
+  // rooms private, which is the one mistake that hurts people sharing a flat.
+  const model = chosen || (task === "read_plan" ? undefined : env["AGENT_MODEL"]);
   if (!apiKey || !model) return null;
   const base = env["AGENT_MODEL_BASE_URL"] || DEFAULT_BASE_URL;
   return {

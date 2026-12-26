@@ -34,22 +34,23 @@ No site's `robots.txt` sets a crawl-delay. None of the pages opened carried `noi
 
 Only the hosts seen on home pages are known. **Which host serves listing photos is unverified** for every site, because no listing page was opened. A host's `robots.txt` answering 403 is recorded as a stop: nothing else was asked of it.
 
-| Host                                                 | Seen on          | Its `robots.txt`      |
-| ---------------------------------------------------- | ---------------- | --------------------- |
-| `www.oakhouse.jp`                                    | Oakhouse         | Same file as the site |
-| `oakhouse-moc.s3.ap-northeast-1.amazonaws.com`       | Oakhouse         | 403 (AccessDenied)    |
-| `couri-s.com`                                        | COURI            | Same file as the site |
-| `www.able.co.jp`                                     | Able             | Same file as the site |
-| `img.able.co.jp`                                     | Able             | 403 (AccessDenied)    |
-| `www.housecom.jp`                                    | Housecom         | Same file as the site |
-| `www.goodrooms.jp`                                   | goodroom         | Same file as the site |
-| `d1sw4fcdq5we39.cloudfront.net`                      | goodroom         | 404, none             |
-| `livingpass-image.goodrooms.jp`                      | goodroom         | 403 (AccessDenied)    |
-| `tokyosharehouse.com`                                | Tokyo Sharehouse | Same file as the site |
-| `d7r2f1uovvuak.cloudfront.net`                       | Tokyo Sharehouse | 200, no rules         |
-| `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`) | Tokyo Sharehouse | 403 (AccessDenied)    |
-| `www.chintai.net`                                    | CHINTAI          | Same file as the site |
-| `cf.r-store.jp`                                      | R-Store          | 200, `Allow: /`       |
+| Host                                                 | Seen on               | Its `robots.txt`      |
+| ---------------------------------------------------- | --------------------- | --------------------- |
+| `www.oakhouse.jp`                                    | Oakhouse              | Same file as the site |
+| `oakhouse-moc.s3.ap-northeast-1.amazonaws.com`       | Oakhouse              | 403 (AccessDenied)    |
+| `couri-s.com`                                        | COURI                 | Same file as the site |
+| `www.able.co.jp`                                     | Able                  | Same file as the site |
+| `img.able.co.jp`                                     | Able                  | 403 (AccessDenied)    |
+| `www.housecom.jp`                                    | Housecom              | Same file as the site |
+| `img-hc.s3-ap-northeast-1.amazonaws.com`             | Housecom, floor plans | 403 (AccessDenied)    |
+| `www.goodrooms.jp`                                   | goodroom              | Same file as the site |
+| `d1sw4fcdq5we39.cloudfront.net`                      | goodroom              | 404, none             |
+| `livingpass-image.goodrooms.jp`                      | goodroom              | 403 (AccessDenied)    |
+| `tokyosharehouse.com`                                | Tokyo Sharehouse      | Same file as the site |
+| `d7r2f1uovvuak.cloudfront.net`                       | Tokyo Sharehouse      | 200, no rules         |
+| `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`) | Tokyo Sharehouse      | 403 (AccessDenied)    |
+| `www.chintai.net`                                    | CHINTAI               | Same file as the site |
+| `cf.r-store.jp`                                      | R-Store               | 200, `Allow: /`       |
 
 An object store often answers 403 when a file simply does not exist. It is still recorded as a stop, so those photo folders are **not confirmed open**.
 
