@@ -1,11 +1,6 @@
 import { capHours, monthlyHours } from "../area-terms.js";
 import { homeValue } from "../home-kernels.js";
-import {
-  C_T_INDEX,
-  GAMMA_INDEX,
-  PARAM_COUNT,
-  type HomeVector,
-} from "../types.js";
+import { C_T_INDEX, GAMMA_INDEX, PARAM_COUNT, type HomeVector } from "../types.js";
 import { TRAVEL_ANCHOR_CORRELATION } from "../utility.js";
 import {
   SALT,
@@ -18,14 +13,7 @@ import {
 } from "./noise.js";
 import { minutesSd } from "./screen.js";
 import { likedShare, standing } from "./taste.js";
-import {
-  MISS_SHARE,
-  PARAM,
-  conditionOf,
-  goneOdds,
-  unsaidMusts,
-  type Scene,
-} from "./units.js";
+import { MISS_SHARE, PARAM, conditionOf, goneOdds, unsaidMusts, type Scene } from "./units.js";
 import { houseOfUnit, roomOfUnit, vectorOf } from "./utility.js";
 
 const NO_COMMUTE_SD_SHARE = 0.35;

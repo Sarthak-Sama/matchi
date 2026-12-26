@@ -6,13 +6,7 @@ import { breakdownAt, reasonsFor } from "./explain.js";
 import { lastConfirmedAt, sourceOf } from "./gate.js";
 import { NOT_STATED, SHARE_HOUSE, YES } from "./inventory.js";
 import { DAY_MS } from "./party.js";
-import {
-  houseIdOf,
-  roomOfPlace,
-  standingOf,
-  type Place,
-  type Ranking,
-} from "./recommend.js";
+import { houseIdOf, roomOfPlace, standingOf, type Place, type Ranking } from "./recommend.js";
 import { newPricer, stayTermsOf } from "./screen.js";
 import { passingRooms, type Scene } from "./units.js";
 import { factReader, fitOf } from "./wishes.js";
@@ -27,7 +21,11 @@ export function stayOfRoom(scene: Scene, room: number): StayCost {
   const { search } = scene;
   const { fees } = search.catalog.rooms;
   const row = fees.subarray(room * FEE_COUNT, (room + 1) * FEE_COUNT);
-  return stayCostOfRow(row, stayTermsOf(search, room, newPricer(search).terms), search.monthsAssumed);
+  return stayCostOfRow(
+    row,
+    stayTermsOf(search, room, newPricer(search).terms),
+    search.monthsAssumed,
+  );
 }
 
 // What one person of a group pays when each has a room of their own: the average of the rooms.
@@ -103,7 +101,8 @@ function similarRooms(scene: Scene, place: Place): number {
   return passingRooms(scene, place.building).filter((p) => {
     if (own.includes(p) || info[rooms[p]!]!.layout !== info[rooms[shown]!]!.layout) return false;
     const [size, shownSize] = [numbers.sizeSqm[rooms[p]!]!, numbers.sizeSqm[rooms[shown]!]!];
-    const sameSize = Number.isNaN(size) || Number.isNaN(shownSize) || close(size, shownSize, SIMILAR_SIZE);
+    const sameSize =
+      Number.isNaN(size) || Number.isNaN(shownSize) || close(size, shownSize, SIMILAR_SIZE);
     return sameSize && close(monthlyYen[p]!, monthlyYen[shown]!, SIMILAR_RENT);
   }).length;
 }
@@ -220,7 +219,8 @@ export function matchesFilters(
   const tests = only.map((filter): ((place: Place) => boolean) => {
     if ("confirmedToday" in filter) {
       return (place) =>
-        place.gate === null && now - lastConfirmedAt(catalog, roomOfPlace(ranking, place)) <= DAY_MS;
+        place.gate === null &&
+        now - lastConfirmedAt(catalog, roomOfPlace(ranking, place)) <= DAY_MS;
     }
     const read = factReader(catalog, filter.fact);
     return (place) => {

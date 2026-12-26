@@ -6,13 +6,7 @@ import {
   type HomeWhyNot,
   type Reason,
 } from "../types.js";
-import {
-  houseIdOf,
-  noisyOf,
-  vectorOfPlace,
-  type Place,
-  type Ranking,
-} from "./recommend.js";
+import { houseIdOf, noisyOf, vectorOfPlace, type Place, type Ranking } from "./recommend.js";
 import {
   BIT,
   bitCount,

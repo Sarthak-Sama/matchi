@@ -106,9 +106,7 @@ function statedFit(wish: Wish, value: number): Fit {
 export function fitOf({ wish, read }: Asked, house: number, room: number, thisYear: number): Fit {
   const value = read(house, room);
   const fit =
-    FACTS[wish.fact].kind === "number"
-      ? numberFit(wish, value, thisYear)
-      : statedFit(wish, value);
+    FACTS[wish.fact].kind === "number" ? numberFit(wish, value, thisYear) : statedFit(wish, value);
   if (wish.strength !== "avoid") return fit;
   return { p: 1 - fit.p, met: fit.met === null ? null : !fit.met };
 }

@@ -363,7 +363,10 @@ function kindAt({ search, screened }: Scene, p: number): number {
 
 // The rooms of a building that fit, one advert for each: an advert that can be a pick first, then
 // the cheapest for this stay.
-export function passingRooms({ search, screened }: Pick<Scene, "search" | "screened">, building: number): number[] {
+export function passingRooms(
+  { search, screened }: Pick<Scene, "search" | "screened">,
+  building: number,
+): number[] {
   const { advertOf } = search.buildings;
   const passing: number[] = [];
   for (let p = screened.start[building]!; p < screened.start[building + 1]!; p++) {

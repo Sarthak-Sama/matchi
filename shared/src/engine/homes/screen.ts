@@ -196,8 +196,7 @@ export function stayTermsOf(search: Search, room: number, terms: StayTerms): Sta
   const kind = catalog.houses.numbers.kind[house]!;
   const column = factColumn("furnished");
   const width = facts.length / catalog.rooms.count;
-  const furnished =
-    facts[room * width + column]! || catalog.houses.facts[house * width + column]!;
+  const furnished = facts[room * width + column]! || catalog.houses.facts[house * width + column]!;
   terms.rentYen = numbers.rentYen[room]!;
   terms.rentTerms = info[room]!.rentTerms;
   terms.minMonths = known(numbers.minMonths[room]!);
@@ -248,8 +247,7 @@ export const isGone = (catalog: Catalog, room: number, now: number): boolean => 
   if (numbers.status[room] === CLOSED) return true;
   if (catalog.houses.times.expiresAt[catalog.roomHouse[room]!]! <= now) return true;
   return (
-    numbers.check[room] === CHECKED_CLOSED &&
-    !(times.checkedAt[room]! < times.lastSeenAt[room]!)
+    numbers.check[room] === CHECKED_CLOSED && !(times.checkedAt[room]! < times.lastSeenAt[room]!)
   );
 };
 
@@ -317,7 +315,9 @@ function withinCaps(
   return caps.every((cap, m) => {
     if (!cap?.firm) return true;
     const own = search.minutes[search.profile.anchors[m]!.id]?.[house] ?? NaN;
-    return !(own >= 0) || firmCapMet(own, cap.value, minutesSd(search, house, travel.used[m]![house]!));
+    return (
+      !(own >= 0) || firmCapMet(own, cap.value, minutesSd(search, house, travel.used[m]![house]!))
+    );
   });
 }
 
@@ -548,7 +548,8 @@ export function takesParty(search: Search): (room: number) => boolean {
   const { kind } = catalog.houses.numbers;
   return (room) => {
     const house = catalog.roomHouse[room]!;
-    if (houseFailed[house] !== 0 || !accepted(party, rules, kind[house]!, house, room)) return false;
+    if (houseFailed[house] !== 0 || !accepted(party, rules, kind[house]!, house, room))
+      return false;
     if (roomFailure(search, kind[house]!, room, 1) !== 0) return false;
     if (wishes.barred.some(({ read }) => read(house, room) === YES)) return false;
     return failedMusts(search, house, room).failed === 0;

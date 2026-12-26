@@ -70,7 +70,9 @@ describe("stayCost", () => {
   it("charges for leaving before the shortest stay", () => {
     const stay = stayCost(fees, { ...terms, months: 4, minMonths: 6 });
     expect(stay.monthlyYen).toBe(75_000);
-    expect(stay.lines).toContainEqual(expect.objectContaining({ item: "early_exit", yen: 150_000 }));
+    expect(stay.lines).toContainEqual(
+      expect.objectContaining({ item: "early_exit", yen: 150_000 }),
+    );
   });
 
   it("never treats an unknown fee as free", () => {

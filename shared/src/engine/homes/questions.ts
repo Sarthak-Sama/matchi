@@ -120,8 +120,12 @@ function narrowQuestion(pool: Pool): Valued[] {
   let best: { fact: FactKey; evoiYen: number } | null = null;
   for (const fact of FACT_KEYS) {
     const { group, kind } = FACTS[fact];
-    if (kind !== "boolean" || group === "rule" || group === "contract" || wished.has(fact)) continue;
-    const asked = { wish: { fact, strength: "must" as const }, read: factReader(search.catalog, fact) };
+    if (kind !== "boolean" || group === "rule" || group === "contract" || wished.has(fact))
+      continue;
+    const asked = {
+      wish: { fact, strength: "must" as const },
+      read: factReader(search.catalog, fact),
+    };
     let bestWith = -Infinity;
     let bestAnyway = -Infinity;
     places.forEach((place, at) => {
@@ -168,7 +172,10 @@ function stayQuestion(pool: Pool): Valued[] {
         monthly += price.monthlyYen * share;
         once += (price.sunkYen / months + extra.monthlyMeanYen) * share;
       }
-      const now = worth(budgetYen - units.savedYen[unit]! + units.overYen[unit]!, units.onceYen[unit]!);
+      const now = worth(
+        budgetYen - units.savedYen[unit]! + units.overYen[unit]!,
+        units.onceYen[unit]!,
+      );
       return expected[at]! - now + worth(monthly, once);
     });
     lost += (Math.max(...values) - values[0]!) / STAYS.length;
@@ -219,7 +226,8 @@ export function missingFact(ranking: Ranking | null, search: Ranking["scene"]["s
     missing,
   });
   if (!profile.budget && !home?.asCheapAsPossible) return ask("budget");
-  const anyPlace = profile.anchors.length + (home?.places?.length ?? 0) + (home?.areas?.length ?? 0);
+  const anyPlace =
+    profile.anchors.length + (home?.places?.length ?? 0) + (home?.areas?.length ?? 0);
   if (anyPlace === 0 && log.every((item) => ABOUT_HOMES.has(item.type))) return ask("where");
   const party = home?.party;
   if (party && party.people > 1 && party.ownDoors === undefined && party.bedrooms === undefined) {

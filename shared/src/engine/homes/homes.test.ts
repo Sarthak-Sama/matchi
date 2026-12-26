@@ -1,0 +1,314 @@
+import { describe, expect, it } from "vitest";
+
+import { UNKNOWN_FEES, type Fee, type FeeKey, type Fees } from "../../contracts/fees.js";
+import type { HouseRecord, RoomRecord, SourceRecord } from "../../contracts/homes.js";
+import { createEngine } from "../index.js";
+import { createRng } from "../rng.js";
+import { SYNTHETIC_PARAMS, syntheticAreas, syntheticTimes } from "../synthetic-fixtures.js";
+import type { Belief, HomeInventory, Profile, TasteSpace } from "../types.js";
+import { Scorer } from "./candidates.js";
+import { buildCatalog } from "./inventory.js";
+import { rankHomes } from "./recommend.js";
+import { openSearch, screen, type HomeSearchInput } from "./screen.js";
+import { houseOfUnit } from "./utility.js";
+
+const NOW = Date.parse("2026-12-26T06:00:00Z");
+const DAY = 86_400_000;
+const at = "2026-12-26T03:00:00Z";
+const areas = syntheticAreas(60);
+const times = syntheticTimes(areas);
+const trip = { label: "Office", tripsPerWeek: 5, period: "peak" } as const;
+
+const source: SourceRecord = {
+  sourceId: "own",
+  name: "Invented owner",
+  url: "https://example.invalid",
+  kind: "owner",
+  stillFree: 1,
+  goneTauDays: 14,
+  checkMaxAgeMinutes: 1440,
+  photoDisplay: "none",
+};
+const noPhotos = {
+  style: null,
+  wordScores: null,
+  stylePhotos: 0,
+  condition: null,
+  conditionSd: null,
+  looks: [],
+};
+const known = (yen: number): Fee => ({ state: "known", yen, from: "listing", at });
+const zero: Fee = { state: "zero", from: "listing", at };
+const feesOf = (stated: Partial<Record<FeeKey, Fee>>): Fees => ({
+  ...(Object.fromEntries(Object.keys(UNKNOWN_FEES).map((key) => [key, zero])) as Fees),
+  ...stated,
+});
+
+interface Stock {
+  houses: HouseRecord[];
+  rooms: RoomRecord[];
+  minutes: Float32Array;
+}
+
+function stockOf(count: number, seed: number): Stock {
+  const rng = createRng(seed);
+  const houses: HouseRecord[] = [];
+  const rooms: RoomRecord[] = [];
+  const minutes = new Float32Array(count);
+  for (let h = 0; h < count; h++) {
+    const area = rng.int(areas.length);
+    const isShare = rng.next() < 0.4;
+    const walkMinutes = 1 + rng.int(18);
+    const yearBuilt = 1975 + rng.int(50);
+    minutes[h] = times["work"]![area]! + walkMinutes;
+    houses.push({
+      ...noPhotos,
+      houseId: `h${String(h)}`,
+      sourceId: "own",
+      duplicateOf: null,
+      operator: `operator ${String(rng.int(40))}`,
+      nameJa: `見本${String(h)}`,
+      nameEn: null,
+      url: "https://example.invalid",
+      homeType: isShare ? "share_house" : "apartment",
+      localityId: areas[area]!.locality_id,
+      lat: null,
+      lon: null,
+      access: [{ stationGroupId: `s${String(area)}`, walkMinutes, stated: true }],
+      yearBuilt,
+      yearRenovated: null,
+      residents: isShare ? 5 + rng.int(30) : null,
+      showers: isShare ? 1 + rng.int(4) : null,
+      facilities: ["lounge", "gym", "roof"].slice(rng.int(4)),
+      facts: { auto_lock: rng.next() < 0.7 },
+      sourceUpdatedOn: null,
+      expiresAt: null,
+    });
+    const offered = 1 + rng.int(7);
+    for (let r = 0; r < offered; r++) {
+      const roomId = `r${String(h)}-${String(r)}`;
+      const previous = rooms.at(-1);
+      if (r > 0 && previous && rng.next() < 0.25) {
+        // The same room advertised again at another price.
+        const rentYen = previous.rentYen! + 1_000 * rng.int(4);
+        rooms.push({ ...previous, roomId, rentYen, twinOf: previous.twinOf ?? previous.roomId });
+        continue;
+      }
+      const sizeSqm = isShare ? 6 + rng.next() * 9 : 16 + rng.next() * 34;
+      const usual = (isShare ? 21_000 : 13_500) * Math.sqrt(sizeSqm) * (isShare ? 0.95 : 1.2);
+      const age = 2026 - yearBuilt;
+      const rent = usual * Math.exp(-0.006 * age - 0.01 * walkMinutes + 0.1 * rng.normal());
+      rooms.push({
+        ...noPhotos,
+        roomId,
+        houseId: `h${String(h)}`,
+        label: null,
+        roomType: isShare ? "private" : "unit",
+        layout: isShare ? null : "2DK",
+        sizeSqm,
+        floor: 2,
+        ownBath: !isShare,
+        ownToilet: !isShare,
+        ownKitchen: !isShare,
+        furnished: isShare,
+        rentYen: Math.round(rent / 500) * 500,
+        fees: feesOf({ common: known(5_000), cleaning: rng.next() < 0.5 ? known(30_000) : zero }),
+        rentTerms: [],
+        minMonths: null,
+        maxMonths: null,
+        termMonths: null,
+        availableFrom: new Date(NOW + rng.int(90) * DAY).toISOString().slice(0, 10),
+        status: rng.next() < 0.85 ? "open" : "closed",
+        bedrooms: [
+          { tatami: 6, ownDoor: true },
+          { tatami: 5, ownDoor: rng.next() < 0.6 },
+        ].slice(0, isShare ? 1 : 2),
+        facts: {},
+        previewUrl: null,
+        advertiser: null,
+        advertUpdatedOn: null,
+        twinOf: null,
+        baitRisk: null,
+        firstSeenAt: at,
+        lastSeenAt: at,
+        checkedAt: at,
+        checkResult: "open",
+        reportedGoneAt: null,
+      });
+    }
+  }
+  return { houses, rooms, minutes };
+}
+
+function inventoryOf(stock: Stock, anchors: readonly string[]): HomeInventory {
+  const catalog = buildCatalog({
+    houses: stock.houses,
+    rooms: stock.rooms,
+    sources: [source],
+    feePriors: [],
+    localityIds: areas.map((area) => area.locality_id),
+  });
+  const minutes = Object.fromEntries(anchors.map((id) => [id, stock.minutes]));
+  return { parts: [{ catalog, minutes }], now: NOW };
+}
+
+const BUDGET = 95_000;
+const wantsAutoLock = [{ fact: "auto_lock", strength: "must" }] as const;
+const alone: Profile = {
+  anchors: [{ ...trip, id: "work" }],
+  budget: { value: BUDGET, firm: true },
+  enoughMultipliers: {},
+  home: { types: [], wishes: [...wantsAutoLock] },
+};
+const friends: Profile = {
+  ...alone,
+  anchors: [
+    { ...trip, id: "work", person: 1 },
+    { ...trip, id: "work2", tripsPerWeek: 3, person: 2 },
+  ],
+  home: {
+    types: [],
+    wishes: [...wantsAutoLock],
+    party: { people: 2, ownDoors: true, moneyIs: "each", maxGapDays: 45 },
+  },
+};
+const timesOf = (profile: Profile) =>
+  Object.fromEntries(profile.anchors.map(({ id }) => [id, times["work"]!]));
+
+function engineFor(profile: Profile, seed = 42) {
+  const engine = createEngine(areas, SYNTHETIC_PARAMS, seed);
+  engine.setProfile(profile, timesOf(profile));
+  return engine;
+}
+
+type Inside = { built(): Pick<HomeSearchInput, "belief" | "ctx"> };
+const insideOf = (engine: unknown) => (engine as Inside).built();
+const beliefOf = (engine: unknown): Pick<Belief, "theta" | "weights"> => {
+  const { theta, weights } = insideOf(engine).belief;
+  return { theta: Float64Array.from(theta), weights: Float64Array.from(weights) };
+};
+
+const space: TasteSpace = {
+  spaceId: "test",
+  dims: 2,
+  words: ["modern"],
+  covariance: [1, 0, 0.5, 0, 1, 0.2, 0.5, 0.2, 1],
+};
+
+describe("evidence about homes", () => {
+  it("outlives the homes it was about", () => {
+    const stock = stockOf(80, 3);
+    const live = engineFor(alone);
+    live.setTasteSpace(space);
+    const session = live.homes(inventoryOf(stock, ["work"]));
+    const rows = session.list({ sort: "best", only: [], from: 0, count: 6 }).rows;
+    const vectors = rows.map((row) => session.vector(row.houseId));
+    const said = { strength: "normal", source: "tap" } as const;
+    const evidence = [
+      { ...said, type: "choose_home", chosen: vectors[3]!, over: [vectors[0]!, vectors[1]!] },
+      { ...said, type: "style_word", word: "modern", sign: 1, space: "test" },
+      { ...said, type: "reject_home", home: vectors[1]!, set: [vectors[2]!], reason: "cost" },
+    ] as const;
+    const before = beliefOf(live);
+    for (const item of evidence) expect(live.observe(item).ok).toBe(true);
+
+    const replay = engineFor(alone);
+    replay.setTasteSpace(space);
+    const empty: HomeInventory = { parts: [], now: NOW };
+    for (const item of evidence) {
+      expect(replay.homes(empty).recommend().total).toBe(0);
+      expect(replay.observe(JSON.parse(JSON.stringify(item))).ok).toBe(true);
+    }
+    expect(beliefOf(replay)).toEqual(beliefOf(live));
+    expect(beliefOf(live)).not.toEqual(before);
+  });
+});
+
+// The filters again, straight from the request, so the ranking does not check itself.
+function housesThatFit(stock: Stock, people: number): string[] {
+  return stock.houses
+    .filter((house) => {
+      if (house.facts.auto_lock !== true) return false;
+      const isShare = house.homeType === "share_house";
+      const opens = new Map<string, number>();
+      for (const room of stock.rooms) {
+        if (room.houseId !== house.houseId || room.status !== "open") continue;
+        const payers = isShare ? 1 : people;
+        if ((room.rentYen! + 5_000) / payers > BUDGET) continue;
+        const day = Math.max(0, (Date.parse(room.availableFrom!) - NOW) / DAY);
+        if (day > 60) continue;
+        if (!isShare && room.bedrooms.filter((b) => b.ownDoor).length < people) continue;
+        const advert = room.twinOf ?? room.roomId;
+        opens.set(advert, Math.min(day, opens.get(advert) ?? Infinity));
+      }
+      const days = [...opens.values()].sort((a, b) => a - b);
+      const needed = isShare ? people : 1;
+      return days.some((day, i) => (days[i + needed - 1] ?? Infinity) - day <= 45);
+    })
+    .map((house) => house.houseId);
+}
+
+describe.each([
+  ["one person", alone, 1],
+  ["two friends who need a room each", friends, 2],
+] as const)("%s", (_, profile, people) => {
+  const stock = stockOf(700, 12);
+  const inventory = inventoryOf(
+    stock,
+    profile.anchors.map(({ id }) => id),
+  );
+
+  it("ranks the home almost everyone would choose", () => {
+    const { belief, ctx } = insideOf(engineFor(profile));
+    const search = openSearch({
+      inventory,
+      belief,
+      ctx,
+      profile,
+      seed: 42,
+      space: null,
+      log: [],
+      conflict: null,
+      questionsAsked: 0,
+    })!;
+    const ranking = rankHomes(search, screen(search));
+    const { scene, columns } = ranking;
+    expect(scene.units.count).toBeGreaterThan(300);
+    expect(columns.length).toBeLessThan(ranking.order.length);
+    const ranked = new Set(columns);
+    const scorer = new Scorer(scene);
+    const rng = createRng(99);
+    const sampled = 1_000;
+    let found = 0;
+    for (let s = 0; s < sampled; s++) {
+      let left = rng.next();
+      let person = 0;
+      while (person < belief.n - 1 && (left -= belief.weights[person]!) > 0) person++;
+      const values = scorer.forParticle(belief, person);
+      let best = 0;
+      for (let u = 1; u < values.length; u++) if (values[u]! > values[best]!) best = u;
+      if (ranked.has(search.buildings.ofHouse[houseOfUnit(scene, best)]!)) found++;
+    }
+    expect(found / sampled).toBeGreaterThanOrEqual(0.99);
+  });
+
+  it("lists every home that fits once, and no other", () => {
+    const session = engineFor(profile).homes(inventory);
+    const { total, excluded, openCount } = session.recommend();
+    const pages = Array.from({ length: Math.ceil(total / 50) }, (_, page) =>
+      session.list({ sort: "best", only: [], from: page * 50, count: 50 }),
+    );
+    const rows = pages.flatMap((page) => page.rows);
+    const fit = housesThatFit(stock, people);
+    expect(fit.length).toBeGreaterThan(100);
+    expect(rows.map((row) => row.houseId).sort()).toEqual([...fit].sort());
+    expect(rows.map((row) => row.rank)).toEqual(rows.map((_, i) => i + 1));
+    const leftOut = Object.values(excluded).reduce((sum, count) => sum + count, 0);
+    expect(total + leftOut - excluded.closed).toBe(openCount);
+
+    const advertOf = new Map(stock.rooms.map((room) => [room.roomId, room.twinOf ?? room.roomId]));
+    for (const row of rows) {
+      expect(new Set(row.roomIds.map((id) => advertOf.get(id))).size).toBe(row.roomIds.length);
+    }
+  });
+});

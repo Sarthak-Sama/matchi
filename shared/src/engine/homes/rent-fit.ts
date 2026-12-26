@@ -104,7 +104,12 @@ function eliminated(matrix: number[][]): number[] {
 
 // Yen a month above or below what the facts explain, for the whole home. A gap beyond two spreads
 // says more about a misread advert than about the home, so it counts no further.
-export function oddYen(search: Search, screened: Screened, fits: (RentFit | null)[], p: number): number {
+export function oddYen(
+  search: Search,
+  screened: Screened,
+  fits: (RentFit | null)[],
+  p: number,
+): number {
   const room = screened.rooms[p]!;
   const house = search.catalog.roomHouse[room]!;
   const fit = fits[search.catalog.houses.numbers.kind[house]!];
@@ -120,7 +125,6 @@ export function oddYen(search: Search, screened: Screened, fits: (RentFit | null
 
 const predictedLog = (fit: RentFit, facts: readonly number[]): number =>
   centre(facts, fit.means).reduce((sum, x, k) => sum + x * fit.weights[k + 1]!, fit.weights[0]!);
-
 
 // The usual price of a home like this one, for the whole home, or null before there is a fit.
 export function expectedRent(

@@ -91,7 +91,8 @@ export function sqmPerPerson(
   sizeSqm: number,
   bedrooms: readonly Bedroom[],
 ): number {
-  if (kind === SHARE_HOUSE) return sizeOfRoom(sizeSqm, bedrooms) / (party.ownDoors ? 1 : party.people);
+  if (kind === SHARE_HOUSE)
+    return sizeOfRoom(sizeSqm, bedrooms) / (party.ownDoors ? 1 : party.people);
   if (!party.ownDoors) return sizeSqm / party.people;
   const sizes = bedrooms
     .filter((bedroom) => bedroom.ownDoor !== false && bedroom.tatami !== null)

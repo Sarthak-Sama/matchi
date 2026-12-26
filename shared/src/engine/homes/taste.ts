@@ -272,9 +272,7 @@ function hintedLook(space: TasteSpace, hints: number): Look {
 
 export function hasInsidePhoto(catalog: Catalog, room: number): boolean {
   const { houses, rooms, roomHouse } = catalog;
-  return (
-    rooms.numbers.stylePhotos[room]! > 0 || houses.numbers.stylePhotos[roomHouse[room]!]! > 0
-  );
+  return rooms.numbers.stylePhotos[room]! > 0 || houses.numbers.stylePhotos[roomHouse[room]!]! > 0;
 }
 
 const TAPS_TO_LEARN = 3;
@@ -327,8 +325,7 @@ export function teachWord(
   const direction = solved(gram, target);
   const scores = examples.map((row) => row.reduce((sum, x, k) => sum + x * direction[k]!, 0));
   const mean = scores.reduce((sum, score) => sum + score, 0) / Math.max(1, count);
-  const variance =
-    scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / Math.max(1, count);
+  const variance = scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / Math.max(1, count);
   return { direction, mean, sd: Math.sqrt(variance) || 1 };
 }
 

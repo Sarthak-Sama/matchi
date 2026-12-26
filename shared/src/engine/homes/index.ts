@@ -177,9 +177,7 @@ class OpenHomes implements HomeSession {
   }
 
   // Every open home that is not in the list, under the reason of its closest room.
-  private leftOut(
-    ranking: Ranking,
-  ): Pick<HomeRecommendation, "excluded" | "silent" | "openCount"> {
+  private leftOut(ranking: Ranking): Pick<HomeRecommendation, "excluded" | "silent" | "openCount"> {
     const { search, screened } = this;
     const { buildings } = search;
     const excluded = noneExcluded();
@@ -197,8 +195,7 @@ class OpenHomes implements HomeSession {
       const failed = screened.failed[p]!;
       const why = failed === 0 ? "not_enough_rooms" : firstReason(failed);
       excluded[why]++;
-      const isSilence =
-        failed === BIT.must && screened.failedMusts[p] === screened.silentMusts[p];
+      const isSilence = failed === BIT.must && screened.failedMusts[p] === screened.silentMusts[p];
       if (!isSilence) continue;
       for (const fact of mustFacts(search, screened.silentMusts[p]!)) {
         silent[fact] = (silent[fact] ?? 0) + 1;

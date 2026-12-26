@@ -125,11 +125,7 @@ export type HouseTable = Table<
   (typeof HOUSE_TIMES)[number],
   HouseInfo
 >;
-export type RoomTable = Table<
-  (typeof ROOM_NUMBERS)[number],
-  (typeof ROOM_TIMES)[number],
-  RoomInfo
->;
+export type RoomTable = Table<(typeof ROOM_NUMBERS)[number], (typeof ROOM_TIMES)[number], RoomInfo>;
 
 export interface Catalog extends HomeCatalog {
   localityIds: readonly string[];
@@ -495,18 +491,14 @@ function joined(first: Catalog, second: Catalog): Catalog {
   const houses = appended(HOUSE_NAMES, first.houses, second.houses) as HouseTable;
   for (let h = 0; h < second.houses.count; h++) {
     const source = second.sources[second.houses.numbers.source[h]!];
-    houses.numbers.source[first.houses.count + h] = source
-      ? sourceIndex.get(source.sourceId)!
-      : -1;
+    houses.numbers.source[first.houses.count + h] = source ? sourceIndex.get(source.sourceId)! : -1;
   }
   const rooms = appended(ROOM_NAMES, first.rooms, second.rooms) as RoomTable;
   return assemble({ ...first, sources }, houses, rooms);
 }
 
-const minutesOf = (
-  row: Float32Array | undefined,
-  count: number,
-): Float32Array => (row?.length === count ? row : new Float32Array(count).fill(NaN));
+const minutesOf = (row: Float32Array | undefined, count: number): Float32Array =>
+  row?.length === count ? row : new Float32Array(count).fill(NaN);
 
 // One catalog for the whole search. The usual single part is used as it is.
 export function openInventory(inventory: HomeInventory): OpenInventory | null {
@@ -584,9 +576,17 @@ export function buildingsOf(catalog: Catalog): Buildings {
 function groupBuildings(catalog: Catalog): Buildings {
   const { houses, rooms, roomHouse } = catalog;
   const roomParent = identity(rooms.count);
-  tie(roomParent, rooms.info.map((room) => room.twinOf), catalog.roomIndex);
+  tie(
+    roomParent,
+    rooms.info.map((room) => room.twinOf),
+    catalog.roomIndex,
+  );
   const houseParent = identity(houses.count);
-  tie(houseParent, houses.info.map((house) => house.duplicateOf), catalog.houseIndex);
+  tie(
+    houseParent,
+    houses.info.map((house) => house.duplicateOf),
+    catalog.houseIndex,
+  );
   const advertOf = new Int32Array(rooms.count);
   for (let r = 0; r < rooms.count; r++) {
     const leader = leaderOf(roomParent, r);
