@@ -6,18 +6,24 @@ export interface Destination {
   label: string;
   stationGroupId?: string;
   point?: { lat: number; lon: number };
+  // The station's Japanese name, for the message to an agent.
+  nameJa?: string;
 }
 
 export interface HuntBrief {
   anchors: { person: number; to: Destination; maxMinutes: number | null }[];
-  places: Place[];
+  places: (Place & { nameJa?: string })[];
   party: Party;
   // A month, for everyone together.
   budgetYen: number | null;
   kinds: HomeKind[];
   stayMonths: number | null;
   moveInBy: string | null;
+  // Most to pay to move in, for everyone together.
+  moveInYen?: number | null;
   wishes: Wish[];
+  // In the person's own words: no fact covers them.
+  openWishes?: string[];
   style: string[];
   // Five-digit city codes, filled by wardsFor.
   wards: string[];
@@ -86,6 +92,7 @@ export interface ReadResult {
 
 export interface Site {
   id: string;
+  name?: string;
   hosts: string[];
   // The site's own filter for a fact.
   codes: Partial<Record<FactKey, string>>;
@@ -93,4 +100,10 @@ export interface Site {
   // Door 1 only: its sitemap or list pages.
   fullList?(): string[];
   fix?(page: PageTree, read: ReadResult, url: string): ReadResult;
+}
+
+export interface DoorsView {
+  looked: { site: string; rooms: number; free: number | null; at: string; unread: number | null }[];
+  open: { site: string; url: string; covers: string }[];
+  agentMessage: { ja: string; en: string };
 }

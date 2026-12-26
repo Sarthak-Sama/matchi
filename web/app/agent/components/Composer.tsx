@@ -1,6 +1,15 @@
 "use client";
-import { useEffect, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { cheaper, closer, quieter } from "../lib/evidence";
+import { looksLikeListing } from "../lib/readPaste";
 import type { Evidence } from "../lib/types";
 import { NearbyPicker } from "./NearbyPicker";
 import { Glyph } from "./JourneyArt";
@@ -68,6 +77,65 @@ function QuickAdjustments({
   );
 }
 
+interface PageOffer {
+  html: string;
+  text: string;
+  // Where the text would have gone.
+  start: number;
+  end: number;
+}
+
+// A pasted listing page is offered as homes to read, not poured into the message.
+function usePageOffer(
+  draft: string,
+  onDraftChange: (text: string) => void,
+  inputRef: RefObject<HTMLTextAreaElement | null>,
+  onReadPage: ((html: string) => void) | undefined,
+) {
+  const [offer, setOffer] = useState<PageOffer | null>(null);
+
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    if (!onReadPage) return;
+    const html = e.clipboardData.getData("text/html");
+    if (!html || !looksLikeListing(html)) return;
+    e.preventDefault();
+    const { selectionStart: start, selectionEnd: end } = e.currentTarget;
+    setOffer({ html, text: e.clipboardData.getData("text/plain"), start, end });
+  }
+
+  function close() {
+    setOffer(null);
+    inputRef.current?.focus();
+  }
+
+  return {
+    offered: offer !== null,
+    onPaste,
+    readHomes() {
+      if (offer) onReadPage?.(offer.html);
+      close();
+    },
+    pasteText() {
+      if (offer) onDraftChange(draft.slice(0, offer.start) + offer.text + draft.slice(offer.end));
+      close();
+    },
+  };
+}
+
+function PageOfferNotice({ onRead, onPaste }: { onRead: () => void; onPaste: () => void }) {
+  return (
+    <div role="status" className="mb-2 flex flex-wrap items-center gap-3 text-sm">
+      <p>That looks like a listing page.</p>
+      <button type="button" className={btnPrimary} onClick={onRead}>
+        Read the homes
+      </button>
+      <button type="button" className={linkBtn} onClick={onPaste}>
+        Paste as text
+      </button>
+    </div>
+  );
+}
+
 function submitOnPlainEnter(e: KeyboardEvent<HTMLTextAreaElement>) {
   const composing = e.nativeEvent.isComposing || e.keyCode === 229;
   if (e.key === "Enter" && !e.shiftKey && !composing) {
@@ -118,6 +186,7 @@ export function Composer({
   chatOffMessage,
   onDetails,
   onRetryChat,
+  onReadPage,
 }: {
   draft: string;
   onDraftChange: (text: string) => void;
@@ -132,8 +201,10 @@ export function Composer({
   chatOffMessage: string | undefined;
   onDetails: () => void;
   onRetryChat: () => void;
+  onReadPage?: (html: string) => void;
 }) {
   useComposerEffects(inputRef, draft, streaming);
+  const page = usePageOffer(draft, onDraftChange, inputRef, onReadPage);
 
   if (chatOff) {
     return <ChatOffNotice message={chatOffMessage} onDetails={onDetails} onRetry={onRetryChat} />;
@@ -147,6 +218,7 @@ export function Composer({
   return (
     <>
       {showAdjustments && <QuickAdjustments disabled={disabled} onAdjust={onAdjust} />}
+      {page.offered && <PageOfferNotice onRead={page.readHomes} onPaste={page.pasteText} />}
       <form
         onSubmit={submit}
         className="relative max-sm:mr-[78px] sm:max-lg:mr-16 flex items-end gap-1 rounded-[2rem] bg-paper-soft p-2 shadow-[0_6px_24px_#102d4014] ring-1 ring-line-strong has-[textarea:focus-visible]:ring-moss motion-safe:transition-shadow"
@@ -177,6 +249,7 @@ export function Composer({
           value={draft}
           onChange={(e) => onDraftChange(e.target.value)}
           onKeyDown={submitOnPlainEnter}
+          onPaste={page.onPaste}
           disabled={disabled}
           placeholder={placeholderFor(connecting, streaming)}
           className="max-h-[132px] min-h-11 min-w-0 flex-1 resize-none px-1 py-2.5 text-base leading-6 placeholder:text-stone rounded-xl focus-visible:outline-2 focus-visible:outline-moss focus-visible:outline-offset-1"
