@@ -101,7 +101,7 @@ function areaSeed(seed: number, a: number): number {
   return (Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(a + 1, 0xc2b2ae35)) >>> 0;
 }
 
-function keySeed(seed: number, salt: number, key: string): number {
+export function keySeed(seed: number, salt: number, key: string): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
   return (Math.imul((seed ^ salt) >>> 0, 0x85ebca6b) ^ hash) >>> 0;

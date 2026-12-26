@@ -1,4 +1,245 @@
-import type { FeeKey, Fees } from "../contracts/fees.js";
+import { FEE_KEYS, type Fee, type FeeKey, type Fees, type RentTerm } from "../contracts/fees.js";
+import type { FeePrior, HomeKind } from "../contracts/homes.js";
+import type { StayCost, StayCostLine } from "../engine/contract/home.js";
+
+export const DEFAULT_STAY_MONTHS = 12;
+export const DEFAULT_TERM_MONTHS = 24;
+// Beds, a fridge, a washing machine and lights for a flat that has none. Our guess, not the listing's.
+export const FURNITURE_PER_HOME_YEN = 90_000;
+export const FURNITURE_PER_PERSON_YEN = 40_000;
+
+export const FEE_COUNT = FEE_KEYS.length;
+const COMMON = FEE_KEYS.indexOf("common");
+const UTILITIES = FEE_KEYS.indexOf("utilities");
+const DEPOSIT = FEE_KEYS.indexOf("deposit");
+const CLEANING = FEE_KEYS.indexOf("cleaning");
+const RENEWAL = FEE_KEYS.indexOf("renewal");
+// Paid before the key is handed over and never returned.
+const UPFRONT = (["key_money", "agency", "guarantor", "contract"] as const).map((key) =>
+  FEE_KEYS.indexOf(key),
+);
+
+export interface StayTerms {
+  rentYen: number;
+  rentTerms: readonly RentTerm[];
+  months: number;
+  minMonths: number | null;
+  termMonths: number | null;
+  homeType: HomeKind;
+  furnished: boolean | null;
+  // How many people live there, and how many of them split every amount.
+  people: number;
+  sharedBy: number;
+}
+
+// Yen for the whole home; nothing here is divided between people yet.
+export interface StayPrice {
+  rentYen: number;
+  commonYen: number;
+  monthlyYen: number;
+  cashYen: number;
+  furnitureYen: number;
+  earlyExitYen: number;
+  renewals: number;
+  sunkYen: number;
+}
+
+export interface UnknownCost {
+  monthlyMeanYen: number;
+  monthlyVariance: number;
+  cashMeanYen: number;
+  cashVariance: number;
+}
+
+export const emptyStayPrice = (): StayPrice => ({
+  rentYen: 0,
+  commonYen: 0,
+  monthlyYen: 0,
+  cashYen: 0,
+  furnitureYen: 0,
+  earlyExitYen: 0,
+  renewals: 0,
+  sunkYen: 0,
+});
+
+export const emptyUnknownCost = (): UnknownCost => ({
+  monthlyMeanYen: 0,
+  monthlyVariance: 0,
+  cashMeanYen: 0,
+  cashVariance: 0,
+});
+
+// NaN is "unknown". It must never be read as zero.
+export function feeYen(fee: Fee): number {
+  switch (fee.state) {
+    case "known":
+      return fee.yen;
+    case "zero":
+      return 0;
+    case "unknown":
+      return NaN;
+  }
+}
+
+export const feeRow = (fees: Fees): Float64Array =>
+  Float64Array.from(FEE_KEYS, (key) => feeYen(fees[key]));
+
+const known = (yen: number): number => (yen >= 0 ? yen : 0);
+
+// The price agreed for this length of stay. The most specific term wins.
+export function rentTermFor(terms: readonly RentTerm[], months: number): RentTerm | null {
+  let best: RentTerm | null = null;
+  for (const term of terms) {
+    if (term.fromMonths > months || (term.toMonths !== null && term.toMonths < months)) continue;
+    if (best === null || term.fromMonths > best.fromMonths) best = term;
+  }
+  return best;
+}
+
+export function priceStay(
+  fees: ArrayLike<number>,
+  offset: number,
+  terms: StayTerms,
+  out: StayPrice,
+): StayPrice {
+  const { months } = terms;
+  const term = terms.rentTerms.length > 0 ? rentTermFor(terms.rentTerms, months) : null;
+  const unfurnishedFlat = terms.homeType !== "share_house" && terms.furnished !== true;
+  let upfront = 0;
+  for (const fee of UPFRONT) upfront += known(fees[offset + fee]!);
+  out.rentYen = term?.rentYen ?? terms.rentYen;
+  // NaN while the common fee is unknown.
+  out.commonYen = term?.monthlyFeesYen ?? fees[offset + COMMON]!;
+  out.monthlyYen = out.rentYen + known(out.commonYen) + known(fees[offset + UTILITIES]!);
+  out.cashYen = out.monthlyYen + known(fees[offset + DEPOSIT]!) + upfront;
+  out.furnitureYen = unfurnishedFlat
+    ? FURNITURE_PER_HOME_YEN + FURNITURE_PER_PERSON_YEN * terms.people
+    : 0;
+  out.earlyExitYen = out.monthlyYen * Math.max(0, (terms.minMonths ?? 0) - months);
+  out.renewals = Math.floor((months - 1) / (terms.termMonths ?? DEFAULT_TERM_MONTHS));
+  out.sunkYen =
+    upfront +
+    known(fees[offset + CLEANING]!) +
+    known(fees[offset + RENEWAL]!) * out.renewals +
+    out.furnitureYen +
+    out.earlyExitYen;
+  return out;
+}
+
+const PRIOR_WIDTH = 4;
+
+type Guess = [pZero: number, medianYen: number, medianRentMonths: number, sigma: number];
+const yen = (pZero: number, median: number, sigma = 0.4): Guess => [pZero, median, NaN, sigma];
+const rent = (pZero: number, months: number, sigma = 0.3): Guess => [pZero, NaN, months, sigma];
+
+// Used only where public.fee_priors has no row, so that an unknown fee is never free.
+const FALLBACK: Readonly<Record<"share_house" | "flat", Readonly<Record<FeeKey, Guess>>>> = {
+  share_house: {
+    common: yen(0.05, 12_000),
+    utilities: yen(0.6, 8_000),
+    deposit: yen(0.4, 30_000),
+    key_money: yen(0.95, 30_000),
+    agency: yen(0.9, 30_000),
+    guarantor: yen(0.7, 20_000),
+    cleaning: yen(0.4, 20_000),
+    contract: yen(0.3, 20_000),
+    renewal: yen(0.5, 10_000),
+  },
+  flat: {
+    common: yen(0.3, 6_000, 0.5),
+    utilities: yen(0.02, 10_000, 0.3),
+    deposit: rent(0.4, 1),
+    key_money: rent(0.5, 1),
+    agency: rent(0.15, 1, 0.2),
+    guarantor: rent(0.15, 0.5),
+    cleaning: yen(0.3, 35_000),
+    contract: yen(0.3, 20_000),
+    renewal: rent(0.3, 1, 0.2),
+  },
+};
+
+export type FeePriorTable = Readonly<Record<HomeKind, Float64Array>>;
+
+function priorsOf(homeType: HomeKind, priors: readonly FeePrior[]): Float64Array {
+  const table = new Float64Array(FEE_COUNT * PRIOR_WIDTH);
+  const fallback = FALLBACK[homeType === "share_house" ? "share_house" : "flat"];
+  FEE_KEYS.forEach((fee, f) => {
+    const stated = priors.find((prior) => prior.homeType === homeType && prior.fee === fee);
+    const usable = stated && (stated.medianYen !== null || stated.medianRentMonths !== null);
+    const row = usable
+      ? [stated.pZero, stated.medianYen ?? NaN, stated.medianRentMonths ?? NaN, stated.sigma]
+      : fallback[fee];
+    table.set(row, f * PRIOR_WIDTH);
+  });
+  return table;
+}
+
+export const feePriorTable = (priors: readonly FeePrior[]): FeePriorTable => ({
+  share_house: priorsOf("share_house", priors),
+  apartment: priorsOf("apartment", priors),
+  house: priorsOf("house", priors),
+});
+
+function medianFee(table: Float64Array, fee: number, rentYen: number): number {
+  const stated = table[fee * PRIOR_WIDTH + 1]!;
+  return Number.isNaN(stated) ? table[fee * PRIOR_WIDTH + 2]! * rentYen : stated;
+}
+
+// How likely an unstated fee is no more than `limit`. `median` and `sigma` describe it when it is charged.
+export function pFeeWithin(
+  table: Float64Array,
+  fee: FeeKey,
+  rentYen: number,
+  limit: number,
+  normalCdf: (x: number) => number,
+): number {
+  if (limit < 0) return 0;
+  const f = FEE_KEYS.indexOf(fee);
+  const pZero = table[f * PRIOR_WIDTH]!;
+  if (limit === 0) return pZero;
+  const z = Math.log(limit / medianFee(table, f, rentYen)) / table[f * PRIOR_WIDTH + 3]!;
+  return pZero + (1 - pZero) * normalCdf(z);
+}
+
+// What the unstated fees add: a mean and a variance, spread over the stay like the stated ones.
+export function unknownCost(
+  fees: ArrayLike<number>,
+  offset: number,
+  terms: StayTerms,
+  price: StayPrice,
+  table: Float64Array,
+  out: UnknownCost,
+): UnknownCost {
+  out.monthlyMeanYen = 0;
+  out.monthlyVariance = 0;
+  out.cashMeanYen = 0;
+  out.cashVariance = 0;
+  for (let f = 0; f < FEE_COUNT; f++) {
+    if (!Number.isNaN(f === COMMON ? price.commonYen : fees[offset + f]!)) continue;
+    const charged = 1 - table[f * PRIOR_WIDTH]!;
+    const sigma = table[f * PRIOR_WIDTH + 3]!;
+    const median = medianFee(table, f, price.rentYen);
+    const spread = Math.exp(sigma * sigma);
+    const mean = charged * median * Math.sqrt(spread);
+    const variance = charged * median * median * spread * spread - mean * mean;
+    const share = monthlyShare(f, terms.months, price.renewals);
+    out.monthlyMeanYen += mean * share;
+    out.monthlyVariance += variance * share * share;
+    const dueAtMoveIn = f !== CLEANING && f !== RENEWAL && f !== UTILITIES;
+    if (dueAtMoveIn) {
+      out.cashMeanYen += mean;
+      out.cashVariance += variance;
+    }
+  }
+  return out;
+}
+
+function monthlyShare(fee: number, months: number, renewals: number): number {
+  if (fee === COMMON || fee === UTILITIES) return 1;
+  // A deposit comes back: it strains the move-in cash and costs nothing.
+  if (fee === DEPOSIT) return 0;
+  return (fee === RENEWAL ? renewals : 1) / months;
+}
 
 export interface FeeSummary {
   monthlyKnownYen: number;
@@ -8,7 +249,78 @@ export interface FeeSummary {
   unknown: FeeKey[];
 }
 
+// The stated fees alone, without the rent, for one home.
 export function feeSummary(fees: Fees): FeeSummary {
-  void fees;
-  return { monthlyKnownYen: 0, sunkKnownYen: 0, cashKnownYen: 0, renewalYen: 0, unknown: [] };
+  const row = feeRow(fees);
+  const upfront = UPFRONT.reduce((sum, fee) => sum + known(row[fee]!), 0);
+  return {
+    monthlyKnownYen: known(row[COMMON]!) + known(row[UTILITIES]!),
+    sunkKnownYen: upfront + known(row[CLEANING]!),
+    cashKnownYen: upfront + known(row[DEPOSIT]!),
+    renewalYen: known(row[RENEWAL]!),
+    unknown: FEE_KEYS.filter((_, f) => Number.isNaN(row[f]!)),
+  };
+}
+
+const LINE_WHEN: Readonly<Record<FeeKey, StayCostLine["when"]>> = {
+  common: "monthly",
+  utilities: "monthly",
+  deposit: "move_in",
+  key_money: "move_in",
+  agency: "move_in",
+  guarantor: "move_in",
+  cleaning: "move_out",
+  contract: "move_in",
+  renewal: "later",
+};
+
+function stayLines(row: ArrayLike<number>, price: StayPrice): StayCostLine[] {
+  const lines: StayCostLine[] = [];
+  const add = (
+    item: StayCostLine["item"],
+    amount: number,
+    when: StayCostLine["when"],
+    estimated = false,
+  ): void => {
+    if (amount > 0) {
+      lines.push({ item, yen: amount, when, comesBack: item === "deposit", estimated });
+    }
+  };
+  add("rent", price.rentYen, "monthly");
+  FEE_KEYS.forEach((fee, f) => {
+    const stated = f === COMMON ? price.commonYen : row[f]!;
+    add(fee, f === RENEWAL ? stated * price.renewals : stated, LINE_WHEN[fee]);
+  });
+  add("furniture", price.furnitureYen, "move_in", true);
+  add("early_exit", price.earlyExitYen, "move_out");
+  return lines;
+}
+
+// Everything a stay of this length costs, per payer. Cash is the first month, the deposit and the
+// upfront fees; furniture is our estimate, so it counts as a cost but not as cash the lease asks for.
+export const stayCost = (fees: Fees, terms: StayTerms, monthsAssumed = false): StayCost =>
+  stayCostOfRow(feeRow(fees), terms, monthsAssumed);
+
+// The same for one row of fees, where NaN is unknown.
+export function stayCostOfRow(
+  row: ArrayLike<number>,
+  terms: StayTerms,
+  monthsAssumed: boolean,
+): StayCost {
+  const price = priceStay(row, 0, terms, emptyStayPrice());
+  const each = (amount: number): number => Math.round(amount / terms.sharedBy);
+  return {
+    months: terms.months,
+    monthsAssumed,
+    sharedBy: terms.sharedBy,
+    monthlyYen: each(price.monthlyYen),
+    cashKnownYen: each(price.cashYen),
+    sunkKnownYen: each(price.sunkYen),
+    perMonthOverStayYen: each(price.monthlyYen + price.sunkYen / terms.months),
+    unknown: FEE_KEYS.filter((_, f) => {
+      if (f === COMMON) return Number.isNaN(price.commonYen);
+      return Number.isNaN(row[f]!) && (f !== RENEWAL || price.renewals > 0);
+    }),
+    lines: stayLines(row, price).map((line) => ({ ...line, yen: each(line.yen) })),
+  };
 }

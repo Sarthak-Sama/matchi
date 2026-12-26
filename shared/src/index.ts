@@ -30,4 +30,10 @@ export { proposalStats, sessionPosterior, simulateExactSession } from "./engine/
 export type { FitSession, ProposalStats, SessionPosterior } from "./engine/fit.js";
 export * from "./domain/stay-cost.js";
 export { buildCatalog, patchCatalog, type CatalogInput } from "./engine/homes/inventory.js";
+export {
+  taughtScore,
+  taughtWordAccuracy,
+  teachWord,
+  type TaughtWord,
+} from "./engine/homes/taste.js";
 export * from "./homes/index.js";

@@ -16,7 +16,7 @@ export function travelNoiseSd(
   return Math.max(TRAVEL_NOISE_MIN_MINUTES, TRAVEL_NOISE_SHARE * minutes);
 }
 
-function normalCdfAbramowitzStegun(x: number): number {
+export function normalCdfAbramowitzStegun(x: number): number {
   const z = Math.abs(x) / Math.SQRT2;
   const t = 1 / (1 + 0.3275911 * z);
   const poly =

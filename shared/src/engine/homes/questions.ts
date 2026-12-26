@@ -1,0 +1,266 @@
+import { FACTS, FACT_KEYS, type FactKey } from "../../contracts/facts.js";
+import { DEFAULTS } from "../defaults.js";
+import { timeTradeoffProbe, valueAfterAnswer } from "../questions.js";
+import {
+  LAMBDA_B_INDEX,
+  SAVING_INDEX,
+  type Evidence,
+  type HomeQuestion,
+  type UtilityMatrix,
+} from "../types.js";
+import { bestExpectedUtility, expectedUtility } from "../utility.js";
+import { SHARE_HOUSE, YES } from "./inventory.js";
+import {
+  houseIdOf,
+  isRiskLow,
+  pickableColumns,
+  roomOfPlace,
+  vectorOfPlace,
+  type Place,
+  type Ranking,
+} from "./recommend.js";
+import { newPricer, priceRoom } from "./screen.js";
+import { likedShare, standing, statedWords } from "./taste.js";
+import { MISS_SHARE, PARAM } from "./units.js";
+import { factReader, fitOf } from "./wishes.js";
+
+const COMPARED = 60;
+const PAIR_POOL = 6;
+const MANY_HOMES = 300;
+const KINDS_SEEN_IN = 10;
+const TAP = { strength: "normal", source: "tap" } as const;
+// How often someone turns out to need a thing they did not mention.
+const NEEDS_IT = 0.2;
+const STAYS = [3, 6, 12, 24] as const;
+const PEOPLE_FOR_WORDS = 256;
+// Words tell us part of what a person likes, not all of it.
+const WORDS_TELL = 0.5;
+
+interface Valued {
+  question: HomeQuestion;
+  evoiYen: number;
+}
+
+interface Pool {
+  ranking: Ranking;
+  places: Place[];
+  columns: number[];
+  expected: Float64Array;
+  nowYen: number;
+}
+
+function poolOf(ranking: Ranking): Pool {
+  const { free, scene, columns, placeOf } = ranking;
+  const { weights } = scene.search.belief;
+  const pickable = pickableColumns(ranking)
+    .sort((a, b) => placeOf.get(columns[a]!)!.rank - placeOf.get(columns[b]!)!.rank)
+    .slice(0, COMPARED);
+  return {
+    ranking,
+    places: pickable.map((c) => placeOf.get(columns[c]!)!),
+    columns: pickable,
+    expected: expectedUtility(free, weights, pickable),
+    nowYen: bestExpectedUtility(free, weights, pickable),
+  };
+}
+
+function valueOf({ ranking, columns, nowYen }: Pool, answers: readonly Evidence[]): number {
+  const { belief, ctx, profile } = ranking.scene.search;
+  const util: UtilityMatrix = ranking.free;
+  const after = valueAfterAnswer(answers, belief, util, ctx, profile, columns);
+  return Math.max(0, after - nowYen);
+}
+
+const pairKey = (a: string, b: string): string => [a, b].sort().join("|");
+
+function pairQuestions(pool: Pool): Valued[] {
+  const { ranking } = pool;
+  const asked = new Set<string>();
+  for (const item of ranking.scene.search.log) {
+    if (item.type !== "choose_home") continue;
+    for (const other of item.over) asked.add(pairKey(item.chosen.house, other.house));
+  }
+  const top = pool.places.slice(0, PAIR_POOL);
+  const questions: Valued[] = [];
+  top.forEach((first, at) => {
+    for (const second of top.slice(at + 1)) {
+      const a = houseIdOf(ranking, first);
+      const b = houseIdOf(ranking, second);
+      if (asked.has(pairKey(a, b))) continue;
+      const ofA = vectorOfPlace(ranking, first);
+      const ofB = vectorOfPlace(ranking, second);
+      const evoiYen = valueOf(pool, [
+        { ...TAP, type: "choose_home", chosen: ofA, over: [ofB] },
+        { ...TAP, type: "choose_home", chosen: ofB, over: [ofA] },
+      ]);
+      questions.push({ question: { kind: "home_pair", a, b, evoiYen }, evoiYen });
+    }
+  });
+  return questions;
+}
+
+function timeQuestion(pool: Pool): Valued[] {
+  const { belief, profile } = pool.ranking.scene.search;
+  const probe = timeTradeoffProbe(belief, profile);
+  if (!probe) return [];
+  const evoiYen = valueOf(pool, probe.answers);
+  const question = probe.question(evoiYen);
+  return question.kind === "time_tradeoff" ? [{ question, evoiYen }] : [];
+}
+
+// Which wish would narrow a long list for the better: what it would cost to learn too late that
+// the person needs something today's best home does not have.
+function narrowQuestion(pool: Pool): Valued[] {
+  const { ranking, places, expected, nowYen } = pool;
+  const { search } = ranking.scene;
+  if (ranking.order.length <= MANY_HOMES) return [];
+  const wished = new Set(search.wishes.all.map(({ wish }) => wish.fact));
+  const missYen = MISS_SHARE * search.belief.scale;
+  let best: { fact: FactKey; evoiYen: number } | null = null;
+  for (const fact of FACT_KEYS) {
+    const { group, kind } = FACTS[fact];
+    if (kind !== "boolean" || group === "rule" || group === "contract" || wished.has(fact)) continue;
+    const asked = { wish: { fact, strength: "must" as const }, read: factReader(search.catalog, fact) };
+    let bestWith = -Infinity;
+    let bestAnyway = -Infinity;
+    places.forEach((place, at) => {
+      const room = roomOfPlace(ranking, place);
+      const { p } = fitOf(asked, search.catalog.roomHouse[room]!, room, search.thisYear);
+      bestAnyway = Math.max(bestAnyway, expected[at]! - (at === 0 ? missYen * (1 - p) : Infinity));
+      bestWith = Math.max(bestWith, expected[at]! - missYen * (1 - p));
+    });
+    const evoiYen = NEEDS_IT * Math.max(0, bestWith - bestAnyway);
+    if (Number.isFinite(nowYen) && evoiYen > (best?.evoiYen ?? 0)) best = { fact, evoiYen };
+  }
+  if (!best) return [];
+  const { fact, evoiYen } = best;
+  const read = factReader(search.catalog, fact);
+  const left = ranking.order.filter((place) => {
+    const room = roomOfPlace(ranking, place);
+    return read(search.catalog.roomHouse[room]!, room) === YES;
+  }).length;
+  return [{ question: { kind: "narrow", fact, left, evoiYen }, evoiYen }];
+}
+
+// What choosing now would lose on average if the stay turned out to be 3, 6, 12 or 24 months.
+function stayQuestion(pool: Pool): Valued[] {
+  const { ranking, places, expected } = pool;
+  const { scene, person } = ranking;
+  const { search, units, screened, budgetYen } = scene;
+  if (!search.monthsAssumed || places.length < 2) return [];
+  const { theta } = person;
+  const worth = (monthly: number, once: number): number =>
+    theta[SAVING_INDEX]! * Math.max(0, budgetYen - monthly) -
+    theta[LAMBDA_B_INDEX]! * Math.max(0, monthly - budgetYen) -
+    once;
+  let lost = 0;
+  for (const months of STAYS) {
+    const pricer = newPricer({ ...search, months });
+    const values = places.map(({ unit }, at) => {
+      const positions = units.group[unit] ?? [units.position[unit]!];
+      let monthly = 0;
+      let once = 0;
+      for (const p of positions) {
+        priceRoom(search, screened.rooms[p]!, pricer);
+        const { price, extra, terms } = pricer;
+        const share = search.party.unit / terms.sharedBy / positions.length;
+        monthly += price.monthlyYen * share;
+        once += (price.sunkYen / months + extra.monthlyMeanYen) * share;
+      }
+      const now = worth(budgetYen - units.savedYen[unit]! + units.overYen[unit]!, units.onceYen[unit]!);
+      return expected[at]! - now + worth(monthly, once);
+    });
+    lost += (Math.max(...values) - values[0]!) / STAYS.length;
+  }
+  return [{ question: { kind: "home_fact", missing: "stay_months" }, evoiYen: lost }];
+}
+
+// What it would be worth to know this person's taste, before they have said a word about it.
+function wordsQuestion(pool: Pool): Valued[] {
+  const { ranking, places, expected, nowYen } = pool;
+  const { scene, person } = ranking;
+  const { taste, units, search } = scene;
+  const hasPicks = search.log.some((item) => item.type === "pick_style");
+  if (!taste || hasPicks || statedWords(search.log).length > 0) return [];
+  const weight = person.theta[PARAM.taste]!;
+  const people = Math.min(PEOPLE_FOR_WORDS, search.belief.n);
+  const liked = places.map(({ unit }) => {
+    const look = units.look[unit]!;
+    const each = Float64Array.from({ length: people }, (_, i) =>
+      likedShare(standing(taste, look, i), look.spread),
+    );
+    const mean = each.reduce((sum, value) => sum + value, 0) / people;
+    return each.map((value) => value - mean);
+  });
+  let informed = 0;
+  for (let i = 0; i < people; i++) {
+    let best = -Infinity;
+    places.forEach((_, at) => (best = Math.max(best, expected[at]! + weight * liked[at]![i]!)));
+    informed += best / people;
+  }
+  const evoiYen = WORDS_TELL * Math.max(0, informed - nowYen);
+  return [{ question: { kind: "home_fact", missing: "style_words" }, evoiYen }];
+}
+
+const ABOUT_HOMES: ReadonlySet<Evidence["type"]> = new Set([
+  "choose_home",
+  "reject_home",
+  "pick_style",
+  "style_word",
+]);
+
+// An answer needs a budget, some idea of where, and how many bedrooms. Everything else is assumed.
+export function missingFact(ranking: Ranking | null, search: Ranking["scene"]["search"]) {
+  const { profile, log, catalog } = search;
+  const { home } = profile;
+  const ask = (missing: Extract<HomeQuestion, { kind: "home_fact" }>["missing"]): HomeQuestion => ({
+    kind: "home_fact",
+    missing,
+  });
+  if (!profile.budget && !home?.asCheapAsPossible) return ask("budget");
+  const anyPlace = profile.anchors.length + (home?.places?.length ?? 0) + (home?.areas?.length ?? 0);
+  if (anyPlace === 0 && log.every((item) => ABOUT_HOMES.has(item.type))) return ask("where");
+  const party = home?.party;
+  if (party && party.people > 1 && party.ownDoors === undefined && party.bedrooms === undefined) {
+    return ask("bedrooms");
+  }
+  if (!ranking || (home?.types.length ?? 0) > 0) return null;
+  const { kind } = catalog.houses.numbers;
+  const top = ranking.order.slice(0, KINDS_SEEN_IN).map((place) => {
+    return kind[catalog.roomHouse[roomOfPlace(ranking, place)]!] === SHARE_HOUSE;
+  });
+  return top.includes(true) && top.includes(false) ? ask("home_type") : null;
+}
+
+// Whether to ask one more thing, and what. Homes stop on what an answer could still teach: a fee
+// nobody has stated would keep the usual risk high for ever.
+export function askOrStopHomes(
+  ranking: Ranking,
+  riskYen: number,
+): { shouldStop: boolean; nextQuestion: HomeQuestion | null } {
+  const { search } = ranking.scene;
+  if (search.conflict) {
+    return { shouldStop: false, nextQuestion: { kind: "clarify_conflict", ...search.conflict } };
+  }
+  const missing = missingFact(ranking, search);
+  if (missing) return { shouldStop: false, nextQuestion: missing };
+  const isDone = search.questionsAsked >= DEFAULTS.maxQuestions || ranking.order.length < 2;
+  if (isDone || isRiskLow(ranking, riskYen)) return { shouldStop: true, nextQuestion: null };
+
+  const pool = poolOf(ranking);
+  const questions = [
+    ...pairQuestions(pool),
+    ...timeQuestion(pool),
+    ...narrowQuestion(pool),
+    ...stayQuestion(pool),
+    ...wordsQuestion(pool),
+  ];
+  const best = questions.reduce<Valued | null>(
+    (top, next) => (top && top.evoiYen >= next.evoiYen ? top : next),
+    null,
+  );
+  if (!best || best.evoiYen < DEFAULTS.minEvoiShare * search.belief.scale) {
+    return { shouldStop: true, nextQuestion: null };
+  }
+  return { shouldStop: false, nextQuestion: best.question };
+}

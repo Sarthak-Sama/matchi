@@ -70,6 +70,7 @@ type Built = Model &
 interface Derived {
   noisy?: { k: number; util: UtilityMatrix };
   recommendation?: { k: number; rec: Recommendation };
+  homes?: { inventory: HomeInventory; session: HomeSession };
 }
 
 function engineError(code: "unknown_area" | "unknown_evidence_id", message: string): Error {
@@ -188,10 +189,26 @@ class EngineSession implements Engine {
 
   setTasteSpace(space: TasteSpace | null): void {
     this.tasteSpace = space;
+    delete this.derived.homes;
   }
 
   homes(inventory: HomeInventory): HomeSession {
-    return createHomeSession(inventory);
+    const kept = this.derived.homes;
+    if (kept?.inventory === inventory) return kept.session;
+    const { ctx, belief } = this.built();
+    const session = createHomeSession({
+      inventory,
+      belief,
+      ctx,
+      profile: this.profile,
+      seed: this.seed,
+      space: this.tasteSpace,
+      log: this.log,
+      conflict: this.conflict,
+      questionsAsked: this.questionsAsked(),
+    });
+    this.derived.homes = { inventory, session };
+    return session;
   }
 
   setMode(mode: SessionMode): void {

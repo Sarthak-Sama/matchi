@@ -31,6 +31,9 @@ export interface HomeInventory {
   // Every source's homes first, then the homes this conversation handed over.
   parts: readonly HomeInventoryPart[];
   now: number;
+  // The station groups each place in profile.home.places means, by its name. A place that is
+  // missing here cannot limit the search.
+  placeStations?: Readonly<Record<string, readonly string[]>>;
 }
 
 export type HomeSort = "best" | "monthly" | "move_in" | "commute" | "size" | "newest";
