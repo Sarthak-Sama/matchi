@@ -2,7 +2,7 @@ import { attachDatabasePool } from "@vercel/functions";
 import { Pool } from "pg";
 import type { QueryResult, QueryResultRow } from "pg";
 
-import { databaseSslFor } from "@tokyo/shared/server";
+import { databaseSslFor, type Db } from "@tokyo/shared/server";
 
 import type { Config } from "./config.js";
 
@@ -20,6 +20,9 @@ export interface ReadPool extends DbPool {
     release(): void;
   }>;
 }
+
+// The same pool, typed as the home code shared with the worker expects it.
+export const homeDb = (pool: DbPool): Db => pool as Db;
 
 export interface QueryLogger {
   warn(obj: Record<string, unknown>, msg?: string): void;

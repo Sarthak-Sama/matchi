@@ -66,6 +66,7 @@ export function ConversationPane({
         onResolveConflict={agent.resolveConflict}
         onReceipt={agent.addReceipt}
         onDetails={onDetails}
+        homes={agent.homes}
         hideAreaChoices={replyHasChoices}
       />
     </Chat>

@@ -336,13 +336,27 @@ export function Chat({
   mobileShortlist,
   mobileSummary,
 }: ChatProps) {
-  const recommendation = view?.recommendation;
+  const homesMode = view?.mode === "homes";
+  const recommendation = homesMode ? null : view?.recommendation;
+  const openQuestion = homesMode
+    ? view.homes?.recommendation.nextQuestion
+    : recommendation?.nextQuestion && !recommendation.shouldStop;
   const briefed = hasBrief(view?.profile);
   const fresh = messages.length === 0 && !briefed;
-  const scroll = useStickyScroll(timeline, recommendation, chatError, fresh, turn.streaming);
+  const scroll = useStickyScroll(
+    timeline,
+    homesMode ? view.homes : recommendation,
+    chatError,
+    fresh,
+    turn.streaming,
+  );
   const chatOff = chatStatus === "off";
   const disabled = !sessionId || turn.streaming || busy || chatOff;
-  const replyStates = useMemo(() => replyStatesFor(messages, view), [messages, view]);
+  // An area question left over from before must not swallow the last line of a reply about homes.
+  const replyStates = useMemo(
+    () => replyStatesFor(messages, view && homesMode ? { ...view, recommendation: null } : view),
+    [messages, view, homesMode],
+  );
   const announcement = useFinishedReplyAnnouncement(turn.streaming, messages);
   const { draft, setDraft, inputRef, send, submitDraft, fillDraft } = useChatDraft(
     disabled,
@@ -370,9 +384,7 @@ export function Chat({
         onChoose={send}
         onDetails={onDetails}
         onNewChat={() => void onContinueInNewChat()}
-        mobileSummary={
-          recommendation?.nextQuestion && !recommendation.shouldStop ? null : mobileSummary
-        }
+        mobileSummary={openQuestion ? null : mobileSummary}
       >
         {briefed && view && !turn.streaming && (
           <SearchTicket profile={view.profile} onDetails={onDetails} />
@@ -403,7 +415,7 @@ export function Chat({
           disabled={disabled}
           connecting={!sessionId}
           streaming={turn.streaming}
-          showAdjustments={briefed && !!recommendation?.shortlist.length}
+          showAdjustments={briefed && !!(homesMode ? view.homes : recommendation?.shortlist.length)}
           onAdjust={(evidence) => {
             scroll.pinToBottom();
             void onAddEvidence([evidence]);

@@ -87,6 +87,12 @@ const STEP_LABELS = new Map([
   ["relax", "Testing looser limits…"],
   ["compare", "Comparing the two areas…"],
   ["query_areas", "Searching the area data…"],
+  ["search_homes", "Comparing every home that fits…"],
+  ["list_homes", "Going through the list…"],
+  ["get_home", "Reading that home’s details…"],
+  ["compare_homes", "Comparing the two homes…"],
+  ["why_not_home", "Checking why that home isn’t on the list…"],
+  ["observe_home", "Noting what you told me…"],
   ["grounding", "Checking the figures…"],
 ]);
 

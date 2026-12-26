@@ -6,18 +6,24 @@ export interface Destination {
   label: string;
   stationGroupId?: string;
   point?: { lat: number; lon: number };
+  // The station's Japanese name, for the message to an agent.
+  nameJa?: string;
 }
 
 export interface HuntBrief {
   anchors: { person: number; to: Destination; maxMinutes: number | null }[];
-  places: Place[];
+  places: (Place & { nameJa?: string })[];
   party: Party;
   // A month, for everyone together.
   budgetYen: number | null;
   kinds: HomeKind[];
   stayMonths: number | null;
   moveInBy: string | null;
+  // Most to pay to move in, for everyone together.
+  moveInYen?: number | null;
   wishes: Wish[];
+  // In the person's own words: no fact covers them.
+  openWishes?: string[];
   style: string[];
   // Five-digit city codes, filled by wardsFor.
   wards: string[];
@@ -86,11 +92,27 @@ export interface ReadResult {
 
 export interface Site {
   id: string;
+  name?: string;
   hosts: string[];
   // The site's own filter for a fact.
   codes: Partial<Record<FactKey, string>>;
   addresses(brief: HuntBrief): { url: string; covers: string }[];
   // Door 1 only: its sitemap or list pages.
   fullList?(): string[];
+  // What the home at this address is. Null when the address is not a home's own page, which is how
+  // a sitemap is sorted.
+  kindOf?(url: string): HomeKind | null;
+  // How its lists are sorted, so reading can stop early.
+  order?: "cheapest_first" | "free_first";
+  // The list page after this one.
+  nextPage?(url: string): string | null;
+  // Lists between two rents a month, for a site with more homes than can be read.
+  band?(brief: HuntBrief, fromYen: number, toYen: number): { url: string; covers: string }[];
   fix?(page: PageTree, read: ReadResult, url: string): ReadResult;
+}
+
+export interface DoorsView {
+  looked: { site: string; rooms: number; free: number | null; at: string; unread: number | null }[];
+  open: { site: string; url: string; covers: string }[];
+  agentMessage: { ja: string; en: string };
 }

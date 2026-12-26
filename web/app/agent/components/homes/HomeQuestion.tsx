@@ -1,0 +1,418 @@
+"use client";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { FACTS, type HomeKind, type HomeQuestion as Question, type Wish } from "@tokyo/shared";
+import { describeEvidence, makeNameOf } from "../../lib/evidence";
+import { yen } from "../../lib/format";
+import { commutes, lowerFirst, moneyLines, placeLine, plural } from "../../lib/homes";
+import type { AgentStateView, Evidence, Profile } from "../../lib/types";
+import type { HomeActions } from "../../lib/useHomes";
+import { answerTile, btnPrimary, linkBtn } from "../ui";
+
+type HomeWants = NonNullable<Profile["home"]>;
+type Asked<K extends Question["kind"]> = Extract<Question, { kind: K }>;
+
+export interface HomeAnswers {
+  disabled: boolean;
+  onSaveWants: (wants: Partial<HomeWants>, receipt: string) => void;
+  onAddEvidence: (evidence: Evidence, receipt: string) => void;
+  onAnswer: (receipt: string, command: () => Promise<boolean>) => void;
+  onResolveConflict: (keepId: string, dropId: string) => void;
+  onDetails: () => void;
+}
+
+const WORDS: { text: string; word: string; sign: 1 | -1 }[] = [
+  { text: "modern", word: "modern", sign: 1 },
+  { text: "bright", word: "bright", sign: 1 },
+  { text: "warm wood", word: "warm wood", sign: 1 },
+  { text: "minimal", word: "minimal", sign: 1 },
+  { text: "cosy", word: "cosy", sign: 1 },
+  { text: "traditional", word: "traditional", sign: 1 },
+  { text: "retro", word: "retro", sign: 1 },
+  { text: "not dated", word: "dated", sign: -1 },
+];
+
+function typedWords(text: string) {
+  return text
+    .split(/[,、]|\band\b/i)
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean)
+    .map((part) =>
+      part.startsWith("not ")
+        ? { word: part.slice(4).trim(), sign: -1 as const }
+        : { word: part, sign: 1 as const },
+    );
+}
+
+function StyleWordsAnswer({ disabled, onAnswer, homes }: HomeAnswers & { homes: HomeActions }) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [typed, setTyped] = useState("");
+  const chosen = WORDS.filter(({ text }) => picked.includes(text));
+  const words = [...chosen, ...typedWords(typed)].filter(
+    ({ word }, i, all) => all.findIndex((other) => other.word === word) === i,
+  );
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (words.length === 0) return;
+    const said = words.map(({ word, sign }) => (sign === 1 ? word : `not ${word}`)).join(", ");
+    onAnswer(`It should feel ${said}`, () =>
+      homes.addWords(words.map(({ word, sign }) => ({ word, sign }))),
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div role="group" aria-label="Suggestions" className="flex flex-wrap gap-2">
+        {WORDS.map(({ text }) => (
+          <button
+            key={text}
+            type="button"
+            className="choice"
+            disabled={disabled}
+            aria-pressed={picked.includes(text)}
+            onClick={() =>
+              setPicked((old) =>
+                old.includes(text) ? old.filter((t) => t !== text) : [...old, text],
+              )
+            }
+          >
+            {picked.includes(text) && <span aria-hidden>✓ </span>}
+            {text}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <input
+          aria-label="Your own words, separated by commas"
+          placeholder="Or your own words"
+          value={typed}
+          maxLength={60}
+          onChange={(e) => setTyped(e.target.value)}
+          className="field-control min-h-11 min-w-0 flex-1 px-3 text-base"
+        />
+        <button className={btnPrimary} disabled={disabled || words.length === 0}>
+          Set
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Tiles({
+  options,
+  disabled,
+  columns = "grid-cols-2",
+}: {
+  options: { label: string; detail?: string; onClick: () => void }[];
+  disabled: boolean;
+  columns?: string;
+}) {
+  return (
+    <div className={`grid gap-2 ${columns}`}>
+      {options.map(({ label, detail, onClick }) => (
+        <button
+          key={label}
+          className={`${answerTile} flex-col text-center`}
+          disabled={disabled}
+          onClick={onClick}
+        >
+          <span className="text-base">{label}</span>
+          {detail && <span className="text-xs font-normal text-ink-muted">{detail}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const HOME_KINDS: { label: string; types: HomeKind[] }[] = [
+  { label: "Share house", types: ["share_house"] },
+  { label: "Apartment", types: ["apartment"] },
+  { label: "House", types: ["house"] },
+  { label: "Any of them", types: ["share_house", "apartment", "house"] },
+];
+const STAYS = [3, 6, 12, 24];
+const BEDROOMS = [1, 2, 3, 4];
+
+type FactQuestion = Exclude<Asked<"home_fact">["missing"], "style_words" | "budget">;
+
+const FACT_PROMPTS: Record<FactQuestion, string> = {
+  where: "Where do you need to be, or where would you like to live?",
+  home_type: "What kind of home are you after?",
+  bedrooms: "How many bedrooms do you need?",
+  stay_months: "How long do you plan to stay?",
+};
+
+function HomeFactAnswer({
+  missing,
+  profile,
+  answers,
+}: {
+  missing: FactQuestion;
+  profile: Profile;
+  answers: HomeAnswers;
+}) {
+  const { disabled, onSaveWants, onDetails } = answers;
+  if (missing === "where")
+    return (
+      <button className={btnPrimary} onClick={onDetails}>
+        Choose a place
+      </button>
+    );
+  if (missing === "home_type")
+    return (
+      <Tiles
+        disabled={disabled}
+        options={HOME_KINDS.map(({ label, types }) => ({
+          label,
+          onClick: () => onSaveWants({ types }, `Kind of home: ${lowerFirst(label)}`),
+        }))}
+      />
+    );
+  if (missing === "stay_months")
+    return (
+      <Tiles
+        disabled={disabled}
+        columns="grid-cols-4"
+        options={STAYS.map((stayMonths) => ({
+          label: String(stayMonths),
+          detail: "months",
+          onClick: () => onSaveWants({ stayMonths }, `Staying ${stayMonths} months`),
+        }))}
+      />
+    );
+  const party = profile.home?.party ?? { people: 1, moneyIs: "total", maxGapDays: 45 };
+  return (
+    <Tiles
+      disabled={disabled}
+      columns="grid-cols-4"
+      options={BEDROOMS.map((bedrooms) => ({
+        label: String(bedrooms),
+        detail: bedrooms === 1 ? "bedroom" : "bedrooms",
+        onClick: () => onSaveWants({ party: { ...party, bedrooms } }, plural(bedrooms, "bedroom")),
+      }))}
+    />
+  );
+}
+
+function NarrowQuestion({
+  q,
+  profile,
+  total,
+  answers,
+}: {
+  q: Asked<"narrow">;
+  profile: Profile;
+  total: number;
+  answers: HomeAnswers;
+}) {
+  const label = lowerFirst(FACTS[q.fact].label);
+  const others = (profile.home?.wishes ?? []).filter((wish) => wish.fact !== q.fact);
+  const save = (strength: Wish["strength"], receipt: string) =>
+    answers.onSaveWants({ wishes: [...others, { fact: q.fact, strength }] }, receipt);
+  return (
+    <>
+      <p>
+        {plural(total, "home")} fit. Would you give up “{label}”?
+      </p>
+      <Tiles
+        disabled={answers.disabled}
+        options={[
+          {
+            label: "Yes, if the rest is right",
+            detail: `Keep all ${total.toLocaleString("en-US")}`,
+            onClick: () => save("want", `Nice to have: ${label}`),
+          },
+          {
+            label: "No, I need it",
+            detail: `Leaves ${plural(q.left, "home")}`,
+            onClick: () => save("must", `Must have: ${label}`),
+          },
+        ]}
+      />
+    </>
+  );
+}
+
+function HomePairQuestion({
+  q,
+  view,
+  homes,
+  answers,
+  onSkip,
+}: {
+  q: Asked<"home_pair">;
+  view: AgentStateView;
+  homes: HomeActions;
+  answers: HomeAnswers;
+  onSkip: () => void;
+}) {
+  const shown = view.homes;
+  const known = [...(shown?.recommendation.shortlist ?? []), ...(shown?.rows ?? [])];
+  const pair = [q.a, q.b].flatMap((id) => {
+    const home = known.find((row) => row.houseId === id);
+    const card = shown?.cards[id];
+    return home && card ? [{ home, card }] : [];
+  });
+  if (pair.length < 2) return null;
+  return (
+    <>
+      <p>Which would you rather live in?</p>
+      <div className="grid grid-cols-2 gap-2">
+        {pair.map(({ home, card }, i) => (
+          <button
+            key={home.houseId}
+            className={`${answerTile} flex-col items-start text-left wrap-anywhere`}
+            disabled={answers.disabled}
+            onClick={() =>
+              answers.onAnswer(`You picked ${card.name}`, () =>
+                homes.prefer(home.houseId, pair[1 - i]!.home.houseId),
+              )
+            }
+          >
+            <span className="text-base">{card.name}</span>
+            <span className="tnum text-[13px] font-medium">
+              {moneyLines(home.stay).monthly} a month
+            </span>
+            <span className="text-[13px] font-normal text-ink-muted">{placeLine(card)}</span>
+            {commutes(home.minutesByAnchor, view.profile.anchors).map((trip) => (
+              <span key={trip.id} className="tnum text-[13px] font-normal text-ink-muted">
+                {trip.label} {trip.minutes === null ? "not known" : `${trip.minutes} min`}
+              </span>
+            ))}
+          </button>
+        ))}
+      </div>
+      <button className={`${linkBtn} min-h-11`} onClick={onSkip}>
+        Can’t choose
+      </button>
+    </>
+  );
+}
+
+function TradeQuestion({ q, answers }: { q: Asked<"time_tradeoff">; answers: HomeAnswers }) {
+  const answer = (accept: boolean) => {
+    const evidence: Evidence = {
+      type: "time_tradeoff",
+      yen: q.yen,
+      minutes: q.minutes,
+      accept,
+      strength: "normal",
+    };
+    const quote = describeEvidence(evidence, makeNameOf([]));
+    answers.onAddEvidence({ ...evidence, quote }, quote);
+  };
+  return (
+    <>
+      <p>
+        Would you pay {yen(q.yen)} more a month to save {q.minutes} minutes each way?
+      </p>
+      <Tiles
+        disabled={answers.disabled}
+        options={[
+          { label: "Yes", detail: `Save ${q.minutes} min each way`, onClick: () => answer(true) },
+          { label: "No", detail: `Keep ${yen(q.yen)} a month`, onClick: () => answer(false) },
+        ]}
+      />
+    </>
+  );
+}
+
+function ConflictQuestion({
+  q,
+  view,
+  answers,
+}: {
+  q: Asked<"clarify_conflict">;
+  view: AgentStateView;
+  answers: HomeAnswers;
+}) {
+  const said = (id: string) => {
+    const item = view.evidence.find((e) => e.id === id);
+    return item ? (item.quote ?? describeEvidence(item, makeNameOf([]))) : id;
+  };
+  return (
+    <>
+      <p>Those two don’t quite fit together. Which did you mean?</p>
+      <Tiles
+        disabled={answers.disabled}
+        columns=""
+        options={[
+          [q.itemId, q.conflictsWith],
+          [q.conflictsWith, q.itemId],
+        ].map(([keep, drop]) => ({
+          label: `Keep “${said(keep!)}”`,
+          onClick: () => answers.onResolveConflict(keep!, drop!),
+        }))}
+      />
+    </>
+  );
+}
+
+export function HomeQuestion({
+  q,
+  view,
+  homes,
+  answers,
+  budgetAnswer,
+}: {
+  q: Exclude<Question, { kind: "style_grid" | "style_pair" }>;
+  view: AgentStateView;
+  homes: HomeActions;
+  answers: HomeAnswers;
+  budgetAnswer: ReactNode;
+}) {
+  const [skipped, setSkipped] = useState<string | null>(null);
+  const id = JSON.stringify(q);
+  if (skipped === id) return null;
+  switch (q.kind) {
+    case "home_fact": {
+      if (q.missing === "style_words")
+        return (
+          <>
+            <p>How should it feel? A few words is enough.</p>
+            <StyleWordsAnswer {...answers} homes={homes} />
+          </>
+        );
+      if (q.missing === "budget")
+        return (
+          <>
+            <p>
+              {view.profile.home?.party?.moneyIs === "each"
+                ? "What’s the monthly limit for each of you?"
+                : "What’s your monthly limit?"}
+            </p>
+            {budgetAnswer}
+          </>
+        );
+      return (
+        <>
+          <p>{FACT_PROMPTS[q.missing]}</p>
+          <HomeFactAnswer missing={q.missing} profile={view.profile} answers={answers} />
+        </>
+      );
+    }
+    case "narrow":
+      return (
+        <NarrowQuestion
+          q={q}
+          profile={view.profile}
+          total={view.homes?.recommendation.total ?? 0}
+          answers={answers}
+        />
+      );
+    case "home_pair":
+      return (
+        <HomePairQuestion
+          q={q}
+          view={view}
+          homes={homes}
+          answers={answers}
+          onSkip={() => setSkipped(id)}
+        />
+      );
+    case "time_tradeoff":
+      return <TradeQuestion q={q} answers={answers} />;
+    case "clarify_conflict":
+      return <ConflictQuestion q={q} view={view} answers={answers} />;
+  }
+}

@@ -775,3 +775,15 @@
     background-color: var(--color-vermilion-deep);
   }
 }
+
+/* The homes map stays in view while the list scrolls beneath it, so a home and its dot meet. */
+@media (min-height: 700px) {
+  .homes-map-dock {
+    position: sticky;
+    top: -2rem;
+    z-index: 5;
+    margin-inline: -2rem;
+    padding: 0.75rem 2rem;
+    background: color-mix(in srgb, var(--color-sage) 35%, var(--color-paper));
+  }
+}
