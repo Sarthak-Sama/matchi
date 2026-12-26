@@ -12,6 +12,7 @@ import { coverageLine, hunt, HuntBriefSchema, type CatalogRows } from "@tokyo/sh
 import { flagValue, runIfMain } from "./cli.js";
 import { withLocalPool } from "./db.js";
 import { createRanker } from "./rank.js";
+import { readHomePhotos } from "./understand/house-style.js";
 
 const FIRST_LIST = 20;
 const TRIPS_A_WEEK = 5;
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
   const { brief, profile } = await readAsked(file);
   await withLocalPool(async (pool) => {
     const found = await hunt(pool, brief, createRanker(pool, profile), {
+      readPhotos: (roomIds) => readHomePhotos(pool, roomIds),
       onProgress: ({ sourceId, pagesRead, pagesLeft, rooms }) =>
         console.log(`Reading ${sourceId}: ${pagesRead} pages, ${pagesLeft} left, ${rooms} rooms`),
     });

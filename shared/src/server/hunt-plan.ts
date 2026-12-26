@@ -359,7 +359,11 @@ export async function hunt<R extends { roomIds: string[]; compared: number }>(
   db: Db,
   brief: HuntBrief,
   rank: RankHomes<R>,
-  options: HuntOptions & { likedWards?: readonly string[] } = {},
+  options: HuntOptions & {
+    likedWards?: readonly string[];
+    // Turns the photos of these rooms into numbers. The photo model lives in the worker.
+    readPhotos?: (roomIds: readonly string[]) => Promise<unknown>;
+  } = {},
 ): Promise<Hunt<R>> {
   const plan = await planHunt(db, brief, options.likedWards);
   const { rows: open } = await db.query(
@@ -383,7 +387,12 @@ export async function hunt<R extends { roomIds: string[]; compared: number }>(
   const first = await loadCatalogRows(db);
   const { roomIds } = await rank(first, plan);
   const closer = await lookCloserAt(db, first, roomIds, options);
-  const rows = closer.length > 0 ? await loadCatalogRows(db) : first;
+  // Without photo numbers a home is still ranked, on its age.
+  await options.readPhotos?.(roomIds.slice(0, CLOSER_LOOKS)).catch((error: unknown) => {
+    console.error("photos:", error);
+  });
+  const isChanged = closer.length > 0 || options.readPhotos !== undefined;
+  const rows = isChanged ? await loadCatalogRows(db) : first;
   const ranking = await rank(rows, plan);
   const unread = new Map(looks.map((look) => [look.sourceId, look.pagesLeft]));
   return {

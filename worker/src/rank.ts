@@ -14,6 +14,8 @@ import {
 import { stationPlaces, type CatalogRows, type HuntPlan } from "@tokyo/shared/server";
 import type { Pool } from "pg";
 
+import { loadStyleSpace, tasteSpaceOf } from "./understand/style-space.js";
+
 export interface Ranking {
   roomIds: string[];
   compared: number;
@@ -89,6 +91,8 @@ export function createRanker(pool: Pool, asked: Profile) {
       });
       const engine = createEngine(store.areas, store.params, SEED);
       engine.setProfile(profile, times);
+      const space = await loadStyleSpace(pool);
+      engine.setTasteSpace(space && tasteSpaceOf(space));
       engine.setMode("homes");
       const minutes = Object.fromEntries(
         asked.anchors.flatMap((anchor, i) =>

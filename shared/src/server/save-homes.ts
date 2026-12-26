@@ -282,16 +282,23 @@ async function savePhotos(
   const photos = room.photos
     .filter(({ url }) => url !== room.planUrl)
     .slice(0, MAX_PHOTOS)
-    .map(({ url, label }) => ({ url, type: /間取|floor ?plan/i.test(label) ? PLAN : null }));
-  if (room.planUrl) photos.push({ url: room.planUrl, type: PLAN });
+    .map(({ url, label }) => ({ url, label, type: /間取|floor ?plan/i.test(label) ? PLAN : null }));
+  if (room.planUrl) photos.push({ url: room.planUrl, label: "", type: PLAN });
   if (photos.length === 0) return;
   await db.query(
-    `INSERT INTO public.house_photos (house_id, room_id, url, room_type)
-     SELECT DISTINCT ON (p.url) $1::bigint, $2::bigint, p.url, p.type
-     FROM unnest($3::text[], $4::text[]) AS p (url, type)
-     ORDER BY p.url, p.type NULLS LAST
+    `INSERT INTO public.house_photos (house_id, room_id, url, room_type, tags)
+     SELECT DISTINCT ON (p.url) $1::bigint, $2::bigint, p.url, p.type,
+       CASE WHEN p.label <> '' THEN ARRAY[p.label] END
+     FROM unnest($3::text[], $4::text[], $5::text[]) AS p (url, type, label)
+     ORDER BY p.url, p.type NULLS LAST, p.label = ''
      ON CONFLICT (house_id, url) DO NOTHING`,
-    [houseId, roomId, photos.map((p) => p.url), photos.map((p) => p.type)],
+    [
+      houseId,
+      roomId,
+      photos.map((p) => p.url),
+      photos.map((p) => p.type),
+      photos.map((p) => p.label),
+    ],
   );
 }
 

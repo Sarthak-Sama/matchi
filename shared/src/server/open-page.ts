@@ -137,8 +137,14 @@ function addressProblem(source: SourceRow, url: URL, imageHost: string | null): 
   return `${url.hostname} does not belong to this source`;
 }
 
-const gapFor = (source: SourceRow, atLeastMs: number): number =>
-  source.permission === "sample" ? source.min_gap_ms : Math.max(source.min_gap_ms, atLeastMs);
+// A source's own gap is about pages. Photos keep to it only when it is slower than usual.
+function gapFor(source: SourceRow, atLeastMs: number): number {
+  const isUsual = source.min_gap_ms === PAGE_GAP_MS && atLeastMs < PAGE_GAP_MS;
+  if (isUsual) return atLeastMs;
+  return source.permission === "sample"
+    ? source.min_gap_ms
+    : Math.max(source.min_gap_ms, atLeastMs);
+}
 
 // Holds across processes, because the next free moment lives in the database.
 async function waitForTurn(visit: Visit, gapMs: number): Promise<NotOpened | null> {
