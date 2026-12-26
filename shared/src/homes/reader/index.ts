@@ -10,6 +10,7 @@ export { pageTreeFromDom, type DomNode } from "./tree.js";
 export function read(page: PageTree, url: string, site?: Site, now: Date = new Date()): ReadResult {
   const doc = docOf(page);
   const { sources, ...found } = findRooms(doc, url, now);
-  const fixed = site?.fix ? site.fix(page, found, url) : found;
-  return checked(fixed, doc, sources);
+  if (!site?.fix) return checked(found, doc, sources);
+  const { words, ...fixed } = site.fix(page, found, url, now);
+  return checked(fixed, doc, words ? new Map([...sources, ...words]) : sources);
 }

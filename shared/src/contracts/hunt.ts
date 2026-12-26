@@ -114,7 +114,13 @@ export interface Site {
   nextPage?(url: string): string | null;
   // Lists between two rents a month, for a site with more homes than can be read.
   band?(brief: HuntBrief, fromYen: number, toYen: number): { url: string; covers: string }[];
-  fix?(page: PageTree, read: ReadResult, url: string): ReadResult;
+  // words: what each row it made was read from, so the checks hold each row to its own words.
+  fix?(
+    page: PageTree,
+    read: ReadResult,
+    url: string,
+    now: Date,
+  ): ReadResult & { words?: ReadonlyMap<ReadRoom | HouseCard, string> };
 }
 
 export interface DoorsView {

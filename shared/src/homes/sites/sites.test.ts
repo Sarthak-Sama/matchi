@@ -150,3 +150,103 @@ test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: want
   expect(result.rooms.map(summary)).toEqual(wanted.rooms);
   expect(result.rooms.at(-1)!.facts).toMatchObject(wanted.facts);
 });
+
+const yen = (room: ReadRoom, key: "common" | "deposit" | "key_money" | "agency") => {
+  const fee = room.fees?.[key];
+  return fee?.state === "known" ? fee.yen : (fee?.state ?? null);
+};
+
+// One room a row: path, rent, monthly fee, deposit, key money, layout, size, status.
+const rowOf = (room: ReadRoom) => [
+  room.url?.replace(/^https:\/\/[^/]+/, ""),
+  room.rentYen,
+  yen(room, "common"),
+  yen(room, "deposit"),
+  yen(room, "key_money"),
+  room.layout,
+  room.sizeSqm,
+  room.status,
+];
+
+const LIST_CASES: {
+  site: string;
+  fixture: string;
+  url: string;
+  expect: ReturnType<typeof rowOf>[];
+}[] = [
+  {
+    // Two shops' adverts of one flat are one; one shop's two alike rows are two flats.
+    site: "able",
+    fixture: "able-list",
+    url: "https://www.able.co.jp/list/?p=10&g=13101&i=1",
+    expect: [
+      ["/detail/Detail.do?bk=000000000000001", 98000, 5000, 98000, "zero", "2DK", 41.2, "open"],
+      ["/detail/Detail.do?bk=000000000000003", 120000, 5000, 120000, "zero", "2DK", 41.2, "open"],
+      ["/detail/Detail.do?bk=000000000000004", 120000, 5000, 120000, "zero", "2DK", 41.2, "open"],
+    ],
+  },
+  {
+    site: "able",
+    fixture: "able-room",
+    url: "https://www.able.co.jp/detail/Detail.do?bk=000000000000001",
+    expect: [
+      ["/detail/Detail.do?bk=000000000000001", 98000, 5000, 98000, "zero", "2DK", 41.2, "soon"],
+    ],
+  },
+  {
+    // Hidden room numbers: the other shop's row is the same room, the same shop's two are not.
+    site: "housecom",
+    fixture: "housecom-list",
+    url: "https://www.housecom.jp/tokyo/chiyodaku-city/?sort=0",
+    expect: [
+      ["/room_11/", 98000, 5000, 98000, "zero", "2DK", 41.2, null],
+      ["/room_21/", 80000, "zero", "zero", "zero", "1K", 22, null],
+      ["/room_22/", 80000, "zero", "zero", "zero", "1K", 22, null],
+    ],
+  },
+  {
+    // One room listed once for each shop keeps its best terms; past rents are not rooms.
+    site: "housecom",
+    fixture: "housecom-building",
+    url: "https://www.housecom.jp/build_1/",
+    expect: [["/room_32/", 135000, 3000, 135000, 135000, "1LDK", 37.4, null]],
+  },
+  {
+    site: "housecom",
+    fixture: "housecom-room",
+    url: "https://www.housecom.jp/room_11/",
+    expect: [["/room_11/", 98000, "zero", 98000, "zero", "2DK", 41.2, "open"]],
+  },
+  {
+    // The taken flat is left out.
+    site: "r-store",
+    fixture: "r-store-list",
+    url: "https://www.r-store.jp/search/?page=1",
+    expect: [
+      ["/chintai/room/501", 182000, 8000, null, null, "1LDK", 44.5, null],
+      ["/chintai/room/502", 98000, "unknown", null, null, "1R", 24, null],
+    ],
+  },
+  {
+    site: "r-store",
+    fixture: "r-store-room",
+    url: "https://www.r-store.jp/chintai/room/501",
+    expect: [["/chintai/room/501", 182000, 8000, 182000, "zero", "1LDK", 44.5, null]],
+  },
+  {
+    // A taken flat's page names other flats' rents; none of them is read, and nothing is free.
+    site: "r-store",
+    fixture: "r-store-taken",
+    url: "https://www.r-store.jp/chintai/room/503",
+    expect: [],
+  },
+];
+
+test.each(LIST_CASES)("$site reads $fixture", ({ site, fixture, url, expect: rows }) => {
+  const html = readFileSync(new URL(`./fixtures/${fixture}.html`, import.meta.url), "utf8");
+  const found = siteFor(url);
+  expect(found?.id).toBe(site);
+  const result = read(pageTreeFromHtml(html), url, found!, NOW);
+  expect(result.rejected).toEqual([]);
+  expect(result.rooms.map(rowOf)).toEqual(rows);
+});

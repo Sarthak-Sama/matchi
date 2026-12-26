@@ -329,6 +329,8 @@ async function saveOwnPage(
   const read = readOpened(opened, home.source_id, options);
   // A flat's advert, or a room with a page of its own, is one room. A house page shows them all.
   const isOneRoom = hasOwnPage(home) || home.room_key === "1";
+  // The home's own page says it is taken.
+  if (isOneRoom && read.rooms.length === 0 && read.statedFree === 0) return "gone";
   const room = isOneRoom ? findOnPage(home, opened.url, read) : null;
   if (isOneRoom ? !room : read.rooms.length === 0 && read.statedFree !== 0) {
     return "not_found_on_page";

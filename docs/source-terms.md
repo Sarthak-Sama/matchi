@@ -151,6 +151,14 @@ The footer says "Copyright © ABLE INC. All rights reserved."
 
 Plan table: agrees ("no ban on reading or reuse"). New: the footer copyright line, and the `img.able.co.jp` 403.
 
+**Reader: live (kept 24 hours), built Dec 26, 2026.** At most 17 pages were opened.
+
+- Page signals: no `noimageindex`, `max-image-preview:none` or `X-Robots-Tag` on the list and room pages read.
+- Photos and floor plans come from `img.able.co.jp`, whose `robots.txt` answers 403, so none are kept or shown.
+- Filters: wards, layout, size, age, walk and the tick boxes were applied. The rent limit is ignored by the site, so it is not sent; lists are read cheapest first. "2F and up" did not narrow houses. A search that finds nothing appears to answer 404.
+- One flat appears once for each shop that lets it (14 of 100 rows on one page were repeats).
+- Not read: key, disinfection and support charges, insurance, and guarantor fees stated as a share of rent.
+
 ## Housecom
 
 **Verdict: `no_ban_found`.**
@@ -176,9 +184,18 @@ Meaning: beware of fake sites using our name.
 
 - `/tokyo/{ward}ku-city/?…`, `/room_{id}/`, `/build_{id}/`: allowed.
 - Inquiry, map, print and PDF pages: closed.
-- Photo host: only `www.housecom.jp` seen; listing photos unverified.
+- Photo host: see below.
 
 Plan table: agrees.
+
+**Reader: live (kept 24 hours), built Dec 26, 2026.** At most 21 pages were opened.
+
+- Page signals: `robots` is `index` on the list, building and room pages read; no `noimageindex` or `X-Robots-Tag`.
+- Photos and floor plans come from `img-hc.s3-ap-northeast-1.amazonaws.com`, whose `robots.txt` answers 403, so none are kept or shown.
+- Filters: rent, size, age, layout and tags were applied, several tags together. `cc_byr` and `cc_wtm` are codes, not years or minutes; only walk codes 1 to 3 are used. `cc_wtm=7` answers 404.
+- Lists show each room once; a building's page repeats it for each shop. Past rents on that page are not read.
+- A dash for the fee, deposit or key money means none; a dash for renewal, cleaning or contract fee is left unknown.
+- Not read: other one-off charges, monthly support plans, insurance and guarantor fees.
 
 ## goodroom
 
@@ -318,3 +335,12 @@ No sentence on automated reading, linking or commercial use.
 `robots.txt`, group `*`: `Allow: /`. Search and room pages are allowed; the photo host `cf.r-store.jp` also allows all.
 
 Plan table: agrees.
+
+**Reader: live (kept 24 hours), owner's own testing only, built Dec 26, 2026.** At most 45 addresses were opened, 31 of them the site's scripts, searched for the name of the vacant-only filter.
+
+- Page signals: search pages are `noindex, follow`; no `noimageindex` or `X-Robots-Tag`.
+- Photos come from `cf.r-store.jp`, whose `robots.txt` allows all.
+- Filters: wards, rent with fees, size, age, walk, layout and the tick boxes were echoed back as applied. "Vacant only" (`sb_get_full`) returned nothing for every value tried, so it is not sent.
+- Most listed flats are taken (about 95 in 100 in one ward). Lists are read newest first, at most 8 pages; taken flats are left out.
+- A taken flat's own page gives no room and shows no rent, so a later check reports it as not found, not as closed.
+- A list card gives rent and monthly fee only; the other fees come from the flat's page.
