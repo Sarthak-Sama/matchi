@@ -31,9 +31,11 @@ function usualPrice(scene: Scene, rooms: readonly number[], pricer: Pricer) {
   const { search } = scene;
   const monthly: number[] = [];
   const once: number[] = [];
+  const priced: number[] = [];
   for (const room of rooms) {
     if (!(search.catalog.rooms.numbers.rentYen[room]! > 0)) continue;
     priceRoom(search, room, pricer);
+    priced.push(room);
     monthly.push(pricer.price.monthlyYen);
     once.push(pricer.price.sunkYen / search.months + pricer.extra.monthlyMeanYen);
   }
@@ -41,10 +43,13 @@ function usualPrice(scene: Scene, rooms: readonly number[], pricer: Pricer) {
     const usualYen = median(monthly);
     const logs = monthly.map((yen) => Math.log(yen / usualYen));
     const spread = Math.sqrt(logs.reduce((sum, gap) => sum + gap * gap, 0) / logs.length);
-    return { usualYen, spread: Math.max(MIN_SPREAD, spread), onceYen: median(once) };
+    const gaps = monthly.map((yen) => Math.abs(yen - usualYen));
+    // The room that costs about the usual price stands for the one that may open.
+    const room = priced[gaps.indexOf(Math.min(...gaps))]!;
+    return { room, usualYen, spread: Math.max(MIN_SPREAD, spread), onceYen: median(once) };
   }
   const expected = expectedRent(search, scene.fits, rooms[0]!);
-  return expected && { ...expected, onceYen: 0 };
+  return expected && { ...expected, room: rooms[0]!, onceYen: 0 };
 }
 
 function fullHouses(scene: Scene): FullHouse[] {
@@ -74,7 +79,7 @@ function fullHouses(scene: Scene): FullHouse[] {
     const usual = usualPrice(scene, Array.from(rooms), pricer);
     if (!usual || usual.usualYen > limit) continue;
     const reason = someFit ? "more_rooms_needed" : "full";
-    found.push({ building, room: rooms[0]!, reason, ...usual });
+    found.push({ building, reason, ...usual });
   }
   return found;
 }

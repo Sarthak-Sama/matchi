@@ -5,7 +5,7 @@ import type { HouseRecord, RoomRecord, SourceRecord } from "../../contracts/home
 import { createEngine } from "../index.js";
 import { createRng } from "../rng.js";
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticTimes } from "../synthetic-fixtures.js";
-import type { Belief, HomeInventory, Profile, TasteSpace } from "../types.js";
+import type { Belief, Evidence, HomeInventory, Profile, TasteSpace } from "../types.js";
 import { Scorer } from "./candidates.js";
 import { buildCatalog } from "./inventory.js";
 import { rankHomes } from "./recommend.js";
@@ -204,11 +204,11 @@ describe("evidence about homes", () => {
     const rows = session.list({ sort: "best", only: [], from: 0, count: 6 }).rows;
     const vectors = rows.map((row) => session.vector(row.houseId));
     const said = { strength: "normal", source: "tap" } as const;
-    const evidence = [
+    const evidence: Evidence[] = [
       { ...said, type: "choose_home", chosen: vectors[3]!, over: [vectors[0]!, vectors[1]!] },
       { ...said, type: "style_word", word: "modern", sign: 1, space: "test" },
       { ...said, type: "reject_home", home: vectors[1]!, set: [vectors[2]!], reason: "cost" },
-    ] as const;
+    ];
     const before = beliefOf(live);
     for (const item of evidence) expect(live.observe(item).ok).toBe(true);
 
