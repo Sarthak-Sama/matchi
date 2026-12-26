@@ -66,6 +66,10 @@ export interface ReadRoom {
   updatedOn: string | null;
   // Extra facts a site's own fix may know; the general reader leaves them out.
   buildingName?: string | null;
+  // The page's words that set one-off fees for every room, such as a house's cleaning fee.
+  pageTerms?: string;
+  // Where a site names a room that is not private.
+  roomType?: "shared" | "dorm";
   builtYear?: number | null;
   floor?: number | null;
   minMonths?: number | null;
@@ -81,6 +85,8 @@ export interface HouseCard {
   facts: FactValues;
   url: string;
   status?: "open" | "soon" | "full" | null;
+  // Where a site's own page says what kind of home it is, which its address may not.
+  homeKind?: HomeKind;
 }
 
 export interface ReadResult {

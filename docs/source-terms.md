@@ -83,6 +83,14 @@ Meaning: a plain copyright line. Nothing found on copying, automated reading, li
 
 Plan table: "No site terms found; all rights reserved". Agrees.
 
+Reader (Dec 26, 2026): works. Stored door.
+
+- Homes come from the pages sitemap (1,277 building pages). Lists are empty without scripts, so a search opens nothing.
+- 30 saved pages gave 546 rooms with no row dropped. A 25-page crawl and a repeat changed no stored room.
+- Page signals: no `noimageindex` seen.
+- Photos are on `www.oakhouse.jp/uploads/`, which `robots.txt` allows.
+- Not kept: the surcharge for a second person, a second signing fee, the move-out settlement fee, fire insurance, and monthly extras written in the notes.
+
 ## COURI
 
 **Verdict: `no_ban_found`.**
@@ -105,6 +113,13 @@ Wording: no site terms were found, and no sentence about copying, automated read
 Page signal: `max-image-preview:large` on the COURI and operator pages.
 
 Plan table: "Only a privacy policy is linked". Agrees.
+
+Reader (Dec 26, 2026): written, checked on two house pages only. Stored door.
+
+- The third house page was taken for a human check, and the source paused. The two pages read load an invisible reCAPTCHA for the contact form, and the opener counts a short page with the word "captcha" as a check. That is the likely cause, not a proven one. No full crawl has run.
+- Page signals: `max-image-preview:large`, no `noimageindex`.
+- Photos are on `share-park.com`, whose `robots.txt` has not been read.
+- Not kept: insurance, campaigns, and discounts for long stays. A cleaning fee given before tax is kept before tax.
 
 ## Able
 
@@ -205,6 +220,14 @@ The subscription terms (page 4) ban "commercial" **bookings** and reserve intell
 - Photo host: unverified (see the table above).
 
 Plan table: **differs.** The plan says "The only published terms cover its own subscription stays". There are published terms for the rental site too (page 3).
+
+Reader (Dec 26, 2026): works. Live door.
+
+- Ward, rent, layout, size and walk filters were checked on the results. Feature codes were checked only against the settings the search page shows back, apart from separate bath and pets on two room pages.
+- A ward must be sent without the prefecture, or the two mean either.
+- A list card shows one room of each building. On six saved lists that was 206 of 347 rooms.
+- Page signals: no `noimageindex` seen.
+- Photos are on `livingpass-image.goodrooms.jp`. Its `robots.txt` answers 403, so the opener will not fetch them.
 
 ## Tokyo Sharehouse
 

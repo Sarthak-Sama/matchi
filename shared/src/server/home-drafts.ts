@@ -124,6 +124,7 @@ function sizeOf(room: ReadRoom, facts: FactValues, kind: HomeKind): number | nul
 
 function roomTypeOf(room: ReadRoom, kind: HomeKind): RoomType {
   if (kind !== "share_house") return "unit";
+  if (room.roomType) return room.roomType;
   const words = `${room.label ?? ""} ${room.layout ?? ""}`;
   if (/ドミトリ|\bdorm/i.test(words)) return "dorm";
   if (/相部屋|シェアルーム|セミプライベート|semi-?private|shared room|twin share/i.test(words)) {
@@ -175,7 +176,8 @@ function draftRoom(room: ReadRoom, key: string, own: boolean, page: PageRead, ki
 }
 
 function guessKind(page: PageRead): HomeKind {
-  const known = page.site?.kindOf?.(page.url);
+  const stated = page.read.houses.length === 1 ? page.read.houses[0]!.homeKind : undefined;
+  const known = stated ?? page.site?.kindOf?.(page.url);
   if (known) return known;
   if (page.read.rooms.length === 0) return "share_house";
   const flats = page.read.rooms.filter(({ layout }) =>

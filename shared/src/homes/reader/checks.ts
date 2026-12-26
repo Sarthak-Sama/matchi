@@ -1,5 +1,5 @@
 import type { HouseCard, ReadResult, ReadRoom } from "../../contracts/hunt.js";
-import { figuresIn, plain } from "./fields.js";
+import { figuresIn, normalize, plain } from "./fields.js";
 import type { Block, Doc } from "./tree.js";
 
 const RENT_YEN = { min: 10_000, max: 3_000_000 };
@@ -28,11 +28,13 @@ function figuresOf(row: ReadRoom | HouseCard): number[] {
 }
 
 // Each figure is written in the row's own words, or is the rent times a number of months that is.
+// What is paid once may instead be written in the page's terms for every room.
 function allWritten(row: ReadRoom | HouseCard, text: string): boolean {
   const { yen, months } = figuresIn(text);
+  const terms = figuresIn(("rentYen" in row && row.pageTerms) || "");
   const inMonths = new Set<number>();
   if ("rentYen" in row && yen.has(row.rentYen)) {
-    for (const count of months) inMonths.add(Math.round(count * row.rentYen));
+    for (const count of [...months, ...terms.months]) inMonths.add(Math.round(count * row.rentYen));
     // Only what is paid once may be stated in months of rent.
     for (const figure of [
       row.rentYen,
@@ -42,7 +44,22 @@ function allWritten(row: ReadRoom | HouseCard, text: string): boolean {
     ])
       if (figure && !yen.has(figure)) return false;
   }
-  return figuresOf(row).every((figure) => yen.has(figure) || inMonths.has(figure));
+  return figuresOf(row).every(
+    (figure) => yen.has(figure) || inMonths.has(figure) || terms.yen.has(figure),
+  );
+}
+
+const tight = (text: string): string => normalize(plain(text)).replace(/\s/g, "");
+
+// Terms that are not on the page vouch for nothing.
+function onPage(doc: Doc, read: ReadResult): ReadResult {
+  const words = tight(doc.text);
+  const rooms = read.rooms.map((room) =>
+    room.pageTerms && !words.includes(tight(room.pageTerms))
+      ? { ...room, pageTerms: undefined }
+      : room,
+  );
+  return { ...read, rooms };
 }
 
 const within = (value: number, { min, max }: { min: number; max: number }): boolean =>
@@ -136,7 +153,12 @@ function wordsFor(
   return words;
 }
 
-export function checked(read: ReadResult, doc: Doc, sources: ReadonlyMap<Row, string>): ReadResult {
+export function checked(
+  found: ReadResult,
+  doc: Doc,
+  sources: ReadonlyMap<Row, string>,
+): ReadResult {
+  const read = onPage(doc, found);
   const rejected = [...read.rejected];
   const rows: Row[] = [...read.rooms, ...read.houses];
   const words = wordsFor(doc, rows, sources);

@@ -1,13 +1,16 @@
 import type { Site } from "../../contracts/hunt.js";
+import { couri } from "./couri.js";
 import { gaijinpot } from "./gaijinpot.js";
+import { goodroom } from "./goodroom.js";
 import { homesCoJp } from "./homes-co-jp.js";
+import { oakhouse } from "./oakhouse.js";
 import { suumo } from "./suumo.js";
 import { ur } from "./ur.js";
 
 // The person opens these. Matchi never does.
 const CLOSED: readonly Site[] = [suumo, homesCoJp, gaijinpot, ur];
 
-export const SITES: readonly Site[] = [...CLOSED];
+export const SITES: readonly Site[] = [oakhouse, couri, goodroom, ...CLOSED];
 
 export function siteFor(url: string): Site | null {
   const host = new URL(url).hostname;
