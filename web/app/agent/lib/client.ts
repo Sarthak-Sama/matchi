@@ -1,10 +1,11 @@
 import type {
+  DoorsView,
   FactKey,
   HomeCard,
   HomeDetail,
   HomeRanked,
-  HomesCoverage,
   HomeSort,
+  ReadRoom,
   RejectReason,
 } from "@tokyo/shared";
 import { apiBaseUrl, requestJson } from "../../../lib/api";
@@ -72,10 +73,12 @@ export interface HomeListQuery {
   from: number;
 }
 
-export interface HomeDoors {
-  looked: HomesCoverage["looked"];
-  open: { site: string; url: string; covers: string }[];
-  agentMessage: { ja: string; en: string };
+// Homes the person's own browser read. The API checks every row again.
+export interface AddedHomes {
+  via: "paste";
+  sourceUrl: string | null;
+  seenAt: string;
+  rooms: ReadRoom[];
 }
 
 const homesPath = (id: string) => `/v1/agent/session/${encodeURIComponent(id)}/homes`;
@@ -91,7 +94,13 @@ export const homesApi = {
   rerank: (id: string) => send<ViewResponse>("POST", `${homesPath(id)}/rerank`),
   detail: (id: string, houseId: string) =>
     send<HomeDetail>("GET", `${homesPath(id)}/${encodeURIComponent(houseId)}`),
-  doors: (id: string) => send<HomeDoors>("GET", `${homesPath(id)}/doors`),
+  doors: (id: string) => send<DoorsView>("GET", `${homesPath(id)}/doors`),
+  addHomes: (id: string, homes: AddedHomes) =>
+    send<ViewResponse & { leftOut: { why: string; text: string }[] }>(
+      "POST",
+      `${homesPath(id)}/added`,
+      homes,
+    ),
 };
 
 interface EvidenceResponse extends ViewResponse {

@@ -314,6 +314,7 @@ interface ChatProps {
   onRetryChat: () => void;
   onContinueInNewChat: () => Promise<void>;
   onDetails: () => void;
+  onReadPage?: (html: string) => void;
   children?: ReactNode;
   mobileShortlist?: ReactNode;
   mobileSummary?: ReactNode;
@@ -332,6 +333,7 @@ export function Chat({
   onRetryChat,
   onContinueInNewChat,
   onDetails,
+  onReadPage,
   children,
   mobileShortlist,
   mobileSummary,
@@ -410,6 +412,7 @@ export function Chat({
         <Composer
           draft={draft}
           onDraftChange={setDraft}
+          onReadPage={onReadPage}
           inputRef={inputRef}
           onSubmit={submitDraft}
           disabled={disabled}

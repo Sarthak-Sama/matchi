@@ -53,6 +53,9 @@ export function ConversationPane({
       onRetryChat={agent.retryChat}
       onContinueInNewChat={agent.continueInNewChat}
       onDetails={onDetails}
+      onReadPage={
+        agent.view?.mode === "homes" ? (html) => void agent.homes.readPage(html) : undefined
+      }
       mobileShortlist={mobileShortlist}
       mobileSummary={mobileSummary}
     >

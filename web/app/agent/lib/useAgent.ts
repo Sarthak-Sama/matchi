@@ -76,7 +76,7 @@ export function useAgent(notify: Notify) {
     hide,
     togglePin,
   });
-  const homes = useHomes({ store, run: session.run, log });
+  const homes = useHomes({ store, run: session.run, log, notify });
   const { saveProfile: save } = evidence;
   // The details form only knows the neighbourhood fields. Saving it must not lose the home search.
   const saveProfile = useCallback(

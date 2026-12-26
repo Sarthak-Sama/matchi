@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  checkRooms,
   FactValuesSchema,
   FeeKeySchema,
   FeeSchema,
@@ -114,12 +115,6 @@ interface StationName {
   name: string;
   nameEn: string | null;
   wardJa: string | null;
-}
-
-// The reader's checks (shared/src/homes/reader/checks.ts) are not written yet. Replace this with
-// its checkRooms, so that a row sent by a browser is checked again here.
-function checkRooms(rooms: ReadRoom[]): { rooms: ReadRoom[]; rejected: Added["leftOut"] } {
-  return { rooms, rejected: [] };
 }
 
 const bare = (station: string): string =>
