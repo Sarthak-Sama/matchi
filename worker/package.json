@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@tokyo/shared": "workspace:*",
     "pg": "^8.23.0"
   },

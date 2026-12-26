@@ -7,6 +7,8 @@ packages:
   - "extension"
 allowBuilds:
   esbuild: true
+  onnxruntime-node: false
+  protobufjs: false
   sharp: false
 minimumReleaseAgeExclude:
   - eslint@10.9.0

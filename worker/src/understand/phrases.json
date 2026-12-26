@@ -1,0 +1,398 @@
+{
+  "rooms": {
+    "room": [
+      "a photo of an empty room in an apartment",
+      "a photo of a bedroom with a bed",
+      "a photo of a small studio apartment room",
+      "a photo of a Japanese tatami room"
+    ],
+    "lounge": [
+      "a photo of a living room with a sofa",
+      "a photo of a shared lounge with tables and chairs",
+      "a photo of a dining room with a large table"
+    ],
+    "kitchen": [
+      "a photo of a kitchen with a sink and a stove",
+      "a photo of a small kitchenette in an apartment",
+      "a photo of kitchen cabinets and a cooking stove"
+    ],
+    "bath": [
+      "a photo of a bathroom with a bathtub",
+      "a photo of a toilet",
+      "a photo of a shower room",
+      "a photo of a washbasin with a mirror"
+    ],
+    "floor_plan": [
+      "a floor plan of an apartment",
+      "a black and white drawing of a room layout with measurements"
+    ],
+    "outside": [
+      "a photo of the outside of an apartment building",
+      "a photo of a building entrance from the street",
+      "a photo of a street with shops",
+      "a photo of the view from a balcony"
+    ],
+    "other": [
+      "a map with streets and a station",
+      "a QR code",
+      "a company logo with text",
+      "a photo of a washing machine",
+      "a photo of an air conditioner",
+      "a photo of an intercom on a wall",
+      "a photo of an empty closet",
+      "a photo of mailboxes",
+      "a photo of a bicycle parking area",
+      "a photo of a corridor with doors",
+      "a photo of a person"
+    ]
+  },
+  "condition": {
+    "is": [
+      "a clean, well-kept room in perfect condition",
+      "a freshly renovated room with new floors and walls",
+      "a spotless new interior"
+    ],
+    "isNot": [
+      "a worn, shabby room in poor condition",
+      "a room with stained walls and damaged floors",
+      "a dirty, neglected old interior"
+    ]
+  },
+  "words": {
+    "modern": {
+      "checked": true,
+      "is": [
+        "a modern stylish room",
+        "a contemporary interior with clean lines",
+        "a newly built apartment with a sleek design"
+      ],
+      "isNot": [
+        "an old dated room",
+        "an old-fashioned interior from decades ago",
+        "an aging apartment with outdated fittings"
+      ]
+    },
+    "dated": {
+      "checked": true,
+      "is": [
+        "a dated room with old fittings",
+        "a tired interior from the 1970s",
+        "an old apartment that was never renovated"
+      ],
+      "isNot": ["a fresh up-to-date room", "a recently renovated interior", "a brand new apartment"]
+    },
+    "character": {
+      "checked": false,
+      "is": [
+        "a room with character and an unusual design",
+        "a designer apartment with exposed concrete, track lights and black frames",
+        "a distinctive interior with an accent wall"
+      ],
+      "isNot": [
+        "a plain white room",
+        "an ordinary new apartment with white wallpaper",
+        "a generic interior with nothing special"
+      ]
+    },
+    "minimal": {
+      "checked": false,
+      "is": [
+        "a minimalist room",
+        "a simple uncluttered interior",
+        "a sparse room with very little furniture"
+      ],
+      "isNot": [
+        "a cluttered room",
+        "an interior full of things",
+        "a busy room with lots of decoration"
+      ]
+    },
+    "warm wood": {
+      "checked": false,
+      "is": [
+        "a room with warm wooden floors and furniture",
+        "a natural wood interior",
+        "a cosy room with wood panels"
+      ],
+      "isNot": [
+        "a room with no wood",
+        "a cold white and grey interior",
+        "a room with vinyl and plastic surfaces"
+      ]
+    },
+    "concrete": {
+      "checked": false,
+      "is": [
+        "a room with exposed concrete walls",
+        "a bare concrete interior",
+        "a loft with raw concrete"
+      ],
+      "isNot": [
+        "a room with papered walls",
+        "a plastered white interior",
+        "a room with wooden walls"
+      ]
+    },
+    "industrial": {
+      "checked": false,
+      "is": [
+        "an industrial style loft",
+        "an interior with metal pipes and black steel",
+        "a converted warehouse room"
+      ],
+      "isNot": ["a soft homely room", "a delicate elegant interior", "a traditional room"]
+    },
+    "retro": {
+      "checked": false,
+      "is": [
+        "a charming retro room",
+        "a vintage interior with old furniture",
+        "a nostalgic mid-century room"
+      ],
+      "isNot": ["a room with brand new furniture", "a contemporary interior", "a futuristic room"]
+    },
+    "traditional": {
+      "checked": false,
+      "is": [
+        "a traditional Japanese room with tatami",
+        "an interior with paper sliding doors",
+        "a classical wooden Japanese house interior"
+      ],
+      "isNot": ["a western style room", "a modern flat with laminate floors", "an urban loft"]
+    },
+    "bright": {
+      "checked": false,
+      "is": ["a bright room full of daylight", "a sunny interior", "a light airy room"],
+      "isNot": ["a dark room", "a gloomy interior", "a dim room without windows"]
+    },
+    "moody": {
+      "checked": false,
+      "is": [
+        "a moody room with dark walls and low light",
+        "a dramatic dark interior",
+        "a room with soft indirect lighting"
+      ],
+      "isNot": ["a bright white room", "an evenly lit interior", "a sunny room"]
+    },
+    "cosy": {
+      "checked": false,
+      "is": ["a cosy room", "a warm homely interior", "a snug room with soft textiles"],
+      "isNot": ["a cold empty room", "a clinical interior", "an impersonal office-like room"]
+    },
+    "colourful": {
+      "checked": false,
+      "is": [
+        "a colourful room",
+        "an interior with bright bold colours",
+        "a room with a vivid painted wall"
+      ],
+      "isNot": ["a colourless room", "a white and grey interior", "a neutral beige room"]
+    },
+    "scandinavian": {
+      "checked": false,
+      "is": [
+        "a Scandinavian style room",
+        "a Nordic interior in pale wood and white",
+        "a simple light room with Nordic furniture"
+      ],
+      "isNot": ["a heavy dark ornate room", "a gaudy interior", "a traditional Asian room"]
+    },
+    "japandi": {
+      "checked": false,
+      "is": [
+        "a calm room mixing Japanese and Nordic style",
+        "a low wooden bed in a quiet neutral room",
+        "a serene interior with natural materials"
+      ],
+      "isNot": ["a loud busy interior", "a glossy plastic interior", "an ornate European room"]
+    },
+    "luxurious": {
+      "checked": false,
+      "is": [
+        "a luxurious room",
+        "a high-end interior with fine materials",
+        "an expensive hotel suite"
+      ],
+      "isNot": ["a cheap basic room", "a budget interior", "a bare student room"]
+    },
+    "elegant": {
+      "checked": false,
+      "is": ["an elegant room", "a refined graceful interior", "a tasteful room with fine details"],
+      "isNot": ["a rough crude room", "a clumsy interior", "a plain functional room"]
+    },
+    "hotel-like": {
+      "checked": false,
+      "is": [
+        "a room like a boutique hotel",
+        "a neat hotel style bedroom",
+        "an interior with hotel lighting and bedding"
+      ],
+      "isNot": ["a lived-in family room", "a dormitory room", "a storage room"]
+    },
+    "cafe-like": {
+      "checked": false,
+      "is": [
+        "a room like a cafe",
+        "an interior with a wooden counter and hanging lamps",
+        "a coffee shop style lounge"
+      ],
+      "isNot": ["a clinical white room", "an office meeting room", "a hospital waiting room"]
+    },
+    "white": {
+      "checked": false,
+      "is": [
+        "an all white room",
+        "a white interior",
+        "a room with white walls, floor and furniture"
+      ],
+      "isNot": ["a dark coloured room", "a brown wooden interior", "a colourful room"]
+    },
+    "dark": {
+      "checked": false,
+      "is": [
+        "a room in dark colours",
+        "a black and dark grey interior",
+        "a room with dark floors and dark walls"
+      ],
+      "isNot": ["a white room", "a pale interior", "a room in light colours"]
+    },
+    "monochrome": {
+      "checked": false,
+      "is": ["a black and white room", "a monochrome interior", "a grey, black and white room"],
+      "isNot": ["a colourful room", "a warm brown interior", "a room with many colours"]
+    },
+    "neutral": {
+      "checked": false,
+      "is": ["a room in beige and cream", "a neutral toned interior", "a room in soft earth tones"],
+      "isNot": ["a brightly coloured room", "a stark black room", "a neon lit interior"]
+    },
+    "pastel": {
+      "checked": false,
+      "is": [
+        "a pastel coloured room",
+        "an interior in soft pink and mint",
+        "a room in pale sweet colours"
+      ],
+      "isNot": ["a black room", "a raw concrete room", "a dark wooden interior"]
+    },
+    "brick": {
+      "checked": false,
+      "is": ["a room with an exposed brick wall", "a brick interior", "a loft with red brick"],
+      "isNot": [
+        "a room with smooth plain walls",
+        "a papered white interior",
+        "a room with wooden walls"
+      ]
+    },
+    "tatami": {
+      "checked": false,
+      "is": [
+        "a room with tatami mats",
+        "a straw mat floor",
+        "a Japanese room for sleeping on futon"
+      ],
+      "isNot": ["a room with a wooden floor", "a carpeted room", "a tiled room"]
+    },
+    "green": {
+      "checked": false,
+      "is": ["a room full of plants", "an interior with many houseplants", "a room with greenery"],
+      "isNot": ["a room without plants", "a bare interior", "an empty white room"]
+    },
+    "spacious": {
+      "checked": false,
+      "is": ["a spacious room", "a large open interior", "a wide room with a lot of floor"],
+      "isNot": ["a cramped room", "a narrow interior", "a tiny room"]
+    },
+    "high ceiling": {
+      "checked": false,
+      "is": [
+        "a room with a very high ceiling",
+        "a double height interior",
+        "a loft with a mezzanine"
+      ],
+      "isNot": [
+        "a room with a low ceiling",
+        "a low flat interior",
+        "an attic with a sloped ceiling"
+      ]
+    },
+    "open plan": {
+      "checked": false,
+      "is": [
+        "an open plan living room and kitchen",
+        "an interior without dividing walls",
+        "one large room with a kitchen island"
+      ],
+      "isNot": [
+        "a small closed room",
+        "an interior split into small rooms",
+        "a narrow separate kitchen"
+      ]
+    },
+    "big windows": {
+      "checked": false,
+      "is": [
+        "a room with floor to ceiling windows",
+        "an interior with huge windows",
+        "a glass walled room"
+      ],
+      "isNot": ["a room without windows", "a room with one tiny window", "a closed interior"]
+    },
+    "bohemian": {
+      "checked": false,
+      "is": [
+        "a bohemian room with patterned rugs",
+        "an eclectic interior with textiles",
+        "a room with woven decorations and cushions"
+      ],
+      "isNot": ["a strict minimal room", "a corporate interior", "a plain empty room"]
+    },
+    "artistic": {
+      "checked": false,
+      "is": [
+        "an artistic room with paintings",
+        "a creative studio interior",
+        "a room decorated with art"
+      ],
+      "isNot": ["a room with bare walls", "a plain interior", "a standard rental room"]
+    },
+    "playful": {
+      "checked": false,
+      "is": ["a playful room", "a fun quirky interior", "a room with whimsical decoration"],
+      "isNot": ["a serious formal room", "a sober interior", "a plain office"]
+    },
+    "rustic": {
+      "checked": false,
+      "is": ["a rustic room", "a country house interior with rough wood", "a farmhouse style room"],
+      "isNot": ["a sleek city flat", "a glossy interior", "a futuristic room"]
+    },
+    "antique": {
+      "checked": false,
+      "is": [
+        "a room with antique furniture",
+        "an interior with old European furniture",
+        "a room with an ornate old cabinet"
+      ],
+      "isNot": ["a room with flat-pack furniture", "a new modern interior", "an empty room"]
+    },
+    "glossy": {
+      "checked": false,
+      "is": [
+        "a room with glossy surfaces",
+        "an interior with shiny white cabinets",
+        "a room with polished marble tiles"
+      ],
+      "isNot": ["a room with matt surfaces", "a rough natural interior", "a room with raw wood"]
+    },
+    "quiet": {
+      "checked": false,
+      "is": ["a calm quiet room", "a restful interior", "a peaceful simple bedroom"],
+      "isNot": ["a hectic room", "a crowded interior", "a noisy party room"]
+    },
+    "tidy": {
+      "checked": false,
+      "is": ["a tidy room", "a neat organised interior", "a room with everything in its place"],
+      "isNot": ["a messy room", "a cluttered interior", "a room with things on the floor"]
+    }
+  }
+}
