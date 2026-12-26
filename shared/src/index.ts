@@ -28,4 +28,6 @@ export { homeValue } from "./engine/home-kernels.js";
 export { AFFLUENCE_SIGMA, APPETITE_SIGMA, C_T_SIGMA, samplePrior } from "./engine/prior.js";
 export { proposalStats, sessionPosterior, simulateExactSession } from "./engine/fit.js";
 export type { FitSession, ProposalStats, SessionPosterior } from "./engine/fit.js";
+export * from "./domain/stay-cost.js";
+export { buildCatalog, patchCatalog, type CatalogInput } from "./engine/homes/inventory.js";
 export * from "./homes/index.js";
