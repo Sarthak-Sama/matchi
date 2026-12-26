@@ -99,6 +99,15 @@ export interface Site {
   addresses(brief: HuntBrief): { url: string; covers: string }[];
   // Door 1 only: its sitemap or list pages.
   fullList?(): string[];
+  // What the home at this address is. Null when the address is not a home's own page, which is how
+  // a sitemap is sorted.
+  kindOf?(url: string): HomeKind | null;
+  // How its lists are sorted, so reading can stop early.
+  order?: "cheapest_first" | "free_first";
+  // The list page after this one.
+  nextPage?(url: string): string | null;
+  // Lists between two rents a month, for a site with more homes than can be read.
+  band?(brief: HuntBrief, fromYen: number, toYen: number): { url: string; covers: string }[];
   fix?(page: PageTree, read: ReadResult, url: string): ReadResult;
 }
 
