@@ -1,3 +1,12 @@
+import type {
+  FactKey,
+  HomeCard,
+  HomeDetail,
+  HomeRanked,
+  HomesCoverage,
+  HomeSort,
+  RejectReason,
+} from "@tokyo/shared";
 import { apiBaseUrl, requestJson } from "../../../lib/api";
 import { SseParser } from "./sse";
 import type {
@@ -44,6 +53,101 @@ export interface SessionStateResponse extends ViewResponse {
   turns: StoredTurn[];
 }
 
+export type HomeEvidence =
+  | { kind: "choose"; houseId: string; over?: string[] }
+  | { kind: "reject"; houseId: string; over?: string[]; reason?: RejectReason }
+  | { kind: "word"; word: string; sign: 1 | -1 };
+
+export interface HomeListPage {
+  rows: HomeRanked[];
+  cards: Record<string, HomeCard>;
+  total: number;
+  silent: Partial<Record<FactKey, number>>;
+  next: number | null;
+}
+
+export interface HomeListQuery {
+  sort: HomeSort;
+  only: readonly (FactKey | "confirmed_today")[];
+  from: number;
+}
+
+export interface HomeDoors {
+  looked: HomesCoverage["looked"];
+  open: { site: string; url: string; covers: string }[];
+  agentMessage: { ja: string; en: string };
+}
+
+const homesPath = (id: string) => `/v1/agent/session/${encodeURIComponent(id)}/homes`;
+
+export const homesApi = {
+  addEvidence: (id: string, item: HomeEvidence) =>
+    send<ViewResponse>("POST", `${homesPath(id)}/evidence`, item),
+  list: (id: string, { sort, only, from }: HomeListQuery) =>
+    send<HomeListPage>(
+      "GET",
+      `${homesPath(id)}/list?${new URLSearchParams({ sort, only: only.join(","), from: String(from) })}`,
+    ),
+  rerank: (id: string) => send<ViewResponse>("POST", `${homesPath(id)}/rerank`),
+  detail: (id: string, houseId: string) =>
+    send<HomeDetail>("GET", `${homesPath(id)}/${encodeURIComponent(houseId)}`),
+  doors: (id: string) => send<HomeDoors>("GET", `${homesPath(id)}/doors`),
+};
+
+interface EvidenceResponse extends ViewResponse {
+  results: ObserveResult[];
+}
+
+// A browser may only send a home by its id. The API looks up the numbers itself.
+export function homeEvidenceFrom(item: Evidence): HomeEvidence | null {
+  switch (item.type) {
+    case "choose_home":
+      return { kind: "choose", houseId: item.chosen.house, over: item.over.map((h) => h.house) };
+    case "reject_home":
+      return {
+        kind: "reject",
+        houseId: item.home.house,
+        over: item.set.map((h) => h.house),
+        reason: item.reason,
+      };
+    case "style_word":
+      return { kind: "word", word: item.word, sign: item.sign };
+    default:
+      return null;
+  }
+}
+
+async function addOneByOne(id: string, items: Evidence[]): Promise<EvidenceResponse> {
+  const results: ObserveResult[] = [];
+  let view: AgentStateView | null = null;
+  for (const item of items) {
+    const byId = homeEvidenceFrom(item);
+    if (byId) {
+      view = (await homesApi.addEvidence(id, byId)).view;
+      const added = view.evidence.at(-1);
+      results.push({ ok: true, id: added?.id ?? "", predictive: 1, surprising: false });
+    } else if (item.type === "pick_style") {
+      const message = "Photo choices can’t be put back yet.";
+      results.push({ ok: false, error: { code: "invalid_evidence", message } });
+    } else {
+      const added = await postEvidence(id, [item]);
+      view = added.view;
+      results.push(...added.results);
+    }
+  }
+  return { results, view: view ?? (await agentApi.getSession(id)).view };
+}
+
+const postEvidence = (id: string, items: Evidence[]) =>
+  send<EvidenceResponse>("POST", `/v1/agent/session/${encodeURIComponent(id)}/evidence`, { items });
+
+const HOME_TYPES = new Set<Evidence["type"]>([
+  "choose_home",
+  "reject_home",
+  "style_word",
+  "pick_style",
+]);
+
 export const agentApi = {
   createSession: () => send<SessionResponse>("POST", "/v1/agent/session", {}),
   forkSession: (fromId: string) => send<SessionResponse>("POST", "/v1/agent/session", { fromId }),
@@ -58,11 +162,9 @@ export const agentApi = {
       profile,
     ),
   addEvidence: (id: string, items: Evidence[]) =>
-    send<{ results: ObserveResult[]; view: AgentStateView }>(
-      "POST",
-      `/v1/agent/session/${encodeURIComponent(id)}/evidence`,
-      { items },
-    ),
+    items.some((item) => HOME_TYPES.has(item.type))
+      ? addOneByOne(id, items)
+      : postEvidence(id, items),
   removeEvidence: (id: string, evidenceId: string) =>
     send<ViewResponse>(
       "DELETE",

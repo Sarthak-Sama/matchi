@@ -1,0 +1,448 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+import {
+  FEE_KEYS,
+  HOME_EXCLUSIONS,
+  HOME_TERMS,
+  UNKNOWN_FEES,
+  type AgentStateView,
+  type AgentStreamEvent,
+  type Fees,
+  type HomeCard,
+  type HomeDetail,
+  type HomeRanked,
+  type HomesView,
+  type HomeVector,
+  type LoggedEvidence,
+} from "@tokyo/shared";
+
+const API = "http://api.e2e.invalid";
+const PHOTOS = "https://photos.e2e.invalid";
+const SESSION_ID = "00000000-0000-4000-8000-000000000002";
+const HOMES_PATH = `/v1/agent/session/${SESSION_ID}/homes`;
+const PAGE = 20;
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const zeroes = <K extends string>(keys: readonly K[]) =>
+  Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
+
+// Invented homes around real stations.
+const PLACES = [
+  { area: "Nakano", station: "Numabukuro", lat: 35.7189, lon: 139.6643 },
+  { area: "Suginami", station: "Koenji", lat: 35.7053, lon: 139.6496 },
+  { area: "Setagaya", station: "Sangenjaya", lat: 35.6436, lon: 139.6702 },
+  { area: "Toshima", station: "Otsuka", lat: 35.7315, lon: 139.7283 },
+  { area: "Meguro", station: "Gakugei-daigaku", lat: 35.6286, lon: 139.6854 },
+  { area: "Kita", station: "Oji", lat: 35.7527, lon: 139.738 },
+  { area: "Sumida", station: "Kinshicho", lat: 35.6967, lon: 139.8143 },
+  { area: "Shinjuku", station: "Waseda", lat: 35.7057, lon: 139.7212 },
+];
+const NAMES = [
+  ["Komorebi House", "こもれび荘"],
+  ["Lantern Court", "ランタンコート"],
+  ["Sparrow Terrace", "すずめテラス"],
+  ["Riverside Loom", "川辺のいえ"],
+  ["Persimmon Yard", "柿の木ハウス"],
+];
+
+function homeCard(i: number): HomeCard {
+  const place = PLACES[i % PLACES.length]!;
+  const [name, nameJa] = NAMES[i % NAMES.length]!;
+  const suffix = i < NAMES.length ? "" : ` ${i + 1}`;
+  return {
+    houseId: `h${i + 1}`,
+    roomId: `r${i + 1}`,
+    sample: false,
+    name: `${name}${suffix}`,
+    nameJa: `${nameJa}${suffix}`,
+    homeType: "share_house",
+    roomType: "private",
+    layout: null,
+    sizeSqm: 9 + (i % 5),
+    floor: 2,
+    yearBuilt: 1998 + (i % 20),
+    areaName: place.area,
+    stationName: place.station,
+    walkMinutes: 4 + (i % 9),
+    lat: place.lat,
+    lon: place.lon,
+    precision: "station",
+    sourceName: "Example Rooms",
+    sourceUrl: `https://rooms.example.com/${i + 1}`,
+    operator: "Example Rooms",
+    photo: { url: `${PHOTOS}/${i + 1}.svg`, credit: "Example Rooms" },
+    photoDisplay: "preview",
+    confirmed: { by: "Example Rooms", kind: "owner", how: "owner_page", at: minutesAgo(20 + i) },
+    status: "open",
+    checking: false,
+    looks: [{ word: "modern", photoIds: [`p${i + 1}`] }],
+    hasInsidePhoto: true,
+    facts: { aircon: true, women_only: false, foreigners_ok: true },
+  };
+}
+
+function homeRanked(i: number): HomeRanked {
+  const rent = 58_000 + i * 700;
+  return {
+    houseId: `h${i + 1}`,
+    roomId: `r${i + 1}`,
+    roomIds: [`r${i + 1}`],
+    rank: i + 1,
+    pNear: 0.72 - i * 0.02,
+    nearYen: 2_400,
+    regretYen: 1_300,
+    gate: null,
+    wishes: [
+      { fact: "aircon", met: true },
+      { fact: "balcony", met: i % 2 === 0 ? null : false },
+    ],
+    similar: i === 4 ? 3 : 0,
+    minutesByAnchor: { work: 22 + i, school: i === 5 ? null : 31 },
+    opensOn: null,
+    stay: {
+      months: 8,
+      monthsAssumed: false,
+      sharedBy: 1,
+      monthlyYen: rent + 10_000,
+      cashKnownYen: 54_000,
+      sunkKnownYen: 54_400,
+      perMonthOverStayYen: rent + 16_800,
+      unknown: ["key_money", "cleaning"],
+      lines: [
+        { item: "rent", yen: rent, when: "monthly", comesBack: false, estimated: false },
+        { item: "common", yen: 10_000, when: "monthly", comesBack: false, estimated: false },
+        { item: "contract", yen: 44_400, when: "move_in", comesBack: false, estimated: false },
+        { item: "furniture", yen: 10_000, when: "move_in", comesBack: false, estimated: true },
+        { item: "deposit", yen: 20_000, when: "move_in", comesBack: true, estimated: false },
+      ],
+    },
+    breakdown: { ...zeroes(HOME_TERMS), total: 9_000 - i * 200 },
+    alsoAt: [],
+    strongest: { term: i % 2 === 0 ? "commute" : "taste", yen: 6_200, against: null },
+    compromise: { term: "room_size", yen: -2_900, against: i === 0 ? "h2" : null },
+    unknown: ["key_money", "cleaning"],
+    asks: ["balcony"],
+  };
+}
+
+const VECTOR: HomeVector = {
+  v: 1,
+  house: "h1",
+  room: "r1",
+  savedYen: 0,
+  overBudgetYen: 0,
+  onceYen: 0,
+  oddYen: 0,
+  hours: 10,
+  overCapHours: 0,
+  sat: Array.from({ length: 20 }, () => 0),
+};
+
+const MODERN: LoggedEvidence = {
+  id: "word-modern",
+  type: "style_word",
+  word: "modern",
+  sign: 1,
+  space: "test",
+  strength: "normal",
+};
+
+const TOTAL = 47;
+const CARDS = Object.fromEntries(
+  Array.from({ length: TOTAL }, (_, i) => [`h${i + 1}`, homeCard(i)]),
+);
+
+interface World {
+  order: number[];
+  evidence: LoggedEvidence[];
+}
+
+function rankedRows({ order }: World): HomeRanked[] {
+  return order.map((home, rank) => ({ ...homeRanked(home), rank: rank + 1 }));
+}
+
+function homesView(world: World): HomesView {
+  const rows = rankedRows(world);
+  return {
+    recommendation: {
+      shortlist: rows.slice(0, 3),
+      total: rows.length,
+      waiting: [],
+      silent: {},
+      openCount: rows.length,
+      excluded: { ...zeroes(HOME_EXCLUSIONS), budget: 88, commute_cap: 61, closed: 18 },
+      riskYen: 900,
+      shouldStop: true,
+      nextQuestion: null,
+      taste: {
+        stated: world.evidence.flatMap((e) =>
+          e.type === "style_word" ? [{ word: e.word, sign: e.sign }] : [],
+        ),
+        leaning: [],
+        photos: 0,
+        learning: false,
+      },
+    },
+    rows: rows.slice(0, PAGE),
+    cards: CARDS,
+    coverage: { homes: 214, sites: 6, looked: [] },
+    pendingChecks: 0,
+    cursor: "c1",
+    sample: false,
+  };
+}
+
+function viewOf(world: World): AgentStateView {
+  return {
+    mode: "homes",
+    homes: homesView(world),
+    profile: {
+      anchors: [
+        {
+          id: "work",
+          label: "Shibuya",
+          point: { lat: 35.659, lon: 139.7016 },
+          tripsPerWeek: 4,
+          period: "peak",
+        },
+        {
+          id: "school",
+          label: "Ueno",
+          point: { lat: 35.713, lon: 139.7767 },
+          tripsPerWeek: 1,
+          period: "peak",
+        },
+      ],
+      budget: { value: 75_000, firm: true },
+      enoughMultipliers: {},
+      home: {
+        types: ["share_house"],
+        stayMonths: 8,
+        wishes: [{ fact: "balcony", strength: "want" }],
+      },
+    },
+    evidence: world.evidence,
+    belief: { params: [], ess: 3500, lowConfidence: false, scale: 75_000 },
+    recommendation: null,
+    riskYen: null,
+    excluded: null,
+  };
+}
+
+const EMPTY_VIEW: AgentStateView = {
+  mode: "areas",
+  homes: null,
+  profile: { anchors: [], enoughMultipliers: {} },
+  evidence: [],
+  belief: { params: [], ess: 4000, lowConfidence: false, scale: 100_000 },
+  recommendation: null,
+  riskYen: null,
+  excluded: null,
+};
+
+const FEES: Fees = {
+  ...UNKNOWN_FEES,
+  common: { state: "known", yen: 10_000, from: "listing", at: "2026-12-20" },
+  deposit: { state: "known", yen: 20_000, from: "listing", at: "2026-12-20" },
+  agency: { state: "zero", from: "listing", at: "2026-12-20" },
+  contract: { state: "known", yen: 44_400, from: "listing", at: "2026-12-20" },
+};
+
+function detailOf(world: World, houseId: string): HomeDetail {
+  const ranked = rankedRows(world).find((home) => home.houseId === houseId)!;
+  const card = CARDS[houseId]!;
+  const photo = (id: string, roomType: string) => ({
+    photoId: id,
+    url: `${PHOTOS}/${id}.svg`,
+    roomType,
+    credit: card.sourceName,
+  });
+  return {
+    card,
+    ranked,
+    fees: FEES,
+    photos: [photo("p1", "lounge"), photo("p2", "private_room"), photo("p3", "private_room")],
+    minutesByAnchor: ranked.minutesByAnchor,
+    rooms: [
+      { roomId: "r1", label: "Room 203", rentYen: 58_000, opensOn: null },
+      { roomId: "r1b", label: "Room 301", rentYen: null, opensOn: "2027-01-25" },
+    ],
+    history: [{ at: "2026-12-20T03:00:00.000Z", status: "open", rentYen: 58_000 }],
+    planUrl: null,
+  };
+}
+
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "*",
+  "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
+};
+const sse = (events: AgentStreamEvent[]) =>
+  events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+
+const FIRST_ORDER = Array.from({ length: TOTAL }, (_, i) => i);
+const PLAIN_ORDER = [2, 0, 1, ...FIRST_ORDER.slice(3)];
+
+function answer(world: World, route: Route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  const call = `${request.method()} ${url.pathname}`;
+  const json = (body: unknown) => route.fulfill({ json: body, headers: CORS });
+  if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+  if (call === "POST /v1/agent/session") return json({ sessionId: SESSION_ID, view: EMPTY_VIEW });
+  if (call === `GET /v1/agent/session/${SESSION_ID}`)
+    return json({ turns: [], view: viewOf(world) });
+  if (call === "POST /v1/agent/turn")
+    return route.fulfill({
+      headers: { ...CORS, "content-type": "text/event-stream" },
+      body: sse([
+        { type: "text", delta: "I found 47 homes that fit. Komorebi House is my first pick." },
+        { type: "state", state: viewOf(world) },
+        { type: "grounding", pass: true, failures: [] },
+        { type: "done" },
+      ]),
+    });
+  if (call === `GET ${HOMES_PATH}/list`) {
+    const from = Number(url.searchParams.get("from"));
+    const rows = rankedRows(world);
+    const next = from + PAGE < rows.length ? from + PAGE : null;
+    return json({
+      rows: rows.slice(from, from + PAGE),
+      cards: CARDS,
+      total: rows.length,
+      silent: {},
+      next,
+    });
+  }
+  if (call === `POST ${HOMES_PATH}/evidence`) {
+    const sent = request.postDataJSON() as { houseId: string };
+    world.evidence = [
+      ...world.evidence,
+      {
+        id: "chose-1",
+        type: "choose_home",
+        strength: "normal",
+        chosen: { ...VECTOR, house: sent.houseId },
+        over: [{ ...VECTOR, house: "h2" }],
+      },
+    ];
+    return json({ view: viewOf(world) });
+  }
+  if (call === "DELETE /v1/agent/evidence/word-modern") {
+    world.evidence = world.evidence.filter((item) => item.id !== "word-modern");
+    world.order = PLAIN_ORDER;
+    return json({ view: viewOf(world) });
+  }
+  if (call === `POST ${HOMES_PATH}/rerank`) return json({ view: viewOf(world) });
+  if (call.startsWith(`GET ${HOMES_PATH}/h`))
+    return json(detailOf(world, url.pathname.split("/").at(-1)!));
+  if (call === "GET /v1/data-status")
+    return json({ sources: [], release: null, stale: false, featureSources: [] });
+  if (call === "POST /v1/agent/events") return route.fulfill({ status: 204, headers: CORS });
+  return route.fulfill({
+    status: 404,
+    headers: CORS,
+    json: { error: { code: "NOT_STUBBED", message: `No stub for ${call}` } },
+  });
+}
+
+const PHOTO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#e9e2d3"/><rect y="250" width="640" height="110" fill="#b98f63"/><rect x="70" y="50" width="190" height="150" fill="#cfe3ea" stroke="#fff" stroke-width="10"/><rect x="330" y="170" width="250" height="100" rx="12" fill="#4d6b62"/></svg>`;
+
+async function mock(page: Page, baseURL: string | undefined, world: World) {
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (url.startsWith(API)) return answer(world, route);
+    if (url.startsWith(PHOTOS)) return route.fulfill({ contentType: "image/svg+xml", body: PHOTO });
+    if (baseURL && url.startsWith(baseURL) && !url.includes("/_vercel/")) return route.continue();
+    return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
+  });
+}
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") errors.push(`console.error: ${msg.text()} (${msg.location().url})`);
+  });
+  return errors;
+}
+
+test("a home search, from the first answer to a home worth asking about", async ({
+  page,
+  baseURL,
+}) => {
+  const errors = watchErrors(page);
+  const world: World = { order: FIRST_ORDER, evidence: [MODERN] };
+  await mock(page, baseURL, world);
+  await page.goto("/agent");
+  await expect(page.getByRole("button", { name: "Homes", exact: true })).toHaveCount(0);
+
+  const box = page.getByRole("textbox", { name: "Message to Matchi Agent" });
+  await box.fill("A modern room in a share house near Shibuya, under ¥75,000, for 8 months");
+  await box.press("Enter");
+
+  const pane = page.getByRole("region", { name: "Your shortlist" });
+  const picks = pane.getByTestId("home-card");
+  const rows = pane.getByTestId("home-row");
+  await test.step("the search result appears", async () => {
+    await expect(pane.getByRole("button", { name: "Homes", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(picks).toHaveCount(3);
+    await expect(picks.first()).toContainText("Komorebi House");
+    await expect(picks.first()).toContainText("¥68,000");
+    await expect(picks.first()).toContainText("¥54,000to move in + 2 unknown");
+    await expect(picks.first()).toContainText("Free on Example Rooms, checked 20 min ago");
+    await expect(picks.first().getByRole("img")).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(pane.getByRole("heading", { name: "44 more homes fit" })).toBeVisible();
+    await expect(pane.locator("[data-dot]")).toHaveCount(TOTAL);
+  });
+
+  await test.step("twenty rows at a time", async () => {
+    await expect(rows).toHaveCount(20);
+    await pane.getByRole("button", { name: "Show 20 more" }).click();
+    await expect(rows).toHaveCount(40);
+    await pane.getByRole("button", { name: "Show 4 more" }).click();
+    await expect(rows).toHaveCount(44);
+    await expect(pane.getByRole("button", { name: /^Show \d+ more$/ })).toHaveCount(0);
+  });
+
+  await test.step("choosing a home sends its id and moves nothing", async () => {
+    const sent = page.waitForRequest((req) => req.url().endsWith("/homes/evidence"));
+    world.order = PLAIN_ORDER;
+    await picks.first().getByRole("button", { name: "I’d ask about this" }).click();
+    expect((await sent).postDataJSON()).toEqual({
+      kind: "choose",
+      houseId: "h1",
+      over: ["h2", "h3"],
+    });
+    await expect(picks.first()).toContainText("You’d ask about this one");
+    await expect(picks.first()).toContainText("Komorebi House");
+    await expect(pane.getByText("Order changed.").first()).toBeVisible();
+    world.order = FIRST_ORDER;
+    await pane.getByRole("button", { name: "Update list" }).first().click();
+    await expect(pane.getByText("Order changed.")).toHaveCount(0);
+  });
+
+  await test.step("removing a style word changes the order", async () => {
+    await pane.getByRole("button", { name: "Remove “modern”" }).click();
+    await expect(picks.first()).toContainText("Sparrow Terrace");
+    await expect(pane.getByText("New #1: Sparrow Terrace.")).toBeVisible();
+    await expect(pane.getByText("Took out “modern”.")).toBeVisible();
+  });
+
+  await test.step("the sheet never turns an unknown fee into zero", async () => {
+    await picks.first().getByRole("button", { name: "Details for Sparrow Terrace" }).click();
+    const sheet = page.getByRole("dialog", { name: "Sparrow Terrace" });
+    await expect(sheet.getByRole("row", { name: "Key money Not stated" })).toBeVisible();
+    await expect(sheet.getByRole("row", { name: "Agency fee None" })).toBeVisible();
+    await expect(sheet.getByRole("row", { name: "Deposit ¥20,000" })).toBeVisible();
+    await expect(sheet.getByRole("table")).not.toContainText("¥0");
+    await expect(sheet.getByRole("row")).toHaveCount(FEE_KEYS.length + 1);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  });
+
+  expect(errors).toEqual([]);
+});

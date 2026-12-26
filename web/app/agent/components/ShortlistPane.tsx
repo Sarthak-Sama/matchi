@@ -1,12 +1,19 @@
 "use client";
 import { useEffect, useMemo } from "react";
 import { confidenceMeter, hasBrief } from "../lib/derive";
+import { makeNameOf } from "../lib/evidence";
 import type { AgentStateView, Profile, Recommendation, ShortlistItem } from "../lib/types";
+import { isHomeEvidence } from "../lib/homes";
 import { useCompare } from "../lib/useCompare";
+import type { HomeActions } from "../lib/useHomes";
 import { ConfidenceMeter } from "./ConfidenceMeter";
 import { DataSources } from "./DataSources";
+import { HomesLoading } from "./homes/HomesNotice";
+import { HomesPane } from "./homes/HomesPane";
+import type { OpenHome } from "./homes/HomeSheet";
 import { ShareOutcome } from "./ShareOutcome";
 import { ShortlistBody, type ShortlistActions } from "./ShortlistBody";
+import { YourBrief } from "./YourBrief";
 
 const NO_ITEMS: ShortlistItem[] = [];
 
@@ -74,6 +81,101 @@ function ShortlistSkeleton() {
   );
 }
 
+export type ShortlistTab = "areas" | "homes";
+
+const TABS: { id: ShortlistTab; label: string }[] = [
+  { id: "areas", label: "Areas" },
+  { id: "homes", label: "Homes" },
+];
+
+function TabSwitch({ tab, onTab }: { tab: ShortlistTab; onTab: (tab: ShortlistTab) => void }) {
+  return (
+    <div
+      role="group"
+      aria-label="Show areas or homes"
+      className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-line/70 p-1"
+    >
+      {TABS.map(({ id, label }) => (
+        <button
+          key={id}
+          aria-pressed={tab === id}
+          className={`min-h-11 rounded-lg text-sm font-semibold ${tab === id ? "bg-ink text-paper" : "hover:bg-sage/70"}`}
+          onClick={() => onTab(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export interface HomesProps {
+  actions: HomeActions;
+  orderChanged: boolean;
+  step: string | null;
+  onOpen: (open: OpenHome) => void;
+  onAsk: ((text: string) => void) | null;
+}
+
+function HomesTab({
+  view,
+  sessionId,
+  busy,
+  streaming,
+  areaActions,
+  homes,
+  onDetails,
+}: {
+  view: AgentStateView;
+  sessionId: string;
+  busy: boolean;
+  streaming: boolean;
+  areaActions: ShortlistActions;
+  homes: HomesProps;
+  onDetails: () => void;
+}) {
+  const disabled = busy || streaming;
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-2xl font-bold tracking-editorial">Homes for you</h2>
+        {view.homes && (
+          <p className="tnum text-xs text-ink-muted">
+            {view.homes.recommendation.total.toLocaleString("en-US")} fit
+          </p>
+        )}
+      </div>
+      {hasBrief(view.profile) && (
+        <YourBrief
+          profile={view.profile}
+          evidence={view.evidence.filter((item) => !isHomeEvidence(item))}
+          names={makeNameOf(view.recommendation?.shortlist ?? [])}
+          locked={disabled}
+          onRemove={(item) => void areaActions.onRemoveEvidence(item)}
+          onSetStrength={(id, strength) => void areaActions.onSetStrength(id, strength)}
+          onDetails={onDetails}
+        />
+      )}
+      {view.homes ? (
+        <HomesPane
+          key={sessionId}
+          view={view}
+          homes={view.homes}
+          sessionId={sessionId}
+          orderChanged={homes.orderChanged}
+          disabled={disabled}
+          actions={homes.actions}
+          onOpen={(home, card) => homes.onOpen({ home, card })}
+          onAsk={homes.onAsk}
+          onDetails={onDetails}
+        />
+      ) : (
+        <HomesLoading step={homes.step} />
+      )}
+    </>
+  );
+}
+
 export function ShortlistPane({
   view,
   sessionId,
@@ -86,6 +188,9 @@ export function ShortlistPane({
   onArea,
   deltas,
   summary,
+  tab,
+  onTab,
+  homes,
 }: {
   view: AgentStateView | null;
   sessionId: string | null;
@@ -98,6 +203,9 @@ export function ShortlistPane({
   onArea: (id: string) => void;
   deltas: Record<string, number | "New">;
   summary: string;
+  tab: ShortlistTab | null;
+  onTab: (tab: ShortlistTab) => void;
+  homes: HomesProps;
 }) {
   const rec = view?.recommendation;
   const profile = view?.profile;
@@ -105,11 +213,31 @@ export function ShortlistPane({
   const shortlist = rec?.shortlist ?? NO_ITEMS;
   useCompareRetention(shortlist, pinned, sessionId);
 
+  if (tab === "homes" && view && sessionId)
+    return (
+      <div
+        className={`transition-opacity motion-reduce:transition-none ${streaming && view.homes ? "opacity-60" : ""}`}
+        aria-busy={streaming}
+      >
+        <TabSwitch tab={tab} onTab={onTab} />
+        <HomesTab
+          view={view}
+          sessionId={sessionId}
+          busy={engineBusy}
+          streaming={streaming}
+          areaActions={actions}
+          homes={homes}
+          onDetails={onDetails}
+        />
+      </div>
+    );
+
   return (
     <div
       className={`transition-opacity motion-reduce:transition-none ${streaming ? "opacity-60" : ""}`}
       aria-busy={streaming}
     >
+      {tab && <TabSwitch tab={tab} onTab={onTab} />}
       <ShortlistStatus rec={rec} profile={profile} engineBusy={engineBusy} summary={summary} />
       {sessionId && (
         <ShortlistBody
