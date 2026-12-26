@@ -84,6 +84,12 @@ const AddedSchema = z.object({
 });
 export type AddedHomes = z.input<typeof AddedSchema>;
 
+// What the page called the building. Only for telling homes apart: a card never shows it.
+interface Told {
+  buildingName: string | null;
+  address: string | null;
+}
+
 export interface MemberHome {
   id: string;
   via: HandedOverVia;
@@ -95,6 +101,7 @@ export interface MemberHome {
   pickUntil: string;
   house: HouseRecord;
   room: RoomRecord;
+  told: Told;
 }
 
 export interface Added {
@@ -194,7 +201,7 @@ function toHome(
   room: ReadRoom,
   page: Page,
   stations: readonly StationName[],
-): { house: HouseRecord; room: RoomRecord } {
+): Row["home"] {
   const words = `${room.label ?? ""} ${room.layout ?? ""}`;
   // A flat states its layout; a share house lets rooms without one.
   const shared = SHARE_WORDS.test(words) || (room.layout === null && room.sizeSqm === null);
@@ -265,7 +272,8 @@ function toHome(
     checkResult: status,
     reportedGoneAt: null,
   };
-  return { house, room: record };
+  const told = { buildingName: room.buildingName ?? null, address: room.address };
+  return { house, room: record, told };
 }
 
 const UPSERT = `
@@ -337,7 +345,7 @@ interface Row {
   site: string | null;
   sourceUrl: string | null;
   seenAt: Date;
-  home: { house: HouseRecord; room: RoomRecord };
+  home: { house: HouseRecord; room: RoomRecord; told: Told };
 }
 
 // Older finds are still listed, with when they were seen; they only stop being picks.
@@ -358,5 +366,6 @@ export async function listMemberHomes(db: DbPool, sessionId: string): Promise<Me
     pickUntil: new Date(seenAt.getTime() + PICK_HOURS * 3_600_000).toISOString(),
     house: home.house,
     room: home.room,
+    told: home.told,
   }));
 }
