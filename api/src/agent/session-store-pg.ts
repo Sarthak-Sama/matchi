@@ -29,7 +29,8 @@ import type {
   StoreFeatures,
 } from "./session.js";
 
-const SESSION_CACHE_SIZE = 64;
+// Each cached session holds an area matrix or two of about 15 MB.
+const SESSION_CACHE_SIZE = 24;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

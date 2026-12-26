@@ -5,6 +5,12 @@ const NODE_ENVS = ["development", "production", "test"] as const;
 
 export const RATE_LIMIT_WINDOW = "1 minute";
 
+const switchSchema = (fallback: "0" | "1") =>
+  z
+    .enum(["0", "1"])
+    .default(fallback)
+    .transform((value) => value === "1");
+
 const envSchema = z
   .object({
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
@@ -36,6 +42,28 @@ const envSchema = z
       .string()
       .optional()
       .transform((value) => value === "1"),
+
+    HOMES_ENABLED: switchSchema("0"),
+    HOMES_SAMPLE: switchSchema("0"),
+    LIVE_LOOK_ENABLED: switchSchema("0"),
+    EXTENSION_ENABLED: switchSchema("1"),
+    PASTE_ENABLED: switchSchema("1"),
+    TASTE_ENABLED: switchSchema("1"),
+    CARD_PHOTOS: z.enum(["off", "owner", "preview"]).default("off"),
+    ACCOUNTS_ENABLED: switchSchema("0"),
+    ALERTS_ENABLED: switchSchema("0"),
+    MAIL_DOOR_ENABLED: switchSchema("0"),
+    INQUIRY_SEND_ENABLED: switchSchema("0"),
+    REPLY_READING_ENABLED: switchSchema("0"),
+    BILLING_ENABLED: switchSchema("0"),
+  })
+  .refine((env) => !(env.NODE_ENV === "production" && env.HOMES_SAMPLE), {
+    path: ["HOMES_SAMPLE"],
+    message: "sample homes must never be shown in production",
+  })
+  .refine((env) => !(env.NODE_ENV === "production" && env.CARD_PHOTOS === "owner"), {
+    path: ["CARD_PHOTOS"],
+    message: '"owner" is for the owner\'s own computer only',
   })
   .refine((env) => !(env.NODE_ENV === "production" && env.CORS_ORIGIN === "*"), {
     path: ["CORS_ORIGIN"],

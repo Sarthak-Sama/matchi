@@ -3,10 +3,11 @@ import type {
   FeatureKey,
   LoggedEvidence,
   NextQuestion,
+  RejectReason,
   ShortlistItem,
   Strength,
 } from "./types";
-import { FEATURE_LABELS } from "./types";
+import { FEATURE_LABELS, WEIGHT_LABELS } from "./types";
 
 export function quieter(strength: Strength = "normal"): Evidence {
   return { type: "direction", feature: "residential_calm", sign: 1, strength, quote: "quieter" };
@@ -152,6 +153,16 @@ export function makeNameOf(list: readonly ShortlistItem[]): NameOf {
   return (id) => byId.get(id) ?? id;
 }
 
+export const REJECT_LABELS: Record<RejectReason, string> = {
+  cost: "too expensive",
+  looks: "the look",
+  too_far: "too far",
+  too_small: "too small",
+  condition: "its condition",
+  shared: "shared facilities",
+  area: "the area",
+};
+
 export function describeEvidence(e: Evidence, names: NameOf): string {
   switch (e.type) {
     case "prefer_area":
@@ -161,11 +172,11 @@ export function describeEvidence(e: Evidence, names: NameOf): string {
     case "reject_area":
       return `Rejected ${names(e.rejected)} from ${e.set.length} areas`;
     case "direction":
-      return `${e.sign === 1 ? "More" : "Less"} ${FEATURE_LABELS[e.feature].toLowerCase()}`;
+      return `${e.sign === 1 ? "More" : "Less"} ${WEIGHT_LABELS[e.feature].toLowerCase()}`;
     case "magnitude":
-      return `${FEATURE_LABELS[e.feature]}: ${e.tier}`;
+      return `${WEIGHT_LABELS[e.feature]}: ${e.tier}`;
     case "compare_importance":
-      return `${FEATURE_LABELS[e.more]} matters more than ${FEATURE_LABELS[e.less].toLowerCase()}`;
+      return `${WEIGHT_LABELS[e.more]} matters more than ${WEIGHT_LABELS[e.less].toLowerCase()}`;
     case "time_tradeoff":
       return `${e.accept ? "Would" : "Would not"} pay ¥${e.yen.toLocaleString("en-US")} a month to save ${e.minutes} min each way`;
     case "like_area":
@@ -173,15 +184,25 @@ export function describeEvidence(e: Evidence, names: NameOf): string {
     case "dislike_area":
       return `Dislikes ${names(e.area)}`;
     case "no_preference":
-      return `No preference on ${FEATURE_LABELS[e.feature].toLowerCase()}`;
+      return `No preference on ${WEIGHT_LABELS[e.feature].toLowerCase()}`;
     case "household":
       return householdLine(e);
     case "amenity_tradeoff":
-      return `${e.accept ? "Would" : "Would not"} pay ¥${e.yen.toLocaleString("en-US")} a month for more ${FEATURE_LABELS[e.feature].toLowerCase()}`;
+      return `${e.accept ? "Would" : "Would not"} pay ¥${e.yen.toLocaleString("en-US")} a month for more ${WEIGHT_LABELS[e.feature].toLowerCase()}`;
     case "rank_areas":
       return `Ranked ${e.ranked.map(names).join(" > ")}`;
     case "viewed_area":
       return `Looked at ${names(e.area)}`;
+    case "choose_home":
+      return "Would ask about a home";
+    case "reject_home":
+      return e.reason ? `Not for me: ${REJECT_LABELS[e.reason]}` : "Not for me";
+    case "pick_style":
+      return e.chosen.length === 1
+        ? "Liked the look of a photo"
+        : `Liked ${e.chosen.length} photos`;
+    case "style_word":
+      return `${e.sign === 1 ? "Likes" : "Not"} ${e.word}`;
   }
 }
 

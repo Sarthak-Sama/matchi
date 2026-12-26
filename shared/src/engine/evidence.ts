@@ -14,7 +14,9 @@ import {
   tradeoffTrips,
   type KernelScope,
 } from "./evidence-kernels.js";
+import { chooseHome, rejectHome } from "./home-kernels.js";
 import {
+  RejectReasonSchema,
   SOURCE_EPSILON,
   type AreaContext,
   type Belief,
@@ -165,6 +167,14 @@ export function likelihood(
     case "dislike_area":
     case "viewed_area":
       return areaReaction(evidence, scope);
+    case "choose_home":
+      return chooseHome(evidence, scope);
+    case "reject_home":
+      return rejectHome(evidence, scope);
+    // Taste is fitted from these in engine/homes; they say nothing about how much looks matter.
+    case "pick_style":
+    case "style_word":
+      return;
   }
 }
 
@@ -230,8 +240,17 @@ export function surpriseThreshold(evidence: Evidence): number {
       return SURPRISE_AREA_REACTION;
     case "magnitude":
       return SURPRISE_MAGNITUDE;
+    case "choose_home":
+      return 0.5 / (evidence.over.length + 1);
+    case "reject_home": {
+      const options = evidence.set.length + 1;
+      const reasons = evidence.reason === undefined ? 1 : RejectReasonSchema.options.length;
+      return (0.5 * (options - 1)) / (options * reasons);
+    }
     case "no_preference":
     case "viewed_area":
+    case "pick_style":
+    case "style_word":
       return 0;
     default:
       return SURPRISE_TWO_OUTCOME;

@@ -23,6 +23,8 @@ export {
   syntheticProfile,
   syntheticTimes,
 } from "./engine/synthetic-fixtures.js";
+export { HOME_WEIGHT_SHARE, SAVING_MEAN, SAVING_MEAN_CHEAP } from "./engine/home-priors.js";
+export { homeValue } from "./engine/home-kernels.js";
 export { AFFLUENCE_SIGMA, APPETITE_SIGMA, C_T_SIGMA, samplePrior } from "./engine/prior.js";
 export { proposalStats, sessionPosterior, simulateExactSession } from "./engine/fit.js";
 export type { FitSession, ProposalStats, SessionPosterior } from "./engine/fit.js";

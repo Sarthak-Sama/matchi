@@ -115,8 +115,14 @@ export function stubEngine(options: { recommendation?: Recommendation; predictiv
       evidence: state.log,
       seed: 1,
       questionsAsked: 0,
+      mode: "areas" as const,
     })),
     restore: vi.fn(),
+    setMode: vi.fn(),
+    setTasteSpace: vi.fn(),
+    homes: vi.fn(() => {
+      throw new Error("The stub engine has no homes");
+    }),
   };
   return Object.defineProperty(engine, "profile", { get: () => state.profile }) as typeof engine & {
     readonly profile: Profile;

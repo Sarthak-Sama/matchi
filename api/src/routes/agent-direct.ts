@@ -1,4 +1,4 @@
-import { EvidenceSchema, ProfileSchema, StrengthSchema } from "@tokyo/shared";
+import { ClientEvidenceSchema, ProfileSchema, StrengthSchema } from "@tokyo/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -27,7 +27,7 @@ export interface AgentDirectDeps {
 const DEFAULT_EVIDENCE_SOURCE = "tap";
 
 const CreateSessionBodySchema = z.object({ fromId: z.string().min(1).max(100).optional() });
-const EvidenceBodySchema = z.object({ items: z.array(EvidenceSchema).min(1).max(50) });
+const EvidenceBodySchema = z.object({ items: z.array(ClientEvidenceSchema).min(1).max(50) });
 const EvidenceQuerySchema = z.object({ sessionId: z.string().min(1) });
 const EditEvidenceParamsSchema = z.object({ id: z.string().min(1), evidenceId: z.string().min(1) });
 const EditEvidenceBodySchema = z.object({ strength: StrengthSchema });

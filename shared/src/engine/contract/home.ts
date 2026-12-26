@@ -1,0 +1,292 @@
+import type { FactKey, FactValues } from "../../contracts/facts.js";
+import type { FeeKey, Fees } from "../../contracts/fees.js";
+import type { HomeKind, Look, PhotoDisplay, RoomType, SourceKind } from "../../contracts/homes.js";
+import type { HomeVector } from "./evidence.js";
+
+export interface TasteSpace {
+  spaceId: string;
+  dims: number;
+  // Order of every word score in the inventory and in stored picks.
+  words: readonly string[];
+  // Row-major covariance of (z, word scores) over the frozen reference homes: side dims + words.
+  covariance: readonly number[];
+}
+
+// Built by buildCatalog and patchCatalog in engine/homes/inventory.ts. The columns behind it are private.
+export interface HomeCatalog {
+  readonly houseIds: readonly string[];
+  readonly houseIndex: ReadonlyMap<string, number>;
+  readonly roomIds: readonly string[];
+  readonly roomIndex: ReadonlyMap<string, number>;
+  readonly roomHouse: Int32Array;
+}
+
+export interface HomeInventoryPart {
+  catalog: HomeCatalog;
+  // Anchor id to one-way minutes per house of the catalog, from its own stations. NaN is not known.
+  minutes: Readonly<Record<string, Float32Array>>;
+}
+
+export interface HomeInventory {
+  // Every source's homes first, then the homes this conversation handed over.
+  parts: readonly HomeInventoryPart[];
+  now: number;
+}
+
+export type HomeSort = "best" | "monthly" | "move_in" | "commute" | "size" | "newest";
+export type HomeFilter = { fact: FactKey } | { confirmedToday: true };
+
+export const HOME_EXCLUSIONS = [
+  "home_type",
+  "place",
+  "must",
+  "house_rule",
+  "move_in_date",
+  "stay_length",
+  "budget",
+  "move_in_budget",
+  "deposit",
+  "key_money",
+  "commute_cap",
+  "not_enough_rooms",
+  "walk_through",
+  "too_small",
+  "no_price",
+  "closed",
+] as const;
+export type HomeExclusion = (typeof HOME_EXCLUSIONS)[number];
+
+export interface StayCostLine {
+  item: FeeKey | "rent" | "furniture" | "early_exit";
+  yen: number;
+  when: "monthly" | "move_in" | "later" | "move_out";
+  comesBack: boolean;
+  estimated: boolean;
+}
+export interface StayCost {
+  months: number;
+  monthsAssumed: boolean;
+  // How many people the amounts below are divided between.
+  sharedBy: number;
+  monthlyYen: number;
+  cashKnownYen: number;
+  sunkKnownYen: number;
+  // Everything known that does not come back, spread over the stay.
+  perMonthOverStayYen: number;
+  unknown: FeeKey[];
+  lines: StayCostLine[];
+}
+
+export const HOME_TERMS = [
+  "money",
+  "once",
+  "fair_price",
+  "commute",
+  "walk",
+  "area",
+  "taste",
+  "condition",
+  "room_size",
+  "own_facilities",
+  "shared_space",
+  "wishes",
+] as const;
+export type HomeTerm = (typeof HOME_TERMS)[number];
+// Yen a month; bigger is better in every term.
+export type HomeBreakdown = Record<HomeTerm | "total", number>;
+
+export interface Reason {
+  term: HomeTerm;
+  // Against the middle candidate, or the runner-up when `against` names one.
+  yen: number;
+  against: string | null;
+}
+
+export type HomeGate = "bait" | "unchecked" | "portal_only" | "reported_gone";
+
+export interface HomeRanked {
+  houseId: string;
+  roomId: string;
+  // Friends in one share house: every room of the group, the best one first.
+  roomIds: string[];
+  rank: number;
+  pNear: number;
+  nearYen: number;
+  regretYen: number;
+  gate: HomeGate | null;
+  wishes: { fact: FactKey; met: boolean | null }[];
+  similar: number;
+  minutesByAnchor: Record<string, number | null>;
+  opensOn: string | null;
+  stay: StayCost;
+  breakdown: HomeBreakdown;
+  alsoAt: { roomId: string; by: string; stayYen: number }[];
+  strongest: Reason | null;
+  compromise: Reason | null;
+  unknown: FeeKey[];
+  // Passes only because this is not stated.
+  asks: ("friends_may_share" | "own_doors" | "deposit" | "availability" | FactKey)[];
+}
+
+export interface HomeWaiting {
+  houseId: string;
+  reason: "full" | "more_rooms_needed";
+  usualYen: number;
+  rangeYen: [number, number];
+  pBeatsTop: number;
+  pOpens30Days: number | null;
+}
+
+export interface TasteView {
+  stated: { word: string; sign: 1 | -1 }[];
+  leaning: { word: string; sign: 1 | -1; sureness: number }[];
+  photos: number;
+  learning: boolean;
+}
+
+export interface PhotoOf {
+  photoId: string;
+  houseId: string | null;
+}
+
+export type HomeQuestion =
+  | {
+      kind: "home_fact";
+      missing: "budget" | "where" | "home_type" | "bedrooms" | "stay_months" | "style_words";
+    }
+  | { kind: "narrow"; fact: FactKey; left: number; evoiYen: number }
+  | { kind: "style_grid"; photoIds: string[] }
+  | { kind: "style_pair"; a: PhotoOf; b: PhotoOf; evoiYen: number }
+  | { kind: "home_pair"; a: string; b: string; evoiYen: number }
+  | { kind: "time_tradeoff"; yen: number; minutes: number; evoiYen: number }
+  | { kind: "clarify_conflict"; itemId: string; conflictsWith: string };
+
+export interface HomeRecommendation {
+  shortlist: HomeRanked[];
+  total: number;
+  waiting: HomeWaiting[];
+  silent: Partial<Record<FactKey, number>>;
+  openCount: number;
+  excluded: Record<HomeExclusion, number>;
+  riskYen: number;
+  shouldStop: boolean;
+  nextQuestion: HomeQuestion | null;
+  taste: TasteView;
+}
+
+export type HomeWhyNot =
+  | { kind: "unknown_home"; houseId: string }
+  | { kind: "is_pick"; houseId: string; rank: number }
+  | {
+      kind: "excluded";
+      houseId: string;
+      why: HomeExclusion;
+      fact: FactKey | null;
+      by: number | null;
+    }
+  | { kind: "gated"; houseId: string; rank: number; gate: HomeGate }
+  | {
+      kind: "ranked_lower";
+      houseId: string;
+      rank: number;
+      gapYen: number;
+      term: HomeTerm;
+      pWin: number;
+    };
+
+export interface HomeComparison {
+  a: string;
+  b: string;
+  diff: HomeBreakdown;
+  pABeatsB: number;
+}
+
+export interface HomeRelaxOption {
+  limit: "budget" | "move_in_budget" | "commute_cap" | "deposit" | "key_money" | "must";
+  fact: FactKey | null;
+  anchorId: string | null;
+  newValue: number | null;
+  homesGained: number;
+  bestHouseId: string | null;
+}
+
+export interface HomeSession {
+  recommend(k?: number): HomeRecommendation;
+  list(options: { sort: HomeSort; only: readonly HomeFilter[]; from: number; count: number }): {
+    rows: HomeRanked[];
+    total: number;
+  };
+  whyNot(houseId: string): HomeWhyNot;
+  compare(a: string, b: string): HomeComparison;
+  relax(): HomeRelaxOption[];
+  vector(houseId: string): HomeVector;
+}
+
+// How the person can trust that the home is there. Code writes the words, never the model.
+export interface HomeConfirmed {
+  by: string;
+  kind: SourceKind;
+  how: "owner_page" | "agent_advert" | "you_opened" | "portal_only" | "reported_gone" | "stale";
+  at: string | null;
+}
+
+export interface HomeCard {
+  houseId: string;
+  roomId: string;
+  sample: boolean;
+  // A portal's or a pasted home gets a neutral name; its title is someone else's text.
+  name: string;
+  nameJa: string | null;
+  homeType: HomeKind;
+  roomType: RoomType;
+  layout: string | null;
+  sizeSqm: number | null;
+  floor: number | null;
+  yearBuilt: number | null;
+  areaName: string | null;
+  stationName: string | null;
+  walkMinutes: number | null;
+  lat: number | null;
+  lon: number | null;
+  precision: "block" | "town" | "station" | null;
+  sourceName: string;
+  sourceUrl: string;
+  operator: string | null;
+  photo: { url: string; credit: string } | null;
+  photoDisplay: PhotoDisplay;
+  confirmed: HomeConfirmed;
+  status: "open" | "soon" | "just_closed";
+  checking: boolean;
+  looks: Look[];
+  hasInsidePhoto: boolean;
+  facts: FactValues;
+}
+export type HomeCardPatch = Pick<HomeCard, "houseId" | "roomId"> & Partial<HomeCard>;
+
+export interface HomeDetail {
+  card: HomeCard;
+  ranked: HomeRanked | null;
+  fees: Fees;
+  photos: { photoId: string; url: string | null; roomType: string | null; credit: string }[];
+  minutesByAnchor: Record<string, number | null>;
+  rooms: { roomId: string; label: string | null; rentYen: number | null; opensOn: string | null }[];
+  history: { at: string; status: string; rentYen: number | null }[];
+  planUrl: string | null;
+}
+
+export interface HomesCoverage {
+  homes: number;
+  sites: number;
+  looked: { site: string; name: string; rooms: number; free: number; at: string; unread: number }[];
+}
+
+export interface HomesView {
+  recommendation: HomeRecommendation;
+  // The picks first, then the first page of the list.
+  rows: HomeRanked[];
+  cards: Record<string, HomeCard>;
+  coverage: HomesCoverage;
+  pendingChecks: number;
+  cursor: string;
+  sample: boolean;
+}

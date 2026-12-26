@@ -22,13 +22,14 @@ export type {
   Profile,
   ProfileResult,
   Recommendation,
+  RejectReason,
   RelaxOption,
   ShortlistItem,
   Strength,
   WhyNot,
 } from "@tokyo/shared";
 
-import type { BreakdownTerm, FeatureKey, ParamKey } from "@tokyo/shared";
+import type { BreakdownTerm, FeatureKey, HomeFeatureKey, ParamKey, WeightKey } from "@tokyo/shared";
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   supermarkets: "Supermarkets",
@@ -47,8 +48,23 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   station_walk: "Walk to station",
 };
 
+const HOME_FEATURE_LABELS: Record<HomeFeatureKey, string> = {
+  taste: "Looks",
+  condition: "Condition",
+  room_size: "Room size",
+  own_facilities: "Own bathroom and kitchen",
+  shared_space: "Shared space",
+  wishes: "Your wishes",
+};
+
+export const WEIGHT_LABELS: Record<WeightKey, string> = {
+  ...FEATURE_LABELS,
+  ...HOME_FEATURE_LABELS,
+  saving: "Saving money",
+};
+
 export function featureLabel(feature: string): string {
-  return Object.hasOwn(FEATURE_LABELS, feature) ? FEATURE_LABELS[feature as FeatureKey] : feature;
+  return Object.hasOwn(WEIGHT_LABELS, feature) ? WEIGHT_LABELS[feature as WeightKey] : feature;
 }
 
 export const FEATURE_KEY_LIST = Object.keys(FEATURE_LABELS) as FeatureKey[];
@@ -60,6 +76,9 @@ export const PARAM_LABELS: Record<ParamKey, string> = {
   gamma: "Extra cost past commute cap",
   affluence: "Spending power",
   appetite: "Appetite for amenities",
+  ...HOME_FEATURE_LABELS,
+  saving: "Value of money saved",
+  discount: "Trust in a low price",
 };
 
 export function termLabel(term: BreakdownTerm): string {

@@ -6,6 +6,8 @@ import { bindLikelihood, memoizeLikelihood, validateEvidence } from "./evidence.
 import { explainCompare, explainWhyNot } from "./explain.js";
 import { buildAreaContext, hasTimes, profileLayoutSqm } from "./features.js";
 import { withAnchors } from "./firm-limits.js";
+import { SAVING_MEAN_CHEAP } from "./home-priors.js";
+import { createHomeSession } from "./homes/index.js";
 import { samplePrior } from "./prior.js";
 import { attachNoisy, missingFacts, recommend } from "./recommend.js";
 import { rejuvenate } from "./rejuvenate.js";
@@ -21,6 +23,8 @@ import {
   type BoundLikelihood,
   type Engine,
   type Evidence,
+  type HomeInventory,
+  type HomeSession,
   type LoggedEvidence,
   type ModelParams,
   type ObserveResult,
@@ -28,7 +32,9 @@ import {
   type Recommendation,
   type RefusedAnchor,
   type RelaxOption,
+  type SessionMode,
   type SessionState,
+  type TasteSpace,
   type UtilityMatrix,
 } from "./types.js";
 
@@ -80,6 +86,8 @@ class EngineSession implements Engine {
   private conflict: Conflict | null = null;
   private model: Built | null = null;
   private derived: Derived = {};
+  private mode: SessionMode = "areas";
+  private tasteSpace: TasteSpace | null = null;
 
   constructor(
     private readonly areas: AreaFeatures[],
@@ -178,17 +186,31 @@ class EngineSession implements Engine {
     return summarizeBelief(this.built().belief, DEFAULTS.essFloor);
   }
 
+  setTasteSpace(space: TasteSpace | null): void {
+    this.tasteSpace = space;
+  }
+
+  homes(inventory: HomeInventory): HomeSession {
+    return createHomeSession(inventory);
+  }
+
+  setMode(mode: SessionMode): void {
+    this.mode = mode;
+  }
+
   snapshot(): SessionState {
     return {
       profile: this.rawProfile,
       evidence: this.log.map((logged) => ({ ...logged })),
       seed: this.seed,
       questionsAsked: this.questionsAsked(),
+      mode: this.mode,
     };
   }
 
   restore(state: SessionState, anchorTimes: AnchorTimes): void {
     this.seed = state.seed;
+    this.mode = state.mode ?? "areas";
     this.log = state.evidence.map((stored) => ({ ...stored, id: stored.id ?? "" }));
     for (const logged of this.log) if (!logged.id) logged.id = this.newId();
     this.applyProfile(state.profile, anchorTimes);
@@ -264,6 +286,7 @@ class EngineSession implements Engine {
       n: DEFAULTS.samples,
       layoutSqm: profileLayoutSqm(this.profile, this.params),
       fitted: this.params.fittedPriors,
+      savingMean: this.profile.home?.asCheapAsPossible ? SAVING_MEAN_CHEAP : undefined,
     });
     const util = noiseFreeUtilities(prior, ctx, this.profile);
     const memo = memoizeLikelihood(bindLikelihood(util, ctx, this.profile));

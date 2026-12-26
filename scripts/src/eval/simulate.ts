@@ -19,6 +19,7 @@ import {
   type Dataset,
 } from "./simulate/datasets.js";
 import { loadFormScoring, type FormScoring } from "./simulate/form.js";
+import { currentPart, inPart, runInParts, sendPart, type Part } from "./simulate/parts.js";
 import { compare, pool } from "./simulate/pooling.js";
 import { buildOutputJson, printReport } from "./simulate/report.js";
 import { runSimulation, type SimConfig, type SimulationResult } from "./simulate/simulation.js";
@@ -70,15 +71,18 @@ function parseOptions(argv: readonly string[]): Options {
   };
 }
 
-function runAll(
+function runUnits(
   scoring: FormScoring,
   data: Dataset,
   config: SimConfig,
   noStop: boolean,
+  part: Part,
 ): SimulationResult[] {
+  let unit = 0;
   const results: SimulationResult[] = [];
   for (const scenario of data.scenarios) {
     for (let s = 0; s < config.seeds; s++) {
+      if (!inPart(part, unit++)) continue;
       results.push(
         runSimulation(scoring, {
           areas: data.areas,
@@ -106,7 +110,12 @@ async function main(): Promise<void> {
   const startedAt = Date.now();
   let results: SimulationResult[];
   try {
-    results = runAll(scoring, data, config, options.noStop);
+    const part = currentPart();
+    if (part) {
+      await sendPart(runUnits(scoring, data, config, options.noStop, part));
+      return;
+    }
+    results = await runInParts<SimulationResult>();
   } finally {
     await data.close();
   }

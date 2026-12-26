@@ -11,6 +11,7 @@ export interface Belief {
   rejuvenated?: boolean;
   essBeforeMove?: number;
   priors?: FittedPriors;
+  savingMean?: number;
 }
 export interface ParamSummary {
   param: ParamKey;

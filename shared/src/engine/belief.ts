@@ -96,6 +96,7 @@ export function replay(
     weights,
     scale: prior.scale,
     priors: prior.priors,
+    savingMean: prior.savingMean,
   };
 }
 

@@ -3,17 +3,24 @@ import { z } from "zod";
 import { EvidenceSchema, type LoggedEvidence } from "./evidence.js";
 import { ProfileSchema, type Profile } from "./profile.js";
 import type { BeliefSummary } from "./belief.js";
+import type { HomesView } from "./home.js";
 import type { ExcludedSummary, Recommendation } from "./recommendation.js";
+
+export const SessionModeSchema = z.enum(["areas", "homes"]);
+export type SessionMode = z.infer<typeof SessionModeSchema>;
 
 export const SessionStateSchema = z.object({
   profile: ProfileSchema,
   evidence: z.array(EvidenceSchema),
   seed: z.number().int(),
   questionsAsked: z.number().int().nonnegative().default(0),
+  mode: SessionModeSchema.default("areas"),
 });
 export type SessionState = z.infer<typeof SessionStateSchema>;
 
 export interface AgentStateView {
+  mode: SessionMode;
+  homes: HomesView | null;
   profile: Profile;
   evidence: LoggedEvidence[];
   belief: BeliefSummary;

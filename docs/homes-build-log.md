@@ -1,0 +1,42 @@
+# Homes build log
+
+Resume from here. The plan is `docs/plans/homes-build-plan.md`; the working rules are in `docs/plans/homes-orchestrator-prompt.md`.
+
+**Not yet judged by a person.** No real person has rated a recommended home yet.
+
+## Starting point (Dec 26, 2026, commit 6fbd9aa)
+
+| Check | Result |
+| --- | --- |
+| `pnpm typecheck`, `pnpm lint` | Pass |
+| `pnpm test` | 971 passed, 78 skipped (database suites, with `DATABASE_URL` unset). With a `_test` database set they run; only a handful still skip |
+| `pnpm eval:sim --check-baseline` | Pass. Regret 2,214 yen at q=6, ECE 0.0314 |
+
+No failures existed before this work, so any failure is new.
+
+## Tasks
+
+| Task | Status | Evidence |
+| --- | --- | --- |
+| 0.1 Baseline | Done | Table above |
+| 0.2 Contracts | Done | `shared/src/contracts/{fees,facts,homes,hunt}.ts`, `shared/src/engine/contract/home.ts`; typecheck |
+| 0.3 New preferences and evidence | Done | `eval:sim --synthetic` output is identical, digit for digit |
+| 0.4 Schema | Done | 0053 applied on Postgres 17 locally, on the dev database and three empty ones. Postgres 16 is only proven when CI runs |
+| 0.5 Flags, region, cache, script names | Done | `api/src/config.ts`, `api/vercel.json`, `package.json` |
+
+## Where the build differs from the plan
+
+| Where | What | Why |
+| --- | --- | --- |
+| 2.4, kernels | Home weights are read against their own usual size. "Looks matter a lot" aims at 4 times the usual value of looks, as it already did for areas | With the area scale, saying looks are essential would have aimed at 8% of the budget and *lowered* the 12% starting point |
+| 2.4, kernels | "Saving" is turned into yen at a saving of a tenth of the budget | It is a rate, not an amount, so the existing kernels had no effect on it |
+| 2.4, routes | Browsers send `ClientEvidenceSchema`, which has no home or style items | The direct evidence route used the full schema and would have accepted invented home numbers |
+| 2.3, 0053 | Adds `listing_sources.gone_tau_days` and `rooms.reported_gone_at` | Section 3.3 needs a per-source rate, and 2.8 needs to remember a "gone" report |
+| 3.1, saving | The cap of 1.5 is a truncation, so "as cheap as possible" averages about 1.0, not 1.2 | A pile of people at exactly 1.5 would break the density used when the belief moves |
+| Tooling | `eval:sim` runs its seeds in up to four processes | 41 s became 17 s with the same digits |
+
+## Needed from you
+
+1. **Nine more briefs** from people unlike you. Put each in its own file in `data/private/briefs/`.
+2. **Three saved pages** (SUUMO, HOME'S, GaijinPot): open your real search, save as "Web page, HTML only" into `data/private/pages/`, and paste the three addresses into `data/private/pages/addresses.txt`.
+3. **Your school**: confirm it in the first brief, which marks it as a guess.

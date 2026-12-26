@@ -1,4 +1,5 @@
 import { monthlyHours } from "./area-terms.js";
+import { weightScale } from "./home-priors.js";
 import { C_T_DIVISOR } from "./prior.js";
 import {
   ARCHETYPES,
@@ -15,6 +16,7 @@ import {
   type FeatureKey,
   type Profile,
   type UtilityMatrix,
+  type WeightKey,
 } from "./types.js";
 
 const MAGNITUDE_LOG_SD = 0.6;
@@ -127,39 +129,46 @@ export function rejectArea(evidence: Item<"reject_area">, scope: KernelScope): v
 
 export function direction(evidence: Item<"direction">, scope: KernelScope): void {
   const { belief, tau, out } = scope;
-  const param = featureParam(evidence.feature);
+  const { param, yenPerUnit, size } = weightScale(evidence.feature);
+  const unit = yenPerUnit(belief.scale);
   for (let i = 0; i < belief.n; i++) {
-    out[i] = sigmoid((evidence.sign * belief.theta[i * PARAM_COUNT + param]!) / tau);
+    const weight = belief.theta[i * PARAM_COUNT + param]! * unit;
+    out[i] = sigmoid((evidence.sign * weight) / (tau * size));
   }
 }
 
-function logSpaceKernel(param: number, share: number, scope: KernelScope): void {
+// A share is read against how large that weight usually is, so "a lot" means a lot for every key.
+function logSpaceKernel(key: WeightKey, share: number, scope: KernelScope): void {
   const { belief, out } = scope;
   const scale = belief.scale;
-  const target = Math.log(scale * share);
+  const { param, yenPerUnit, size } = weightScale(key);
+  const unit = yenPerUnit(scale);
+  const target = Math.log(scale * (share * size));
   const floor = 1e-9 * scale;
   const denominator = 2 * MAGNITUDE_LOG_SD * MAGNITUDE_LOG_SD;
   for (let i = 0; i < belief.n; i++) {
     const distance =
-      Math.log(Math.max(Math.abs(belief.theta[i * PARAM_COUNT + param]!), floor)) - target;
+      Math.log(Math.max(Math.abs(belief.theta[i * PARAM_COUNT + param]! * unit), floor)) - target;
     out[i] = Math.exp(-(distance * distance) / denominator);
   }
 }
 
 export function magnitude(evidence: Item<"magnitude">, scope: KernelScope): void {
-  logSpaceKernel(featureParam(evidence.feature), MAGNITUDE_TIER_SHARE[evidence.tier], scope);
+  logSpaceKernel(evidence.feature, MAGNITUDE_TIER_SHARE[evidence.tier], scope);
 }
 
 export function noPreference(evidence: Item<"no_preference">, scope: KernelScope): void {
-  logSpaceKernel(featureParam(evidence.feature), NO_PREFERENCE_SHARE, scope);
+  logSpaceKernel(evidence.feature, NO_PREFERENCE_SHARE, scope);
 }
 
 export function amenityTradeoff(evidence: Item<"amenity_tradeoff">, scope: KernelScope): void {
   const { belief, out } = scope;
-  const param = featureParam(evidence.feature);
+  const { param, yenPerUnit } = weightScale(evidence.feature);
+  const unit = yenPerUnit(belief.scale);
   const sign = evidence.accept ? 1 : -1;
   for (let i = 0; i < belief.n; i++) {
-    const worth = AMENITY_SATURATION_SHARE * belief.theta[i * PARAM_COUNT + param]! - evidence.yen;
+    const worth =
+      AMENITY_SATURATION_SHARE * belief.theta[i * PARAM_COUNT + param]! * unit - evidence.yen;
     out[i] = sigmoid((sign * worth) / (TRADEOFF_WIDTH_SHARE * evidence.yen));
   }
 }
@@ -198,11 +207,15 @@ export function rankAreas(evidence: Item<"rank_areas">, scope: KernelScope): voi
 
 export function compareImportance(evidence: Item<"compare_importance">, scope: KernelScope): void {
   const { belief, tau, out } = scope;
-  const moreParam = featureParam(evidence.more);
-  const lessParam = featureParam(evidence.less);
+  const more = weightScale(evidence.more);
+  const less = weightScale(evidence.less);
+  const moreUnit = more.yenPerUnit(belief.scale);
+  const lessUnit = less.yenPerUnit(belief.scale);
   for (let i = 0; i < belief.n; i++) {
     const row = i * PARAM_COUNT;
-    const gap = Math.abs(belief.theta[row + moreParam]!) - Math.abs(belief.theta[row + lessParam]!);
+    const gap =
+      Math.abs(belief.theta[row + more.param]! * moreUnit) -
+      Math.abs(belief.theta[row + less.param]! * lessUnit);
     out[i] = sigmoid(gap / tau);
   }
 }

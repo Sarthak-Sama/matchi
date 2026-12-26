@@ -5,9 +5,11 @@ import {
   BARS_INDEX,
   C_T_INDEX,
   GAMMA_INDEX,
+  HOME_OFFSET,
   LAMBDA_B_INDEX,
   PARAM_COUNT,
   PARAM_KEYS,
+  SAVING_INDEX,
   type Belief,
   type BeliefSummary,
   type ParamKey,
@@ -108,7 +110,7 @@ function summarizeParam(belief: Belief, param: ParamKey, index: number): ParamSu
   const p10 = quantiles[0]!;
   const median = quantiles[1]!;
   const p90 = quantiles[2]!;
-  const isYenParam = index < LAMBDA_B_INDEX;
+  const isYenParam = index < LAMBDA_B_INDEX || (index >= HOME_OFFSET && index < SAVING_INDEX);
   const shareOfBudget = isYenParam
     ? { median: median / belief.scale, p10: p10 / belief.scale, p90: p90 / belief.scale }
     : null;

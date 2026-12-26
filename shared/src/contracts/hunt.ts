@@ -1,0 +1,96 @@
+import type { FactKey, FactValues, Wish } from "./facts.js";
+import type { Fees } from "./fees.js";
+import type { HomeKind, Party, Place } from "./homes.js";
+
+export interface Destination {
+  label: string;
+  stationGroupId?: string;
+  point?: { lat: number; lon: number };
+}
+
+export interface HuntBrief {
+  anchors: { person: number; to: Destination; maxMinutes: number | null }[];
+  places: Place[];
+  party: Party;
+  // A month, for everyone together.
+  budgetYen: number | null;
+  kinds: HomeKind[];
+  stayMonths: number | null;
+  moveInBy: string | null;
+  wishes: Wish[];
+  style: string[];
+  // Five-digit city codes, filled by wardsFor.
+  wards: string[];
+}
+
+export interface PageTree {
+  tag: string;
+  cls: string;
+  href: string | null;
+  // Set for images only: their address and their alt or title text.
+  src?: string;
+  alt?: string;
+  items: (PageTree | string)[];
+}
+
+export interface StationStop {
+  station: string;
+  walkMinutes: number | null;
+}
+
+export interface ReadRoom {
+  label: string | null;
+  layout: string | null;
+  sizeSqm: number | null;
+  tatami: number | null;
+  rentYen: number;
+  fees: Partial<Fees> | null;
+  statedTotalYen: number | null;
+  status: "open" | "soon" | "full" | null;
+  availableFrom: string | null;
+  stops: StationStop[] | null;
+  address: string | null;
+  url: string | null;
+  facts: FactValues | null;
+  bedroomsTatami: number[] | null;
+  planUrl: string | null;
+  previewUrl: string | null;
+  photos: { url: string; label: string }[] | null;
+  advertiser: string | null;
+  updatedOn: string | null;
+  // Extra facts a site's own fix may know; the general reader leaves them out.
+  buildingName?: string | null;
+  builtYear?: number | null;
+  floor?: number | null;
+  minMonths?: number | null;
+  termMonths?: number | null;
+  nextUpdateOn?: string | null;
+}
+
+export interface HouseCard {
+  name: string;
+  rentFromYen: number | null;
+  rentToYen: number | null;
+  stops: StationStop[];
+  facts: FactValues;
+  url: string;
+  status?: "open" | "soon" | "full" | null;
+}
+
+export interface ReadResult {
+  rooms: ReadRoom[];
+  houses: HouseCard[];
+  statedFree: number | null;
+  rejected: { why: string; text: string }[];
+}
+
+export interface Site {
+  id: string;
+  hosts: string[];
+  // The site's own filter for a fact.
+  codes: Partial<Record<FactKey, string>>;
+  addresses(brief: HuntBrief): { url: string; covers: string }[];
+  // Door 1 only: its sitemap or list pages.
+  fullList?(): string[];
+  fix?(page: PageTree, read: ReadResult, url: string): ReadResult;
+}

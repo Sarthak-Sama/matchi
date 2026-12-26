@@ -1,14 +1,17 @@
 import { addLogLikelihood, effectiveSampleSize } from "./belief.js";
 import { bindLikelihood } from "./evidence.js";
+import { isHomeWeight, logHomePriorDensity } from "./home-priors.js";
 import { logPriorDensity } from "./prior.js";
 import { createRng } from "./rng.js";
 import { noiseFreeUtilities, utilityMatrix } from "./utility.js";
 import {
   BARS_INDEX,
+  HOME_OFFSET,
   PARAM_COUNT,
   type AreaContext,
   type Belief,
   type BoundLikelihood,
+  type Evidence,
   type LoggedEvidence,
   type Profile,
   type Rng,
@@ -18,12 +21,32 @@ import {
 const REJUVENATE_ESS_SHARE = 0.25;
 const MH_STEPS = 2;
 const MH_STEP_SHARE = 0.3;
+const HOME_MOVE_SALT = 0x6c0fe175;
+
+type Density = (belief: Belief, i: number) => number;
 
 interface Chain {
   belief: Belief;
   u: Float32Array;
   logLik: Float64Array;
   logPrior: Float64Array;
+}
+
+function isHomeEvidence(evidence: Evidence): boolean {
+  switch (evidence.type) {
+    case "choose_home":
+    case "reject_home":
+      return true;
+    case "direction":
+    case "magnitude":
+    case "no_preference":
+    case "amenity_tradeoff":
+      return isHomeWeight(evidence.feature);
+    case "compare_importance":
+      return isHomeWeight(evidence.more) || isHomeWeight(evidence.less);
+    default:
+      return false;
+  }
 }
 
 export function rejuvenate(
@@ -43,6 +66,13 @@ export function rejuvenate(
   }
 
   const rng = createRng(moveSeed(seed, log.length));
+  // Home weights stay put, and no density is added for them, until something is known about homes.
+  const homeRng = log.some(isHomeEvidence)
+    ? createRng((moveSeed(seed, log.length) ^ HOME_MOVE_SALT) >>> 0)
+    : null;
+  const density: Density = homeRng
+    ? (candidate, i) => logPriorDensity(candidate, i) + logHomePriorDensity(candidate, i)
+    : logPriorDensity;
   const step = walkSd(belief).map((sd) => MH_STEP_SHARE * sd);
   const priorLogLik = new Float64Array(sampleCount);
   addLogLikelihood(priorLogLik, prior, log, priorLikelihood ?? bindLikelihood(util, ctx, profile));
@@ -53,15 +83,30 @@ export function rejuvenate(
     priorLogLik,
     systematicResample(belief.weights, rng.next()),
     essBeforeMove,
+    density,
   );
   for (let move = 0; move < MH_STEPS; move++) {
-    const { proposal, logJacobian } = proposeMove(chain.belief.theta, step, sampleCount, rng);
-    const { archetype, weights, scale, priors } = chain.belief;
-    const proposed: Belief = { n: sampleCount, theta: proposal, archetype, weights, scale, priors };
+    const { proposal, logJacobian } = proposeMove(
+      chain.belief.theta,
+      step,
+      sampleCount,
+      rng,
+      homeRng,
+    );
+    const { archetype, weights, scale, priors, savingMean } = chain.belief;
+    const proposed: Belief = {
+      n: sampleCount,
+      theta: proposal,
+      archetype,
+      weights,
+      scale,
+      priors,
+      savingMean,
+    };
     const proposedUtil = noiseFreeUtilities(proposed, ctx, profile);
     const proposedLogLik = new Float64Array(sampleCount);
     addLogLikelihood(proposedLogLik, proposed, log, bindLikelihood(proposedUtil, ctx, profile));
-    acceptMoves(chain, proposed, proposedUtil, proposedLogLik, logJacobian, rng);
+    acceptMoves(chain, proposed, proposedUtil, proposedLogLik, logJacobian, rng, density);
   }
   return { belief: chain.belief, util: utilityMatrix(chain.u, sampleCount, util.nAreas) };
 }
@@ -91,6 +136,7 @@ function resample(
   logLik: Float64Array,
   picks: Uint32Array,
   essBeforeMove: number,
+  density: Density,
 ): Chain {
   const sampleCount = prior.n;
   const areaCount = util.nAreas;
@@ -116,9 +162,10 @@ function resample(
     rejuvenated: true,
     essBeforeMove,
     priors: prior.priors,
+    savingMean: prior.savingMean,
   };
   const logPrior = new Float64Array(sampleCount);
-  for (let i = 0; i < sampleCount; i++) logPrior[i] = logPriorDensity(belief, i);
+  for (let i = 0; i < sampleCount; i++) logPrior[i] = density(belief, i);
   return { belief, u, logLik: chainLogLik, logPrior };
 }
 
@@ -147,12 +194,13 @@ function proposeMove(
   step: readonly number[],
   sampleCount: number,
   rng: Rng,
+  homeRng: Rng | null,
 ): { proposal: Float64Array; logJacobian: Float64Array } {
   const proposal = new Float64Array(sampleCount * PARAM_COUNT);
   const logJacobian = new Float64Array(sampleCount);
   for (let i = 0; i < sampleCount; i++) {
     const row = i * PARAM_COUNT;
-    for (let param = 0; param < PARAM_COUNT; param++) {
+    for (let param = 0; param < HOME_OFFSET; param++) {
       const current = theta[row + param]!;
       const logStep = step[param]! * rng.normal();
       if (param === BARS_INDEX) {
@@ -162,6 +210,11 @@ function proposeMove(
         proposal[row + param] = current * Math.exp(logStep);
         logJacobian[i] = logJacobian[i]! + logStep;
       }
+    }
+    for (let param = HOME_OFFSET; param < PARAM_COUNT; param++) {
+      const logStep = homeRng ? step[param]! * homeRng.normal() : 0;
+      proposal[row + param] = theta[row + param]! * Math.exp(logStep);
+      logJacobian[i] = logJacobian[i]! + logStep;
     }
   }
   return { proposal, logJacobian };
@@ -174,11 +227,12 @@ function acceptMoves(
   proposedLogLik: Float64Array,
   logJacobian: Float64Array,
   rng: Rng,
+  density: Density,
 ): void {
   const { theta } = chain.belief;
   const areaCount = proposedUtil.nAreas;
   for (let i = 0; i < proposed.n; i++) {
-    const proposedLogPrior = logPriorDensity(proposed, i);
+    const proposedLogPrior = density(proposed, i);
     const logAcceptance =
       proposedLogLik[i]! +
       proposedLogPrior -

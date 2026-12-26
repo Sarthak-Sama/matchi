@@ -1,6 +1,7 @@
 export * from "./contract/area-features.js";
 export * from "./contract/belief.js";
 export * from "./contract/evidence.js";
+export * from "./contract/home.js";
 export * from "./contract/internals.js";
 export * from "./contract/model-params.js";
 export * from "./contract/parameters.js";

@@ -108,6 +108,8 @@ const SHORTLIST = [
 ];
 
 const EMPTY_VIEW: AgentStateView = {
+  mode: "areas",
+  homes: null,
   profile: { anchors: [], enoughMultipliers: {} },
   evidence: [],
   belief: { params: [], ess: 4000, lowConfidence: false, scale: 100_000 },
@@ -117,6 +119,8 @@ const EMPTY_VIEW: AgentStateView = {
 };
 
 const RESULT_VIEW: AgentStateView = {
+  mode: "areas",
+  homes: null,
   profile: {
     anchors: [
       { id: "work", label: "Shinjuku", stationId: "st-shinjuku", tripsPerWeek: 5, period: "peak" },

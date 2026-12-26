@@ -3,3 +3,7 @@ export * from "./request.js";
 export * from "./response.js";
 export * from "./area-profile.js";
 export * from "./outcome.js";
+export * from "./fees.js";
+export * from "./facts.js";
+export * from "./homes.js";
+export * from "./hunt.js";

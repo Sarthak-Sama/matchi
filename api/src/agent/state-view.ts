@@ -12,6 +12,8 @@ export function buildView(engine: Engine, k?: number): AgentStateView {
   const snapshot = engine.snapshot();
   const recommendation = recommendOrNull(engine, k);
   return {
+    mode: snapshot.mode,
+    homes: null,
     profile: snapshot.profile,
     evidence: snapshot.evidence as LoggedEvidence[],
     belief: engine.beliefSummary(),

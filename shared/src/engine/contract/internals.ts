@@ -1,6 +1,7 @@
 import type { FittedPriors } from "../priors.js";
 import type { AreaFeatures } from "./area-features.js";
 import type { Belief, BeliefSummary } from "./belief.js";
+import type { HomeInventory, HomeSession, TasteSpace } from "./home.js";
 import type { Evidence, ObserveResult } from "./evidence.js";
 import type { EngineDefaults, ModelParams } from "./model-params.js";
 import type { AnchorTimes, Profile, ProfileResult } from "./profile.js";
@@ -11,7 +12,7 @@ import type {
   RelaxOption,
   WhyNot,
 } from "./recommendation.js";
-import type { SessionState } from "./session.js";
+import type { SessionMode, SessionState } from "./session.js";
 
 export interface Rng {
   next(): number;
@@ -63,6 +64,7 @@ export interface SamplePriorOptions {
   n?: number;
   layoutSqm?: number;
   fitted?: FittedPriors;
+  savingMean?: number;
 }
 
 export type BoundLikelihood = (e: Evidence, belief: Belief, out: Float64Array) => void;
@@ -85,6 +87,9 @@ export interface Engine {
   relax(): RelaxOption[];
   compare(a: string, b: string): Comparison;
   beliefSummary(): BeliefSummary;
+  setTasteSpace(space: TasteSpace | null): void;
+  homes(inventory: HomeInventory): HomeSession;
+  setMode(mode: SessionMode): void;
   snapshot(): SessionState;
   restore(s: SessionState, anchorTimes: AnchorTimes): void;
 }
