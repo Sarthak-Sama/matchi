@@ -10,6 +10,7 @@ import type {
 } from "@tokyo/shared";
 import { apiBaseUrl, requestJson } from "../../../lib/api";
 import { SseParser } from "./sse";
+import type { AddedRank } from "./useExtension";
 import type {
   AgentStateView,
   AgentStreamEvent,
@@ -75,7 +76,7 @@ export interface HomeListQuery {
 
 // Homes the person's own browser read. The API checks every row again.
 export interface AddedHomes {
-  via: "paste";
+  via: "paste" | "extension";
   sourceUrl: string | null;
   seenAt: string;
   rooms: ReadRoom[];
@@ -96,7 +97,7 @@ export const homesApi = {
     send<HomeDetail>("GET", `${homesPath(id)}/${encodeURIComponent(houseId)}`),
   doors: (id: string) => send<DoorsView>("GET", `${homesPath(id)}/doors`),
   addHomes: (id: string, homes: AddedHomes) =>
-    send<ViewResponse & { leftOut: { why: string; text: string }[] }>(
+    send<ViewResponse & { leftOut: { why: string; text: string }[]; ranks?: AddedRank[] }>(
       "POST",
       `${homesPath(id)}/added`,
       homes,

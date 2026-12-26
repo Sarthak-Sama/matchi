@@ -11,13 +11,20 @@ import type {
   RejectReason,
 } from "@tokyo/shared";
 import type { AgentStore } from "./agentState";
-import { homesApi, agentApi, type HomeEvidence, type HomeListPage } from "./client";
+import {
+  homesApi,
+  agentApi,
+  type AddedHomes,
+  type HomeEvidence,
+  type HomeListPage,
+} from "./client";
 import { messageOf } from "./errors";
 import { withoutId } from "./evidence";
 import { HOMES_PER_PAGE, describeHomeChange, homeOrder, plural, verdictOn } from "./homes";
 import { readPaste, type PasteResult } from "./readPaste";
 import { engineEntry, type TraceEntry } from "./trace";
 import type { AgentStateView, LoggedEvidence } from "./types";
+import { useExtension, type ExtensionPage } from "./useExtension";
 import type { RunEngine } from "./useSession";
 import type { Notify } from "./useToasts";
 
@@ -134,18 +141,46 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
     return res !== null;
   }, [run, show]);
 
-  const addRooms = useCallback(
-    async ({ via, sourceUrl, seenAt }: ReadPage, rooms: ReadRoom[]) => {
-      const res = await run("Add the homes you found", (id) =>
-        homesApi.addHomes(id, { via, sourceUrl, seenAt, rooms }),
-      );
+  // Counts pages handed over, so "where I looked" knows to look again.
+  const [handedOver, setHandedOver] = useState(0);
+
+  const sendHomes = useCallback(
+    async (homes: AddedHomes) => {
+      const res = await run("Add the homes you found", (id) => homesApi.addHomes(id, homes));
       if (!res) return null;
       show(res.view);
-      log(engineEntry(`added ${rooms.length - res.leftOut.length} homes from a page`));
-      return res.leftOut;
+      setHandedOver((pages) => pages + 1);
+      log(engineEntry(`added ${homes.rooms.length - res.leftOut.length} homes from a page`));
+      return res;
     },
     [run, show, log],
   );
+
+  const addRooms = useCallback(
+    async ({ via, sourceUrl, seenAt }: ReadPage, rooms: ReadRoom[]) =>
+      (await sendHomes({ via, sourceUrl, seenAt, rooms }))?.leftOut ?? null,
+    [sendHomes],
+  );
+
+  const addFromExtension = useCallback(
+    async ({ unclear, ...page }: ExtensionPage) => {
+      const res = await sendHomes({ via: "extension", ...page });
+      if (!res) return null;
+      const read = `Read ${plural(page.rooms.length - res.leftOut.length, "home")}.`;
+      const left = unclear + res.leftOut.length;
+      const were = left === 1 ? "was unclear, so I left it" : "were unclear, so I left them";
+      notify(left > 0 ? `${read} ${left} ${were} out.` : read);
+      return { leftOut: res.leftOut.length, ranks: res.ranks ?? [] };
+    },
+    [sendHomes, notify],
+  );
+
+  const view = getState().view;
+  const search = view?.mode === "homes" ? view.homes : null;
+  const hasExtension = useExtension({
+    homes: view ? search : undefined,
+    add: addFromExtension,
+  });
 
   const addPage = useCallback(
     async (result: PasteResult) => {
@@ -196,6 +231,8 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       removedWord,
       putWordBack,
       updateOrder,
+      hasExtension,
+      handedOver,
     }),
     [
       pasted,
@@ -211,6 +248,8 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       removedWord,
       putWordBack,
       updateOrder,
+      hasExtension,
+      handedOver,
     ],
   );
 }

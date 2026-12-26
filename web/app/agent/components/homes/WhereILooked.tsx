@@ -34,7 +34,7 @@ export function WhereILooked({
     return () => {
       active = false;
     };
-  }, [sessionId, searched, attempt]);
+  }, [sessionId, searched, attempt, actions.handedOver]);
 
   if (error)
     return (
@@ -47,7 +47,7 @@ export function WhereILooked({
     );
   if (!doors) return null;
   return (
-    <Doors view={doors} hasExtension={false}>
+    <Doors view={doors} hasExtension={actions.hasExtension}>
       <PastePage
         result={actions.pasted}
         onResult={(result) => void actions.addPage(result)}

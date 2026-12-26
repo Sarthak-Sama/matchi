@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Matchi",
+  "version": "0.1.0",
+  "description": "Reads the homes on a page you opened, and shows Matchi's rank beside them.",
+  "minimum_chrome_version": "120",
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "optional_host_permissions": [
+    "*://*.suumo.jp/*",
+    "*://*.homes.co.jp/*",
+    "*://*.gaijinpot.com/*",
+    "*://*.realestate.co.jp/*",
+    "*://*.ur-net.go.jp/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Read this page with Matchi" },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3000/*"],
+      "js": ["matchi.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
