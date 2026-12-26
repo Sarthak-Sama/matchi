@@ -1,6 +1,7 @@
 // pnpm check:private
 // Fails when a word from data/private/words.txt is in a tracked file. Only the
 // first characters of a word are printed, so the log gives nothing away.
+// A line "!path/start" skips public data that holds such a word for its own reasons.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -36,17 +37,19 @@ function main(): void {
     console.log("check:private skipped: data/private/words.txt is not here.");
     return;
   }
-  const words = readFileSync(list, "utf8")
+  const lines = readFileSync(list, "utf8")
     .split("\n")
-    .map((word) => word.trim())
-    .filter((word) => word !== "" && !word.startsWith("#"));
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  const words = lines.filter((line) => !line.startsWith("!"));
+  const skipped = lines.filter((line) => line.startsWith("!")).map((line) => line.slice(1));
   const paths = execFileSync("git", ["ls-files", "-z"], {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   })
     .split("\0")
-    .filter(Boolean);
+    .filter((path) => path !== "" && !skipped.some((start) => path.startsWith(start)));
   let found = 0;
   for (const path of paths) {
     const text = trackedText(path);
