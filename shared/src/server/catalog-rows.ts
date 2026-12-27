@@ -64,10 +64,14 @@ const SOURCES_SQL = `
     photo_display AS "photoDisplay"
   FROM public.listing_sources WHERE enabled AND (kind = 'sample') = $1 ORDER BY source_id`;
 
-const FEE_PRIORS_SQL = `
+export const FEE_PRIORS_SQL = `
   SELECT home_type AS "homeType", fee, p_zero AS "pZero", median_yen AS "medianYen",
-    median_rent_months AS "medianRentMonths", sigma, n
-  FROM public.fee_priors ORDER BY home_type, fee`;
+    median_rent_months AS "medianRentMonths", sigma, n, NULL AS "sourceId"
+  FROM public.fee_priors
+  UNION ALL
+  SELECT home_type, fee, p_zero, median_yen, median_rent_months, sigma, n, source_id
+  FROM public.source_fee_priors
+  ORDER BY "homeType", fee, "sourceId"`;
 
 // What ranking needs, for the API and the worker alike.
 export async function loadCatalogRows(

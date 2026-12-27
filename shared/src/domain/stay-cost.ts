@@ -171,7 +171,12 @@ const FALLBACK: Readonly<Record<"share_house" | "flat", Readonly<Record<FeeKey, 
   },
 };
 
-export type FeePriorTable = Readonly<Record<HomeKind, Float64Array>>;
+type KindTables = Readonly<Record<HomeKind, Float64Array>>;
+export interface FeePriorTable {
+  ofKind: KindTables;
+  // Sites whose own fees say more than their kind's.
+  ofSite: ReadonlyMap<string, KindTables>;
+}
 
 function priorsOf(homeType: HomeKind, priors: readonly FeePrior[]): Float64Array {
   const table = new Float64Array(FEE_COUNT * PRIOR_WIDTH);
@@ -187,11 +192,32 @@ function priorsOf(homeType: HomeKind, priors: readonly FeePrior[]): Float64Array
   return table;
 }
 
-export const feePriorTable = (priors: readonly FeePrior[]): FeePriorTable => ({
+const byKind = (priors: readonly FeePrior[]): KindTables => ({
   share_house: priorsOf("share_house", priors),
   apartment: priorsOf("apartment", priors),
   house: priorsOf("house", priors),
 });
+
+export function feePriorTable(priors: readonly FeePrior[]): FeePriorTable {
+  const general = priors.filter((prior) => !prior.sourceId);
+  const sites = new Set(priors.flatMap(({ sourceId }) => sourceId || []));
+  return {
+    ofKind: byKind(general),
+    ofSite: new Map(
+      // A site's own come first, so they are the ones found.
+      [...sites].map((site) => [
+        site,
+        byKind([...priors.filter(({ sourceId }) => sourceId === site), ...general]),
+      ]),
+    ),
+  };
+}
+
+export const feePriorsFor = (
+  { ofKind, ofSite }: FeePriorTable,
+  homeType: HomeKind,
+  sourceId: string | undefined,
+): Float64Array => ((sourceId !== undefined && ofSite.get(sourceId)) || ofKind)[homeType];
 
 function medianFee(table: Float64Array, fee: number, rentYen: number): number {
   const stated = table[fee * PRIOR_WIDTH + 1]!;

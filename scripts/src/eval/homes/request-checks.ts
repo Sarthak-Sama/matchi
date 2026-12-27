@@ -12,6 +12,7 @@ import {
   buildGraphs,
   createEngine,
 } from "@tokyo/shared";
+import { FEE_PRIORS_SQL } from "@tokyo/shared/server";
 import type {
   AnchorTimes,
   AreaFeatures,
@@ -112,9 +113,11 @@ function unstatedYen(
   let variance = 0;
   for (const key of keys) {
     if (room.fees[key].state !== "unknown") continue;
-    const prior = world.stored.feePriors.find(
+    const priors = world.stored.feePriors.filter(
       (p) => p.homeType === house.homeType && p.fee === key,
     );
+    const prior =
+      priors.find((p) => p.sourceId === house.sourceId) ?? priors.find((p) => !p.sourceId);
     if (!prior) continue;
     const median = prior.medianYen ?? (prior.medianRentMonths ?? 0) * (room.rentYen ?? 0);
     const size = (1 - prior.pZero) * median * Math.exp(prior.sigma ** 2 / 2);
@@ -567,9 +570,7 @@ async function loadStored(pool: Pool, sample: boolean): Promise<Stored> {
     JOIN public.houses h USING (house_id)
     JOIN public.listing_sources s USING (source_id)
     WHERE ${houseLive} ORDER BY r.room_id`);
-  const feePriors = await pool.query<FeePrior>(`
-    SELECT home_type AS "homeType", fee, p_zero AS "pZero", median_yen AS "medianYen",
-      median_rent_months AS "medianRentMonths", sigma, n FROM public.fee_priors`);
+  const feePriors = await pool.query<FeePrior>(FEE_PRIORS_SQL);
   return {
     sources: sources.rows,
     houses: houses.rows,
