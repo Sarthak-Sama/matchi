@@ -1,6 +1,6 @@
 "use client";
 
-import type { HomeDetail } from "@tokyo/shared";
+import type { HomeDetail, InquiryView } from "@tokyo/shared";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 
@@ -8,8 +8,9 @@ import { AccountFrame } from "../agent/components/account/AccountFrame";
 import { useAccount } from "../agent/components/account/AccountProvider";
 import { useLoaded } from "../agent/components/account/useLoaded";
 import { InquiryDraft, ViewingChecklist } from "../agent/components/homes/InquiryDraft";
+import { inquiryStep, InquiryThread, isSendingOff } from "../agent/components/homes/InquiryThread";
 import { btn, btnPrimary, linkBtn } from "../agent/components/ui";
-import { homesApi } from "../agent/lib/client";
+import { homesApi, inquiriesApi } from "../agent/lib/client";
 import { messageOf } from "../agent/lib/errors";
 import { yen } from "../agent/lib/format";
 import { confirmedLine, kindLine, placeLine, plural, shortDate } from "../agent/lib/homes";
@@ -32,23 +33,36 @@ function savedLine({ watchId, choiceIds, since }: Saved): string {
   return [why.join(", "), since && `saved ${shortDate(since)}`].filter(Boolean).join(" · ");
 }
 
-function MessageAndChecks({ sessionId, houseId }: { sessionId: string; houseId: string }) {
+function MessageAndChecks({
+  sessionId,
+  houseId,
+  inquiry,
+  onInquiryEnd,
+}: {
+  sessionId: string;
+  houseId: string;
+  inquiry: InquiryView | undefined;
+  onInquiryEnd: () => void;
+}) {
   const load = useCallback(() => homesApi.detail(sessionId, houseId), [sessionId, houseId]);
   const { data, error, reload } = useLoaded<HomeDetail>(load, messageOf);
   if (error)
     return (
-      <div role="alert" className="border-l-2 border-brick pl-3 text-sm">
-        <p>I couldn’t write the message. {error}</p>
-        <button type="button" className={`${btn} mt-2`} onClick={() => void reload()}>
-          Try again
-        </button>
-      </div>
+      <>
+        <div role="alert" className="border-l-2 border-brick pl-3 text-sm">
+          <p>I couldn’t write the message. {error}</p>
+          <button type="button" className={`${btn} mt-2`} onClick={() => void reload()}>
+            Try again
+          </button>
+        </div>
+        {inquiry && <InquiryThread first={inquiry} onEnd={onInquiryEnd} />}
+      </>
     );
   if (!data)
     return <div role="status" aria-label="Writing the message" className="skeleton h-60" />;
   return (
     <div className="space-y-7">
-      <InquiryDraft inquiry={data.inquiry} card={data.card} />
+      <InquiryDraft inquiry={data.inquiry} card={data.card} sessionId={sessionId} />
       <ViewingChecklist checks={data.checklist} />
     </div>
   );
@@ -71,11 +85,15 @@ function Price({ home }: { home: Saved }) {
 function SavedRow({
   home,
   now,
+  inquiry,
   onForget,
+  onClose,
 }: {
   home: Saved;
   now: number;
+  inquiry: InquiryView | undefined;
   onForget: (home: Saved) => void;
+  onClose: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const { card, houseId, sessionId, conversation } = home;
@@ -109,6 +127,11 @@ function SavedRow({
           {savedLine(home)}
           {conversation && ` in “${conversation}”`}.
         </p>
+        {inquiry && !isOpen && (
+          <p>
+            Message through Matchi: <b>{inquiryStep(inquiry)}</b>
+          </p>
+        )}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {card && houseId && (
@@ -117,7 +140,10 @@ function SavedRow({
             className={btn}
             aria-expanded={isOpen}
             aria-label={`Message and viewing checklist for ${name}`}
-            onClick={() => setIsOpen(!isOpen)}
+            onClick={() => {
+              setIsOpen(!isOpen);
+              if (isOpen) onClose();
+            }}
           >
             Message and viewing checklist
           </button>
@@ -146,11 +172,69 @@ function SavedRow({
       </div>
       {isOpen && houseId && (
         <div className="mt-5">
-          <MessageAndChecks sessionId={sessionId} houseId={houseId} />
+          <MessageAndChecks
+            sessionId={sessionId}
+            houseId={houseId}
+            inquiry={inquiry}
+            onInquiryEnd={onClose}
+          />
         </div>
       )}
     </li>
   );
+}
+
+// Messages whose home can't open them above: it left the list, or its advert is gone.
+function OtherMessages({
+  inquiries,
+  onChange,
+}: {
+  inquiries: readonly InquiryView[];
+  onChange: () => void;
+}) {
+  if (inquiries.length === 0) return null;
+  return (
+    <section className="mt-10">
+      <h2 className="font-serif text-2xl tracking-editorial">Other messages</h2>
+      <p className="mt-1 text-sm text-ink-muted">
+        Prepared or sent through Matchi, about homes you can’t open above.
+      </p>
+      <ul className="mt-3 divide-y divide-line border-y border-line-strong">
+        {inquiries.map((inquiry) => (
+          <li key={inquiry.id}>
+            <details>
+              <summary className="min-h-11 cursor-pointer py-3 text-sm wrap-anywhere">
+                <b className="text-base">
+                  <JaText text={inquiry.homeName} />
+                </b>{" "}
+                · {inquiryStep(inquiry)}
+              </summary>
+              <div className="pb-5">
+                <InquiryThread first={inquiry} onEnd={onChange} />
+              </div>
+            </details>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+async function loadInquiries(): Promise<InquiryView[]> {
+  try {
+    return (await inquiriesApi.list()).inquiries;
+  } catch (err) {
+    if (isSendingOff(err)) return [];
+    throw err;
+  }
+}
+
+function useInquiries(signedIn: boolean) {
+  const load = useCallback(
+    () => (signedIn ? loadInquiries() : Promise.resolve<InquiryView[]>([])),
+    [signedIn],
+  );
+  return useLoaded(load, messageOf);
 }
 
 function SavedList({ signedIn }: { signedIn: boolean }) {
@@ -159,6 +243,10 @@ function SavedList({ signedIn }: { signedIn: boolean }) {
   const [note, setNote] = useState("");
   const status = useRef<HTMLParagraphElement>(null);
   const [now] = useState(() => Date.now());
+  const messages = useInquiries(signedIn);
+  const reloadMessages = useCallback(() => void messages.reload(), [messages.reload]);
+  const opensAbove = ({ houseId }: InquiryView): boolean =>
+    data?.homes.some((home) => home.card && home.houseId === houseId) ?? false;
 
   async function remove(home: Saved) {
     // The row goes away, and the focus must not go with it.
@@ -209,7 +297,9 @@ function SavedList({ signedIn }: { signedIn: boolean }) {
               key={home.houseId ?? home.url}
               home={home}
               now={now}
+              inquiry={messages.data?.find(({ houseId }) => houseId === home.houseId)}
               onForget={(one) => void remove(one)}
+              onClose={reloadMessages}
             />
           ))}
         </ul>
@@ -219,6 +309,20 @@ function SavedList({ signedIn }: { signedIn: boolean }) {
           {plural(data.forgotten, "home")} you chose came from sites whose adverts I may only keep
           for a day, so I can’t show {data.forgotten === 1 ? "it" : "them"} any more.
         </p>
+      )}
+      {data && messages.data && (
+        <OtherMessages
+          inquiries={messages.data.filter((one) => !opensAbove(one))}
+          onChange={reloadMessages}
+        />
+      )}
+      {messages.error && (
+        <div role="alert" className="mt-4 text-sm">
+          <p>I couldn’t load the messages Matchi sent for you. {messages.error}</p>
+          <button type="button" className={`${btn} mt-2`} onClick={reloadMessages}>
+            Try again
+          </button>
+        </div>
       )}
     </>
   );

@@ -9,6 +9,7 @@ import { useAccount } from "./AccountProvider";
 import { Conversations } from "./Conversations";
 import { Memories, MEMORIES_ID } from "./Memories";
 import { EmailAlerts } from "./EmailAlerts";
+import { MailDoor } from "./MailDoor";
 import { LoadFailed, Section } from "./Section";
 import { SigningIn } from "./SigningIn";
 import { useLoaded } from "./useLoaded";
@@ -61,6 +62,7 @@ function Account({ email, saved, hasPlans }: AccountProps) {
       <Section id="email-alerts" title="Email alerts">
         <EmailAlerts />
       </Section>
+      <MailDoor />
       <Section id={MEMORIES_ID} title="What Matchi remembers">
         <Memories list={data} />
       </Section>

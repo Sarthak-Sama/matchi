@@ -511,6 +511,7 @@ test("a home search, from the first answer to a home worth asking about", async 
     await expect(sheet.getByRole("row", { name: "Deposit ¥20,000" })).toBeVisible();
     await expect(sheet.getByRole("table")).not.toContainText("¥0");
     await expect(sheet.getByRole("row")).toHaveCount(FEE_KEYS.length + 1);
+    await expect(sheet).toContainText("Matchi never sends it");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
   });

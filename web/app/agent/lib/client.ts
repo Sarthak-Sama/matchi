@@ -6,6 +6,8 @@ import type {
   HomeRanked,
   HomeSort,
   HomesUpdates,
+  InquiriesView,
+  InquiryView,
   LookView,
   ReadRoom,
   RejectReason,
@@ -188,6 +190,25 @@ export const savedApi = {
   ofAccount: () => send<SavedHomesView>("GET", "/v1/me/saved"),
   stopWatch: (id: string, watchId: string) =>
     send<unknown>("DELETE", `${homesPath(id)}/watches/by-id/${encodeURIComponent(watchId)}`),
+};
+
+const INQUIRIES = "/v1/me/inquiries";
+const inquiryPath = (id: string) => `${INQUIRIES}/${encodeURIComponent(id)}`;
+
+export const inquiriesApi = {
+  list: () => send<InquiriesView>("GET", INQUIRIES),
+  ofHome: (houseId: string) =>
+    send<InquiriesView>("GET", `${INQUIRIES}?${new URLSearchParams({ houseId })}`),
+  // Answers with the one this home already has, if any.
+  write: (sessionId: string, houseId: string, language: "ja" | "en") =>
+    send<InquiryView>("POST", INQUIRIES, { sessionId, houseId, language }),
+  get: (id: string) => send<InquiryView>("GET", inquiryPath(id)),
+  // Also takes an approval back, even with the same words.
+  change: (id: string, words: { subject: string; body: string }) =>
+    send<InquiryView>("PUT", inquiryPath(id), words),
+  discard: (id: string) => send<void>("DELETE", inquiryPath(id)),
+  approve: ({ id, fingerprint }: InquiryView) =>
+    send<InquiryView>("POST", `${inquiryPath(id)}/approve`, { fingerprint }),
 };
 
 interface EvidenceResponse extends ViewResponse {

@@ -181,6 +181,38 @@ export const emailAlerts = (): Promise<EmailAlerts> => getJson<EmailAlerts>("/v1
 export const setEmailAlerts = (email: boolean): Promise<EmailAlerts> =>
   requestJson<EmailAlerts>("PUT", "/v1/me/alerts", { email });
 
+export interface DoorMessage {
+  from: string;
+  subject: string;
+  text: string;
+  links: string[];
+  receivedAt: string;
+}
+
+// The private address where listing sites send a person their new-listing emails.
+export interface MailDoor {
+  address: string | null;
+  messages: DoorMessage[];
+  read: { site: string; homes: number; receivedAt: string }[];
+}
+
+const MAIL_DOOR = "/v1/me/maildoor";
+
+// Null where the mail door is off: the API then has no such path, and says so without a code.
+export async function mailDoor(): Promise<MailDoor | null> {
+  try {
+    return await getJson<MailDoor>(MAIL_DOOR);
+  } catch (err) {
+    if (hasCode(err, "UNKNOWN_ERROR") && (err as Error).message.endsWith("404")) return null;
+    throw err;
+  }
+}
+
+// Also replaces the address there is.
+export const openMailDoor = (): Promise<MailDoor> => postJson<MailDoor>(MAIL_DOOR, {});
+
+export const closeMailDoor = (): Promise<void> => requestJson<void>("DELETE", MAIL_DOOR);
+
 export async function downloadExport(): Promise<void> {
   const data = await requestJson<unknown>(
     "GET",
