@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { newSession } from "../agent/session.js";
+import { newSession, type AgentSession } from "../agent/session.js";
 import type { DbPool } from "../db.js";
 import { emptyGraphs } from "../test-support/fixtures.js";
 import { InventoryStore } from "./inventory-store.js";
@@ -121,6 +121,44 @@ describe.skipIf(!isLocal)("stored homes against the local database", () => {
     expect(await theirs.cards([id])).toEqual({});
     expect(theirs.ranking.whyNot(id).kind).toBe("unknown_home");
     expect(JSON.stringify(await theirs.view())).not.toContain(id);
+  });
+
+  it("never reminds the model of homes that closed or no longer answer what was asked", async () => {
+    const id = sessions[1];
+    const [first, second] = [await addHouse(real), await addHouse(real)];
+    const homes = service();
+    let shown: AgentSession["shown"];
+    // A new engine each time, as on another instance: only the saved list comes along.
+    const idsShown = async (budgetYen?: number): Promise<string[]> => {
+      const talk: AgentSession = { ...session(id), ...(shown ? { shown } : {}) };
+      const { profile } = talk.engine.snapshot();
+      const budget = { value: budgetYen!, firm: true };
+      if (budgetYen) talk.engine.setProfile({ ...profile, budget }, {});
+      const ids = (await homes.shown(talk)).map((home) => home.houseId);
+      ({ shown } = talk);
+      return ids;
+    };
+    expect(await idsShown()).toEqual(expect.arrayContaining([first, second]));
+    const saved = shown;
+    await idsShown();
+    expect(shown).toBe(saved);
+
+    await pool.query(
+      "UPDATE public.rooms SET status = 'closed', updated_at = now() WHERE house_id = $1",
+      [first],
+    );
+    const left = await idsShown();
+    expect(left).toContain(second);
+    expect(left).not.toContain(first);
+
+    const { added } = await addHomes(pool, id, {
+      via: "paste",
+      sourceUrl: "https://listing.invalid/9",
+      seenAt: new Date().toISOString(),
+      rooms: [{ label: "209", layout: "1K", sizeSqm: 25, rentYen: 60_000 }],
+    });
+    expect(await idsShown()).toContain(added[0]);
+    expect(await idsShown(20_000)).toEqual([]);
   });
 
   it("tells a page about its own homes and no other conversation's", async () => {

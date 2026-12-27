@@ -1,9 +1,11 @@
 import { FACTS, FACT_KEYS, FEATURE_KEYS, HOME_FEATURE_KEYS } from "@tokyo/shared";
-import type { AgentStateView, HomesView, LoggedEvidence } from "@tokyo/shared";
+import type { AgentStateView, LoggedEvidence } from "@tokyo/shared";
+
+import type { ShownHome } from "../homes/service.js";
 import { evidenceSubject } from "./evidence-subject.js";
 import { today } from "./home-wants.js";
 import type { ChatMessage } from "./model-client.js";
-import { formatHomeWants, namesOf } from "./tool-format-homes.js";
+import { formatHomeWants } from "./tool-format-homes.js";
 
 const EVIDENCE_TYPES_FOR_PROMPT = [
   "prefer_area {a, b}: a over b",
@@ -150,8 +152,14 @@ export function planNote({ homes, homesNeed, turnsPerDay }: PlanFacts): string {
   return `PLAN. This person ${who}.\n${lines.map((line) => `- ${line}`).join("\n")}`;
 }
 
+// While the talk is about homes, the areas are neither told nor worked out.
+export interface HomeTalk extends Pick<AgentStateView, "mode" | "profile" | "evidence"> {
+  // Null when home search failed.
+  homesShown: readonly ShownHome[] | null;
+}
+
 export interface ContextInput {
-  view: AgentStateView;
+  view: AgentStateView | HomeTalk;
   homesEnabled?: boolean;
   questionsAsked: number;
   columnComments: Readonly<Record<string, string>>;
@@ -166,7 +174,6 @@ const EVIDENCE_QUOTE_CHARS = 120;
 const MAX_EVIDENCE_ITEMS = 20;
 const DIGEST_CHARS = 160;
 const DIGEST_MESSAGES = 10;
-const HOMES_IN_STATE = 8;
 
 const truncate = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1)}…`;
@@ -252,32 +259,31 @@ export function buildStateSummary(view: AgentStateView, questionsAsked: number):
   return JSON.stringify(summary);
 }
 
-function homesShown({ recommendation, rows, cards }: HomesView) {
-  const names = namesOf(cards);
-  const shown = [...recommendation.shortlist, ...rows];
-  const ranks = new Map(shown.map((row) => [row.houseId, row.rank]));
-  return [...ranks].slice(0, HOMES_IN_STATE).map(([id, rank]) => ({
-    home_id: id,
-    rank,
-    name: untrusted(names.get(id)),
-  }));
-}
-
 // While the talk is about homes, what the engine believes about areas would only be in the way.
-function buildHomeStateSummary(view: AgentStateView, questionsAsked: number): string {
-  const { home } = view.profile;
+function buildHomeStateSummary(view: HomeTalk, questionsAsked: number): string {
+  const { profile, homesShown } = view;
+  const { home } = profile;
   return JSON.stringify({
     today: today(),
     about: view.mode,
-    profile: { ...summariseProfile(view.profile), home: home ? formatHomeWants(home) : null },
+    profile: { ...summariseProfile(profile), home: home ? formatHomeWants(home) : null },
     evidence: summariseEvidence(view.evidence),
-    homes_shown: view.homes === null ? null : homesShown(view.homes),
+    homes_shown:
+      homesShown?.map(({ houseId, rank, name }) => ({
+        home_id: houseId,
+        rank,
+        name: untrusted(name),
+      })) ?? null,
     questions_asked: questionsAsked,
   });
 }
 
-function stateMessage(view: AgentStateView, questionsAsked: number, homesEnabled = false): string {
-  const isAboutHomes = homesEnabled && view.mode === "homes";
+function stateMessage(
+  view: ContextInput["view"],
+  questionsAsked: number,
+  homesEnabled = false,
+): string {
+  const isAboutHomes = "homesShown" in view;
   const summary = isAboutHomes
     ? buildHomeStateSummary(view, questionsAsked)
     : buildStateSummary(view, questionsAsked);

@@ -13,6 +13,7 @@ import { inTransaction, type Db } from "@tokyo/shared/server";
 
 import type { DbPool } from "../db.js";
 import { homeDb, rowsOf } from "../db.js";
+import { LastShownSchema } from "../homes/service.js";
 import { dropOutdatedRecalls } from "./memories.js";
 import { mayUse, type Viewer } from "./session-guard.js";
 import { rollUpUse } from "./usage.js";
@@ -35,7 +36,7 @@ import type {
   StoreFeatures,
 } from "./session.js";
 
-// Each cached session holds an area matrix or two of about 15 MB.
+// In a talk about areas each holds a matrix or two of about 15 MB, about homes two of about 4 MB.
 const SESSION_CACHE_SIZE = 24;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -299,7 +300,9 @@ export class PgSessionStore implements SessionStore {
     const cached = this.cache.getCurrent(id, row.version);
     // Claiming does not move the version, so the owner always comes from the row.
     const accountId = row.account_id ?? null;
-    if (cached !== undefined) return { ...cached, accountId };
+    const lastShown = LastShownSchema.safeParse((row.state as { shown?: unknown }).shown);
+    const shown = lastShown.success ? { shown: lastShown.data } : {};
+    if (cached !== undefined) return { ...cached, ...shown, accountId };
 
     // Never restore the cached engine in place: a request in flight may still be using it.
     const anchorTimes = await this.anchorTimesFor(
@@ -318,6 +321,7 @@ export class PgSessionStore implements SessionStore {
       turns: decodeTurns(row.turns),
       tokensUsed: Number(row.tokens_used),
       version: row.version,
+      ...shown,
     };
     this.cache.set(session);
     return session;
@@ -365,6 +369,14 @@ export class PgSessionStore implements SessionStore {
     );
   }
 
+  async keepShown({ id, version, shown }: AgentSession): Promise<void> {
+    await this.pool.query(
+      `UPDATE public.agent_sessions SET state = jsonb_set(state, '{shown}', $3::jsonb)
+       WHERE id = $1::uuid AND version = $2::int`,
+      [id, version, JSON.stringify(shown)],
+    );
+  }
+
   async save(session: AgentSession): Promise<void> {
     dropOutdatedRecalls(session.engine);
     const turns = session.turns.slice(-MAX_STORED_TURNS);
@@ -376,7 +388,7 @@ export class PgSessionStore implements SessionStore {
        WHERE id = $1::uuid AND version = $5::int`,
       [
         session.id,
-        JSON.stringify(session.engine.snapshot()),
+        JSON.stringify({ ...session.engine.snapshot(), shown: session.shown }),
         JSON.stringify(encodeAnchorTimes(session.anchorTimes)),
         JSON.stringify(turns),
         session.version,

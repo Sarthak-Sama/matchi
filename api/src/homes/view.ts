@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
+
 import {
   briefFromProfile,
+  isRoomGone,
   placeRingsOf,
   placeStationsOf,
   type AreaFeatures,
@@ -19,6 +22,7 @@ import {
 import { stationBook, type StationBook } from "@tokyo/shared/server";
 
 import type { AgentSession } from "../agent/session.js";
+import { namesOf } from "../agent/tool-format-homes.js";
 import type { Config } from "../config.js";
 import { homeDb, rowsOf, type DbPool } from "../db.js";
 import {
@@ -36,7 +40,7 @@ import { checklistFor, inquiryFor } from "./inquiry-draft.js";
 import { InventoryStore, type StoredHomes } from "./inventory-store.js";
 import { sitesBeingRead } from "./look.js";
 import { listMemberHomes, type MemberHome } from "./member-homes.js";
-import type { HomesPage, HomesService, OpenHomes } from "./service.js";
+import type { HomesPage, HomesService, OpenHomes, ShownHome } from "./service.js";
 import { createStylePictures, createTasteSpace } from "./taste-space.js";
 
 export interface HomesDeps {
@@ -55,6 +59,7 @@ const FIRST_PAGE = 20;
 const SAME_NOW_MS = 10 * 60_000;
 const COVERAGE_MS = 30_000;
 const STORED_ID = /^\d+$/;
+const HOMES_IN_MIND = 8;
 
 type Looked = HomesCoverage["looked"];
 
@@ -69,6 +74,30 @@ interface Opened {
   // The same homes, with the named places reaching further, by how far.
   wider: Map<number, HomeInventory>;
   until: number;
+}
+
+function firstShown(rows: readonly HomeRanked[], cards: Record<string, HomeCard>): ShownHome[] {
+  const names = namesOf(cards);
+  return rows
+    .filter((row) => cards[row.houseId])
+    .slice(0, HOMES_IN_MIND)
+    .map(({ houseId, roomIds, rank }) => ({ houseId, roomIds, rank, name: names.get(houseId)! }));
+}
+
+// The database gives an object's keys back in another order.
+const sortKeys = (_: string, value: unknown): unknown =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+
+// Everything a ranking follows from except the stored homes.
+function askedBy(
+  { engine, anchorTimes }: AgentSession,
+  found: readonly MemberHome[],
+  space: TasteSpace | null,
+): string {
+  const asked = [engine.snapshot(), Object.keys(anchorTimes).sort(), found, space?.spaceId ?? null];
+  return createHash("sha1").update(JSON.stringify(asked, sortKeys)).digest("hex");
 }
 
 const LOOKED_SQL = `
@@ -302,6 +331,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
     profile: Profile,
     where: Places,
     style: ReturnType<typeof stylePictures>,
+    remember: (view: HomesView) => void,
   ): OpenHomes => {
     // Only what this conversation can see: the stored homes, and its own.
     const cardsFor = async (refs: readonly CardRef[]): Promise<Record<string, HomeCard>> => {
@@ -335,10 +365,10 @@ export function createHomesService(deps: HomesDeps): HomesService {
     };
 
     // The picks first, then the first page of the list.
-    const firstRows = (answer: HomeRecommendation): HomeRanked[] => {
-      const picks = new Set(answer.shortlist.map((home) => home.houseId));
+    const firstRows = (shortlist: readonly HomeRanked[]): HomeRanked[] => {
+      const picks = new Set(shortlist.map((home) => home.houseId));
       const page = ranking.list({ sort: "best", only: [], from: 0, count: FIRST_PAGE }).rows;
-      return [...answer.shortlist, ...page.filter((home) => !picks.has(home.houseId))];
+      return [...shortlist, ...page.filter((home) => !picks.has(home.houseId))];
     };
 
     // Two homes to choose between by their photos can only be asked about when both can be shown.
@@ -354,7 +384,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
 
     const view = async (): Promise<HomesView> => {
       const [answer, pictures] = await withPictures(ranking.recommend());
-      const rows = firstRows(answer);
+      const rows = firstRows(answer.shortlist);
       const nearMisses = ranking.nearMisses();
       const [cards, lines, stillReading] = await Promise.all([
         cardsFor(refsIn(answer, rows, nearMisses)),
@@ -362,7 +392,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
         config.LIVE_LOOK_ENABLED && !sample ? sitesBeingRead(pool, briefFromProfile(profile)) : [],
       ]);
       const hasCard = (home: HomeRanked): boolean => cards[home.houseId] !== undefined;
-      return {
+      const made: HomesView = {
         recommendation: { ...answer, shortlist: answer.shortlist.filter(hasCard) },
         rows: rows.filter(hasCard),
         cards,
@@ -379,6 +409,8 @@ export function createHomesService(deps: HomesDeps): HomesService {
         ...pictures,
         nearMisses: nearMisses.filter(({ best }) => best.houseIds.every((id) => cards[id])),
       };
+      remember(made);
+      return made;
     };
 
     const detail: OpenHomes["detail"] = async (houseId) => {
@@ -404,9 +436,41 @@ export function createHomesService(deps: HomesDeps): HomesService {
       shown: async (refs) => Object.values(await cardsFor(refs)),
       styleGrid: style.grid,
       styleRefs: style.refs,
-      order: () => firstRows(ranking.recommend()).map((home) => home.houseId),
+      first: async () => {
+        const rows = firstRows(ranking.picks());
+        return firstShown(rows, await cardsFor(rows));
+      },
+      order: () => firstRows(ranking.picks()).map((home) => home.houseId),
       detail,
     };
+  };
+
+  const storedNow = (session: AgentSession, areas: readonly AreaFeatures[]) =>
+    Promise.all([
+      store.current(areas),
+      listMemberHomes(pool, session.id),
+      stationBook(homeDb(pool)),
+      tasteSpace(),
+    ]);
+
+  const open = async (session: AgentSession): Promise<OpenHomes> => {
+    const { engine } = session;
+    const areas = await deps.areas();
+    const [stored, found, book, space] = await storedNow(session, areas);
+    const { profile } = engine.snapshot();
+    const made = await inventoryFor(session, profile, stored, found, areas, book);
+    // Setting it starts the ranking afresh, so only when it is another one.
+    if ((spaces.get(engine) ?? null) !== space) {
+      engine.setTasteSpace(space);
+      spaces.set(engine, space);
+    }
+    const near = rankNear(engine, made);
+    const style = stylePictures(near.ranking, space, session.seed);
+    const asked = askedBy(session, found, space);
+    const remember = (view: HomesView): void => {
+      session.shown = { asked, at: Date.now(), homes: firstShown(view.rows, view.cards) };
+    };
+    return openHomes(near, made, profile, places(areas, book), style, remember);
   };
 
   return {
@@ -443,25 +507,20 @@ export function createHomesService(deps: HomesDeps): HomesService {
       return [...cards, ...added];
     },
 
-    async open(session) {
-      const { engine } = session;
-      const areas = await deps.areas();
-      const [stored, found, book, space] = await Promise.all([
-        store.current(areas),
-        listMemberHomes(pool, session.id),
-        stationBook(homeDb(pool)),
-        tasteSpace(),
-      ]);
-      const { profile } = engine.snapshot();
-      const made = await inventoryFor(session, profile, stored, found, areas, book);
-      // Setting it starts the ranking afresh, so only when it is another one.
-      if ((spaces.get(engine) ?? null) !== space) {
-        engine.setTasteSpace(space);
-        spaces.set(engine, space);
+    open,
+
+    async shown(session) {
+      const last = session.shown;
+      const now = Date.now();
+      if (last && last.homes.length > 0 && now - last.at < SAME_NOW_MS) {
+        const [stored, found, , space] = await storedNow(session, await deps.areas());
+        const isThere = ({ houseId, roomIds }: ShownHome): boolean =>
+          !STORED_ID.test(houseId) || !roomIds.some((id) => isRoomGone(stored.catalog, id, now));
+        if (last.asked === askedBy(session, found, space) && last.homes.every(isThere)) {
+          return last.homes;
+        }
       }
-      const near = rankNear(engine, made);
-      const style = stylePictures(near.ranking, space, session.seed);
-      return openHomes(near, made, profile, places(areas, book), style);
+      return (await open(session)).first();
     },
   };
 }

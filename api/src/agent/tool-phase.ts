@@ -97,9 +97,11 @@ async function runToolRound(turn: Turn, phase: ToolPhase, response: ModelRespons
   }
   // The cards can update while the model is still writing; only the prose waits for grounding.
   if (changed) {
-    input.emit({ type: "state", state: await buildSessionView(session, homes, onError) });
-    phase.stateSent = true;
-    await input.onMutated?.();
+    turn.meanwhile = async () => {
+      input.emit({ type: "state", state: await buildSessionView(session, homes, onError) });
+      phase.stateSent = true;
+      await input.onMutated?.();
+    };
   }
   messages.push(assistant, ...toolMessages);
 }

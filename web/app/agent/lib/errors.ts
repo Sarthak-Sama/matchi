@@ -72,6 +72,12 @@ const CHAT_ERRORS = new Map<string, ErrorTemplate>([
     "DATABASE_UNAVAILABLE",
     resend("The area data is unavailable right now. Your message wasn’t lost."),
   ],
+  [
+    "BUSY",
+    resend(
+      "Many people are asking Matchi Agent something right now. Your message wasn’t lost. Try again in a few seconds.",
+    ),
+  ],
   ["SESSION_BUSY", resend("The previous message is still being processed.")],
   [
     "SESSION_NOT_FOUND",

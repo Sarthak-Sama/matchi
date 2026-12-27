@@ -25,14 +25,20 @@ export const IdParamsSchema = z.object({ id: z.string().min(1) });
 
 export type SessionChange = (session: AgentSession, runtime: AgentRuntime) => Promise<object>;
 
-export const viewOf = (
+export const viewOf = async (
   session: AgentSession,
   runtime: AgentRuntime,
   log: FastifyBaseLogger,
   k?: number,
 ): Promise<AgentStateView> => {
   const onError = (err: unknown): void => log.error({ err, sessionId: session.id }, "homes failed");
-  return buildSessionView(session, runtime.homes, onError, k);
+  const before = session.shown;
+  const view = await buildSessionView(session, runtime.homes, onError, k);
+  // The next message may reach an instance that never made this view.
+  if (session.shown && session.shown !== before) {
+    await runtime.sessions.keepShown?.(session).catch(onError);
+  }
+  return view;
 };
 
 export interface DirectSessions {
