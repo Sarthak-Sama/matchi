@@ -15,6 +15,9 @@ import { loadCatalogRows, type CatalogRows } from "@tokyo/shared/server";
 import { homeDb, rowsOf, type DbPool } from "../db.js";
 
 const REFRESH_MS = 3_000;
+// While people are asking, a refresh is made just before one is due, so that nobody waits for it.
+const AHEAD = 0.8;
+const IN_USE_MS = 15_000;
 // Deltas follow updated_at; a row changed any other way is caught here.
 const RELOAD_MS = 15 * 60_000;
 const HOUR_MS = 3_600_000;
@@ -213,6 +216,8 @@ export class InventoryStore {
   private kept: Kept | null = null;
   private loading: Promise<void> | null = null;
   private triedAt = 0;
+  private usedAt = 0;
+  private next: NodeJS.Timeout | null = null;
   private readonly refreshMs: number;
 
   constructor(
@@ -239,7 +244,23 @@ export class InventoryStore {
     }
     const latest = this.kept.areas === areas ? this.kept : kept;
     dropEnded(latest, Date.now());
+    this.usedAt = Date.now();
+    this.keepFresh();
     return latest.view;
+  }
+
+  private keepFresh(): void {
+    if (this.next || this.refreshMs === 0) return;
+    this.next = setTimeout(() => {
+      this.next = null;
+      const { kept } = this;
+      if (!kept || Date.now() - this.usedAt > IN_USE_MS) return;
+      const refreshed = this.loading ?? this.start(() => this.refresh(kept));
+      void refreshed
+        .catch((error: unknown) => this.options.onError?.(error))
+        .finally(() => this.keepFresh());
+    }, this.refreshMs * AHEAD);
+    this.next.unref();
   }
 
   private start(load: () => Promise<void>): Promise<void> {
