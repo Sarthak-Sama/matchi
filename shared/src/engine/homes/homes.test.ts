@@ -268,23 +268,26 @@ describe("evidence about homes", () => {
     };
     const rowsOf = (engine: ReturnType<typeof open>) =>
       engine.homes(inventory).list({ sort: "best", only: [], from: 0, count: 80 }).rows;
-    const ranksOf = (engine: ReturnType<typeof open>) =>
-      new Map(rowsOf(engine).map(({ houseId, rank }) => [houseId, rank]));
-    const plain = ranksOf(open());
-    // How many places homes with a modern look gain over the others with photos, and how many homes
-    // without photos gain over all.
+    const plain = new Map(rowsOf(open()).map(({ houseId, rank }) => [houseId, rank]));
+    // How many places, and how many yen for their looks, homes with a modern look gain over the
+    // others with photos, and how many places homes without photos gain over all.
     const gains = (engine: ReturnType<typeof open>) => {
-      const moved = [...ranksOf(engine)].map(([id, rank]) => ({
-        z: styleOf.get(id),
-        places: plain.get(id)! - rank,
+      const moved = rowsOf(engine).map(({ houseId, rank, breakdown }) => ({
+        z: styleOf.get(houseId),
+        places: plain.get(houseId)! - rank,
+        yen: breakdown.taste,
       }));
-      const mean = (of: typeof moved): number =>
-        of.reduce((sum, { places }) => sum + places, 0) / of.length;
-      const seen = moved.filter(({ z }) => z);
+      const mean = (of: typeof moved, key: "places" | "yen"): number =>
+        of.reduce((sum, home) => sum + home[key], 0) / of.length;
+      const modern = moved.filter(({ z }) => z && z[0]! > 0.5);
+      const dated = moved.filter(({ z }) => z && z[0]! < -0.5);
       return {
-        modern:
-          mean(seen.filter(({ z }) => z![0]! > 0.5)) - mean(seen.filter(({ z }) => z![0]! < -0.5)),
-        unseen: mean(moved.filter(({ z }) => !z)),
+        places: mean(modern, "places") - mean(dated, "places"),
+        yen: mean(modern, "yen") - mean(dated, "yen"),
+        unseen: mean(
+          moved.filter(({ z }) => !z),
+          "places",
+        ),
       };
     };
     const photo = (id: string, look: number) => ({ photo: id, z: [look, 0], words: [look] });
@@ -314,8 +317,9 @@ describe("evidence about homes", () => {
     for (const item of [grid, pair, turnedDown, word]) {
       const engine = open();
       expect(engine.observe(item).ok).toBe(true);
-      const { modern, unseen } = gains(engine);
-      expect(modern, item.type).toBeGreaterThan(1);
+      const { places, yen, unseen } = gains(engine);
+      expect(places, item.type).toBeGreaterThan(0);
+      expect(yen, item.type).toBeGreaterThan(0.01 * BUDGET);
       expect(Math.abs(unseen), item.type).toBeLessThan(5);
     }
 
