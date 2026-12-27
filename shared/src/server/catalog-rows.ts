@@ -24,8 +24,9 @@ const LIVE_HOUSE = `s.enabled AND (s.kind = 'sample') = $2 AND (h.expires_at IS 
 const LIVE_ROOM = `(s.keep_hours IS NULL
   OR r.last_seen_at > now() - s.keep_hours * interval '1 hour')`;
 // A changed room brings its whole house, because a house is replaced as one.
-const CHANGED = `($1::timestamptz IS NULL OR h.updated_at > $1 OR EXISTS (
-  SELECT 1 FROM public.rooms c WHERE c.house_id = h.house_id AND c.updated_at > $1))`;
+const CHANGED = `($1::timestamptz IS NULL OR h.house_id IN (
+  SELECT c.house_id FROM public.houses c WHERE c.updated_at > $1
+  UNION SELECT c.house_id FROM public.rooms c WHERE c.updated_at > $1))`;
 
 const HOUSES_SQL = `
   SELECT h.house_id::text AS "houseId", h.source_id AS "sourceId",
