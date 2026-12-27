@@ -1,3 +1,5 @@
+import type { AgentStateView } from "@tokyo/shared";
+
 import {
   SESSION_TOKEN_LIMIT_MESSAGE,
   TURN_ERROR_MESSAGES,
@@ -5,12 +7,13 @@ import {
   turnLimitMessage,
 } from "./errors.js";
 import { finalizeReply } from "./finalize-reply.js";
+import { withHomeNotes } from "./home-notes.js";
 import type { ChatMessage } from "./model-client.js";
 import { buildContextMessages } from "./prompt.js";
 import { toFailures } from "./reply-repair.js";
 import { hasToolMarkup } from "./reply-safety.js";
 import type { AgentSession } from "./session.js";
-import { buildView } from "./state-view.js";
+import { buildSessionView } from "./state-view.js";
 import { runToolPhase } from "./tool-phase.js";
 import {
   DEFAULT_LIMITS,
@@ -37,10 +40,15 @@ function cleanTurns(turns: AgentSession["turns"]): AgentSession["turns"] {
   return turns.filter((t) => !(t.role === "assistant" && hasToolMarkup(t.content)));
 }
 
-function contextMessages(input: RunTurnInput): ChatMessage[] {
-  const { session, queryAreasEnabled } = input.toolContext;
+function viewNow({ toolContext }: RunTurnInput): Promise<AgentStateView> {
+  return buildSessionView(toolContext.session, toolContext.homes, toolContext.onError);
+}
+
+async function contextMessages(input: RunTurnInput): Promise<ChatMessage[]> {
+  const { session, queryAreasEnabled, homes } = input.toolContext;
   return buildContextMessages({
-    view: buildView(session.engine),
+    view: await viewNow(input),
+    homesEnabled: homes !== undefined,
     questionsAsked: session.engine.snapshot().questionsAsked,
     turns: cleanTurns(session.turns),
     message: input.message,
@@ -60,7 +68,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     if (replay !== undefined) {
       record.replayed = true;
       if (replay !== "") emit({ type: "text", delta: replay });
-      emit({ type: "state", state: buildView(session.engine) });
+      emit({ type: "state", state: await viewNow(input) });
       return record;
     }
     if (session.tokensUsed >= limits.maxTokensPerSession) {
@@ -78,18 +86,19 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     const turn: Turn = {
       input,
       record,
-      messages: contextMessages(input),
+      messages: await contextMessages(input),
       complete: recordedComplete(input.model, record),
       limits,
     };
     const phase = await runToolPhase(turn);
-    const view = buildView(session.engine);
+    const view = await viewNow(input);
     const reply = await finalizeReply(turn, phase, view);
+    const text = withHomeNotes(reply.text, view, phase.toolResults, session.turns);
     record.finalGrounding = groundingRecord(reply.check);
     record.markupLeaked ||= reply.check.markup;
 
     if (!phase.stateSent) emit({ type: "state", state: view });
-    if (reply.text !== "") emit({ type: "text", delta: reply.text });
+    if (text !== "") emit({ type: "text", delta: text });
     emit({
       type: "grounding",
       pass: reply.check.pass,
@@ -98,7 +107,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
 
     session.turns.push(
       { role: "user", content: input.message, turnId: input.turnId },
-      { role: "assistant", content: reply.text },
+      { role: "assistant", content: text },
     );
   } catch (err) {
     const code = classifyTurnError(err);

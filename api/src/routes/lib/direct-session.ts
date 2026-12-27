@@ -1,4 +1,4 @@
-import type { LoggedEvidence } from "@tokyo/shared";
+import type { AgentStateView, LoggedEvidence } from "@tokyo/shared";
 import type { FastifyBaseLogger, FastifyRequest } from "fastify";
 import { z } from "zod";
 
@@ -11,7 +11,7 @@ import {
   releaseLease,
   requireSession,
 } from "../../agent/session-guard.js";
-import { buildView } from "../../agent/state-view.js";
+import { buildSessionView } from "../../agent/state-view.js";
 import { ApiError } from "../../errors.js";
 import { parseOrThrow } from "./validation.js";
 
@@ -20,6 +20,16 @@ const DIRECT_LEASE_TTL_MS = 5_000;
 export const IdParamsSchema = z.object({ id: z.string().min(1) });
 
 export type SessionChange = (session: AgentSession, runtime: AgentRuntime) => Promise<object>;
+
+export const viewOf = (
+  session: AgentSession,
+  runtime: AgentRuntime,
+  log: FastifyBaseLogger,
+  k?: number,
+): Promise<AgentStateView> => {
+  const onError = (err: unknown): void => log.error({ err, sessionId: session.id }, "homes failed");
+  return buildSessionView(session, runtime.homes, onError, k);
+};
 
 export interface DirectSessions {
   sessionFor(request: FastifyRequest): Promise<{ session: AgentSession; runtime: AgentRuntime }>;
@@ -41,7 +51,7 @@ export function createDirectSessions(getRuntime: () => Promise<AgentRuntime>): D
         const session = await requireSession(runtime.sessions, sessionId);
         const changed = await change(session, runtime);
         await runtime.sessions.save(session);
-        return { ...changed, view: buildView(session.engine) };
+        return { ...changed, view: await viewOf(session, runtime, log) };
       } catch (err) {
         if (err instanceof SessionConflictError) {
           throw new ApiError(409, "SESSION_BUSY", BUSY_MESSAGE);

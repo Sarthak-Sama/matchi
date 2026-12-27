@@ -1,0 +1,467 @@
+import { FACTS, FactKeySchema, HomeKindSchema, aliasKey, romanizedKey } from "@tokyo/shared";
+import type { Anchor, FactKey, HomeKind, HomeWants, Party, Profile, Wish } from "@tokyo/shared";
+import { resolveStops, stationBook } from "@tokyo/shared/server";
+import type { Station, StationBook } from "@tokyo/shared/server";
+import { z } from "zod";
+
+import { homeDb } from "../db.js";
+import { omit } from "../lib/omit.js";
+import { searchAreas } from "./area-name-match.js";
+import { areaById } from "./feature-store.js";
+import { ToolFailure } from "./tool-types.js";
+import type { ToolContext } from "./tool-types.js";
+
+const DEFAULT_WALK_MINUTES = 15;
+const MAX_OPEN_WISHES = 10;
+const OLDEST_YEAR = 1850;
+
+const limitOf = (value: z.ZodNumber) => z.object({ value, firm: z.boolean().default(true) });
+export const FirmLimitSchema = limitOf(z.number().positive());
+
+const CLEARABLE = [
+  "types",
+  "layouts",
+  "stayMonths",
+  "moveInBudget",
+  "moveInBy",
+  "areas",
+  "places",
+  "asCheapAsPossible",
+  "maxDeposit",
+  "maxKeyMoney",
+  "party",
+] as const;
+
+export const HomeInputSchema = z
+  .object({
+    types: z.array(HomeKindSchema).max(3).optional(),
+    layouts: z.array(z.string().min(2).max(12)).min(1).max(8).optional(),
+    stayMonths: z.number().int().min(1).max(120).optional(),
+    moveInBudget: FirmLimitSchema.optional(),
+    moveInBy: z.iso.date().optional(),
+    areas: z.array(z.string().min(1).max(100)).max(20).optional(),
+    places: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(100),
+            maxWalk: z.number().int().positive().max(60).default(DEFAULT_WALK_MINUTES),
+          })
+          .strict(),
+      )
+      .max(10)
+      .optional(),
+    wishes: z
+      .array(
+        z
+          .object({
+            fact: FactKeySchema,
+            strength: z.enum(["must", "want", "want_a_lot", "avoid"]),
+            min: z.number().optional(),
+            max: z.number().optional(),
+          })
+          .strict(),
+      )
+      .max(30)
+      .optional(),
+    removeWishes: z.array(z.string()).max(30).optional(),
+    maxAgeYears: z.number().int().min(0).max(100).optional(),
+    openWishes: z.array(z.string().min(1).max(200)).max(MAX_OPEN_WISHES).optional(),
+    removeOpenWishes: z.array(z.string()).max(MAX_OPEN_WISHES).optional(),
+    asCheapAsPossible: z.boolean().optional(),
+    maxDeposit: limitOf(z.number().nonnegative()).optional(),
+    maxKeyMoney: limitOf(z.number().nonnegative()).optional(),
+    party: z
+      .object({
+        people: z.number().int().min(1).max(6).optional(),
+        bedrooms: z.number().int().min(1).max(8).optional(),
+        ownDoors: z.boolean().optional(),
+        moneyIs: z.enum(["each", "total"]).optional(),
+        maxGapDays: z.number().int().nonnegative().optional(),
+      })
+      .strict()
+      .optional(),
+    clear: z.array(z.enum(CLEARABLE)).optional(),
+  })
+  .strict();
+export type HomeInput = z.output<typeof HomeInputSchema>;
+
+export interface TakenAs {
+  said: string;
+  used: string;
+}
+
+export const today = (now = Date.now()): string =>
+  new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
+const thisYear = (): number => Number(today().slice(0, 4));
+
+// Layouts. The ranking knows bedrooms and size, not layout names, so a name becomes those.
+
+interface Layout {
+  name: string;
+  bedrooms: number;
+  hasDining: boolean;
+}
+
+// The least floor space a one-bedroom home with a dining kitchen or living room comes in.
+const LEAST_SQM: Record<string, number> = { "1DK": 25, "1LDK": 30 };
+const isDerivedSize = (wish: Wish): boolean =>
+  wish.fact === "size_sqm" &&
+  wish.max === undefined &&
+  Object.values(LEAST_SQM).includes(wish.min ?? 0);
+
+function readLayout(text: string): Layout | null {
+  const tidy = text
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[\s-]+/g, "");
+  if (/^(?:STUDIO|ONEROOM|ワンルーム)$/.test(tidy)) {
+    return { name: "1R", bedrooms: 1, hasDining: false };
+  }
+  // How the area search names two-room homes.
+  if (tidy === "2K_2DK") return { name: "2K", bedrooms: 2, hasDining: false };
+  const match = /^([1-9])(R|S?L?D?K)$/.exec(tidy);
+  if (!match) return null;
+  return { name: tidy, bedrooms: Number(match[1]), hasDining: tidy.includes("D") };
+}
+
+function areaLayoutId({ name, bedrooms, hasDining }: Layout): string {
+  if (bedrooms === 1) return hasDining && !name.includes("L") ? "1DK" : name.replace("S", "");
+  if (bedrooms === 2) return name.includes("L") ? "2LDK" : "2K_2DK";
+  return "3LDK";
+}
+
+interface LayoutWants {
+  layout: string | undefined;
+  wishes: Wish[];
+  fewestBedrooms: number;
+}
+
+function wantsFromLayouts(names: readonly string[], ctx: ToolContext): LayoutWants {
+  const layouts = names.map((name) => {
+    const layout = readLayout(name);
+    if (layout) return layout;
+    throw new ToolFailure("unknown_layout", `Unknown layout "${name}".`, {
+      examples: ["1R", "1K", "1DK", "1LDK", "2DK", "2LDK", "3LDK"],
+    });
+  });
+  const sizes = ctx.features.params.layoutAreaSqm;
+  const [largest] = layouts
+    .map(areaLayoutId)
+    .filter((id) => sizes[id] !== undefined)
+    .sort((a, b) => sizes[b]! - sizes[a]!);
+  const fewest = Math.min(...layouts.map((l) => l.bedrooms));
+  const isOneBedroom = layouts.every((l) => l.bedrooms === 1);
+  const wishes: Wish[] = [
+    { fact: "bedrooms", strength: "must", ...(isOneBedroom ? { max: 1 } : { min: fewest }) },
+  ];
+  const leastSqm = Math.min(...layouts.map((l) => LEAST_SQM[l.name] ?? 0));
+  if (isOneBedroom && leastSqm > 0) {
+    wishes.push({ fact: "size_sqm", strength: "must", min: leastSqm });
+  }
+  return { layout: largest, wishes, fewestBedrooms: fewest };
+}
+
+// Wishes
+
+function checkWish(wish: Wish): Wish {
+  if (FACTS[wish.fact].kind !== "number") return omit(wish, ["min", "max"]);
+  if (wish.min === undefined && wish.max === undefined) {
+    throw new ToolFailure("invalid_input", `A wish about ${wish.fact} needs min or max.`);
+  }
+  if (wish.fact === "built_year" && (wish.min ?? wish.max ?? 0) < OLDEST_YEAR) {
+    throw new ToolFailure(
+      "invalid_input",
+      "built_year is a year such as 2011. For an age, use maxAgeYears.",
+    );
+  }
+  return wish;
+}
+
+function mergeWishes(
+  current: readonly Wish[],
+  input: HomeInput,
+  fromLayouts: readonly Wish[] | null,
+): Wish[] {
+  const byFact = new Map(current.map((wish) => [wish.fact, wish]));
+  if (fromLayouts || input.clear?.includes("layouts")) {
+    byFact.delete("bedrooms");
+    const size = byFact.get("size_sqm");
+    if (size && isDerivedSize(size)) byFact.delete("size_sqm");
+  }
+  for (const wish of fromLayouts ?? []) {
+    if (!byFact.has(wish.fact)) byFact.set(wish.fact, wish);
+  }
+  if (input.maxAgeYears !== undefined) {
+    byFact.set("built_year", {
+      fact: "built_year",
+      strength: "must",
+      min: thisYear() - input.maxAgeYears,
+    });
+  }
+  for (const wish of input.wishes ?? []) byFact.set(wish.fact, checkWish(wish));
+  // Leave for a piano is the stricter of the two, and asking for both only loses silent adverts.
+  if (byFact.has("piano_ok")) byFact.delete("instruments_ok");
+  for (const fact of input.removeWishes ?? []) byFact.delete(fact as FactKey);
+  return [...byFact.values()];
+}
+
+function mergeOpenWishes(current: readonly string[], input: HomeInput): string[] {
+  const gone = new Set(input.removeOpenWishes);
+  const kept = current.filter((wish) => !gone.has(wish));
+  const all = [...new Set([...kept, ...(input.openWishes ?? [])])];
+  if (all.length > MAX_OPEN_WISHES) {
+    throw new ToolFailure(
+      "invalid_input",
+      `At most ${String(MAX_OPEN_WISHES)} open wishes fit. Join two that belong together.`,
+      { stored: kept },
+    );
+  }
+  return all;
+}
+
+// Places
+
+// One station by name, in either language. A name that could mean two far apart is no answer.
+const stationCalled = (book: StationBook, name: string): Station | undefined =>
+  resolveStops(book, [{ station: name, walkMinutes: null }], null)[0]?.station;
+
+export async function stationFor(ctx: ToolContext, name: string): Promise<Station | undefined> {
+  return stationCalled(await stationBook(homeDb(ctx.pool)), name);
+}
+
+const plainArea = (name: string): string =>
+  name
+    .normalize("NFKC")
+    .toLowerCase()
+    .trim()
+    .replace(/(?:[\s-]*(?:ward|city|ku)|区)$/, "");
+
+// The name the ranking knows this ward or neighbourhood by.
+function areaCalled(ctx: ToolContext, name: string): string | undefined {
+  const wanted = plainArea(name);
+  if (wanted === "") return undefined;
+  const { areas, aliases } = ctx.features;
+  const isNamed = (known: string | null): boolean => known !== null && plainArea(known) === wanted;
+  const ward = areas.find((a) => isNamed(a.ward_name_en) || isNamed(a.ward_name_ja));
+  if (ward) return ward.ward_name_en ?? ward.ward_name_ja ?? undefined;
+  const alias = (aliases ?? []).find((a) => a.aliasKey === aliasKey(name));
+  const exact = areas.find((a) => isNamed(a.name_en) || isNamed(a.name_ja));
+  const area = exact ?? (alias && areaById(ctx.features, alias.localityId));
+  return area && (area.name_en ?? area.name_ja);
+}
+
+// "Daikanyama" is stored as "Daikanyamacho".
+function areaStarting(ctx: ToolContext, name: string): string | undefined {
+  const [area] = searchAreas(ctx.features.areas, name, 1);
+  if (!area) return undefined;
+  const key = romanizedKey(name);
+  const isStart =
+    (key !== "" && romanizedKey(area.name_en ?? "").startsWith(key)) ||
+    area.name_ja.startsWith(name.trim());
+  return isStart ? (area.name_en ?? area.name_ja) : undefined;
+}
+
+type WantedPlace = NonNullable<HomeWants["places"]>[number];
+
+interface Where {
+  areas: string[];
+  places: WantedPlace[];
+  takenAs: TakenAs[];
+}
+
+const nameKey = (name: string): string => {
+  const plain = name
+    .normalize("NFKC")
+    .trim()
+    .replace(/(?:駅|\s*\b(?:station|sta\.?))$/i, "");
+  return romanizedKey(plain) || plain;
+};
+
+// Whether a stored name is plainly what the person called it: "Daikanyama" for "Daikanyamacho".
+export function isSameName(said: string, stored: string): boolean {
+  return nameKey(stored).startsWith(nameKey(plainArea(said)));
+}
+
+async function findWhere(ctx: ToolContext, input: HomeInput): Promise<Where> {
+  const book = await stationBook(homeDb(ctx.pool));
+  const where: Where = { areas: [], places: [], takenAs: [] };
+  const placeAt = (said: string, maxWalk: number): boolean => {
+    const station = stationCalled(book, said);
+    if (!station) return false;
+    const isShared = [...book.byId.values()].some(
+      (other) => other.nameEn === station.nameEn && other.nameJa !== station.nameJa,
+    );
+    where.places.push({ name: isShared ? station.nameJa : station.nameEn, maxWalk });
+    return true;
+  };
+  const areaAt = (said: string, area: string | undefined): boolean => {
+    if (area === undefined) return false;
+    where.areas.push(area);
+    // A Japanese name can't be compared with an English one; it matched exactly.
+    const isJapanese = /[^\p{ASCII}]/u.test(said);
+    if (!isJapanese && !isSameName(said, area)) where.takenAs.push({ said, used: area });
+    return true;
+  };
+  // A name nothing matches stays, so the search can go on saying that it doesn't count.
+  for (const { name, maxWalk } of input.places ?? []) {
+    const found =
+      placeAt(name, maxWalk) ||
+      areaAt(name, areaCalled(ctx, name)) ||
+      areaAt(name, areaStarting(ctx, name));
+    if (!found) where.places.push({ name, maxWalk });
+  }
+  for (const name of input.areas ?? []) {
+    const found =
+      areaAt(name, areaCalled(ctx, name)) ||
+      placeAt(name, DEFAULT_WALK_MINUTES) ||
+      areaAt(name, areaStarting(ctx, name));
+    if (!found) where.places.push({ name, maxWalk: DEFAULT_WALK_MINUTES });
+  }
+  return where;
+}
+
+async function mergeWhere(ctx: ToolContext, kept: HomeWants, input: HomeInput): Promise<Where> {
+  const places = kept.places ?? [];
+  const areas = kept.areas ?? [];
+  if (!input.places && !input.areas) return { places, areas, takenAs: [] };
+  const found = await findWhere(ctx, input);
+  return {
+    places: input.places ? found.places : [...places, ...found.places],
+    areas: [...new Set(input.areas ? found.areas : [...areas, ...found.areas])],
+    takenAs: found.takenAs,
+  };
+}
+
+// Names the person gave that match no station and no area, so they limit nothing.
+export async function placesNotFound(ctx: ToolContext, profile: Profile): Promise<string[]> {
+  const names = (profile.home?.places ?? []).map((place) => place.name);
+  if (names.length === 0) return [];
+  const book = await stationBook(homeDb(ctx.pool));
+  return names.filter((name) => !stationCalled(book, name));
+}
+
+const japaneseNames = new WeakMap<StationBook, ReadonlyMap<string, string>>();
+
+// What each station and area is called in Japanese. A name that several share is left out.
+export async function placeNames(ctx: ToolContext): Promise<ReadonlyMap<string, string>> {
+  const book = await stationBook(homeDb(ctx.pool));
+  const kept = japaneseNames.get(book);
+  if (kept) return kept;
+  const all = new Map<string, Set<string>>();
+  const add = (english: string | null, japanese: string): void => {
+    if (english) all.set(english, (all.get(english) ?? new Set()).add(japanese));
+  };
+  for (const station of book.byId.values()) add(station.nameEn, station.nameJa);
+  for (const area of ctx.features.areas) add(area.name_en, area.name_ja);
+  const names = new Map(
+    [...all].flatMap(([english, japanese]) =>
+      japanese.size === 1 ? [[english, [...japanese][0]!] as const] : [],
+    ),
+  );
+  japaneseNames.set(book, names);
+  return names;
+}
+
+// People
+
+function mergeParty(
+  current: Party | undefined,
+  input: HomeInput["party"],
+  fewestBedrooms: number,
+): Party | undefined {
+  const people = input?.people ?? current?.people;
+  if (people === undefined) {
+    if (!input) return undefined;
+    throw new ToolFailure("invalid_input", "party needs people: how many will live there.");
+  }
+  const party: Party = { moneyIs: "total", maxGapDays: 45, ...current, ...input, people };
+  if (people > 1 && !party.ownDoors && fewestBedrooms > 1) party.bedrooms ??= fewestBedrooms;
+  // Giving up on own doors doesn't mean sharing a bedroom.
+  const gaveUpDoors = current?.ownDoors === true && party.ownDoors === false;
+  if (gaveUpDoors) party.bedrooms ??= people;
+  return party;
+}
+
+const isSameTrip = (a: Anchor, b: Anchor): boolean =>
+  a.label === b.label &&
+  a.stationId === b.stationId &&
+  a.point?.lat === b.point?.lat &&
+  a.point?.lon === b.point?.lon;
+
+const friendsIn = (party: Party | undefined): number =>
+  party?.ownDoors === true && party.people > 1 ? party.people : 0;
+
+// Friends average their travel over everyone, so a destination they all share is one trip each.
+export function spreadTrips(
+  anchors: readonly Anchor[],
+  before: Party | undefined,
+  party: Party | undefined,
+): Anchor[] {
+  const friends = friendsIn(party);
+  const everyoneBefore = friendsIn(before);
+  const trips: { trip: Anchor; copies: Anchor[] }[] = [];
+  for (const anchor of anchors) {
+    const known = trips.find(({ trip }) => isSameTrip(trip, anchor));
+    if (known) known.copies.push(anchor);
+    else trips.push({ trip: anchor, copies: [anchor] });
+  }
+  return trips.flatMap(({ trip, copies }) => {
+    const isEveryones =
+      trip.person === undefined || (everyoneBefore > 0 && copies.length >= everyoneBefore);
+    if (friends === 0) return isEveryones ? [omit(trip, ["person"])] : copies;
+    if (!isEveryones) return copies.filter((copy) => (copy.person ?? 1) <= friends);
+    return Array.from({ length: friends }, (_, i) => ({
+      ...trip,
+      id: i === 0 ? trip.id : `${trip.id}_p${String(i + 1)}`,
+      person: i + 1,
+    }));
+  });
+}
+
+// All together
+
+// The fields the person's new words replace as they are.
+function stated(input: HomeInput): Partial<HomeWants> {
+  const { stayMonths, moveInBudget, moveInBy, asCheapAsPossible, maxDeposit, maxKeyMoney } = input;
+  const fields = { stayMonths, moveInBudget, moveInBy, asCheapAsPossible, maxDeposit, maxKeyMoney };
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
+
+export interface MergedHome {
+  home: HomeWants;
+  layout: string | undefined;
+  takenAs: TakenAs[];
+}
+
+export async function mergeHomeWants(
+  ctx: ToolContext,
+  profile: Profile,
+  input: HomeInput,
+): Promise<MergedHome> {
+  if (input.moveInBy !== undefined && input.moveInBy < today()) {
+    throw new ToolFailure("invalid_input", `moveInBy is in the past. Today is ${today()}.`);
+  }
+  const cleared = input.clear ?? [];
+  const current: HomeWants = profile.home ?? { types: [] };
+  const wiped = cleared.filter((field) => field !== "layouts");
+  const kept: HomeWants = { types: [], ...omit(current, wiped) };
+  const layouts = input.layouts ? wantsFromLayouts(input.layouts, ctx) : null;
+  const party = mergeParty(kept.party, input.party, layouts?.fewestBedrooms ?? 0);
+  const { places, areas, takenAs } = await mergeWhere(ctx, kept, input);
+  // A layout such as 1K is a home of one's own, never a room in a share house.
+  const usualTypes: HomeKind[] =
+    layouts && kept.types.length === 0 ? ["apartment", "house"] : kept.types;
+  const home: HomeWants = {
+    ...kept,
+    ...stated(input),
+    types: input.types ?? usualTypes,
+    places,
+    areas,
+    wishes: mergeWishes(current.wishes ?? [], input, layouts?.wishes ?? null),
+    openWishes: mergeOpenWishes(current.openWishes ?? [], input),
+    ...(party ? { party } : {}),
+  };
+  const layout = cleared.includes("layouts") ? undefined : profile.layout;
+  return { home, layout: layouts?.layout ?? layout, takenAs };
+}

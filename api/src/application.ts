@@ -15,9 +15,11 @@ import { warnIfPoolTooLarge } from "./db.js";
 import type { DbPool, ReadPool } from "./db.js";
 import { registerErrorHandler } from "./error-handler.js";
 import { ApiError } from "./errors.js";
+import { createHomesService } from "./homes/view.js";
 import { registerAgentRoute } from "./routes/agent.js";
 import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
 import { registerAgentDirectRoute } from "./routes/agent-direct.js";
+import { registerAgentHomesRoute } from "./routes/agent-homes.js";
 import { registerAgentOutcomeRoute } from "./routes/agent-outcome.js";
 import { registerAgentRetentionRoute } from "./routes/agent-retention.js";
 import { registerAgentEventsRoute } from "./routes/agent-events.js";
@@ -85,11 +87,26 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const getAgentRuntime = createAgentRuntimeGetter(deps, createEngine, {
       log: app.log,
       graphMs: deps.graphMs,
+      createHomes: deps.config.HOMES_ENABLED
+        ? ({ areas }) =>
+            createHomesService({
+              pool: deps.pool,
+              graphs: deps.graphs,
+              config: deps.config,
+              areas: async () => areas,
+              log: app.log,
+            })
+        : undefined,
     });
     registerAgentDirectRoute(instance, {
       getRuntime: getAgentRuntime,
       pool: deps.pool,
       limits: deps.config,
+    });
+    registerAgentHomesRoute(instance, {
+      getRuntime: getAgentRuntime,
+      pool: deps.pool,
+      config: deps.config,
     });
     registerAgentOutcomeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentRetentionRoute(instance, { pool: deps.pool, cronSecret: deps.config.CRON_SECRET });
@@ -100,6 +117,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       model: createModelClientFromEnv(),
       queryAreasEnabled: deps.config.AGENT_QUERY_AREAS && deps.agentReadPool !== undefined,
       agentReadPool: deps.agentReadPool,
+      homesEnabled: deps.config.HOMES_ENABLED,
     });
     registerAgentEventsRoute(instance, { pool: deps.pool });
     registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });

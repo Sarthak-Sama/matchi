@@ -93,6 +93,16 @@ describe("session outcome", () => {
     ).not.toContain("secret");
   });
 
+  it("leaves out what the person said about homes in their own words", () => {
+    const home = {
+      types: [],
+      stayMonths: 24,
+      openWishes: ["room for my kiln"],
+      places: [{ name: "by my aunt's", maxWalk: 15 }],
+    };
+    expect(scrubProfile({ ...profile, home }).home).toEqual({ types: [], stayMonths: 24 });
+  });
+
   it("stores the structured outcome only with consent, and removes it when consent is withdrawn", async () => {
     const { app, sessions, query } = build();
     const id = (await sessions.create()).id;

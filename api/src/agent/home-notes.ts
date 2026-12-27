@@ -1,0 +1,231 @@
+import type { AgentStateView, HomesView } from "@tokyo/shared";
+
+import type { ChatTurn } from "./session.js";
+import { formatSearch, namesOf, tidyName } from "./tool-format-homes.js";
+
+// Sites only the person may open, by the id each source is stored under.
+const CLOSED_SITES: readonly (readonly [id: string, name: string])[] = [
+  ["suumo", "SUUMO"],
+  ["homes-co-jp", "LIFULL HOME'S"],
+  ["gaijinpot", "GaijinPot"],
+  ["ur", "UR"],
+];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const listed = (words: readonly string[], and: string): string =>
+  words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")}${and}${words.at(-1)!}`;
+
+interface Notes {
+  searched: boolean;
+  notFound: string[];
+  takenAs: { said: string; used: string }[];
+  unreadWords: boolean;
+}
+
+const strings = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : []).flatMap((item) => {
+    const text: unknown = isRecord(item) ? item["untrusted_text"] : item;
+    return typeof text === "string" ? [tidyName(text)] : [];
+  });
+
+// What this turn's tools reported that the person must hear, whether or not the model says it.
+function notesIn(toolResults: readonly unknown[]): Notes {
+  const notes: Notes = { searched: false, notFound: [], takenAs: [], unreadWords: false };
+  for (const result of toolResults) {
+    if (!isRecord(result)) continue;
+    if ("homes_that_fit_count" in result) notes.searched = true;
+    notes.notFound.push(
+      ...strings(result["places_not_found"]),
+      ...strings(result["destinations_not_found"]),
+    );
+    for (const item of Array.isArray(result["taken_as"]) ? result["taken_as"] : []) {
+      const [said] = strings([item.said]);
+      if (said && typeof item.used === "string") notes.takenAs.push({ said, used: item.used });
+    }
+    const items: unknown[] = Array.isArray(result["items"]) ? result["items"] : [];
+    if (items.some((item) => isRecord(item) && "effect" in item)) notes.unreadWords = true;
+  }
+  return notes;
+}
+
+function closedSites({ coverage }: HomesView): string[] {
+  const read = new Set(coverage.looked.map(({ site }) => site.replace(/^member:/, "")));
+  return CLOSED_SITES.filter(([id]) => !read.has(id)).map(([, name]) => name);
+}
+
+interface Said {
+  notFound: readonly string[];
+  takenAs: Notes["takenAs"];
+  unreadWords: boolean;
+  openWishes: readonly string[];
+  assumedMonths: number | null;
+  homes: number;
+  sites: number;
+  closed: readonly string[];
+  isSample: boolean;
+}
+
+function inEnglish(said: Said): (string | null)[] {
+  const { notFound, takenAs, openWishes, assumedMonths, closed } = said;
+  const plural = (count: number, word: string): string =>
+    `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
+  return [
+    notFound.length > 0
+      ? `I couldn't find ${listed(
+          notFound.map((name) => `"${name}"`),
+          " or ",
+        )}, so it isn't part of this search. Which station is nearest?`
+      : null,
+    ...takenAs.map(({ said: name, used }) => `I took "${name}" to mean ${used}.`),
+    openWishes.length > 0
+      ? `Adverts don't say: ${openWishes.map((wish) => `"${wish}"`).join(", ")}. I've kept ${openWishes.length === 1 ? "it" : "them"} to ask about.`
+      : null,
+    said.unreadWords
+      ? "I can't sort homes by look yet, so your style words don't change the order."
+      : null,
+    assumedMonths === null
+      ? null
+      : `Costs assume you stay ${plural(assumedMonths, "month")}. Tell me if it's different.`,
+    `I compared ${plural(said.homes, "home")} from ${plural(said.sites, "site")}${said.isSample ? ", all invented samples" : ""}.` +
+      (closed.length > 0
+        ? ` I can't open ${listed(closed, " or ")} myself; the links under "Where I looked" have your filters set.`
+        : ""),
+  ];
+}
+
+function inJapanese(said: Said): (string | null)[] {
+  const { notFound, takenAs, openWishes, assumedMonths, closed } = said;
+  const quoted = (words: readonly string[]): string => words.map((word) => `「${word}」`).join("");
+  return [
+    notFound.length > 0
+      ? `${quoted(notFound)}が見つからなかったので、この検索には入っていません。最寄り駅を教えてください。`
+      : null,
+    ...takenAs.map(({ said: name, used }) => `「${name}」は${used}のことだと考えました。`),
+    openWishes.length > 0
+      ? `広告に書かれていないご希望：${quoted(openWishes)}。問い合わせで確認できるように残してあります。`
+      : null,
+    said.unreadWords ? "まだ部屋の雰囲気では並べ替えられないので、順位には影響しません。" : null,
+    assumedMonths === null
+      ? null
+      : `費用は${String(assumedMonths)}か月住む前提です。違う場合は教えてください。`,
+    `${String(said.sites)}サイトの${said.homes.toLocaleString("en-US")}件を比べました${said.isSample ? "（すべて架空のサンプルです）" : ""}。` +
+      (closed.length > 0
+        ? `${closed.join("、")}は私からは開けません。「Where I looked」に条件入りのリンクがあります。`
+        : ""),
+  ];
+}
+
+// A reply in English may still carry a home's Japanese name.
+function isJapanese(text: string): boolean {
+  const count = (pattern: RegExp): number => text.match(pattern)?.length ?? 0;
+  return count(/[\u3040-\u30ff\u4e00-\u9fff]/g) > count(/[a-z]/gi) / 2;
+}
+const isQuestion = (line: string): boolean => /[?？]\s*$/.test(line);
+
+// The lines that must be true and must be said are written here, not by the model. One that an
+// earlier reply already carried is not repeated.
+export function withHomeNotes(
+  reply: string,
+  view: AgentStateView,
+  toolResults: readonly unknown[],
+  turns: readonly ChatTurn[],
+): string {
+  const { homes, profile } = view;
+  const notes = notesIn(toolResults);
+  if (reply === "" || homes === null || !notes.searched) return reply;
+  const [top] = homes.recommendation.shortlist;
+  const said: Said = {
+    notFound: [...new Set(notes.notFound)],
+    takenAs: notes.takenAs,
+    unreadWords: notes.unreadWords,
+    openWishes: (profile.home?.openWishes ?? []).map(tidyName),
+    assumedMonths: top?.stay.monthsAssumed ? top.stay.months : null,
+    homes: homes.coverage.homes,
+    sites: homes.coverage.sites,
+    closed: closedSites(homes),
+    isSample: homes.sample,
+  };
+  const before = turns.filter((turn) => turn.role === "assistant").map((turn) => turn.content);
+  const lines = (isJapanese(reply) ? inJapanese(said) : inEnglish(said)).filter(
+    (line): line is string => line !== null && !before.some((text) => text.includes(line)),
+  );
+  if (lines.length === 0) return reply;
+  const block = lines.join("\n");
+  // The page reads a closing question from the last line, so it stays there.
+  const written = reply.trimEnd().split("\n");
+  const last = written.at(-1)!;
+  if (!isQuestion(last)) return `${reply}\n\n${block}`;
+  return [...written.slice(0, -1), "", block, "", last].join("\n").trim();
+}
+
+interface Lead {
+  names: { name_en: string; name_ja: string | null };
+  yen: number;
+  isPick: boolean;
+}
+
+// The first home the last search named: a pick, or one that only lacks someone's confirmation.
+function leadOf(homes: HomesView, toolResults: readonly unknown[]): Lead | null {
+  const [top] = homes.recommendation.shortlist;
+  if (top) {
+    const names = namesOf(homes.cards).get(top.houseId)!;
+    return { names, yen: Math.round(top.stay.monthlyYen), isPick: true };
+  }
+  const search = toolResults
+    .filter(isRecord)
+    .filter((result) => "also_fit" in result)
+    .at(-1);
+  const rows: unknown = search?.["also_fit"];
+  const row: unknown = Array.isArray(rows) ? rows[0] : null;
+  if (!isRecord(row) || typeof row["monthly_yen"] !== "number") return null;
+  const { untrusted_text } = row["name"] as { untrusted_text: Lead["names"] };
+  return { names: untrusted_text, yen: row["monthly_yen"], isPick: false };
+}
+
+// The page asks the next question itself, so this doesn't.
+export function homeFallback(
+  view: AgentStateView,
+  toolResults: readonly unknown[],
+  message: string,
+): { text: string; figures: unknown[] } {
+  const { homes, profile } = view;
+  const inJapanese = isJapanese(message);
+  const say = (english: string, japanese: string): string => (inJapanese ? japanese : english);
+  if (homes === null) {
+    const text = say(
+      "I can't search homes right now. Please try again in a minute. Asking about neighbourhoods still works.",
+      "今は部屋を検索できません。少し待ってからもう一度お試しください。街についての質問には答えられます。",
+    );
+    return { text, figures: [] };
+  }
+  const figures = [...toolResults, formatSearch(homes, profile, { notFound: [], relax: [] })];
+  const lead = leadOf(homes, toolResults);
+  if (lead === null) {
+    const isNone = homes.recommendation.total === 0;
+    const text = isNone
+      ? say(
+          "No home fits everything you asked for. The page shows what was left out, and why.",
+          "すべての条件に合う部屋はありませんでした。外れた理由は画面で確認できます。",
+        )
+      : say(
+          "Some homes fit, but nobody has confirmed today that they're still free. The full list shows them.",
+          "条件に合う部屋はありますが、今日も空いているかは確認できていません。一覧で見られます。",
+        );
+    return { text, figures };
+  }
+  const cost = `¥${lead.yen.toLocaleString("en-US")}`;
+  const { name_en, name_ja } = lead.names;
+  const best = say(
+    `**${name_en} is the best match so far, at ${cost} a month.**`,
+    `**今のところ一番合うのは${name_ja ?? name_en}で、月${cost}です。**`,
+  );
+  const rest = lead.isPick
+    ? say("The cards show the rest.", "詳しくはカードをご覧ください。")
+    : say(
+        "Nobody has confirmed today that it's still free, so ask before you go.",
+        "今日も空いているかは確認できていないので、先に問い合わせてください。",
+      );
+  return { text: `${best} ${rest}`, figures };
+}

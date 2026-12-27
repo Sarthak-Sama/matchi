@@ -1,6 +1,7 @@
 import type { AgentStateView, NextQuestion } from "@tokyo/shared";
 
 import { areaById } from "./feature-store.js";
+import { homeFallback } from "./home-notes.js";
 import { EMPTY_REPLY } from "./reply-repair.js";
 import { toPercent } from "./tool-format.js";
 import type { ToolContext } from "./tool-types.js";
@@ -44,7 +45,11 @@ function questionSentence(q: NextQuestion, ctx: ToolContext, view: AgentStateVie
 export function fallbackReply(
   view: AgentStateView,
   ctx: ToolContext,
+  turn: { toolResults: readonly unknown[]; message: string },
 ): { text: string; figures: unknown[] } {
+  if (ctx.homes !== undefined && view.mode === "homes") {
+    return homeFallback(view, turn.toolResults, turn.message);
+  }
   const rec = view.recommendation;
   const top = rec?.shortlist[0];
   const parts: string[] = [];

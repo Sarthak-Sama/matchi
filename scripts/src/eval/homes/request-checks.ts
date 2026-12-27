@@ -1,4 +1,5 @@
 // pnpm eval:requests [--fresh <seed>] [--sample]
+// pnpm eval:requests --phrasings [--only <id,id>] [--max-yen <n>] [--sample] calls the paid model.
 // What can be checked about an answer without a person. The filters here are
 // written again, simply, from the plan: the ranking's own code must not check
 // itself. Where the plan leaves room, a room is "either" and no check depends on it.
@@ -23,6 +24,7 @@ import { parseFlagValue, runIfMain } from "../../lib/cli.js";
 import { assertLocalDatabaseUrl, withPool } from "../../lib/db.js";
 import { importApiModule, loadLocalFeatureStore } from "../api-modules.js";
 import { makeRequests } from "./make-requests.js";
+import { checkPhrasings } from "./phrasings.js";
 import { bedroomCount, knownMonthlyYen, loadRequests, nameKey, withStations } from "./requests.js";
 import type { RequestCase, StationName } from "./requests.js";
 
@@ -715,6 +717,8 @@ function printResults(results: readonly Result[]): void {
   }
 }
 
+const DEFAULT_MAX_YEN = 15;
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const seed = parseFlagValue(argv, "--fresh");
@@ -729,6 +733,13 @@ async function main(): Promise<void> {
           ? "No sample homes: run pnpm homes:seed-sample first."
           : "No stored homes; pass --sample to check against invented ones.",
       );
+    if (argv.includes("--phrasings")) {
+      const only = parseFlagValue(argv, "--only")?.split(",");
+      const maxYen = Number(parseFlagValue(argv, "--max-yen") ?? DEFAULT_MAX_YEN);
+      const requests = loadRequests().filter(({ id }) => !only || only.includes(id));
+      await checkPhrasings({ pool, requests, stations, sample, maxYen });
+      return;
+    }
     const today = new Date().toISOString().slice(0, 10);
     const requests = seed
       ? makeRequests({ seed, houses: stored.houses, rooms: stored.rooms, stations, today })

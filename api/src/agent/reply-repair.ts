@@ -5,7 +5,8 @@ import { TOOL_MARKUP } from "./reply-safety.js";
 
 export const EMPTY_REPLY = "The cards show the details.";
 
-const SENTENCE_END = /(?<=[.!?。！？])\s*/;
+// Closing bold marks belong to the sentence they end.
+const SENTENCE_END = /(?<=[.!?。！？](?:\*\*)?)(?!\*\*)\s*/;
 const CLAUSE_END = /(?<=[,;]\s+)|(?<=[，、；])/;
 const TRAILING_PUNCTUATION = /[\s,;，、；]+$/;
 const LEADING_CONJUNCTION = /^(?:and|but|while|so|or|though|whereas)\s+/i;
@@ -16,9 +17,12 @@ export function sanitizeReply(text: string): { text: string; flagged: boolean } 
   return { text: text.slice(0, at).trim(), flagged: true };
 }
 
+const issueWords = (issue: GroundingIssue): string =>
+  "why" in issue && issue.why !== undefined ? `"${issue.raw}" (${issue.why})` : issue.raw;
+
 export function correctionMessage(unmatched: readonly GroundingIssue[]): string {
   return (
-    `Your reply contains figures or claims that are not in this turn's tool results: ${unmatched.map((f) => f.raw).join(", ")}. ` +
+    `Your reply contains figures or claims that are not in this turn's tool results: ${unmatched.map(issueWords).join(", ")}. ` +
     "Rewrite the reply using only figures, area names and comparisons copied exactly from the tool results, or leave them out. " +
     // Earlier tool calls are still in the history: without this the model answers with another call written as text.
     "No tools are available for this rewrite: answer in plain text for the person only, with no tool calls or function syntax."
