@@ -313,7 +313,7 @@ async function fetchRobots(visit: Visit, source: SourceRow, origin: string): Pro
     const closed = await waitForTurn(visit, gapFor(source, PAGE_GAP_MS));
     if (closed) return closed;
     const got = await get(visit, url, "text/plain", MAX_PAGE_BYTES);
-    if (!got) return no("robots", "robots.txt could not be reached");
+    if (!got) return no("failed", "robots.txt could not be reached");
     if (isRedirect(got)) {
       const next = nextAddress(got, url);
       if (!next) return no("robots", "robots.txt leads nowhere");
