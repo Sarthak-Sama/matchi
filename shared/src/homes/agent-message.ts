@@ -170,11 +170,17 @@ function commuteLine(brief: HuntBrief): Line[] {
 
 function placeLine({ places }: HuntBrief): Line[] {
   if (places.length === 0) return [];
-  const ja = places.map(({ name, nameJa, maxWalk }) => {
+  const ja = places.map(({ name, nameJa, maxWalk, withinKm }) => {
     const place = nameJa === undefined ? name : stationJa(nameJa);
-    return `${place}周辺（徒歩${maxWalk}分以内）`;
+    return withinKm
+      ? `${place}から${withinKm}km以内の駅の周辺（徒歩${maxWalk}分以内）`
+      : `${place}周辺（徒歩${maxWalk}分以内）`;
   });
-  const en = places.map(({ name, maxWalk }) => `near ${name} (${maxWalk} minutes' walk or less)`);
+  const en = places.map(({ name, maxWalk, withinKm }) =>
+    withinKm
+      ? `near a station within ${withinKm} km of ${name} (${maxWalk} minutes' walk or less)`
+      : `near ${name} (${maxWalk} minutes' walk or less)`,
+  );
   return [{ ja: `エリア：${ja.join("、")}`, en: `Area: ${en.join("; ")}` }];
 }
 

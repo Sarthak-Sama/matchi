@@ -49,8 +49,10 @@ describe.skipIf(!isLocal)("stored homes against the local database", () => {
 
   async function addHouse(sourceId: string, expiresInMs: number | null = null): Promise<string> {
     const { rows } = await pool.query<{ id: string }>(
-      `INSERT INTO public.houses (source_id, source_key, operator, name_ja, url, home_type, expires_at)
+      `INSERT INTO public.houses (source_id, source_key, operator, name_ja, url, home_type, access,
+         expires_at)
        VALUES ($1, $2, 'Test', 'テスト', 'https://homes.invalid/', 'share_house',
+         '[{"stationGroupId":"test","walkMinutes":5,"stated":true}]',
          now() + $3::float8 * interval '1 ms') RETURNING house_id::text AS id`,
       [sourceId, randomUUID(), expiresInMs],
     );

@@ -9,6 +9,7 @@ import type {
   AreaFeatures,
   FeeKey,
   FeePrior,
+  HomeInventory,
   HomeRanked,
   HomeSession,
   HouseRecord,
@@ -627,7 +628,7 @@ export async function openWorld(pool: Pool, sample: boolean) {
   };
 }
 
-type Opened = Awaited<ReturnType<typeof openWorld>>;
+export type Opened = Awaited<ReturnType<typeof openWorld>>;
 
 // The stored homes as one request sees them, with each home's own commute.
 export async function worldFor(pool: Pool, opened: Opened, request: RequestCase, now: number) {
@@ -655,7 +656,8 @@ export async function worldFor(pool: Pool, opened: Opened, request: RequestCase,
   return { world, profile };
 }
 
-async function runCase(pool: Pool, opened: Opened, request: RequestCase): Promise<Failures> {
+// What the ranking gets when one request meets the stored homes.
+export async function searchHomes(pool: Pool, opened: Opened, request: RequestCase) {
   const { features, stored } = opened;
   const now = Date.now();
   const { world, profile } = await worldFor(pool, opened, request, now);
@@ -680,8 +682,13 @@ async function runCase(pool: Pool, opened: Opened, request: RequestCase): Promis
       stationsCalled(world, name).map((s) => s.stationGroupId),
     ]),
   );
-  const session = engine.homes({ parts: [{ catalog, minutes }], now, placeStations });
-  return checkAnswer(world, profile, session);
+  const inventory: HomeInventory = { parts: [{ catalog, minutes }], now, placeStations };
+  return { world, profile, engine, inventory };
+}
+
+async function runCase(pool: Pool, opened: Opened, request: RequestCase): Promise<Failures> {
+  const { world, profile, engine, inventory } = await searchHomes(pool, opened, request);
+  return checkAnswer(world, profile, engine.homes(inventory));
 }
 
 interface Result {

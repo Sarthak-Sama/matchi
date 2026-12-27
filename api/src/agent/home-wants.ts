@@ -55,6 +55,7 @@ export const HomeInputSchema = z
           .object({
             name: z.string().min(1).max(100),
             maxWalk: z.number().int().positive().max(60).default(DEFAULT_WALK_MINUTES),
+            withinKm: z.number().positive().max(10).optional(),
           })
           .strict(),
       )
@@ -205,10 +206,15 @@ function mergeWishes(
   return [...byFact.values()];
 }
 
+// Says only what kind of home it is, which types already holds.
+const ONLY_THE_KIND =
+  /^(?:an? |my |own |single |private )*(?:(?:bed)?room|place|space)?(?: in)?(?: an?)? ?(?:share ?house|shared house|apartment|flat|シェアハウス(?:の個室)?|個室|private (?:bed)?room)$/i;
+
 function mergeOpenWishes(current: readonly string[], input: HomeInput): string[] {
   const gone = new Set(input.removeOpenWishes);
   const kept = current.filter((wish) => !gone.has(wish));
-  const all = [...new Set([...kept, ...(input.openWishes ?? [])])];
+  const added = (input.openWishes ?? []).filter((wish) => !ONLY_THE_KIND.test(wish.trim()));
+  const all = [...new Set([...kept, ...added])];
   if (all.length > MAX_OPEN_WISHES) {
     throw new ToolFailure(
       "invalid_input",
@@ -285,13 +291,13 @@ export function isSameName(said: string, stored: string): boolean {
 async function findWhere(ctx: ToolContext, input: HomeInput): Promise<Where> {
   const book = await stationBook(homeDb(ctx.pool));
   const where: Where = { areas: [], places: [], takenAs: [] };
-  const placeAt = (said: string, maxWalk: number): boolean => {
+  const placeAt = (said: string, reach: Omit<WantedPlace, "name">): boolean => {
     const station = stationCalled(book, said);
     if (!station) return false;
     const isShared = [...book.byId.values()].some(
       (other) => other.nameEn === station.nameEn && other.nameJa !== station.nameJa,
     );
-    where.places.push({ name: isShared ? station.nameJa : station.nameEn, maxWalk });
+    where.places.push({ name: isShared ? station.nameJa : station.nameEn, ...reach });
     return true;
   };
   const areaAt = (said: string, area: string | undefined): boolean => {
@@ -303,17 +309,17 @@ async function findWhere(ctx: ToolContext, input: HomeInput): Promise<Where> {
     return true;
   };
   // A name nothing matches stays, so the search can go on saying that it doesn't count.
-  for (const { name, maxWalk } of input.places ?? []) {
+  for (const { name, ...reach } of input.places ?? []) {
     const found =
-      placeAt(name, maxWalk) ||
+      placeAt(name, reach) ||
       areaAt(name, areaCalled(ctx, name)) ||
       areaAt(name, areaStarting(ctx, name));
-    if (!found) where.places.push({ name, maxWalk });
+    if (!found) where.places.push({ name, ...reach });
   }
   for (const name of input.areas ?? []) {
     const found =
       areaAt(name, areaCalled(ctx, name)) ||
-      placeAt(name, DEFAULT_WALK_MINUTES) ||
+      placeAt(name, { maxWalk: DEFAULT_WALK_MINUTES }) ||
       areaAt(name, areaStarting(ctx, name));
     if (!found) where.places.push({ name, maxWalk: DEFAULT_WALK_MINUTES });
   }

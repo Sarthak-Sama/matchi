@@ -1,6 +1,6 @@
 // pnpm eval:homes [--check-baseline | --write-baseline] [--people n] [--seeds n] [--unseen 0.05]
 //   [--reactions 4]
-// pnpm eval:homes --crowd | --recall
+// pnpm eval:homes --crowd [--real] | --recall
 // Invented people with wishes of their own choose among invented homes. How much worse off are
 // they with our picks than with the home they would have found by looking at every one?
 import type { Engine, HomeInventory } from "@tokyo/shared";
@@ -15,6 +15,7 @@ import {
 import { houseOfUnit } from "../../../../shared/dist/engine/homes/utility.js";
 import { createRandom } from "../../homes/sample/random.js";
 import { parseFlagValue, runIfMain } from "../../lib/cli.js";
+import { assertLocalDatabaseUrl, withPool } from "../../lib/db.js";
 import { bootstrapMeans, interval95, mean, quantile } from "../../lib/stats.js";
 import { calibrate, type CalibrationSample } from "../simulate/calibration.js";
 import { currentPart, inPart, runInParts, sendPart, type Part } from "../simulate/parts.js";
@@ -26,6 +27,7 @@ import {
   type HomeSimConfig,
   type Measured,
 } from "./baseline.js";
+import { FRESH_SEEDS, measureRealCrowd, reportRealCrowd, type RealRow } from "./crowd-real.js";
 import { measureCrowd, reportCrowd } from "./crowd.js";
 import { measureRecall, reportRecall } from "./recall.js";
 import {
@@ -400,6 +402,12 @@ async function main(): Promise<void> {
     if (part) return sendPart(measureRecall(seed, part));
     const cities = await runInParts<ReturnType<typeof measureRecall>[number]>(PROCESSES);
     return finish("Recall", reportRecall(cities.flat()));
+  }
+  if (argv.includes("--crowd") && argv.includes("--real")) {
+    assertLocalDatabaseUrl(process.env["DATABASE_URL"]);
+    const seeds = (parseFlagValue(argv, "--fresh") ?? FRESH_SEEDS).split(",");
+    if (part) return withPool(async (pool) => sendPart(await measureRealCrowd(pool, part, seeds)));
+    return finish("Crowd", reportRealCrowd(await runInParts<RealRow | null>(PROCESSES)));
   }
   if (argv.includes("--crowd")) {
     if (part) return sendPart(measureCrowd(seed, part));

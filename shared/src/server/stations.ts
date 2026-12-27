@@ -46,7 +46,7 @@ const MAX_WALK_DEGREES = 0.06;
 export async function stationPlaces(db: Db): Promise<StationPlace[]> {
   const { rows } = await db.query(
     `SELECT s.station_group_id AS "stationGroupId", s.name_ja AS "nameJa", s.name_en AS "nameEn",
-       s.ward_code AS "wardCode",
+       s.ward_code AS "wardCode", ST_Y(s.point) AS lat, ST_X(s.point) AS lon,
        COALESCE((
          -- The nearest point is found flat, which is cheap; only that distance is measured in metres.
          SELECT jsonb_agg(jsonb_build_object('wardCode', w.ward_code, 'metres',

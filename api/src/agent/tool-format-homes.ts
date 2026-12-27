@@ -489,12 +489,17 @@ function contextOf(view: HomesView, profile: Profile, places: PlaceNames): HomeC
 }
 
 // The nearest station can be another one, so the walk they asked for is said here.
-function whereAsked(profile: Profile, notFound: readonly string[]) {
+function whereAsked(profile: Profile, notFound: readonly string[], widenedKm?: number) {
   const places = (profile.home?.places ?? []).filter(({ name }) => !notFound.includes(name));
   if (places.length === 0 || profile.home?.areas?.length) return null;
-  return places.map(({ name, maxWalk }) => ({
+  return places.map(({ name, maxWalk, withinKm }) => ({
     station: { untrusted_text: name },
-    within_walk_minutes: maxWalk,
+    ...(widenedKm
+      ? { nothing_fits_there_so_these_homes_are_within_km: widenedKm }
+      : {
+          within_walk_minutes: maxWalk,
+          ...(withinKm ? { or_of_any_station_within_km_of_it: withinKm } : {}),
+        }),
   }));
 }
 
@@ -510,11 +515,12 @@ export function formatSearch(
   const openWishes = profile.home?.openWishes ?? [];
   return {
     homes_that_fit_count: rec.total,
+    ...(view.widenedKm ? { looked_within_km_instead: view.widenedKm } : {}),
     compared: { homes_count: coverage.homes, sites_count: coverage.sites },
     picks: rec.shortlist.map((row) => formatHome(row, cards[row.houseId]!, ctx)),
     left_out: leftOut(rec.excluded),
     left_out_label: "the reason that left out the most homes comes first",
-    ...optionalFields(whereAsked(profile, extra.notFound), (places) => ({
+    ...optionalFields(whereAsked(profile, extra.notFound, view.widenedKm), (places) => ({
       every_home_is_near_one_of: places,
     })),
     ...optionalFields(silent.length > 0 && silent, (facts) => ({

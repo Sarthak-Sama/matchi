@@ -70,6 +70,7 @@ interface Said {
   unreadWords: boolean;
   openWishes: readonly string[];
   assumedMonths: number | null;
+  widened: { km: number; places: string[] } | null;
   homes: number;
   sites: number;
   closed: readonly string[];
@@ -77,7 +78,7 @@ interface Said {
 }
 
 function inEnglish(said: Said): (string | null)[] {
-  const { notFound, takenAs, aboutResidents, openWishes, assumedMonths, closed } = said;
+  const { notFound, takenAs, widened, aboutResidents, openWishes, assumedMonths, closed } = said;
   const plural = (count: number, word: string): string =>
     `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
   return [
@@ -88,6 +89,9 @@ function inEnglish(said: Said): (string | null)[] {
         )}, so it isn't part of this search. Which station is nearest?`
       : null,
     ...takenAs.map(({ said: name, used }) => `I took "${name}" to mean ${used}.`),
+    widened === null
+      ? null
+      : `Nothing that fits is free by ${listed(widened.places, " or ")}, so I looked up to ${String(widened.km)} km away.`,
     aboutResidents.length > 0
       ? `I never choose homes by who lives there, so I left out ${listed(
           aboutResidents.map((wish) => `"${wish}"`),
@@ -111,13 +115,16 @@ function inEnglish(said: Said): (string | null)[] {
 }
 
 function inJapanese(said: Said): (string | null)[] {
-  const { notFound, takenAs, aboutResidents, openWishes, assumedMonths, closed } = said;
+  const { notFound, takenAs, widened, aboutResidents, openWishes, assumedMonths, closed } = said;
   const quoted = (words: readonly string[]): string => words.map((word) => `「${word}」`).join("");
   return [
     notFound.length > 0
       ? `${quoted(notFound)}が見つからなかったので、この検索には入っていません。最寄り駅を教えてください。`
       : null,
     ...takenAs.map(({ said: name, used }) => `「${name}」は${used}のことだと考えました。`),
+    widened === null
+      ? null
+      : `${quoted(widened.places)}の近くに条件に合う空きがないので、${String(widened.km)}km先まで広げました。`,
     aboutResidents.length > 0
       ? `住んでいる人では家を選ばないので、${quoted(aboutResidents)}は条件に入れていません。`
       : null,
@@ -161,6 +168,12 @@ export function withHomeNotes(
     unreadWords: notes.unreadWords,
     openWishes: (profile.home?.openWishes ?? []).map(tidyName),
     assumedMonths: top?.stay.monthsAssumed ? top.stay.months : null,
+    widened: homes.widenedKm
+      ? {
+          km: homes.widenedKm,
+          places: (profile.home?.places ?? []).map(({ name }) => tidyName(name)),
+        }
+      : null,
     homes: homes.coverage.homes,
     sites: homes.coverage.sites,
     closed: closedSites(homes),

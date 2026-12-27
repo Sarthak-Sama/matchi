@@ -15,8 +15,11 @@ const OVERLAP_MS = 30_000;
 const iso = (column: string): string =>
   `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
-// Invented homes and real ones are never read together.
-const LIVE_HOUSE = `s.enabled AND (s.kind = 'sample') = $2 AND (h.expires_at IS NULL OR h.expires_at > now())`;
+// Invented homes and real ones are never read together. A home with neither a neighbourhood nor a
+// station that Matchi knows is outside the 23 wards, or can't be placed, so it can't be compared:
+// its travel time would be unknown, and an unknown time never drops a home.
+const LIVE_HOUSE = `s.enabled AND (s.kind = 'sample') = $2 AND (h.expires_at IS NULL OR h.expires_at > now())
+  AND (h.locality_id IS NOT NULL OR h.access <> '[]'::jsonb)`;
 // The nightly cleanup deletes these; until it runs they must not be read either.
 const LIVE_ROOM = `(s.keep_hours IS NULL
   OR r.last_seen_at > now() - s.keep_hours * interval '1 hour')`;
