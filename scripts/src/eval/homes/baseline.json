@@ -11,23 +11,23 @@
     "unseenShare": 0.05,
     "reactions": 4
   },
-  "firstYen": 8732.92113177994,
-  "regretYen": 5488.176675715365,
-  "ece": 0.0379638052424016,
-  "tasteGainLow": 3.120059523809525,
+  "firstYen": 10172.72660383089,
+  "regretYen": 7501.275240855153,
+  "ece": 0.03360380329470773,
+  "tasteGainLow": 2.93169642857143,
   "others": {
     "best 15 areas, then homes": {
-      "firstYen": 39096.97558313019,
-      "regretYen": 36249.69160094425
+      "firstYen": 41916.207426524765,
+      "regretYen": 37415.3513343006
     },
     "filters, then cheapest": {
-      "firstYen": 68610.760599235,
-      "regretYen": 63827.53404645349
+      "firstYen": 70282.5161655411,
+      "regretYen": 70019.25744124768
     }
   },
   "recordedAt": {
-    "gitSha": "4a4a9aaf57ddb0b1d9a20ac256cf8b9e60339ce8",
-    "timestamp": "2026-12-27T19:24:32.219Z"
+    "gitSha": "0d18b22a6a5304f8bd5c005e12ce32ff6f90ee72",
+    "timestamp": "2026-12-27T19:36:53.110Z"
   },
   "gate": {
     "regretFactor": 1.1,
