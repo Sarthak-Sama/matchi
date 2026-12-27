@@ -6,9 +6,11 @@ import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 
 import { createEngine } from "@tokyo/shared";
+import { createMailer } from "@tokyo/shared/server";
 
 import { createAgentRuntimeGetter } from "./agent/agent-runtime.js";
 import { createModelClientFromEnv } from "./agent/model-client.js";
+import { useAccounts } from "./auth/current-account.js";
 import { RATE_LIMIT_WINDOW } from "./config.js";
 import type { Config } from "./config.js";
 import { warnIfPoolTooLarge } from "./db.js";
@@ -60,6 +62,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   void app.register(cors, {
     origin: deps.config.CORS_ORIGIN,
     methods: ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"],
+    credentials: deps.config.ACCOUNTS_ENABLED,
   });
 
   void app.register(rateLimit, {
@@ -76,6 +79,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   registerErrorHandler(app);
+
+  if (deps.config.ACCOUNTS_ENABLED) {
+    void app.register(async (instance) => {
+      // Loaded only when used: the sign-in library adds a quarter of a second to a cold start.
+      const { createAuth, registerAuthRoutes } = await import("./auth/auth.js");
+      const mailer = createMailer(deps.config);
+      const auth = createAuth({ config: deps.config, pool: deps.pool, mailer, log: app.log });
+      useAccounts(app, auth);
+      registerAuthRoutes(instance, auth, deps.config);
+    });
+  }
 
   void app.register((instance, _opts, done) => {
     registerHealthRoute(instance, { pool: deps.pool });
