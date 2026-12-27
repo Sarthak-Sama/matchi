@@ -8,7 +8,8 @@ import type { Anchor } from "../../lib/types";
 
 const LARGE_DOTS = 20;
 const ASPECT = 2;
-const MIN_WIDTH = 60;
+// Wide enough to show a few wards around a single home.
+const MIN_WIDTH = 200;
 
 interface Point {
   x: number;

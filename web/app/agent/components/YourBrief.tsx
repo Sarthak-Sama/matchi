@@ -3,7 +3,7 @@ import type { Wish } from "@tokyo/shared";
 import { groupEvidence } from "../lib/derive";
 import { describeEvidence, type NameOf } from "../lib/evidence";
 import { yen } from "../lib/format";
-import { wishLabel } from "../lib/homes";
+import { HOME_TYPES, wishLabel } from "../lib/homes";
 import type { LoggedEvidence, Profile, Strength } from "../lib/types";
 import { linkBtn } from "./ui";
 const STRENGTHS: Strength[] = ["weak", "normal", "strong"];
@@ -20,7 +20,10 @@ function homeFacts(home: NonNullable<Profile["home"]>): (string | null)[] {
   const people = home.party?.people ?? 1;
   // A layout says how many bedrooms by itself.
   const wishes = (home.wishes ?? []).filter((w) => !(home.layouts && w.fact === "bedrooms"));
+  const types = home.types ?? [];
+  const isAnyType = types.length === Object.keys(HOME_TYPES).length;
   return [
+    isAnyType ? null : types.map((type) => HOME_TYPES[type]).join(" or "),
     ...(home.places ?? []).map((place) => `Near ${place.name}`),
     ...(home.areas ?? []),
     home.layouts?.join(" or ") ?? null,

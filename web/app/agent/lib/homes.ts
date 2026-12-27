@@ -167,7 +167,7 @@ export function gateLine(home: HomeRanked): string | null {
 
 // The home itself
 
-const HOME_TYPES: Record<HomeCard["homeType"], string> = {
+export const HOME_TYPES: Record<HomeCard["homeType"], string> = {
   share_house: "Share house",
   apartment: "Apartment",
   house: "House",

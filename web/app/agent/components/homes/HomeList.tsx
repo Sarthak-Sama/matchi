@@ -11,11 +11,13 @@ import { ListControls } from "./ListControls";
 
 export const REORDER = { duration: 0.25, ease: [0.22, 0.61, 0.36, 1] } as const;
 
-function heading(list: HomeListState): string {
-  if (list.plain)
+function heading(list: HomeListState, hasPicks: boolean): string {
+  if (list.plain) {
+    const more = hasPicks ? "more " : "";
     return list.total === 1
-      ? "1 more home fits"
-      : `${list.total.toLocaleString("en-US")} more homes fit`;
+      ? `1 ${more}home fits`
+      : `${list.total.toLocaleString("en-US")} ${more}homes fit`;
+  }
   if (list.pending) return "Sorting…";
   const sorted = list.sort === "best" ? "" : `, by ${lowerFirst(SORT_LABELS[list.sort])}`;
   return `${plural(list.total, "home")}${sorted}`;
@@ -80,6 +82,7 @@ function useFocusOnNewRows(count: number, order: string) {
 
 export function HomeList({
   list,
+  hasPicks,
   wishes,
   context,
   activeId,
@@ -88,6 +91,7 @@ export function HomeList({
   onUpdateOrder,
 }: {
   list: HomeListState;
+  hasPicks: boolean;
   wishes: readonly Wish[];
   context: HomeContext;
   activeId: string | null;
@@ -101,7 +105,7 @@ export function HomeList({
   return (
     <section aria-label="Every other home that fits" className="mt-8">
       <h3 className="tnum text-xl font-semibold tracking-tight" aria-live="polite">
-        {heading(list)}
+        {heading(list, hasPicks)}
       </h3>
       <div className="mt-3">
         <ListControls list={list} wishes={wishes} />

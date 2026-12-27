@@ -292,6 +292,7 @@ export function HomesPane({
       )}
       <HomeList
         list={list}
+        hasPicks={picks.length > 0}
         wishes={filterableWishes(view.profile)}
         context={context}
         activeId={activeId}
