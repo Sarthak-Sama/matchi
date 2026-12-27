@@ -6,6 +6,7 @@
 !tsconfig.base.json
 !shared
 !worker
+!api
 **/node_modules
 **/dist
 **/.env*
