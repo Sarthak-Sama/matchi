@@ -163,6 +163,20 @@ export interface PhotoOf {
   houseId: string | null;
 }
 
+// A picture to choose a look by. Its id goes back as the answer; the numbers never leave the server.
+export interface StylePicture {
+  // "photo:<photo id>", "home:<house id>" or "ref:<reference photo id>".
+  id: string;
+  url: string;
+  credit: string;
+  // Null for a home's own photo, which is shown under its site's rules.
+  licence: { name: string; url: string } | null;
+  // The page it comes from.
+  sourceUrl: string;
+  // True for an openly licensed photo in place of the home's own, which can't be shown.
+  isStandIn: boolean;
+}
+
 export type HomeQuestion =
   | {
       kind: "home_fact";
@@ -390,4 +404,6 @@ export interface HomesView {
   // Nothing fits by the named places themselves, so these homes are within this far of them.
   widenedKm?: number;
   nearMisses?: HomeNearMiss[];
+  // Set exactly when the next question is a style_pair: its two pictures, a and b.
+  stylePair?: { a: StylePicture; b: StylePicture };
 }

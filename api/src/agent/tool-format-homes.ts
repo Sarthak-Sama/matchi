@@ -16,9 +16,11 @@ import type {
   HomeWants,
   HomeWhyNot,
   HomesView,
+  LoggedEvidence,
   Profile,
   Reason,
   StayCost,
+  TasteView,
   Wish,
 } from "@tokyo/shared";
 
@@ -463,7 +465,48 @@ export function formatInquiry(
 
 // The whole answer
 
-function questionText(question: HomeQuestion, view: HomesView, names: Names): string | null {
+// How an answer about looks is named when it is set against another. Null for any other answer.
+function lookAnswer(item: LoggedEvidence | undefined, names: Names): string | null {
+  switch (item?.type) {
+    case "style_word":
+      return `you ${item.sign === 1 ? "want" : "don't want"} it to look ${item.word}`;
+    case "pick_style":
+      return item.chosen[0]!.photo.startsWith("upload:")
+        ? "you added a picture you like"
+        : "you picked photos you like";
+    case "reject_home": {
+      const name = names.get(item.home.house)?.name_en ?? "a home";
+      return item.reason === "looks" ? `you turned down ${name} for its looks` : null;
+    }
+    default:
+      return null;
+  }
+}
+
+function conflictText(
+  { itemId, conflictsWith }: Extract<HomeQuestion, { kind: "clarify_conflict" }>,
+  evidence: readonly LoggedEvidence[],
+  names: Names,
+): string | null {
+  const [earlier, later] = [conflictsWith, itemId].map((id) =>
+    lookAnswer(
+      evidence.find((item) => item.id === id),
+      names,
+    ),
+  );
+  if (!earlier || !later) return null;
+  if (earlier === later) {
+    return "Two of the picks you made point to different looks. Which should I go by?";
+  }
+  return `Earlier ${earlier}, but then ${later}, and those point to different looks. Which should I go by?`;
+}
+
+function questionText(
+  question: HomeQuestion,
+  view: HomesView,
+  names: Names,
+  evidence: readonly LoggedEvidence[],
+): string | null {
   const nameOf = (id: string | null): string =>
     (id !== null && names.get(id)?.name_en) || "this one";
   switch (question.kind) {
@@ -486,8 +529,20 @@ function questionText(question: HomeQuestion, view: HomesView, names: Names): st
     case "style_pair":
       return "Which of these photos feels more like home?";
     case "clarify_conflict":
-      return null;
+      return conflictText(question, evidence, names);
   }
+}
+
+// The page's memo in a few words. Null while there is nothing to say.
+function lookTheyLike({ stated, leaning }: TasteView): Record<string, unknown> | null {
+  if (stated.length + leaning.length === 0) return null;
+  const words = (from: readonly { word: string; sign: 1 | -1 }[]) => ({
+    untrusted_text: from.map(({ word, sign }) => (sign === 1 ? word : `not ${word}`)),
+  });
+  return {
+    ...(stated.length > 0 ? { they_said: words(stated) } : {}),
+    ...(leaning.length > 0 ? { guessed_from_their_photo_picks: words(leaning) } : {}),
+  };
 }
 
 function leftOut(excluded: Record<HomeExclusion, number>): Record<string, unknown>[] {
@@ -543,6 +598,7 @@ export function formatSearch(
     outside?: readonly string[];
     nearMisses: readonly HomeNearMiss[];
     places?: PlaceNames;
+    evidence?: readonly LoggedEvidence[];
   },
 ): Record<string, unknown> {
   const { recommendation: rec, cards, coverage } = view;
@@ -565,6 +621,7 @@ export function formatSearch(
     },
     ...askedKind(rec, profile),
     picks: rec.shortlist.map((row) => formatHome(row, cards[row.houseId]!, ctx)),
+    ...optionalFields(lookTheyLike(rec.taste), (look) => ({ look_they_like: look })),
     left_out: leftOut(rec.excluded),
     left_out_label:
       "only homes of the kind they asked for, each counted under one reason, the most first; a home can fail others too",
@@ -608,7 +665,9 @@ export function formatSearch(
     })),
     next_question: question && {
       kind: question.kind,
-      ...optionalFields(questionText(question, view, ctx.names), (text) => ({ text })),
+      ...optionalFields(questionText(question, view, ctx.names, extra.evidence ?? []), (text) => ({
+        text,
+      })),
       label: "the page asks this right under your reply",
     },
     should_stop: rec.shouldStop,

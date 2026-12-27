@@ -2,11 +2,13 @@ import { FactKeySchema, RejectReasonSchema, SCREEN_CROPS } from "@tokyo/shared";
 import type {
   AgentStateView,
   DoorsView,
+  Evidence,
   HomeDetail,
   HomeSession,
   HomesUpdates,
   LookView,
   ScreenshotReading,
+  StylePicture,
 } from "@tokyo/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -20,6 +22,8 @@ import {
   evidenceFromAnswer,
   homeFilter,
   isUnknownHome,
+  sayHome,
+  takeBackWord,
 } from "../agent/tool-homes.js";
 import type { HomeAnswer } from "../agent/tool-homes.js";
 import { ToolFailure } from "../agent/tool-types.js";
@@ -41,7 +45,7 @@ import {
   type PictureLimits,
 } from "../homes/read-listing.js";
 import { reportHome } from "../homes/report.js";
-import type { HomesPage } from "../homes/service.js";
+import type { HomesPage, OpenHomes } from "../homes/service.js";
 import { homeUpdates } from "../homes/updates.js";
 import { IdParamsSchema, createDirectSessions, viewOf } from "./lib/direct-session.js";
 import { parseOrThrow } from "./lib/validation.js";
@@ -63,7 +67,23 @@ const JudgedSchema = {
   houseId: HouseIdSchema,
   over: z.array(HouseIdSchema).min(1).max(5).optional(),
 };
-// Ids only: the numbers behind a home always come from the server.
+// "photo:<photo id>", "home:<house id>" or "ref:<reference photo id>", as the page was given them.
+const PictureIdSchema = z.string().regex(/^(?:photo|home|ref):[\w:-]{1,100}$/);
+const StyleBodySchema = z
+  .object({
+    kind: z.literal("style"),
+    chosen: z.array(PictureIdSchema).min(1).max(4),
+    // Every other picture that was on the page.
+    over: z.array(PictureIdSchema).min(1).max(12),
+  })
+  .strict()
+  .refine(
+    ({ chosen, over }) => new Set([...chosen, ...over]).size === chosen.length + over.length,
+    {
+      message: "Each picture may be named once",
+    },
+  );
+// Ids only: the numbers behind a home or a picture always come from the server.
 const EvidenceBodySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("choose"), ...JudgedSchema }).strict(),
   z
@@ -73,12 +93,48 @@ const EvidenceBodySchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("word"),
       word: z.string().trim().min(1).max(60),
-      sign: z.union([z.literal(1), z.literal(-1)]),
+      // 0 takes back what they said of it.
+      sign: z.union([z.literal(1), z.literal(-1), z.literal(0)]),
     })
     .strict(),
+  StyleBodySchema,
 ]);
-function answerFrom(body: z.output<typeof EvidenceBodySchema>): HomeAnswer {
-  if (body.kind === "word") return { kind: "style_word", word: body.word, sign: body.sign };
+type EvidenceBody = z.output<typeof EvidenceBodySchema>;
+
+const wordNotSaid = (): ApiError =>
+  new ApiError(
+    404,
+    "WORD_NOT_SAID",
+    "You haven’t told me that word, so there is nothing to remove.",
+  );
+
+async function pickFrom(
+  { ranking, styleRefs }: OpenHomes,
+  { chosen, over }: z.output<typeof StyleBodySchema>,
+): Promise<Evidence> {
+  const { space, refs } = await styleRefs([...chosen, ...over]);
+  const question = ranking.recommend().nextQuestion;
+  const asked =
+    question?.kind === "style_pair" ? [question.a, question.b].map((one) => one.houseId) : [];
+  const shown = [...chosen, ...over];
+  const isAsked =
+    asked.length === shown.length && asked.every((id) => shown.includes(`home:${String(id)}`));
+  return {
+    type: "pick_style",
+    strength: "normal",
+    source: "tap",
+    quote: chosen.length === 1 ? "the photo I picked" : "the photos I picked",
+    ...(isAsked && { answersQuestion: true }),
+    space,
+    chosen: refs.slice(0, chosen.length),
+    rejected: refs.slice(chosen.length),
+  };
+}
+
+function answerFrom(body: Exclude<EvidenceBody, { kind: "style" }>): HomeAnswer | null {
+  if (body.kind === "word") {
+    return body.sign === 0 ? null : { kind: "style_word", word: body.word, sign: body.sign };
+  }
   const { houseId, ...answer } = body;
   return { ...answer, home_id: houseId };
 }
@@ -240,13 +296,23 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     const { id } = parseOrThrow(IdParamsSchema, request.params);
     const homes = await homesFor(deps.getRuntime, request);
     const body = parseOrThrow(EvidenceBodySchema, request.body);
-    const answer = answerFrom(body);
+    const evidenceFor = async (open: OpenHomes): Promise<Evidence | null> => {
+      if (body.kind === "style") return pickFrom(open, body);
+      const answer = answerFrom(body);
+      const space = body.kind === "word" ? await currentStyleSpace(pool) : null;
+      return answer && evidenceFromAnswer(answer, open.ranking, space, "tap");
+    };
     const keep = () =>
       sessions.mutate(request, id, async (session) => {
-        const { ranking } = await homes.open(session);
-        const space = body.kind === "word" ? await currentStyleSpace(pool) : null;
+        const { engine } = session;
+        const open = await homes.open(session);
         try {
-          const result = session.engine.observe(evidenceFromAnswer(answer, ranking, space, "tap"));
+          const item = await evidenceFor(open);
+          if (item === null) {
+            if (body.kind === "word" && takeBackWord(engine, body.word)) return {};
+            throw wordNotSaid();
+          }
+          const result = sayHome(engine, item);
           if (!result.ok) throw new ApiError(400, "INVALID_EVIDENCE", result.error.message);
         } catch (err) {
           throw asApiError(err);
@@ -254,7 +320,13 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
         return {};
       });
     // Turning a home down or naming a look is never limited.
-    return body.kind === "choose" ? withinLimit(request, pool, "taste", keep) : keep();
+    const isLimited = body.kind === "choose" || body.kind === "style";
+    return isLimited ? withinLimit(request, pool, "taste", keep) : keep();
+  });
+
+  app.get(`${path}/style`, async (request): Promise<{ pictures: StylePicture[] }> => {
+    const { open } = await opened(request);
+    return { pictures: await (await open()).styleGrid() };
   });
 
   app.get(`${path}/list`, async (request): Promise<HomesPage> => {
