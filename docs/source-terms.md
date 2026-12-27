@@ -22,6 +22,7 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | Modern Living Tokyo | `no_ban_found`    | Door 1. Checked Dec 27. **Read the note on its ownership line**                      |
 | Come on UP          | `banned`          | **Never opened.** It forbids any unpermitted use. Checked Dec 27                     |
 | Cross House         | `no_ban_found`    | Door 1, furnished flats only. Checked Dec 27                                         |
+| J&F Plaza           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 
 How the verdicts were chosen:
 
@@ -549,3 +550,28 @@ Reader (Dec 27, 2026): works, for furnished flats (家具家電付きアパー�
 - The monthly support fee is kept as the monthly fee. The entry fee is the usual one, not a campaign's. The re-contract fee is before tax, as written.
 - Not kept: the 50,000 yen (before tax) move-out handling fee, the guarantor fee, utilities, and early-application penalties.
 - Page signals: none seen. Photos are on `x-house.co.jp/storage/`, which `robots.txt` allows.
+
+## J&F Plaza
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://jafplaza.com/robots.txt
+- https://jafplaza.com/ (footer links)
+- https://jafplaza.com/policy/ (personal data only)
+- https://jafplaza.com/wp-sitemap.xml and `wp-sitemap-posts-page-1.xml` (to look for an unlinked terms page; there is none)
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> Copyright©J&F Plaza Co., Ltd. All Rights Reserved.
+
+`robots.txt`, group `*`: `Disallow: /wp/wp-admin/`, `Allow: /wp/wp-admin/admin-ajax.php`. A sitemap is listed.
+
+Reader (Dec 27, 2026): works. Stored door. 10 pages were opened.
+
+- One sitemap of share houses, then one page each, with a table of every room. A small company: three houses in the 23 wards (38 rooms). Houses in Osaka, Aichi and Saitama are left out by their addresses.
+- 15 rooms compared with the saved pages, no field wrong.
+- The entry fee (入居費) is kept as the contract fee. A deposit is kept only where the house states one sum; a range is left unknown.
+- Not read: utilities, the guarantor fee, flats it lets or brokers, and photos.
+- Page signals: none seen.

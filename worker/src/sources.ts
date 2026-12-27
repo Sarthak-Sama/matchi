@@ -115,6 +115,7 @@ export const SOURCES: readonly Source[] = [
   }),
   owner({
     id: "jf-plaza",
+    termsCheckedAt: "2026-12-27",
     name: "J&F Plaza",
     url: "https://jafplaza.com/",
     permissionRef: "https://jafplaza.com/policy/",

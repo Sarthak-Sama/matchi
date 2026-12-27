@@ -247,6 +247,19 @@ const CASES = [
       facts: { women_only: true, two_people_ok: true, furnished: true, max_age: 45 },
     },
   },
+  {
+    // A deposit given as a range says nothing about one room, and 0 m2 is no size.
+    site: "jf-plaza",
+    fixture: "jf-plaza-house",
+    url: "https://jafplaza.com/share_item/sample/",
+    expect: {
+      rooms: [
+        ["101", 65000, null, "full", null, "common=15000 contract=30000"],
+        ["102", 75000, 12.5, "soon", "2027-01-20", "common=15000 contract=30000"],
+      ],
+      facts: { women_only: true, size_sqm: 12.5, walk_minutes: 4 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {
