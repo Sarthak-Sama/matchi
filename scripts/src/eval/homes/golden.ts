@@ -1,5 +1,6 @@
 // pnpm eval:golden             ask a running local Matchi each brief, then judge the homes on a page
 // pnpm eval:golden --only 1,4  ask only these briefs; --again asks even where an answer is saved
+// --look 90  seconds to let the live sites answer, as an open page would (needs the worker); 0 for none
 // --max-yen 20  --api http://localhost:4000  --briefs <folder>  --out <folder>  --port 4175
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -24,6 +25,7 @@ import type {
   HomeCard,
   HomeDetail,
   HomeRanked,
+  LookView,
 } from "@tokyo/shared";
 
 import { parseFlagValue, runIfMain } from "../../lib/cli.js";
@@ -35,6 +37,8 @@ const DEFAULT_MAX_YEN = 20;
 // The API tells no caller what a turn cost, so each message counts as this much. The plan puts a
 // turn at about ¥1.
 const YEN_PER_MESSAGE = 1.5;
+const LOOK_SECONDS = 90;
+const ASK_EVERY_MS = 4_000;
 const MAX_REACTIONS = 2;
 const KEEP_MS = 24 * 60 * 60_000;
 const GATE = { top: 7, listed: 9, of: 10 };
@@ -301,6 +305,7 @@ interface Run {
   api: string;
   out: string;
   maxYen: number;
+  lookSeconds: number;
   spentYen: number;
   commit: string;
   model: string;
@@ -382,16 +387,31 @@ interface ListPage {
 const keyOf = ({ houseId, roomId }: { houseId: string; roomId: string }): string =>
   `${houseId}.${roomId}`;
 
+// Reads the live sites for as long as the person would wait, then ranks again: "Update list".
+async function afterLook(run: Run, base: string, before: AgentStateView): Promise<AgentStateView> {
+  const until = Date.now() + run.lookSeconds * 1000;
+  if (Date.now() >= until) return before;
+  while (Date.now() < until) {
+    const { state, pending } = await json<LookView>(run.api, `${base}/look`, {});
+    if (state === "off" || (state === "done" && pending === 0)) break;
+    await sleep(ASK_EVERY_MS);
+  }
+  const { view } = await json<{ view: AgentStateView }>(run.api, `${base}/rerank`, {});
+  return view;
+}
+
 // One chat message, and the homes it left the person with.
 async function roundOf(
   run: Run,
   sessionId: string,
   message: string,
 ): Promise<{ round: Omit<Round, "reaction">; homes: Record<string, Home> }> {
-  const { reply, state } = await say(run, sessionId, message);
+  const said = await say(run, sessionId, message);
+  const { reply } = said;
+  const base = `/v1/agent/session/${encodeURIComponent(sessionId)}/homes`;
+  const state = said.state.homes ? await afterLook(run, base, said.state) : said.state;
   const view = state.homes;
   const picks = view?.recommendation.shortlist ?? [];
-  const base = `/v1/agent/session/${encodeURIComponent(sessionId)}/homes`;
   const page = view ? await json<ListPage>(run.api, `${base}/list`) : { rows: [], cards: {} };
   const cards = { ...view?.cards, ...page.cards };
   const now = Date.now();
@@ -819,12 +839,15 @@ async function main(argv: readonly string[]): Promise<void> {
   if (!isLocal(new URL(api).host)) throw new Error("--api must be on this computer.");
   const maxYen = Number(flag("--max-yen") ?? DEFAULT_MAX_YEN);
   if (!(maxYen >= 0)) throw new Error("--max-yen takes a number of yen");
+  const lookSeconds = Number(flag("--look") ?? LOOK_SECONDS);
+  if (!(lookSeconds >= 0)) throw new Error("--look takes a number of seconds");
   const briefs = readBriefs(flag("--briefs") ?? join(mainCheckout(), "data/private/briefs"));
   const out = flag("--out") ?? join(mainCheckout(), "data/private/golden");
   const run: Run = {
     api,
     out,
     maxYen,
+    lookSeconds,
     spentYen: 0,
     commit: gitSha(),
     model: process.env["AGENT_MODEL"] ?? "not stated",
