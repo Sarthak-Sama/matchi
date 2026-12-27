@@ -243,7 +243,7 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     const homes = homesOf(await deps.getRuntime());
     const body = parseOrThrow(EvidenceBodySchema, request.body);
     const answer = answerFrom(body);
-    return sessions.mutate(id, request.log, async (session) => {
+    return sessions.mutate(request, id, async (session) => {
       const { ranking } = await homes.open(session);
       const space = body.kind === "word" ? await currentStyleSpace(pool) : null;
       try {
@@ -312,7 +312,7 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     if (!isAllowed) {
       throw new ApiError(403, "HOMES_DOOR_DISABLED", "Adding homes this way is turned off.");
     }
-    return sessions.mutate(id, request.log, async (session) => {
+    return sessions.mutate(request, id, async (session) => {
       const { added, leftOut } = await addHomes(pool, session.id, body);
       session.engine.setMode("homes");
       const { ranking } = await homes.open(session);

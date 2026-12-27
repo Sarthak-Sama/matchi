@@ -49,6 +49,9 @@ export interface Memories {
 }
 
 const RECALL_LIMIT = 60;
+// Every new answer weighs all earlier ones again. Past about ten the engine also has to draw new
+// samples each time, which on 937 areas makes three answers in one turn a second slower or more.
+const RECALLED_ANSWERS = 10;
 const OLD_AFTER_MS = 180 * 86_400_000;
 const RECALLED = "m_";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -292,6 +295,43 @@ interface Remembered {
   isOld: boolean;
 }
 
+// How much an answer says about the next search: what someone wants of any place, then which homes
+// they chose, then what they thought of one area. Null for one that costs nothing to recall, as
+// profile facts and taste do.
+function tellingRank(item: MemoryItem): number | null {
+  if (item.kind === "profile") return null;
+  switch (item.evidence.type) {
+    case "pick_style":
+    case "style_word":
+      return null;
+    case "direction":
+    case "magnitude":
+    case "compare_importance":
+    case "no_preference":
+    case "time_tradeoff":
+    case "amenity_tradeoff":
+      return 0;
+    case "choose_home":
+    case "reject_home":
+      return 1;
+    default:
+      return 2;
+  }
+}
+
+// Keeps the order they came in: newest first.
+function mostTelling(remembered: readonly Remembered[]): Remembered[] {
+  const ranked = remembered.map((one) => ({ one, rank: tellingRank(one.item) }));
+  const answers = ranked
+    .filter(({ rank }) => rank !== null)
+    .sort((a, b) => a.rank! - b.rank!)
+    .slice(0, RECALLED_ANSWERS);
+  const kept = new Set(answers.map(({ one }) => one));
+  return remembered
+    .filter((one) => kept.has(one) || tellingRank(one.item) === null)
+    .slice(0, RECALL_LIMIT);
+}
+
 // The newest on each subject that the conversation has not spoken about itself.
 function toRecall(rows: readonly Row[], state: SessionState): Remembered[] {
   const said = [
@@ -309,9 +349,8 @@ function toRecall(rows: readonly Row[], state: SessionState): Remembered[] {
     if (subjects.some((subject) => taken.has(subject))) continue;
     for (const subject of subjects) taken.add(subject);
     chosen.push({ memoryId: row.memory_id, item, isOld: isOld(row) });
-    if (chosen.length === RECALL_LIMIT) break;
   }
-  return chosen;
+  return mostTelling(chosen);
 }
 
 interface Recalled extends Held {

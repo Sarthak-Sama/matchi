@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
 import type { AgentSession } from "../agent/session.js";
+import { requireSession, sessionNotFound, viewerOf } from "../agent/session-guard.js";
 import { encodeAnchorTimes } from "../agent/session-store-pg.js";
 import type { DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
@@ -50,11 +51,13 @@ interface OutcomeRow {
   engineSeed: number;
 }
 
-function saveOutcome(pool: DbPool, row: OutcomeRow): Promise<unknown> {
-  return pool.query(
+// False when the conversation was deleted meanwhile, which must leave nothing behind.
+async function saveOutcome(pool: DbPool, row: OutcomeRow): Promise<boolean> {
+  const { rowCount } = (await pool.query(
     `INSERT INTO public.session_outcomes
        (session_id, consent, profile, evidence, shortlist, final_pick, anchor_times, data_release, engine_seed)
-     VALUES ($1, true, $2::jsonb, $3::jsonb, $4::jsonb, $5, $6::jsonb, $7, $8)
+     SELECT id, true, $2::jsonb, $3::jsonb, $4::jsonb, $5::text, $6::jsonb, $7::text, $8::bigint
+     FROM public.agent_sessions WHERE id = $1::uuid FOR KEY SHARE
      ON CONFLICT (session_id) DO UPDATE SET
        profile = EXCLUDED.profile, evidence = EXCLUDED.evidence, shortlist = EXCLUDED.shortlist,
        final_pick = COALESCE(EXCLUDED.final_pick, public.session_outcomes.final_pick),
@@ -70,17 +73,16 @@ function saveOutcome(pool: DbPool, row: OutcomeRow): Promise<unknown> {
       row.dataRelease,
       row.engineSeed,
     ],
-  );
+  )) as { rowCount?: number | null };
+  return rowCount !== 0;
 }
 
 export function registerAgentOutcomeRoute(app: FastifyInstance, deps: AgentOutcomeDeps): void {
   app.put("/v1/agent/session/:id/outcome", async (request, reply) => {
     const { id } = parseOrThrow(ParamsSchema, request.params);
     const body = parseOrThrow(sessionOutcomeRequestSchema, request.body);
-    const runtime = await deps.getRuntime();
-    const session = await runtime.sessions.get(id);
-    if (session === undefined)
-      throw new ApiError(404, "SESSION_NOT_FOUND", `Unknown session "${id}"`);
+    const [runtime, viewer] = await Promise.all([deps.getRuntime(), viewerOf(request)]);
+    const session = await requireSession(runtime.sessions, id, viewer);
 
     if (!body.consent) {
       await deps.pool.query("DELETE FROM public.session_outcomes WHERE session_id = $1", [id]);
@@ -92,7 +94,7 @@ export function registerAgentOutcomeRoute(app: FastifyInstance, deps: AgentOutco
     if (body.finalPick !== undefined && !runtime.features.areaIndex.has(body.finalPick)) {
       throw new ApiError(400, "UNKNOWN_AREA", `Unknown area "${body.finalPick}"`);
     }
-    await saveOutcome(deps.pool, {
+    const isStored = await saveOutcome(deps.pool, {
       sessionId: id,
       profile: scrubProfile(snapshot.profile),
       evidence: scrubEvidence(snapshot.evidence),
@@ -102,6 +104,7 @@ export function registerAgentOutcomeRoute(app: FastifyInstance, deps: AgentOutco
       dataRelease: runtime.features.release,
       engineSeed: snapshot.seed,
     });
+    if (!isStored) throw sessionNotFound(id);
     const out: SessionOutcomeResponse = { stored: true };
     return reply.status(200).send(out);
   });

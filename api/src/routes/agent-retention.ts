@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { sessionNotFound, viewerOf } from "../agent/session-guard.js";
 import { deleteExpiredSessions, deleteSessionData } from "../agent/session-store-pg.js";
 import type { DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
@@ -24,7 +25,9 @@ function bearerMatches(header: string | undefined, secret: string): boolean {
 export function registerAgentRetentionRoute(app: FastifyInstance, deps: AgentRetentionDeps): void {
   app.delete("/v1/agent/sessions/:id", async (request, reply) => {
     const { id } = parseOrThrow(ParamsSchema, request.params);
-    if ((await deleteSessionData(deps.pool, id)) === "busy") {
+    const answer = await deleteSessionData(deps.pool, id, await viewerOf(request));
+    if (answer === "not_yours") throw sessionNotFound(id);
+    if (answer === "busy") {
       throw new ApiError(
         409,
         "SESSION_BUSY",

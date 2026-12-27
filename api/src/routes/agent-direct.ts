@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
 import { applyProfile } from "../agent/profile.js";
+import { viewerOf } from "../agent/session-guard.js";
 import { enforceDailyLimit } from "../agent/usage.js";
 import type { AgentLimits } from "../config.js";
 import type { DbPool } from "../db.js";
@@ -14,6 +15,7 @@ import {
   createDirectSessions,
   findEvidence,
   forkSession,
+  startSession,
   viewOf,
 } from "./lib/direct-session.js";
 import { parseOrThrow } from "./lib/validation.js";
@@ -46,11 +48,11 @@ function registerSessionRoutes(
   app.post("/v1/agent/session", async (request) => {
     const { fromId } = parseOrThrow(CreateSessionBodySchema, request.body ?? {});
     await enforceDailyLimit(deps.pool, deps.limits, request.ip, "session");
-    const runtime = await deps.getRuntime();
+    const [runtime, viewer] = await Promise.all([deps.getRuntime(), viewerOf(request)]);
     const session =
       fromId === undefined
-        ? await runtime.sessions.create()
-        : await forkSession(runtime.sessions, fromId);
+        ? await startSession(runtime, viewer, request.log)
+        : await forkSession(runtime.sessions, fromId, viewer);
     return { sessionId: session.id, view: await viewOf(session, runtime, request.log) };
   });
 
@@ -61,7 +63,7 @@ function registerSessionRoutes(
 
   app.put("/v1/agent/session/:id/profile", async (request) => {
     const { id } = parseOrThrow(IdParamsSchema, request.params);
-    return sessions.mutate(id, request.log, async (session, runtime) => {
+    return sessions.mutate(request, id, async (session, runtime) => {
       const profile = parseOrThrow(ProfileSchema, request.body);
       const result = await applyProfile(
         session,
@@ -77,7 +79,7 @@ function registerSessionRoutes(
 function registerEvidenceRoutes(app: FastifyInstance, sessions: DirectSessions): void {
   app.post("/v1/agent/session/:id/evidence", async (request) => {
     const { id } = parseOrThrow(IdParamsSchema, request.params);
-    return sessions.mutate(id, request.log, async (session) => {
+    return sessions.mutate(request, id, async (session) => {
       const { items } = parseOrThrow(EvidenceBodySchema, request.body);
       const results = items.map((item) =>
         session.engine.observe({ ...item, source: item.source ?? DEFAULT_EVIDENCE_SOURCE }),
@@ -89,7 +91,7 @@ function registerEvidenceRoutes(app: FastifyInstance, sessions: DirectSessions):
   app.delete("/v1/agent/evidence/:id", async (request) => {
     const { id } = parseOrThrow(IdParamsSchema, request.params);
     const { sessionId } = parseOrThrow(EvidenceQuerySchema, request.query);
-    return sessions.mutate(sessionId, request.log, async (session) => {
+    return sessions.mutate(request, sessionId, async (session) => {
       findEvidence(session, id);
       session.engine.removeEvidence(id);
       return {};
@@ -99,7 +101,7 @@ function registerEvidenceRoutes(app: FastifyInstance, sessions: DirectSessions):
   app.put("/v1/agent/session/:id/evidence/:evidenceId", async (request) => {
     const { id, evidenceId } = parseOrThrow(EditEvidenceParamsSchema, request.params);
     const { strength } = parseOrThrow(EditEvidenceBodySchema, request.body);
-    return sessions.mutate(id, request.log, async (session) => {
+    return sessions.mutate(request, id, async (session) => {
       const item = findEvidence(session, evidenceId);
       return { result: session.engine.observe({ ...item, strength }) };
     });
@@ -108,7 +110,7 @@ function registerEvidenceRoutes(app: FastifyInstance, sessions: DirectSessions):
   app.post("/v1/agent/session/:id/resolve-conflict", async (request) => {
     const { id } = parseOrThrow(IdParamsSchema, request.params);
     const { keepId, dropId } = parseOrThrow(ResolveConflictBodySchema, request.body);
-    return sessions.mutate(id, request.log, async (session) => {
+    return sessions.mutate(request, id, async (session) => {
       findEvidence(session, keepId);
       findEvidence(session, dropId);
       session.engine.removeEvidence(dropId);

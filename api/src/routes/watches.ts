@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
+import { fileWatches } from "../agent/session-store-pg.js";
 import { homeDb, type DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
 import type { HomesService } from "../homes/service.js";
@@ -101,6 +102,7 @@ export function registerWatchesRoute(app: FastifyInstance, deps: WatchesDeps): v
       answer = await watchHouse(pool, config, session.id, houseId);
     }
     if (answer !== "watching") throw REFUSALS[answer]();
+    await fileWatches(pool, session.id);
     return watchesOf(pool, config, session.id);
   });
 
