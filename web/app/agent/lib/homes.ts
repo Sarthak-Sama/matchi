@@ -170,6 +170,28 @@ export function gateLine(home: HomeRanked): string | null {
   }
 }
 
+const isOldAdvert = (home: HomeRanked, card: HomeCard): boolean =>
+  home.gate === "unchecked" && card.confirmed.how === "portal_only";
+
+export function rowMark(home: HomeRanked, card: HomeCard): string {
+  return isOldAdvert(home, card) ? "Older advert" : CONFIRMED_MARKS[card.confirmed.how];
+}
+
+function doubtLine(home: HomeRanked, card: HomeCard, now: number): string {
+  if (isOldAdvert(home, card)) return "The advert shows no update in the last 7 days";
+  if (home.gate === "portal_only")
+    return `Only ${card.confirmed.by} says it’s free, and I couldn’t check with the owner`;
+  if (card.confirmed.how === "stale") return confirmedLine(card, now);
+  return "I couldn’t confirm it’s still free";
+}
+
+// A row has no room for who confirmed the home, so its line says why it isn't a pick as well.
+export function rowGateLine(home: HomeRanked, card: HomeCard, now: number): string | null {
+  const line = gateLine(home);
+  if (home.gate !== "portal_only" && home.gate !== "unchecked") return line;
+  return `${doubtLine(home, card, now)}. ${line}`;
+}
+
 // The home itself
 
 export const HOME_TYPES: Record<HomeCard["homeType"], string> = {
