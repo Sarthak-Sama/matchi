@@ -97,8 +97,9 @@ export function preferArea(evidence: Item<"prefer_area">, scope: KernelScope): v
   const a = ctx.index.get(evidence.a);
   const b = ctx.index.get(evidence.b);
   if (scorable.length < 2 || a === undefined || b === undefined) return;
+  const { u } = util;
   for (let i = 0; i < belief.n; i++) {
-    out[i] = sigmoid((util.u[i * util.nAreas + a]! - util.u[i * util.nAreas + b]!) / beta);
+    out[i] = sigmoid((u[i * util.nAreas + a]! - u[i * util.nAreas + b]!) / beta);
   }
 }
 
@@ -111,8 +112,9 @@ function fillChoiceProbability(
   const members = scorableIndices(set, ctx, util);
   const pick = ctx.index.get(pickId);
   if (pick === undefined || !members.includes(pick) || members.length < 2) return false;
+  const { u } = util;
   for (let i = 0; i < belief.n; i++) {
-    out[i] = Math.exp(logChoice(util.u, i * util.nAreas, pick, members, beta));
+    out[i] = Math.exp(logChoice(u, i * util.nAreas, pick, members, beta));
   }
   return true;
 }
@@ -194,10 +196,11 @@ export function rankAreas(evidence: Item<"rank_areas">, scope: KernelScope): voi
   const { belief, util, ctx, beta, out } = scope;
   const order = scorableIndices(evidence.ranked, ctx, util);
   if (order.length < 2) return;
+  const { u } = util;
   for (let i = 0; i < belief.n; i++) {
     let logP = 0;
     for (let place = 0; place < order.length - 1; place++) {
-      logP += logChoice(util.u, i * util.nAreas, order[place]!, order.slice(place), beta);
+      logP += logChoice(u, i * util.nAreas, order[place]!, order.slice(place), beta);
     }
     out[i] = Math.exp(logP);
   }
@@ -251,16 +254,17 @@ export function areaReaction(
     memberOverBudget[k] = overBudget(rent, budget);
   }
   const ownPosition = members.indexOf(area);
+  const { u } = util;
   for (let i = 0; i < util.nSamples; i++) {
     const row = i * areaCount;
     const lambda = belief.theta[i * PARAM_COUNT + LAMBDA_B_INDEX]!;
     const ownValue =
-      util.u[row + area]! + ctx.rent[area]! + lambda * overBudget(ctx.rent[area]!, budget);
+      u[row + area]! + ctx.rent[area]! + lambda * overBudget(ctx.rent[area]!, budget);
     let below = 0;
     let ties = 0;
     for (let k = 0; k < members.length; k++) {
       if (k === ownPosition) continue;
-      const value = util.u[row + members[k]!]! + memberRent[k]! + lambda * memberOverBudget[k]!;
+      const value = u[row + members[k]!]! + memberRent[k]! + lambda * memberOverBudget[k]!;
       if (value < ownValue) below++;
       else if (value === ownValue) ties++;
     }

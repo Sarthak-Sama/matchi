@@ -56,45 +56,71 @@ export function utilityMatrix(u: Float32Array, nSamples: number, nAreas: number)
   return { u, nSamples, nAreas, noisy: emptyNoisy() };
 }
 
+// Fourteen megabytes and tens of milliseconds, and a talk about homes hardly needs it: worked out
+// when first read, and again if it is read after release().
 export function noiseFreeUtilities(
   belief: Belief,
   ctx: AreaContext,
   profile: Profile,
 ): UtilityMatrix {
+  let u: Float32Array | null = null;
+  return {
+    get u() {
+      return (u ??= areaValues(belief, ctx, profile));
+    },
+    release() {
+      u = null;
+    },
+    nSamples: belief.n,
+    nAreas: ctx.areas.length,
+    noisy: emptyNoisy(),
+  };
+}
+
+function areaValues(belief: Belief, ctx: AreaContext, profile: Profile): Float32Array {
   const areaCount = ctx.areas.length;
   const { scorable, hours, overBudget, overCap } = areaTerms(ctx, profile);
   const { rent, sat } = ctx;
-  const u = new Float32Array(belief.n * areaCount);
+  const { theta } = belief;
+  const u = new Float32Array(belief.n * areaCount).fill(-Infinity);
+  const scored = feasibleAreas(scorable);
+  // Four areas at a time: each sum waits for its own last step, so four go on side by side.
+  const even = scored.length - (scored.length % 4);
   for (let i = 0; i < belief.n; i++) {
     const row = i * PARAM_COUNT;
-    const timeValue = belief.theta[row + C_T_INDEX]!;
-    const lambda = belief.theta[row + LAMBDA_B_INDEX]!;
-    const capCoef = belief.theta[row + GAMMA_INDEX]! * timeValue;
+    const timeValue = theta[row + C_T_INDEX]!;
+    const lambda = theta[row + LAMBDA_B_INDEX]!;
+    const capCoef = theta[row + GAMMA_INDEX]! * timeValue;
     const uRow = i * areaCount;
-    for (let a = 0; a < areaCount; a++) {
-      if (!scorable[a]) {
-        u[uRow + a] = -Infinity;
-        continue;
+    const base = (a: number): number =>
+      baseUtility(rent[a]!, timeValue, hours[a]!, lambda, overBudget[a]!, capCoef, overCap[a]!);
+    for (let s = 0; s < even; s += 4) {
+      const a = scored[s]!;
+      const b = scored[s + 1]!;
+      const c = scored[s + 2]!;
+      const d = scored[s + 3]!;
+      let ofA = base(a);
+      let ofB = base(b);
+      let ofC = base(c);
+      let ofD = base(d);
+      for (let j = 0; j < FEATURE_COUNT; j++) {
+        const weight = theta[row + FEATURE_OFFSET + j]!;
+        ofA += weight * sat[a * FEATURE_COUNT + j]!;
+        ofB += weight * sat[b * FEATURE_COUNT + j]!;
+        ofC += weight * sat[c * FEATURE_COUNT + j]!;
+        ofD += weight * sat[d * FEATURE_COUNT + j]!;
       }
-      const base = baseUtility(
-        rent[a]!,
-        timeValue,
-        hours[a]!,
-        lambda,
-        overBudget[a]!,
-        capCoef,
-        overCap[a]!,
-      );
-      u[uRow + a] = addFeatureTerms(
-        base,
-        belief.theta,
-        row + FEATURE_OFFSET,
-        sat,
-        a * FEATURE_COUNT,
-      );
+      u[uRow + a] = ofA;
+      u[uRow + b] = ofB;
+      u[uRow + c] = ofC;
+      u[uRow + d] = ofD;
+    }
+    for (let s = even; s < scored.length; s++) {
+      const a = scored[s]!;
+      u[uRow + a] = addFeatureTerms(base(a), theta, row + FEATURE_OFFSET, sat, a * FEATURE_COUNT);
     }
   }
-  return utilityMatrix(u, belief.n, areaCount);
+  return u;
 }
 
 function areaSeed(seed: number, a: number): number {
@@ -199,7 +225,7 @@ export function expectedUtility(
   weights: Float64Array,
   areas?: readonly number[],
 ): Float64Array {
-  const areaCount = util.nAreas;
+  const { u, nAreas: areaCount } = util;
   const columns = areas ?? Array.from({ length: areaCount }, (_, a) => a);
   const expected = new Float64Array(columns.length);
   for (let i = 0; i < util.nSamples; i++) {
@@ -207,7 +233,7 @@ export function expectedUtility(
     if (weight === 0) continue;
     const row = i * areaCount;
     for (let c = 0; c < columns.length; c++) {
-      expected[c] = expected[c]! + weight * util.u[row + columns[c]!]!;
+      expected[c] = expected[c]! + weight * u[row + columns[c]!]!;
     }
   }
   return expected;
@@ -249,11 +275,12 @@ export function feasibleAreas(feasible: Uint8Array): number[] {
 }
 
 export function bestAreaPerSample(util: UtilityMatrix, areas: readonly number[]): Int32Array {
+  const { u } = util;
   const best = new Int32Array(util.nSamples).fill(-1);
   for (let i = 0; i < util.nSamples; i++) {
     let max = -Infinity;
     for (const a of areas) {
-      const value = util.u[i * util.nAreas + a]!;
+      const value = u[i * util.nAreas + a]!;
       if (value > max) {
         max = value;
         best[i] = a;

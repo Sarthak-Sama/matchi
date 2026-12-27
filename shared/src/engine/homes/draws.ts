@@ -1,5 +1,5 @@
 import { capHours, monthlyHours } from "../area-terms.js";
-import { homeValue } from "../home-kernels.js";
+import { homeValues } from "../home-kernels.js";
 import { C_T_INDEX, GAMMA_INDEX, PARAM_COUNT, type HomeVector } from "../types.js";
 import { TRAVEL_ANCHOR_CORRELATION } from "../utility.js";
 import {
@@ -31,6 +31,19 @@ export interface UnitDraws {
   vector: HomeVector;
 }
 
+// Room for the draws of one unit. Whoever draws hundreds hands the same room in each time.
+export interface Room {
+  known: Float64Array;
+  free: Float64Array;
+  noisy: Float64Array;
+}
+
+export const roomFor = (n: number): Room => ({
+  known: new Float64Array(n),
+  free: new Float64Array(n),
+  noisy: new Float64Array(n),
+});
+
 interface Chance {
   odds: number;
   stream: Stream;
@@ -53,15 +66,13 @@ function missChances(scene: Scene, unit: number): Chance[] {
   return chances;
 }
 
-// What one draw of a home's unknowns adds to its worth, in yen a month.
-type Noise = (i: number) => number;
-
-const NONE: Noise = () => 0;
+// What each draw of a home's unknowns adds to its worth, in yen a month. Null adds nothing.
+type Noise = Float64Array | null;
 
 export function travelNoise(scene: Scene, house: number): Noise {
   const { search } = scene;
   const { profile, party, travel, catalog, seed, belief } = search;
-  if (profile.anchors.length === 0) return NONE;
+  if (profile.anchors.length === 0) return null;
   const caps = capHours(profile);
   const correlation = search.ctx.travelAnchorCorrelation ?? TRAVEL_ANCHOR_CORRELATION;
   const together = Math.sqrt(correlation);
@@ -80,20 +91,26 @@ export function travelNoise(scene: Scene, house: number): Noise {
       ofHouse: normalStream(seed, SALT.commute, `${catalog.houseIds[house]}|${anchor.id}`),
     };
   });
-  return (i) => {
-    // Hours a month per person, and the hours beyond the cap.
-    let hours = 0;
-    let overCap = 0;
-    for (const leg of legs) {
-      const z = together * drawAt(leg.ofAnchor, i) + alone * drawAt(leg.ofHouse, i);
-      const drawn = Math.max(1, leg.minutes + leg.sd * z) * leg.perMinute;
-      const usual = leg.minutes * leg.perMinute;
-      hours += (drawn - usual) / party.commuters;
-      overCap += (Math.max(0, drawn - leg.cap) - Math.max(0, usual - leg.cap)) / party.commuters;
+  // Hours a month per person, and the hours beyond the cap.
+  const { n, theta } = belief;
+  const hours = new Float64Array(n);
+  const overCap = new Float64Array(n);
+  const { commuters } = party;
+  for (const { minutes, sd, perMinute, cap, ofAnchor, ofHouse } of legs) {
+    const usual = minutes * perMinute;
+    const usuallyOver = Math.max(0, usual - cap);
+    for (let i = 0; i < n; i++) {
+      const z = together * drawAt(ofAnchor, i) + alone * drawAt(ofHouse, i);
+      const drawn = Math.max(1, minutes + sd * z) * perMinute;
+      hours[i] = hours[i]! + (drawn - usual) / commuters;
+      overCap[i] = overCap[i]! + (Math.max(0, drawn - cap) - usuallyOver) / commuters;
     }
+  }
+  for (let i = 0; i < n; i++) {
     const row = i * PARAM_COUNT;
-    return -belief.theta[row + C_T_INDEX]! * (hours + belief.theta[row + GAMMA_INDEX]! * overCap);
-  };
+    hours[i] = -theta[row + C_T_INDEX]! * (hours[i]! + theta[row + GAMMA_INDEX]! * overCap[i]!);
+  }
+  return hours;
 }
 
 export function conditionNoise(scene: Scene, room: number, condition?: number): Noise {
@@ -101,12 +118,15 @@ export function conditionNoise(scene: Scene, room: number, condition?: number): 
   const { belief, seed, catalog } = search;
   const usual = condition ?? conditionOf(search, room, false);
   const sd = conditionOf(search, room, true);
-  if (!(sd > 0)) return NONE;
+  if (!(sd > 0)) return null;
   const stream = normalStream(seed, SALT.condition, catalog.roomIds[room]!);
-  return (i) => {
+  const { n, theta } = belief;
+  const noise = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
     const drawn = Math.min(1, Math.max(0, usual + sd * drawAt(stream, i)));
-    return belief.theta[i * PARAM_COUNT + PARAM.condition]! * (drawn - usual);
-  };
+    noise[i] = theta[i * PARAM_COUNT + PARAM.condition]! * (drawn - usual);
+  }
+  return noise;
 }
 
 function unknownFees(scene: Scene, unit: number): { mean: number; spread: number } {
@@ -122,7 +142,13 @@ function unknownFees(scene: Scene, unit: number): { mean: number; spread: number
 
 // Every stream is keyed by the room, the house or the anchor, never by its place in a list, so
 // adding or removing other homes leaves these draws alone.
-export function drawUnit(scene: Scene, unit: number): UnitDraws {
+// The rooms of one house share its journeys, so whoever draws several passes them along.
+export function drawUnit(
+  scene: Scene,
+  unit: number,
+  travel = travelNoise(scene, houseOfUnit(scene, unit)),
+  { known, free, noisy } = roomFor(scene.search.belief.n),
+): UnitDraws {
   const { search, units, taste } = scene;
   const { belief, seed, catalog } = search;
   const { n, theta, weights } = belief;
@@ -130,24 +156,21 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
   const id = catalog.roomIds[room]!;
   const look = taste ? units.look[unit]! : null;
   const plain = vectorOf(scene, unit, 0);
-  const free = new Float64Array(n);
-  const noisy = new Float64Array(n);
-
   const fees = unknownFees(scene, unit);
   const feeStream = normalStream(seed, SALT.fees, id);
   const chances = missChances(scene, unit);
   const missYen = MISS_SHARE * belief.scale;
-  const expectedYen = units.missYen[unit]! + units.waitYen[unit]!;
-  const travel = travelNoise(scene, houseOfUnit(scene, unit));
+  const waitYen = units.waitYen[unit]!;
+  const expectedYen = units.missYen[unit]! + waitYen;
   const condition = conditionNoise(scene, room, units.condition[unit]!);
   const tasteStream = normalStream(seed, SALT.taste, id);
 
   let likedOnAverage = taste ? 0 : EVEN;
   let weightYen = 0;
   let looksYen = 0;
+  homeValues(theta, n, plain, known);
   for (let i = 0; i < n; i++) {
-    const row = i * PARAM_COUNT;
-    const tasteWeight = theta[row + PARAM.taste]!;
+    const tasteWeight = theta[i * PARAM_COUNT + PARAM.taste]!;
     let liked = EVEN;
     let likedDraw = EVEN;
     if (taste && look) {
@@ -158,16 +181,21 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
       weightYen += weights[i]! * tasteWeight;
       looksYen += weights[i]! * tasteWeight * liked;
     }
-    const known = homeValue(theta, row, plain);
-    free[i] = known + tasteWeight * liked - expectedYen;
-
-    let value = known + tasteWeight * likedDraw - units.waitYen[unit]!;
-    if (fees.mean > 0) {
-      const { mean, spread } = fees;
-      value -= mean * (Math.exp(spread * drawAt(feeStream, i) - (spread * spread) / 2) - 1);
+    free[i] = known[i]! + tasteWeight * liked - expectedYen;
+    noisy[i] = known[i]! + tasteWeight * likedDraw - waitYen;
+  }
+  if (fees.mean > 0) {
+    const { mean, spread } = fees;
+    const half = (spread * spread) / 2;
+    for (let i = 0; i < n; i++) {
+      noisy[i] = noisy[i]! - mean * (Math.exp(spread * drawAt(feeStream, i) - half) - 1);
     }
-    for (const { odds, stream } of chances) if (drawAt(stream, i) < odds) value -= missYen;
-    noisy[i] = value + condition(i) + travel(i);
+  }
+  for (const { odds, stream } of chances) {
+    for (let i = 0; i < n; i++) if (drawAt(stream, i) < odds) noisy[i] = noisy[i]! - missYen;
+  }
+  for (const noise of [condition, travel]) {
+    if (noise) for (let i = 0; i < n; i++) noisy[i] = noisy[i]! + noise[i]!;
   }
   const chanceYen = looksYen - weightYen * likedOnAverage;
   return { free, noisy, chanceYen, vector: vectorOf(scene, unit, likedOnAverage) };

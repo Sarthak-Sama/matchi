@@ -58,6 +58,42 @@ export function homeValue(theta: Float64Array, row: number, home: HomeVector): n
   return value;
 }
 
+// homeValue for everyone at once. A number that is zero adds nothing, so it is left out, and the
+// rest are added in the same order: the sums are the same to the last bit.
+export function homeValues(
+  theta: Float64Array,
+  n: number,
+  home: HomeVector,
+  out: Float64Array = new Float64Array(n),
+): Float64Array {
+  const params: number[] = [];
+  const numbers: number[] = [];
+  const add = (param: number, value: number): void => {
+    if (value === 0) return;
+    params.push(param);
+    numbers.push(value);
+  };
+  for (let j = 0; j < AREA_COUNT; j++) add(FEATURE_OFFSET + j, home.sat[j]!);
+  for (let j = 0; j < HOME_FEATURE_KEYS.length; j++)
+    add(HOME_OFFSET + j, home.sat[AREA_COUNT + j]!);
+  const param = Int32Array.from(params);
+  const number = Float64Array.from(numbers);
+  const { length } = param;
+  const { savedYen, overBudgetYen, onceYen, oddYen, hours, overCapHours } = home;
+  for (let i = 0, row = 0; i < n; i++, row += PARAM_COUNT) {
+    const money =
+      theta[row + SAVING_INDEX]! * savedYen -
+      theta[row + LAMBDA_B_INDEX]! * overBudgetYen -
+      onceYen +
+      theta[row + DISCOUNT_INDEX]! * oddYen;
+    let value =
+      money + -theta[row + C_T_INDEX]! * (hours + theta[row + GAMMA_INDEX]! * overCapHours);
+    for (let k = 0; k < length; k++) value += theta[row + param[k]!]! * number[k]!;
+    out[i] = value;
+  }
+  return out;
+}
+
 function reasonTerm(
   reason: RejectReason,
   theta: Float64Array,
@@ -97,13 +133,13 @@ export function chooseHome(
   evidence: Extract<Evidence, { type: "choose_home" }>,
   { belief, beta, out }: KernelScope,
 ): void {
-  const homes = [evidence.chosen, ...evidence.over];
+  const homes = [evidence.chosen, ...evidence.over].map((home) =>
+    homeValues(belief.theta, belief.n, home),
+  );
+  const values = new Array<number>(homes.length).fill(0);
   for (let i = 0; i < belief.n; i++) {
-    const row = i * PARAM_COUNT;
-    out[i] = firstChosen(
-      homes.map((home) => homeValue(belief.theta, row, home)),
-      beta,
-    );
+    for (let h = 0; h < homes.length; h++) values[h] = homes[h]![i]!;
+    out[i] = firstChosen(values, beta);
   }
 }
 
@@ -138,15 +174,14 @@ export function rejectHome(
   evidence: Extract<Evidence, { type: "reject_home" }>,
   { belief, beta, out }: KernelScope,
 ): void {
-  const homes = [evidence.home, ...evidence.set];
+  const homes = [evidence.home, ...evidence.set].map((home) =>
+    homeValues(belief.theta, belief.n, home),
+  );
+  const values = new Array<number>(homes.length).fill(0);
   for (let i = 0; i < belief.n; i++) {
     const row = i * PARAM_COUNT;
-    const refused =
-      1 -
-      firstChosen(
-        homes.map((home) => homeValue(belief.theta, row, home)),
-        beta,
-      );
+    for (let h = 0; h < homes.length; h++) values[h] = homes[h]![i]!;
+    const refused = 1 - firstChosen(values, beta);
     const why =
       evidence.reason === undefined
         ? 1

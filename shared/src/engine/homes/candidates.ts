@@ -60,6 +60,8 @@ export class Scorer {
   private readonly areaValue: Float64Array;
   private readonly unitLook: Int32Array;
   private readonly liked: Float64Array;
+  // Whose liking `liked` holds, or -1.
+  private readonly likedOf: Int32Array;
 
   // Every unit, or only the ones given; values run beside them.
   constructor(
@@ -90,6 +92,7 @@ export class Scorer {
       this.unitLook[k] = slot;
     }
     this.liked = new Float64Array(this.looks.length);
+    this.likedOf = new Int32Array(this.looks.length).fill(-1);
     this.lookScale = Float64Array.from(this.looks, ({ spread }) => Math.sqrt(1 + spread * spread));
     this.lookRows = this.packLooks();
     this.houseValue = new Float64Array(this.houses.length);
@@ -143,12 +146,14 @@ export class Scorer {
   forAverage({ theta, capCoef }: AveragePerson): Float64Array {
     const { taste } = this.scene;
     if (taste) this.looks.forEach((look, l) => (this.liked[l] = averageLikedShare(taste, look)));
+    this.likedOf.fill(-1);
     this.score(theta, 0, capCoef);
     return this.addTaste(theta[PARAM.taste]!);
   }
 
   forParticle(belief: Belief, i: number): Float64Array {
     for (let l = 0; l < this.liked.length; l++) this.liked[l] = this.likes(i, l);
+    this.likedOf.fill(i);
     this.beforeTaste(belief, i);
     return this.addTaste(belief.theta[i * PARAM_COUNT + PARAM.taste]!);
   }
@@ -159,10 +164,16 @@ export class Scorer {
     return this.score(theta, row, theta[row + GAMMA_INDEX]! * theta[row + C_T_INDEX]!);
   }
 
-  // How much person i likes the look of the k-th unit, from 0 to 1.
+  // How much person i likes the look of the k-th unit, from 0 to 1. Many units share a look, so it
+  // is worked out once for each person.
   likedBy(i: number, k: number): number {
     const look = this.unitLook[k]!;
-    return look < 0 ? NO_OPINION : this.likes(i, look);
+    if (look < 0) return NO_OPINION;
+    if (this.likedOf[look] !== i) {
+      this.likedOf[look] = i;
+      this.liked[look] = this.likes(i, look);
+    }
+    return this.liked[look]!;
   }
 
   // The same as likedShare(standing(taste, look, i), look.spread).

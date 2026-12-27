@@ -3,7 +3,7 @@ import { bindLikelihood } from "./evidence.js";
 import { isHomeWeight, logHomePriorDensity } from "./home-priors.js";
 import { logPriorDensity } from "./prior.js";
 import { createRng } from "./rng.js";
-import { noiseFreeUtilities, utilityMatrix } from "./utility.js";
+import { noiseFreeUtilities } from "./utility.js";
 import {
   BARS_INDEX,
   HOME_OFFSET,
@@ -27,7 +27,6 @@ type Density = (belief: Belief, i: number) => number;
 
 interface Chain {
   belief: Belief;
-  u: Float32Array;
   logLik: Float64Array;
   logPrior: Float64Array;
 }
@@ -79,7 +78,6 @@ export function rejuvenate(
 
   const chain = resample(
     prior,
-    util,
     priorLogLik,
     systematicResample(belief.weights, rng.next()),
     essBeforeMove,
@@ -106,9 +104,9 @@ export function rejuvenate(
     const proposedUtil = noiseFreeUtilities(proposed, ctx, profile);
     const proposedLogLik = new Float64Array(sampleCount);
     addLogLikelihood(proposedLogLik, proposed, log, bindLikelihood(proposedUtil, ctx, profile));
-    acceptMoves(chain, proposed, proposedUtil, proposedLogLik, logJacobian, rng, density);
+    acceptMoves(chain, proposed, proposedLogLik, logJacobian, rng, density);
   }
-  return { belief: chain.belief, util: utilityMatrix(chain.u, sampleCount, util.nAreas) };
+  return { belief: chain.belief, util: noiseFreeUtilities(chain.belief, ctx, profile) };
 }
 
 function moveSeed(seed: number, logLength: number): number {
@@ -132,24 +130,20 @@ function systematicResample(weights: Float64Array, u0: number): Uint32Array {
 
 function resample(
   prior: Belief,
-  util: UtilityMatrix,
   logLik: Float64Array,
   picks: Uint32Array,
   essBeforeMove: number,
   density: Density,
 ): Chain {
   const sampleCount = prior.n;
-  const areaCount = util.nAreas;
   const theta = new Float64Array(sampleCount * PARAM_COUNT);
   const archetype = new Uint8Array(sampleCount);
-  const u = new Float32Array(sampleCount * areaCount);
   const chainLogLik = new Float64Array(sampleCount);
   for (let i = 0; i < sampleCount; i++) {
     const source = picks[i]!;
     const thetaRow = prior.theta.subarray(source * PARAM_COUNT, (source + 1) * PARAM_COUNT);
     theta.set(thetaRow, i * PARAM_COUNT);
     archetype[i] = prior.archetype[source]!;
-    u.set(util.u.subarray(source * areaCount, (source + 1) * areaCount), i * areaCount);
     chainLogLik[i] = logLik[source]!;
   }
   const weights = new Float64Array(sampleCount).fill(1 / sampleCount);
@@ -166,7 +160,7 @@ function resample(
   };
   const logPrior = new Float64Array(sampleCount);
   for (let i = 0; i < sampleCount; i++) logPrior[i] = density(belief, i);
-  return { belief, u, logLik: chainLogLik, logPrior };
+  return { belief, logLik: chainLogLik, logPrior };
 }
 
 function walkSd(belief: Belief): number[] {
@@ -223,14 +217,12 @@ function proposeMove(
 function acceptMoves(
   chain: Chain,
   proposed: Belief,
-  proposedUtil: UtilityMatrix,
   proposedLogLik: Float64Array,
   logJacobian: Float64Array,
   rng: Rng,
   density: Density,
 ): void {
   const { theta } = chain.belief;
-  const areaCount = proposedUtil.nAreas;
   for (let i = 0; i < proposed.n; i++) {
     const proposedLogPrior = density(proposed, i);
     const logAcceptance =
@@ -243,7 +235,6 @@ function acceptMoves(
     if (!accepted) continue;
     const thetaRow = proposed.theta.subarray(i * PARAM_COUNT, (i + 1) * PARAM_COUNT);
     theta.set(thetaRow, i * PARAM_COUNT);
-    chain.u.set(proposedUtil.u.subarray(i * areaCount, (i + 1) * areaCount), i * areaCount);
     chain.logLik[i] = proposedLogLik[i]!;
     chain.logPrior[i] = proposedLogPrior;
   }
