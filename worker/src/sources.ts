@@ -141,6 +141,13 @@ export const SOURCES: readonly Source[] = [
     url: "https://r-share-house.com/",
     permissionRef: "https://r-share-house.com/privacy/",
   }),
+  owner({
+    id: "fineselect",
+    termsCheckedAt: "2026-12-27",
+    name: "FineSelect",
+    url: "https://fineselect.jp/",
+    permissionRef: "https://fineselect.jp/privacy/",
+  }),
 
   live({
     id: "able",

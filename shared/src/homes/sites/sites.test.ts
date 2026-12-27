@@ -313,6 +313,19 @@ const CASES = [
       facts: { women_only: true, max_age: 39, foreigners_ok: true, walk_minutes: 7 },
     },
   },
+  {
+    // Rooms are tabled twice. A note states what is kept from the deposit, or only what returns.
+    site: "fineselect",
+    fixture: "fineselect-house",
+    url: "https://fineselect.jp/sys/properties/view/9",
+    expect: {
+      rooms: [
+        ["101", 61000, null, "open", "2026-12-26", "cleaning=10000 common=16000 deposit=30000"],
+        ["202", 54000, null, "open", "2026-12-26", "common=16000 deposit=30000"],
+      ],
+      facts: { women_only: true, free_internet: true, foreigners_ok: true, walk_minutes: 9 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {

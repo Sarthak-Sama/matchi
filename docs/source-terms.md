@@ -26,6 +26,7 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | Interwhao           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | Zest share          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | R-Share             | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| FineSelect          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 
 How the verdicts were chosen:
 
@@ -657,3 +658,28 @@ Reader (Dec 27, 2026): works. Stored door. 14 pages were opened.
 - Eight rooms compared with the saved pages. Faults found and fixed: a coming room lost its date, a mixed house was not marked as mixed, and the conditions and fittings were not read.
 - Not read: the guarantor fee, which depends on the company that accepts the person.
 - Page signals: `max-image-preview:large`, no `noimageindex`. Photos are on `r-share-house.com`, which `robots.txt` allows.
+
+## FineSelect
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://fineselect.jp/robots.txt (answered 404, so there are no rules)
+- https://fineselect.jp/ (footer links)
+- https://fineselect.jp/privacy/
+- https://fineselect.jp/sitemap.html (to look for a terms page; there is none)
+- https://fineselect.jp/company/
+
+Wording: no site terms were found. The privacy page is about personal information only, and no sentence about copying, automated reading, reuse, linking or commercial use was found on the pages read. The footer says:
+
+> Copyright © 2020 FINE SELECT Inc. All Rights Reserved.
+
+Reader (Dec 27, 2026): works. Stored door. 15 pages were opened.
+
+- One list for each of the 23 wards, then one page for each house. The company also has houses in Chiba, Kanagawa and Saitama, which are not opened. Its own house pages speak of about 90 to 150 houses. Only the Setagaya list and the list of all houses were opened, so how many are in the 23 wards is not known.
+- A house's page tables only its free rooms. The address is the ward and district.
+- Ten rooms compared with the saved pages: all ten were right on rent, monthly fee, deposit, size in mats, state and station.
+- A note states what is kept from the deposit (償却) or only what is returned (返金). The second gives no figure for the kept part, so it stays unknown.
+- Not read: what the monthly fee includes, the contract fee and the minimum stay, which the house pages do not state.
+- Page signals: none seen. Photos are on `fineselect.jp`, which has no `robots.txt`.

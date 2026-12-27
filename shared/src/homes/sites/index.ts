@@ -13,6 +13,7 @@ import { tokyoSharehouse } from "./tokyo-sharehouse.js";
 import { sampleSite } from "./sample-site.js";
 import { couri } from "./couri.js";
 import { crossHouse } from "./cross-house.js";
+import { fineselect } from "./fineselect.js";
 import { gaijinpot } from "./gaijinpot.js";
 import { goodroom } from "./goodroom.js";
 import { homesCoJp } from "./homes-co-jp.js";
@@ -43,6 +44,7 @@ const OPEN: readonly Site[] = [
   interwhao,
   zestshare,
   rShare,
+  fineselect,
 ];
 
 // The person opens these. Matchi never does.
