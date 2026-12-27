@@ -38,7 +38,8 @@ const conversationsSql = (column: "id" | "account_id"): string => `
      FROM jsonb_array_elements(coalesce(s.state->'evidence', '[]')) WITH ORDINALITY AS x (e, n)
      WHERE e->>'type' IN ('choose_home', 'reject_home')) AS judged,
     (SELECT coalesce(json_agg(json_build_object('watchId', w.watch_id::text,
-        'houseId', h.house_id::text, 'name', w.name, 'url', w.url, 'since', w.created_at)
+        'houseId', coalesce(h.house_id, (SELECT w.house_id FROM public.blocked_homes b
+          WHERE w.house_id::text = ANY(b.removed) LIMIT 1))::text, 'name', w.name, 'url', w.url, 'since', w.created_at)
         ORDER BY w.watch_id DESC), '[]')
      FROM public.watches w LEFT JOIN public.houses h
        ON h.source_id = w.source_id AND h.source_key = w.source_key
@@ -129,6 +130,22 @@ function stateNow(row: StateRow | undefined, own: MemberHome | undefined): Saved
   return own ? { open: own.room.status === "open" ? 1 : 0, rentYen: own.room.rentYen } : null;
 }
 
+const UNLISTED = "No longer listed";
+
+// Which of these were taken down on request: house ids, and "room:" ids for a single room.
+async function takenDown(pool: DbPool, kept: readonly Kept[]): Promise<Set<string>> {
+  const ids = kept.flatMap(({ houseId, roomId }) =>
+    [houseId, roomId && `room:${roomId}`].filter((id) => id !== null),
+  );
+  const rows = await rowsOf<{ id: string }>(
+    pool,
+    `SELECT DISTINCT id FROM public.blocked_homes b, unnest(b.removed) AS id
+     WHERE id = ANY($1::text[])`,
+    [ids],
+  );
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function savedHomes(
   pool: DbPool,
   homes: HomesService,
@@ -151,7 +168,11 @@ export async function savedHomes(
   const refs = kept.flatMap(({ houseId, roomId }): CardRef[] =>
     houseId === null ? [] : [{ houseId, roomId }],
   );
-  const [cards, states] = await Promise.all([homes.saved(refs, found), statesOf(pool, kept)]);
+  const [cards, states, unlisted] = await Promise.all([
+    homes.saved(refs, found),
+    statesOf(pool, kept),
+    takenDown(pool, kept),
+  ]);
 
   const shown = kept.map((home): SavedHome => {
     const { roomId, ...rest } = home;
@@ -159,7 +180,10 @@ export async function savedHomes(
       (one) => one.houseId === home.houseId && (roomId === null || one.roomId === roomId),
     );
     // Without a card the home may not be shown now, so neither may what it costs.
-    if (!card) return { ...rest, card: null, was: null, now: null };
+    const gone = { ...rest, card: null, was: null, now: null };
+    const isUnlisted = unlisted.has(home.houseId ?? "") || unlisted.has(`room:${roomId}`);
+    if (!card && isUnlisted) return { ...gone, name: UNLISTED, url: null };
+    if (!card) return gone;
     const row = states.get(home);
     const was = row && home.since ? { open: row.openThen, rentYen: row.rentThen } : null;
     const now = stateNow(
@@ -168,6 +192,8 @@ export async function savedHomes(
     );
     return { ...rest, name: card.name, url: card.sourceUrl || home.url, card, was, now };
   });
-  const homesLeft = shown.filter((home) => home.card !== null || home.url !== null);
+  const homesLeft = shown.filter(
+    (home) => home.card !== null || home.url !== null || home.name === UNLISTED,
+  );
   return { homes: homesLeft, forgotten: shown.length - homesLeft.length };
 }

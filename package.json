@@ -58,6 +58,7 @@
     "fetch:last-train": "tsx --env-file-if-exists=.env scripts/src/fetch-last-train.ts",
     "import:last-train": "tsx --env-file-if-exists=.env scripts/src/import-last-train.ts",
     "import:land-trend": "tsx --env-file-if-exists=.env scripts/src/import-land-trend.ts",
+    "homes:block": "tsx --env-file-if-exists=.env scripts/src/homes/block.ts",
     "homes:seed-sample": "tsx --env-file-if-exists=.env scripts/src/homes/seed-sample.ts",
     "worker:once": "tsx --env-file-if-exists=.env worker/src/once.ts",
     "hunt": "tsx --env-file-if-exists=.env worker/src/hunt.ts",

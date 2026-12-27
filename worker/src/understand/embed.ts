@@ -39,7 +39,7 @@ const TEXT_FILES = {
 };
 
 const modelsFolder = (): string =>
-  process.env.MATCHI_MODELS_DIR ?? join(homedir(), ".cache", "matchi", "models");
+  process.env.MATCHI_MODELS_DIR || join(homedir(), ".cache", "matchi", "models");
 const MODEL_NAME = `siglip2-base-patch16-224-${REVISION}`;
 
 async function sha256Of(path: string): Promise<string> {

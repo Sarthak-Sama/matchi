@@ -202,10 +202,28 @@ DELETE FROM public.member_homes WHERE source_url LIKE 'https://www.example.com/%
 COMMIT;
 ```
 
-**One home.** There is no block list yet. Deleting it
-(`DELETE FROM public.houses WHERE url = 'https://…';`) lasts only until the next
-crawl finds it again. If it must stay down, switch its whole source off and say
-so to whoever asked. Copies in `member_homes` are deleted by `source_url`.
+**One home.** Block its address. What is stored of it is removed, and no crawl,
+look, feed, mail or extension page stores it again.
+
+```sh
+pnpm homes:block 'https://…/house/12' --reason "the operator asked" --by "operator"
+pnpm homes:block --list
+pnpm homes:block --undo 'https://…/house/12'
+```
+
+Give a room's own address to block one room, or add `--room 101` for a room with
+no page of its own. It runs against a local database only; add `--allow-remote`
+for the live one. Do not put personal details in `--reason` or `--by`.
+
+Saved homes, watches and messages about it say it is no longer listed. After
+`--undo` it returns when its source next reads it.
+
+- The same home advertised elsewhere is another address. The command lists the
+  ones it knows about; block each.
+- In a share house, one room's photos are kept with the house, so blocking one
+  room removes only its preview picture. Block the house if the pictures must go.
+- A room with no number and no page of its own may be read as a new room if its
+  size or layout changes. Block the house if that matters.
 
 **A person's own data.** They can export or delete it on their account page.
 
@@ -241,8 +259,9 @@ DELETE FROM public.legal_clearances WHERE feature = 'billing';
 `HOMES_BY_GRANT=1`, which limits it to accounts you grant by hand. Keep the three
 Stripe settings while anybody still pays, so they can cancel.
 
-`CARD_PHOTOS=preview` is meant to need a legal record too, but **nothing checks
-for one**: only set it once you have the opinion in writing.
+`CARD_PHOTOS=preview` needs a row too (`card_photos`). Without it photos stay
+off and the API says so in one line at start. It is read only at start, so
+restart the API after adding or deleting the row.
 
 The other switches: `HOMES_ENABLED` (all of home search), `LIVE_LOOK_ENABLED`,
 `WATCH_LOOKS_ENABLED`, `ALERTS_ENABLED`, `ACCOUNTS_ENABLED`, `EXTENSION_ENABLED`,
