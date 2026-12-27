@@ -6,10 +6,11 @@ import { Glyph } from "./JourneyArt";
 export function SearchTicket({ profile, onDetails }: { profile: Profile; onDetails: () => void }) {
   const [anchor, ...others] = profile.anchors;
   const layout = LAYOUT_IDS.find((id) => id === profile.layout);
+  const homeLayouts = profile.home?.layouts?.join(" / ");
   const facts = [
     ["Destination", anchor ? anchor.label + (others.length ? ` +${others.length}` : "") : null],
     ["Rent / mo", profile.budget ? yen(profile.budget.value) : null],
-    ["Layout", layout ? LAYOUTS[layout].label : profile.layout],
+    ["Layout", homeLayouts ?? (layout ? LAYOUTS[layout].label : profile.layout)],
   ] as const;
   return (
     <button
