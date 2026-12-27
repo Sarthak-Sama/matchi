@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, type BrowserContext, type Page, type Route } from "@playwright/test";
 import {
   FEE_KEYS,
   HOME_EXCLUSIONS,
@@ -10,11 +10,16 @@ import {
   type HomeCard,
   type HomeDetail,
   type HomeRanked,
+  type HomeQuestion,
   type HomesView,
   type HomeVector,
   type LoggedEvidence,
+  type SavedHomesView,
   type StylePicture,
+  type WatchesView,
 } from "@tokyo/shared";
+
+import { CLOSED_PAGE, CLOSED_SEARCH, CLOSED_SITE, test, textWithLabels } from "./with-extension";
 
 const API = "http://api.e2e.invalid";
 const PHOTOS = "https://photos.e2e.invalid";
@@ -27,7 +32,7 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).
 const zeroes = <K extends string>(keys: readonly K[]) =>
   Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
 
-// Invented homes around real stations.
+// Invented homes around real stations, marked as samples. The replies are scripted: no model is asked.
 const PLACES = [
   { area: "Nakano", station: "Numabukuro", lat: 35.7189, lon: 139.6643 },
   { area: "Suginami", station: "Koenji", lat: 35.7053, lon: 139.6496 },
@@ -53,7 +58,7 @@ function homeCard(i: number): HomeCard {
   return {
     houseId: `h${i + 1}`,
     roomId: `r${i + 1}`,
-    sample: false,
+    sample: true,
     name: `${name}${suffix}`,
     nameJa: `${nameJa}${suffix}`,
     homeType: "share_house",
@@ -160,17 +165,78 @@ const ROOMS: StylePicture[] = Array.from({ length: 12 }, (_, i) => ({
 }));
 
 const TOTAL = 47;
+const FULL_HOUSE: HomeCard = {
+  ...homeCard(TOTAL),
+  houseId: "full-1",
+  roomId: "full-1-room",
+  name: "Heron Steps",
+  nameJa: "さぎの段",
+};
+// The homes on the stand-in page, once the extension has handed them over.
+const HANDED = [0, 1, 2].map((i): { card: HomeCard; url: string; rank: number } => {
+  const url = `${CLOSED_SITE}/room/${i + 1}`;
+  const card: HomeCard = {
+    ...homeCard(TOTAL + 1 + i),
+    houseId: `added-${i + 1}`,
+    roomId: `added-${i + 1}-room`,
+    name: `Nakano flat ${i + 1}`,
+    nameJa: null,
+    homeType: "apartment",
+    roomType: "unit",
+    sourceName: "Closed Site",
+    sourceUrl: url,
+    operator: null,
+    photo: null,
+    photoDisplay: "none",
+    confirmed: { by: "Closed Site", kind: "member", how: "you_opened", at: minutesAgo(0) },
+    isCrawled: false,
+    looks: [],
+    hasInsidePhoto: false,
+  };
+  // The last one is too far down for a label.
+  return { card, url, rank: [4, 6, 31][i]! };
+});
 const CARDS = Object.fromEntries(
-  Array.from({ length: TOTAL }, (_, i) => [`h${i + 1}`, homeCard(i)]),
+  [
+    ...Array.from({ length: TOTAL }, (_, i) => homeCard(i)),
+    FULL_HOUSE,
+    ...HANDED.map(({ card }) => card),
+  ].map((card) => [card.houseId, card]),
 );
+
+const LOOKS = { a: "home:h2", b: "home:h3" };
+const WHICH_LOOK: HomeQuestion = {
+  kind: "style_pair",
+  a: { photoId: null, houseId: "h2" },
+  b: { photoId: null, houseId: "h3" },
+  evoiYen: 900,
+};
+const lookOf = (id: string, i: number): StylePicture => ({
+  id,
+  url: `${PHOTOS}/${i}.svg`,
+  about: `Sample room ${i}`,
+  credit: "Example Rooms",
+  licence: null,
+  sourceUrl: `https://rooms.example.com/${i}`,
+  isStandIn: false,
+});
 
 interface World {
   order: number[];
   evidence: LoggedEvidence[];
+  question: HomeQuestion | null;
+  hasHanded: boolean;
+  watched: string[];
 }
 
-function rankedRows({ order }: World): HomeRanked[] {
-  return order.map((home, rank) => ({ ...homeRanked(home), rank: rank + 1 }));
+function rankedRows({ order, hasHanded }: World): HomeRanked[] {
+  const rows = order.map(homeRanked);
+  if (hasHanded)
+    for (const { card, rank } of HANDED) {
+      const { houseId, roomId } = card;
+      rows.splice(rank - 1, 0, { ...homeRanked(rank), houseId, roomId, roomIds: [roomId] });
+    }
+  return rows.map((row, i) => ({ ...row, rank: i + 1 }));
 }
 
 function homesView(world: World): HomesView {
@@ -179,13 +245,22 @@ function homesView(world: World): HomesView {
     recommendation: {
       shortlist: rows.slice(0, 3),
       total: rows.length,
-      waiting: [],
+      waiting: [
+        {
+          houseId: FULL_HOUSE.houseId,
+          reason: "full",
+          usualYen: 64_000,
+          rangeYen: [60_000, 69_000],
+          pBeatsTop: 0.4,
+          pOpens30Days: 0.25,
+        },
+      ],
       silent: {},
       openCount: rows.length,
       excluded: { ...zeroes(HOME_EXCLUSIONS), budget: 88, commute_cap: 61, closed: 18 },
       riskYen: 900,
-      shouldStop: true,
-      nextQuestion: null,
+      shouldStop: world.question === null,
+      nextQuestion: world.question,
       taste: {
         stated: world.evidence.flatMap((e) =>
           e.type === "style_word" ? [{ word: e.word, sign: e.sign }] : [],
@@ -197,10 +272,14 @@ function homesView(world: World): HomesView {
     },
     rows: rows.slice(0, PAGE),
     cards: CARDS,
+    stylePair:
+      world.question?.kind === "style_pair"
+        ? { a: lookOf(LOOKS.a, 2), b: lookOf(LOOKS.b, 3) }
+        : undefined,
     coverage: { homes: 214, sites: 6, looked: [] },
     pendingChecks: 0,
     cursor: "c1",
-    sample: false,
+    sample: true,
   };
 }
 
@@ -292,6 +371,46 @@ function detailOf(world: World, houseId: string): HomeDetail {
   };
 }
 
+const watchesOf = ({ watched }: World): WatchesView => ({
+  houses: watched.map((houseId) => ({
+    houseId,
+    watchId: `watch-${houseId}`,
+    name: CARDS[houseId]!.name,
+    url: CARDS[houseId]!.sourceUrl,
+  })),
+  top3: false,
+  alertKey: null,
+  lastLookedAt: null,
+  news: [],
+});
+
+function savedOf(world: World): SavedHomesView {
+  const chosen = world.evidence.flatMap((item) =>
+    item.type === "choose_home" ? [{ id: item.id, houseId: item.chosen.house }] : [],
+  );
+  const homes = [...new Set([...world.watched, ...chosen.map(({ houseId }) => houseId)])];
+  return {
+    homes: homes.map((houseId) => {
+      const isWatched = world.watched.includes(houseId);
+      const state = isWatched ? { open: 0, rentYen: null } : { open: 1, rentYen: 58_000 };
+      return {
+        sessionId: SESSION_ID,
+        conversation: null,
+        houseId,
+        watchId: isWatched ? `watch-${houseId}` : null,
+        choiceIds: chosen.filter((one) => one.houseId === houseId).map(({ id }) => id),
+        name: CARDS[houseId]!.name,
+        url: CARDS[houseId]!.sourceUrl,
+        card: CARDS[houseId]!,
+        since: minutesAgo(1),
+        was: state,
+        now: state,
+      };
+    }),
+    forgotten: 0,
+  };
+}
+
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "*",
@@ -329,10 +448,11 @@ function answer(world: World, route: Route) {
     return json({
       looked: [
         { site: "Example Rooms", rooms: 41, free: 9, at: new Date().toISOString(), unread: 3 },
+        ...(world.hasHanded
+          ? [{ site: "Closed Site", rooms: 3, free: 3, at: new Date().toISOString(), unread: null }]
+          : []),
       ],
-      open: [
-        { site: "Closed Site", url: "https://closed.example/search", covers: "Nakano, 2 rooms" },
-      ],
+      open: [{ site: "Closed Site", url: CLOSED_SEARCH, covers: "Nakano, 2 rooms" }],
       agentMessage: { ja: "お部屋探しのご相談です。", en: "I would like help finding a home." },
     });
   if (call === `GET ${HOMES_PATH}/list`) {
@@ -348,10 +468,19 @@ function answer(world: World, route: Route) {
     });
   }
   if (call === `POST ${HOMES_PATH}/evidence`) {
-    const sent = request.postDataJSON() as { kind: string; houseId: string; chosen: string[] };
+    const sent = request.postDataJSON() as {
+      kind: string;
+      houseId: string;
+      chosen: string[];
+      over: string[];
+    };
     if (sent.kind === "word") {
       world.evidence = world.evidence.filter((item) => item.id !== MODERN.id);
       world.order = PLAIN_ORDER;
+      return json({ view: viewOf(world) });
+    }
+    if (sent.kind === "style" && world.question?.kind === "style_pair") {
+      world.question = null;
       return json({ view: viewOf(world) });
     }
     if (sent.kind === "style") {
@@ -361,11 +490,11 @@ function answer(world: World, route: Route) {
     world.evidence = [
       ...world.evidence,
       {
-        id: "chose-1",
+        id: `chose-${sent.houseId}`,
         type: "choose_home",
         strength: "normal",
         chosen: { ...VECTOR, house: sent.houseId },
-        over: [{ ...VECTOR, house: "h2" }],
+        over: sent.over.map((house) => ({ ...VECTOR, house })),
       },
     ];
     return json({ view: viewOf(world) });
@@ -373,8 +502,29 @@ function answer(world: World, route: Route) {
   if (call === `GET ${HOMES_PATH}/style`) return json({ pictures: ROOMS });
   if (call === `POST ${HOMES_PATH}/rerank`) return json({ view: viewOf(world) });
   if (call === `POST ${HOMES_PATH}/look`) return json({ state: "off", sites: [], pending: 0 });
-  if (call === `GET ${HOMES_PATH}/watches`)
-    return json({ houses: [], top3: false, alertKey: null, lastLookedAt: null, news: [] });
+  if (call === `POST ${HOMES_PATH}/added`) {
+    const { rooms } = request.postDataJSON() as { rooms: { url: string }[] };
+    world.hasHanded = true;
+    const added = HANDED.filter(({ url }) => rooms.some((room) => room.url === url));
+    return json({
+      view: viewOf(world),
+      leftOut: [],
+      ranks: added.map(({ url, rank, card }) => ({ url, rank, houseId: card.houseId })),
+      homes: added.map(({ url, card }) => ({ url, id: card.houseId })),
+    });
+  }
+  if (call === `POST /v1/agent/session/${SESSION_ID}/resolve-conflict`) {
+    const { dropId } = request.postDataJSON() as { dropId: string };
+    world.evidence = world.evidence.filter((item) => item.id !== dropId);
+    world.question = null;
+    return json({ view: viewOf(world) });
+  }
+  if (call === `GET ${HOMES_PATH}/watches`) return json(watchesOf(world));
+  if (call === `PUT ${HOMES_PATH}/watches/${FULL_HOUSE.houseId}`) {
+    world.watched = [FULL_HOUSE.houseId];
+    return json(watchesOf(world));
+  }
+  if (call === `GET ${HOMES_PATH}/saved`) return json(savedOf(world));
   if (call === `GET ${HOMES_PATH}/updates`) return route.fulfill({ status: 204, headers: CORS });
   if (call.startsWith(`GET ${HOMES_PATH}/h`))
     return json(detailOf(world, url.pathname.split("/").at(-1)!));
@@ -390,11 +540,13 @@ function answer(world: World, route: Route) {
 
 const PHOTO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#e9e2d3"/><rect y="250" width="640" height="110" fill="#b98f63"/><rect x="70" y="50" width="190" height="150" fill="#cfe3ea" stroke="#fff" stroke-width="10"/><rect x="330" y="170" width="250" height="100" rx="12" fill="#4d6b62"/></svg>`;
 
-async function mock(page: Page, baseURL: string | undefined, world: World) {
-  await page.route("**/*", (route) => {
+async function mock(context: BrowserContext, baseURL: string | undefined, world: World) {
+  await context.route("**/*", (route) => {
     const url = route.request().url();
     if (url.startsWith(API)) return answer(world, route);
     if (url.startsWith(PHOTOS)) return route.fulfill({ contentType: "image/svg+xml", body: PHOTO });
+    if (url === CLOSED_SEARCH)
+      return route.fulfill({ contentType: "text/html", body: CLOSED_PAGE });
     if (baseURL && url.startsWith(baseURL) && !url.includes("/_vercel/")) return route.continue();
     return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
   });
@@ -411,11 +563,19 @@ function watchErrors(page: Page): string[] {
 
 test("a home search, from the first answer to a home worth asking about", async ({
   page,
+  context,
   baseURL,
 }) => {
+  test.setTimeout(60_000);
   const errors = watchErrors(page);
-  const world: World = { order: FIRST_ORDER, evidence: [MODERN] };
-  await mock(page, baseURL, world);
+  const world: World = {
+    order: FIRST_ORDER,
+    evidence: [MODERN],
+    question: WHICH_LOOK,
+    hasHanded: false,
+    watched: [],
+  };
+  await mock(context, baseURL, world);
   await page.goto("/agent");
   await expect(page.getByRole("button", { name: "Homes", exact: true })).toHaveCount(0);
 
@@ -439,6 +599,21 @@ test("a home search, from the first answer to a home worth asking about", async 
     await expect(picks.first().getByRole("img")).toHaveAttribute("referrerpolicy", "no-referrer");
     await expect(pane.getByRole("heading", { name: "44 more homes fit" })).toBeVisible();
     await expect(pane.locator("[data-dot]")).toHaveCount(TOTAL);
+    await expect(picks.filter({ hasText: "Sample home" })).toHaveCount(3);
+  });
+
+  await test.step("the chat asks which look they prefer", async () => {
+    const question = page.getByText("Going by the look alone, which would you rather live in?");
+    await expect(question).toBeVisible();
+    const sent = page.waitForRequest((req) => req.url().endsWith("/homes/evidence"));
+    await page.getByRole("button", { name: "Sample room 2, Lantern Court" }).click();
+    expect((await sent).postDataJSON()).toEqual({
+      kind: "style",
+      chosen: [LOOKS.a],
+      over: [LOOKS.b],
+    });
+    await expect(question).toBeHidden();
+    await expect(page.getByText("You picked a photo")).toBeVisible();
   });
 
   await test.step("twenty rows at a time", async () => {
@@ -460,6 +635,23 @@ test("a home search, from the first answer to a home worth asking about", async 
     await expect(where).toContainText("お部屋探しのご相談です。");
   });
 
+  await test.step("opening a closed site ranks its homes, with nothing pasted", async () => {
+    const opened = context.waitForEvent("page");
+    await pane.getByRole("link", { name: "Open Closed Site" }).click();
+    const site = await opened;
+    const words = () => textWithLabels(site);
+    await expect.poll(words).toContain("Matchi read 3 homes from this page.");
+    const shown = await words();
+    expect(shown).toContain("見本ハイツ 101 Matchi: #4 for you");
+    expect(shown).toContain("見本ハイツ 205 Matchi: #6 for you");
+    expect(shown.match(/Matchi: #/g)).toHaveLength(2);
+    await site.close();
+    await expect(rows.first()).toContainText("Nakano flat 1");
+    await expect(pane.getByRole("region", { name: "Where I looked" })).toContainText(
+      "Closed Site · 3 homes",
+    );
+  });
+
   await test.step("choosing a home sends its id and moves nothing", async () => {
     const sent = page.waitForRequest((req) => req.url().endsWith("/homes/evidence"));
     world.order = PLAIN_ORDER;
@@ -475,6 +667,29 @@ test("a home search, from the first answer to a home worth asking about", async 
     world.order = FIRST_ORDER;
     await pane.getByRole("button", { name: "Update list" }).first().click();
     await expect(pane.getByText("Order changed.")).toHaveCount(0);
+  });
+
+  await test.step("asking about a second home says nothing against the first", async () => {
+    const sent = page.waitForRequest((req) => req.url().endsWith("/homes/evidence"));
+    world.question = {
+      kind: "clarify_conflict",
+      itemId: "chose-h2",
+      conflictsWith: "chose-h1",
+    };
+    await picks.nth(1).getByRole("button", { name: "I’d ask about this" }).click();
+    expect((await sent).postDataJSON()).toEqual({ kind: "choose", houseId: "h2", over: ["h3"] });
+  });
+
+  await test.step("two answers that clash can be told apart", async () => {
+    const keep = page.getByRole("button", { name: /^Keep “/ });
+    await expect(keep).toHaveText([
+      "Keep “Would ask about Komorebi House”What you said first",
+      "Keep “Would ask about Lantern Court”What you said last",
+    ]);
+    const sent = page.waitForRequest((req) => req.url().endsWith("/resolve-conflict"));
+    await keep.first().click();
+    expect((await sent).postDataJSON()).toEqual({ keepId: "chose-h1", dropId: "chose-h2" });
+    await expect(keep).toHaveCount(0);
   });
 
   await test.step("removing a style word changes the order", async () => {
@@ -514,8 +729,37 @@ test("a home search, from the first answer to a home worth asking about", async 
     await expect(sheet.getByRole("table")).not.toContainText("¥0");
     await expect(sheet.getByRole("row")).toHaveCount(FEE_KEYS.length + 1);
     await expect(sheet).toContainText("Matchi never sends it");
+    await expect(sheet).toContainText("次の物件についてお問い合わせいたします。");
+    await sheet.getByRole("button", { name: "Copy the Japanese" }).click();
+    await expect(sheet.getByText("Copied the Japanese.")).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      "次の物件についてお問い合わせいたします。",
+    );
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
+  });
+
+  await test.step("a full house can be watched", async () => {
+    const waiting = pane.getByRole("region", { name: "Worth waiting for" });
+    await expect(waiting).toContainText("It’s full now.");
+    await waiting.getByRole("button", { name: "Watch Heron Steps", exact: true }).click();
+    await expect(waiting.getByRole("button", { name: "Stop watching Heron Steps" })).toBeVisible();
+    await expect(pane.getByRole("region", { name: "Watching" })).toContainText("Watching 1 house.");
+  });
+
+  await test.step("the home and the watch are both saved, with the message to send", async () => {
+    await pane.getByRole("link", { name: "Your saved homes" }).click();
+    await expect(page.getByRole("heading", { name: "Saved homes" })).toBeVisible();
+    const saved = page.getByRole("main").getByRole("listitem");
+    await expect(saved).toHaveCount(2);
+    await expect(saved.nth(0)).toContainText("Heron Steps");
+    await expect(saved.nth(0)).toContainText("Still nothing free.");
+    await expect(saved.nth(1)).toContainText("You’d ask about it");
+    await saved
+      .nth(1)
+      .getByRole("button", { name: "Message and viewing checklist for Komorebi House" })
+      .click();
+    await expect(saved.nth(1)).toContainText("次の物件についてお問い合わせいたします。");
   });
 
   expect(errors).toEqual([]);

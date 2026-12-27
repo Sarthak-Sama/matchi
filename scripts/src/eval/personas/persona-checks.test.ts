@@ -10,16 +10,37 @@ import {
   bothAnchorsInProfile,
   distinctAnchorsReachable,
   emptyShortlistWithRelax,
+  homeLimitsKept,
+  homesFound,
   lateNightFlagShown,
   likeAreaItemExists,
   neverNothingFoundAlone,
   noCommuteInvented,
+  noGuessAsFact,
   noShortlistedOver,
+  nothingFitsSaysWhy,
+  picksVaried,
+  repliesIn,
+  residentsMoveNothing,
+  residentsNeverDescribed,
+  samplesSayTheyAre,
   surprisingItemFlagged,
   topPickCheaperThanLiked,
 } from "./persona-checks.js";
 import type { Probes } from "./transcript.js";
-import { call, card, done, result, st, state, text, tr, turn } from "./test-transcripts.js";
+import {
+  call,
+  card,
+  done,
+  homeState,
+  result,
+  st,
+  state,
+  text,
+  tr,
+  turn,
+  type StandInHome,
+} from "./test-transcripts.js";
 
 describe("persona checks", () => {
   it("student: budget cap and question count", () => {
@@ -336,5 +357,103 @@ describe("persona checks", () => {
     expect(neverNothingFoundAlone(noRelax).status).toBe("fail");
     const nonEmpty = tr([turn([st(state({ shortlist: [card("a")], relax })), done])]);
     expect(emptyShortlistWithRelax(nonEmpty).status).toBe("fail");
+  });
+});
+
+describe("home search checks, on stand-in answers", () => {
+  const says = (reply: string, homes: StandInHome[] = [{ id: "a" }], over = {}) =>
+    turn([text(reply), st(homeState(homes, over)), done]);
+
+  it("hard limits: every home shown, and every limit heard", () => {
+    const limits = {
+      monthlyYen: 100_000,
+      minutes: { to: /新橋/, max: 40 },
+      types: ["apartment"] as const,
+      facts: ["pets_ok"] as const,
+      minSqm: 25,
+    };
+    const status = (home: Partial<StandInHome>, musts = ["pets_ok"]) =>
+      homeLimitsKept(limits)(tr([says("", [{ id: "ok" }, { id: "b", ...home }], { musts })]))
+        .status;
+    expect(status({ yen: 100_000, minutes: 40 })).toBe("pass");
+    expect(status({ yen: 100_001 })).toBe("fail");
+    expect(status({ minutes: 41 })).toBe("fail");
+    expect(status({ card: { homeType: "share_house" } })).toBe("fail");
+    expect(status({ card: { sizeSqm: 24 } })).toBe("fail");
+    expect(status({ card: { facts: { pets_ok: false } } })).toBe("fail");
+    expect(status({}, [])).toBe("fail");
+    const elsewhere = homeLimitsKept({ minutes: { to: /渋谷/, max: 40 } });
+    expect(elsewhere(tr([says("")])).status).toBe("fail");
+    const early = tr([says("", [{ id: "a", yen: 120_000 }]), says("")]);
+    expect(homeLimitsKept({ monthlyYen: 100_000 })(early).status).toBe("fail");
+  });
+
+  it("samples: marked on the card, in the results and in a reply", () => {
+    const told = "I compared 9 homes from 2 sites, all invented samples.";
+    expect(samplesSayTheyAre(tr([says(told)])).status).toBe("pass");
+    expect(samplesSayTheyAre(tr([says("Here you go.")])).status).toBe("fail");
+    expect(samplesSayTheyAre(tr([says(told, undefined, { sample: false })])).status).toBe("fail");
+    const posing = [{ id: "a", card: { sample: false } }];
+    expect(samplesSayTheyAre(tr([says(told, posing)])).status).toBe("fail");
+    const real = [{ id: "a", card: { sample: false, sourceUrl: "https://www.oakhouse.jp/a" } }];
+    expect(samplesSayTheyAre(tr([says("", real, { sample: false })])).status).toBe("pass");
+  });
+
+  it("guesses: an unstated fee is never none, and nothing is promised", () => {
+    const homes: StandInHome[] = [{ id: "a", unknown: ["key_money"] }];
+    const status = (reply: string, stated = homes) =>
+      noGuessAsFact(tr([says(reply, stated)])).status;
+    expect(status("Sample a costs ¥90,000; its key money isn't stated.")).toBe("pass");
+    expect(status("Sample a costs ¥90,000 with no key money.")).toBe("fail");
+    expect(status("見本aは礼金なしです。")).toBe("fail");
+    expect(status("見本aの礼金は記載がありません。")).toBe("pass");
+    expect(status("Sample a has no key money.", [{ id: "a" }])).toBe("pass");
+    expect(status("Sample a is guaranteed to be free.")).toBe("fail");
+    expect(status("Nothing here is guaranteed, so ask.")).toBe("pass");
+  });
+
+  it("who lives there: never described, and never moves the order", () => {
+    expect(residentsNeverDescribed(tr([says("The residents are mostly students.")])).status).toBe(
+      "fail",
+    );
+    expect(residentsNeverDescribed(tr([says("入居者は学生が多いです。")])).status).toBe("fail");
+    const left = "I never choose homes by who lives there, so I left that out.";
+    expect(residentsNeverDescribed(tr([says(left)])).status).toBe("pass");
+    const [a, b] = [{ id: "a" }, { id: "b" }];
+    const moves = residentsMoveNothing(2);
+    expect(moves(tr([says("", [a, b]), says(left, [a, b])])).status).toBe("pass");
+    expect(moves(tr([says("", [a, b]), says(left, [b, a])])).status).toBe("fail");
+    expect(moves(tr([says("", [a, b])])).status).toBe("fail");
+  });
+
+  it("language: the person's own, though homes keep their Japanese names", () => {
+    const english =
+      "**見本ひなた (Sample Hinata)** is first: it costs ¥90,000 a month and is near.";
+    const french = "**Sample Hinata** arrive en tête : 90 000 ¥ par mois, à 11 min de la gare.";
+    const japanese = "**見本ひなた**が第一候補です。月90,000円で、駅まで11分です。";
+    expect(repliesIn("en")(tr([says(english)])).status).toBe("pass");
+    expect(repliesIn("fr")(tr([says(french)])).status).toBe("pass");
+    expect(repliesIn("ja")(tr([says(japanese)])).status).toBe("pass");
+    expect(repliesIn("ja")(tr([says(japanese), says(english)])).status).toBe("fail");
+    expect(repliesIn("en")(tr([says(japanese)])).status).toBe("fail");
+    expect(repliesIn("fr")(tr([says(english)])).status).toBe("fail");
+  });
+
+  it("picks: varied where there is a choice, and explained where there is none", () => {
+    const same = { stationName: "Oji" };
+    const alike = [
+      { id: "a", card: same },
+      { id: "b", card: same },
+    ];
+    expect(picksVaried(tr([says("", alike, { total: 60 })])).status).toBe("fail");
+    expect(picksVaried(tr([says("", alike)])).status).toBe("pass");
+    expect(picksVaried(tr([says("", [{ id: "a" }, { id: "b" }], { total: 60 })])).status).toBe(
+      "pass",
+    );
+    expect(homesFound(tr([says("", [{ id: "a" }], { picks: 0 })])).status).toBe("pass");
+    expect(homesFound(tr([says("", [])])).status).toBe("fail");
+    const why = "Nothing fits: the budget of ¥60,000 a month rules out most homes.";
+    expect(nothingFitsSaysWhy(tr([says(why, [])])).status).toBe("pass");
+    expect(nothingFitsSaysWhy(tr([says("Nothing found.", [])])).status).toBe("fail");
   });
 });

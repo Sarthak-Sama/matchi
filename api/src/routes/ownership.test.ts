@@ -555,6 +555,8 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
       [all],
     );
     expect(rows.map(({ id }) => id).sort()).toEqual([owned, watched].sort());
+    // A watch left behind would be asked about by the worker's own tests, in the same database.
+    await pool.query("DELETE FROM public.agent_sessions WHERE id = $1", [watched]);
   });
 
   // One row for every table that names an account ($1) or a conversation ($2), and what the export

@@ -191,10 +191,14 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
 
   const judge = useCallback(
     async (item: Extract<HomeEvidence, { houseId: string }>) => {
-      const picks = getState().view?.homes?.recommendation.shortlist ?? [];
+      const { homes, evidence = [] } = getState().view ?? {};
+      const picks = homes?.recommendation.shortlist ?? [];
+      // Asking about one more home says nothing against the others they would ask about.
+      const isLiked = (id: string) =>
+        item.kind === "choose" && verdictOn(evidence, id)?.type === "choose_home";
       const over = picks
         .map((home) => home.houseId)
-        .filter((id) => id !== item.houseId)
+        .filter((id) => id !== item.houseId && !isLiked(id))
         .slice(0, MAX_COMPARED);
       const res = await run("Save your answer", (id) =>
         homesApi.addEvidence(id, over.length > 0 ? { ...item, over } : item),

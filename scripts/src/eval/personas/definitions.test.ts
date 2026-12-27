@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ShortlistItem } from "@tokyo/shared";
 
-import { liveliestCard, PERSONAS } from "./definitions.js";
+import { ALL_PERSONAS, HOME_PERSONAS, liveliestCard, PERSONAS } from "./definitions.js";
+import { HOME_RULES } from "./persona-checks.js";
 import { card, done, st, state, tr, turn } from "./test-transcripts.js";
 import type { Transcript } from "./transcript.js";
 
@@ -13,6 +14,13 @@ describe("persona definitions", () => {
       expect(p.messages.length).toBeGreaterThan(0);
       expect(p.checks.length).toBeGreaterThan(0);
     }
+  });
+
+  it("home personas have ids of their own, and all keep the rules for homes", () => {
+    const ids = [...ALL_PERSONAS, ...HOME_PERSONAS].map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const p of HOME_PERSONAS)
+      expect(p.checks).toEqual(expect.arrayContaining([...HOME_RULES]));
   });
 
   it("liveliestCard picks the lowest calm plus exposure term", () => {

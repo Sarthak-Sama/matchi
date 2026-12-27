@@ -21,6 +21,7 @@ import {
   currentStyleSpace,
   evidenceFromAnswer,
   homeFilter,
+  likedHomes,
   isUnknownHome,
   sayHome,
   takeBackWord,
@@ -296,18 +297,21 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     const { id } = parseOrThrow(IdParamsSchema, request.params);
     const homes = await homesFor(deps.getRuntime, request);
     const body = parseOrThrow(EvidenceBodySchema, request.body);
-    const evidenceFor = async (open: OpenHomes): Promise<Evidence | null> => {
+    const evidenceFor = async (
+      open: OpenHomes,
+      liked: ReadonlySet<string>,
+    ): Promise<Evidence | null> => {
       if (body.kind === "style") return pickFrom(open, body);
       const answer = answerFrom(body);
       const space = body.kind === "word" ? await currentStyleSpace(pool) : null;
-      return answer && evidenceFromAnswer(answer, open.ranking, space, "tap");
+      return answer && evidenceFromAnswer(answer, open.ranking, space, "tap", liked);
     };
     const keep = () =>
       sessions.mutate(request, id, async (session) => {
         const { engine } = session;
         const open = await homes.open(session);
         try {
-          const item = await evidenceFor(open);
+          const item = await evidenceFor(open, likedHomes(engine));
           if (item === null) {
             if (body.kind === "word" && takeBackWord(engine, body.word)) return {};
             throw wordNotSaid();
