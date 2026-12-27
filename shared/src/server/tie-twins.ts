@@ -2,7 +2,9 @@ import type { HomeKind } from "../contracts/homes.js";
 import {
   addressBlock,
   buildingsDiffer,
+  mayBeSameHome,
   nameKey,
+  placeNames,
   roomNumberKey,
   sameBuilding,
   sameHome,
@@ -29,6 +31,7 @@ interface RoomRow {
   room_id: string;
   house_id: string;
   label: string | null;
+  layout: string | null;
   size_sqm: number | null;
   floor: number | null;
   rent_yen: number | null;
@@ -74,7 +77,7 @@ const HOUSES_SQL = `
   ORDER BY s.kind = 'owner' DESC, h.house_id`;
 
 const ROOMS_SQL = `
-  SELECT r.room_id, r.house_id, r.label, r.size_sqm, r.floor, r.rent_yen, r.twin_of,
+  SELECT r.room_id, r.house_id, r.label, r.layout, r.size_sqm, r.floor, r.rent_yen, r.twin_of,
     ARRAY(SELECT coalesce(p.sha256, p.phash::text) FROM public.house_photos p
           WHERE p.room_id = r.room_id AND coalesce(p.sha256, p.phash::text) IS NOT NULL) AS hashes
   FROM public.rooms r WHERE r.house_id = ANY($1::bigint[]) ORDER BY r.room_id`;
@@ -119,6 +122,66 @@ export function groupTies(
 const sameRoom = (a: Tied, b: Tied): boolean =>
   a.houseId !== b.houseId && a.kind === b.kind && sameHome(a.home, b.home);
 
+const mayBeSameRoom = (a: Tied, b: Tied): boolean =>
+  sameRoom(a, b) || (a.houseId !== b.houseId && a.kind === b.kind && mayBeSameHome(a.home, b.home));
+
+const SIZE_STEPS = 10;
+const sizeStep = ({ home }: Tied): number | null =>
+  home.sizeSqm === null ? null : Math.round(home.sizeSqm * SIZE_STEPS);
+
+type Group = readonly Tied[];
+
+const shareSite = (a: Group, b: Group): boolean =>
+  a.some((x) => b.some((y) => x.home.siteId === y.home.siteId));
+
+// Ties groups that agree on everything but have no room number to prove it, where each is the only
+// one that fits the other. Two flats alike on one site leave all of them apart.
+export function tieOnlyMatches(
+  items: readonly Tied[],
+  sure: ReadonlyMap<string, string | null>,
+): Map<string, string | null> {
+  const groups = new Map<string, Tied[]>();
+  for (const item of items) {
+    const root = sure.get(item.id) ?? item.id;
+    groups.set(root, [...(groups.get(root) ?? []), item]);
+  }
+  const bySize = new Map<number, Set<string>>();
+  for (const [root, group] of groups) {
+    const step = sizeStep(group[0]!);
+    if (step !== null) bySize.set(step, (bySize.get(step) ?? new Set()).add(root));
+  }
+  const fit = (a: Group, b: Group): boolean => a.every((x) => b.every((y) => mayBeSameRoom(x, y)));
+  const matches = new Map(
+    [...groups].map(([root, group]): [string, string[]] => {
+      const step = sizeStep(group[0]!);
+      if (step === null) return [root, []];
+      const near = [step - 1, step, step + 1].flatMap((size) => [...(bySize.get(size) ?? [])]);
+      return [root, near.filter((other) => other !== root && fit(group, groups.get(other)!))];
+    }),
+  );
+  const isOnly = (root: string, match: string): boolean =>
+    matches
+      .get(root)!
+      .every((other) => other === match || !shareSite(groups.get(other)!, groups.get(match)!));
+
+  const pointers = new Map(sure);
+  const joined = new Set<string>();
+  for (const [root, group] of groups) {
+    if (joined.has(root)) continue;
+    const all = [...group];
+    for (const match of matches.get(root)!) {
+      if (joined.has(match) || !isOnly(root, match) || !isOnly(match, root)) continue;
+      const other = groups.get(match)!;
+      if (!fit(all, other)) continue;
+      all.push(...other);
+      joined.add(match);
+      for (const { id } of other) pointers.set(id, root);
+    }
+    if (all.length > group.length) joined.add(root);
+  }
+  return pointers;
+}
+
 async function savePointers(
   db: Db,
   table: "houses" | "rooms",
@@ -146,18 +209,28 @@ export async function tieTwins(db: Db, houseIds: readonly string[]): Promise<num
     const houses = (await client.query(HOUSES_SQL, [houseIds])).rows as HouseRow[];
     const ids = houses.map((house) => house.house_id);
     const rooms = (await client.query(ROOMS_SQL, [ids])).rows as RoomRow[];
+    const labels = new Map<string, string | null>();
+    // Only a house of one room, such as a flat's advert, can be named after its room.
+    for (const { house_id, label } of rooms) {
+      labels.set(house_id, labels.has(house_id) ? null : label);
+    }
     const tiedHouses = new Map(
       houses.map((house): [string, Tied] => {
         const ward = wardOf(book, house.address);
         const home: HomeIdentity = {
           siteId: house.source_id,
-          buildingName: house.name_ja || null,
+          buildingName: placeNames(
+            house.source_id,
+            house.name_ja || null,
+            labels.get(house.house_id) ?? null,
+          ).buildingName,
           stations: house.stations,
           wardCode: ward === "elsewhere" ? null : ward,
           addressBlock: addressBlock(house.address),
           lat: house.lat,
           lon: house.lon,
           roomNumber: null,
+          layout: null,
           sizeSqm: null,
           floor: null,
           builtYear: house.year_built,
@@ -168,13 +241,15 @@ export async function tieTwins(db: Db, houseIds: readonly string[]): Promise<num
         return [id, { id, houseId: id, kind, home }];
       }),
     );
+    const names = new Map(houses.map((house) => [house.house_id, house.name_ja || null]));
     const order = new Map(ids.map((id, i) => [id, i]));
     const tiedRooms = rooms
       .map((room): Tied => {
         const house = tiedHouses.get(room.house_id)!;
         const home: HomeIdentity = {
           ...house.home,
-          roomNumber: room.label,
+          ...placeNames(house.home.siteId, names.get(room.house_id)!, room.label),
+          layout: room.layout,
           sizeSqm: room.size_sqm,
           floor: room.floor,
           rentYen: room.rent_yen,
@@ -184,7 +259,7 @@ export async function tieTwins(db: Db, houseIds: readonly string[]): Promise<num
       })
       .sort((a, b) => order.get(a.houseId)! - order.get(b.houseId)!);
 
-    const twins = groupTies(tiedRooms, sameRoom, sameRoom);
+    const twins = tieOnlyMatches(tiedRooms, groupTies(tiedRooms, sameRoom, sameRoom));
     const houseOf = new Map(rooms.map((room) => [room.room_id, room.house_id]));
     const proven = new Set<string>();
     const pair = (a: string, b: string) => [a, b].sort().join("|");

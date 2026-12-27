@@ -607,7 +607,10 @@ function groupBuildings(catalog: Catalog): Buildings {
     ofHouse[h] = numberOf[leader]!;
   }
   const decides = decidingHouses(catalog, ofHouse, count);
-  const counted = catalog.roomOrder.filter((r) => decides[roomHouse[r]!] === 1);
+  const isAnswered = answeredByOwner(catalog, advertOf);
+  const counted = catalog.roomOrder.filter(
+    (r) => decides[roomHouse[r]!] === 1 && isAnswered[r] === 0,
+  );
   const start = new Int32Array(count + 1);
   for (const r of counted) {
     const b = ofHouse[roomHouse[r]!]! + 1;
@@ -624,6 +627,22 @@ function groupBuildings(catalog: Catalog): Buildings {
   return { ofHouse, count, start, rooms: ordered, advertOf };
 }
 
+const isOwners = (catalog: Catalog, house: number): boolean =>
+  catalog.sources[catalog.houses.numbers.source[house]!]?.kind === "owner";
+
+// Someone else's adverts for a room that is on its owner's own page. Whether that room is free, and
+// what it costs, is then the owner's to say.
+function answeredByOwner(catalog: Catalog, advertOf: Int32Array): Uint8Array {
+  const { roomHouse } = catalog;
+  const onOwnersPage = new Uint8Array(advertOf.length);
+  roomHouse.forEach((house, r) => {
+    if (isOwners(catalog, house)) onOwnersPage[advertOf[r]!] = 1;
+  });
+  return Uint8Array.from(advertOf, (advert, r) =>
+    onOwnersPage[advert] === 1 && !isOwners(catalog, roomHouse[r]!) ? 1 : 0,
+  );
+}
+
 // One site speaks for a share house: its owner's page if we read it, else the listing the others
 // point at. Counting a second site's rooms as well could offer one room to two friends.
 function decidingHouses(catalog: Catalog, ofHouse: Int32Array, count: number): Uint8Array {
@@ -631,7 +650,7 @@ function decidingHouses(catalog: Catalog, ofHouse: Int32Array, count: number): U
   const decides = new Uint8Array(houses.count).fill(1);
   const speaker = new Int32Array(count).fill(-1);
   const rank = (h: number): number => {
-    const byOwner = catalog.sources[houses.numbers.source[h]!]?.kind === "owner" ? 2 : 0;
+    const byOwner = isOwners(catalog, h) ? 2 : 0;
     return byOwner + (houses.info[h]!.duplicateOf === null ? 1 : 0);
   };
   for (let h = 0; h < houses.count; h++) {

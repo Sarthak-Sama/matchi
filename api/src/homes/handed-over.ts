@@ -2,6 +2,8 @@ import {
   addressBlock,
   buildCatalog,
   buildingsDiffer,
+  mayBeSameHome,
+  placeNames,
   roomNumberKey,
   sameBuilding,
   sameHome,
@@ -32,6 +34,8 @@ export interface HandedOver {
 interface Candidate {
   houseId: string;
   roomId: string;
+  // The advert its twins point to, so one flat's adverts count as one.
+  root: string;
   kind: HomeKind;
   url: string;
   // The ward of its first station, for a home with no address.
@@ -81,10 +85,11 @@ async function sourcesOf(
 // Rooms that could be one of these: the same page, the same building name, or the same size to a
 // tenth of a square metre.
 const CANDIDATES_SQL = `
-  SELECT h.house_id::text AS "houseId", r.room_id::text AS "roomId", h.home_type AS kind, h.url,
+  SELECT h.house_id::text AS "houseId", r.room_id::text AS "roomId",
+    coalesce(r.twin_of, r.room_id)::text AS root, h.home_type AS kind, h.url,
     h.source_id AS "siteId", ARRAY(
       SELECT a->>'stationGroupId' FROM jsonb_array_elements(h.access) a) AS stations,
-    r.label AS "roomNumber", r.size_sqm AS "sizeSqm", r.floor, h.year_built AS "builtYear",
+    r.label AS "roomNumber", r.layout, r.size_sqm AS "sizeSqm", r.floor, h.year_built AS "builtYear",
     r.rent_yen AS "rentYen", h.name_ja AS "buildingName", h.address
   FROM public.rooms r JOIN public.houses h USING (house_id)
   JOIN public.listing_sources s USING (source_id)
@@ -99,18 +104,19 @@ type CandidateRow = Omit<Candidate, "stationWard" | "home"> &
   };
 
 function candidateOf(row: CandidateRow, book: StationBook): Candidate {
-  const { houseId, roomId, kind, url, address, ...told } = row;
+  const { houseId, roomId, root, kind, url, address, ...told } = row;
   const stationWard = book.byId.get(told.stations[0] ?? "")?.wardCode ?? null;
   const ward = wardOf(book, address);
   const home: HomeIdentity = {
     ...told,
+    ...placeNames(told.siteId, told.buildingName, told.roomNumber),
     wardCode: ward === "elsewhere" ? null : ward,
     addressBlock: addressBlock(address),
     lat: null,
     lon: null,
     photoHashes: [],
   };
-  return { houseId, roomId, kind, url, stationWard, home };
+  return { houseId, roomId, root, kind, url, stationWard, home };
 }
 
 const candidateFrom = ({ site, house, room, told }: MemberHome, book: StationBook): Candidate =>
@@ -118,11 +124,13 @@ const candidateFrom = ({ site, house, room, told }: MemberHome, book: StationBoo
     {
       houseId: house.houseId,
       roomId: room.roomId,
+      root: room.roomId,
       kind: house.homeType,
       url: house.url,
       siteId: site ?? "page",
       stations: house.access.map((stop) => stop.stationGroupId),
       roomNumber: room.label,
+      layout: room.layout,
       sizeSqm: room.sizeSqm,
       floor: room.floor,
       builtYear: house.yearBuilt,
@@ -143,25 +151,39 @@ const samePage = (a: Candidate, b: Candidate): boolean =>
   !differ(a.home.sizeSqm, b.home.sizeSqm) &&
   !differ(a.home.floor, b.home.floor);
 
-function sameByFacts(a: Candidate, b: Candidate): boolean {
+type Same = (a: HomeIdentity, b: HomeIdentity) => boolean;
+
+function sameByFacts(a: Candidate, b: Candidate, same: Same): boolean {
   if (a.kind !== b.kind) return false;
   // Where an address is missing, one station in common places both.
   const isNear = a.home.stations.some((station) => b.home.stations.includes(station));
   const shared = isNear
     ? (a.home.wardCode ?? b.home.wardCode ?? b.stationWard ?? a.stationWard)
     : null;
-  return sameHome(
+  return same(
     { ...a.home, wardCode: a.home.wardCode ?? shared },
     { ...b.home, wardCode: b.home.wardCode ?? shared },
   );
 }
 
-function twinOf(mine: Candidate, others: readonly Candidate[]): Candidate | undefined {
-  const byFacts = others.find((other) => sameByFacts(mine, other));
+function twinOf(
+  mine: Candidate,
+  others: readonly Candidate[],
+  siblings: readonly Candidate[],
+): Candidate | undefined {
+  const byFacts = others.find((other) => sameByFacts(mine, other, sameHome));
   if (byFacts) return byFacts;
   // Several rooms on that page fit: which one it is cannot be told.
   const onPage = others.filter((other) => samePage(mine, other));
-  return onPage.length === 1 ? onPage[0] : undefined;
+  if (onPage.length === 1) return onPage[0];
+  const like = others.filter((other) => sameByFacts(mine, other, mayBeSameHome));
+  const only = new Set(like.map((other) => other.root)).size === 1 ? like[0]! : undefined;
+  const isAlone =
+    only &&
+    !siblings.some(
+      (other) => other.home.siteId === mine.home.siteId && sameByFacts(other, only, mayBeSameHome),
+    );
+  return isAlone ? only : undefined;
 }
 
 async function candidatesFor(
@@ -209,9 +231,12 @@ function tiesOf(
 ): Map<string, Tie> {
   const ties = new Map<string, Tie>();
   const known = [...stored];
-  for (const home of withoutSharedLinks(homes)) {
-    const mine = candidateFrom(home, book);
-    const twin = twinOf(mine, stored) ?? twinOf(mine, known.slice(stored.length));
+  const found = withoutSharedLinks(homes).map((home) => candidateFrom(home, book));
+  for (const [i, home] of homes.entries()) {
+    const mine = found[i]!;
+    const siblings = found.filter((other) => other !== mine);
+    const twin =
+      twinOf(mine, stored, siblings) ?? twinOf(mine, known.slice(stored.length), siblings);
     if (twin) {
       ties.set(home.id, twin);
       continue;

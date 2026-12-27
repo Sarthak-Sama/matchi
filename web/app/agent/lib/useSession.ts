@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiClientError } from "../../../lib/api";
+import { saveBegun } from "../../../lib/account";
+import { accountsOn, ApiClientError } from "../../../lib/api";
+import { useAccount } from "../components/account/AccountProvider";
 import type { AgentStore } from "./agentState";
 import { agentApi, type StoredTurn } from "./client";
 import { OUTDATED_NOTICE, messageOf } from "./errors";
@@ -10,6 +12,7 @@ import { withoutId } from "./evidence";
 import {
   forgetBrief,
   forgetSession,
+  markBegun,
   readBrief,
   rememberSession,
   savedSessionId,
@@ -27,6 +30,9 @@ export type RunEngine = <T>(
 
 const LOST_NOTICE =
   "That chat was from an older version and could not be restored, so I started a new one. Send your message again.";
+
+const ELSEWHERE_NOTICE =
+  "I couldn’t open that conversation, so I started a new one. If it is saved in an account, sign in to that account to open it.";
 
 function storedBrief(sessionId: string | null): StoredBrief | null {
   return sessionId ? readBrief(sessionId) : null;
@@ -72,6 +78,7 @@ interface BootstrapDeps {
 function useSessionBootstrap({ store, notify, setBusy, setSessionError }: BootstrapDeps) {
   const { dispatch, getState } = store;
   const started = useRef(false);
+  const signedIn = useAccount().status === "signed_in";
 
   const adopt = useCallback(
     (sessionId: string, view: AgentStateView, turns: StoredTurn[]) => {
@@ -88,6 +95,15 @@ function useSessionBootstrap({ store, notify, setBusy, setSessionError }: Bootst
     [dispatch],
   );
 
+  const adoptNew = useCallback(
+    (sessionId: string, view: AgentStateView) => {
+      adopt(sessionId, view, []);
+      markBegun(sessionId);
+      if (signedIn) void saveBegun();
+    },
+    [adopt, signedIn],
+  );
+
   const forkFromBrief = useCallback(async () => {
     const { sessionId, view } = getState();
     const oldId = sessionId ?? savedSessionId();
@@ -96,26 +112,26 @@ function useSessionBootstrap({ store, notify, setBusy, setSessionError }: Bootst
       : storedBrief(oldId);
     try {
       const carried = await createSessionCarrying(old);
-      adopt(carried.sessionId, carried.view, []);
+      adoptNew(carried.sessionId, carried.view);
       if (oldId && oldId !== carried.sessionId) forgetBrief(oldId);
       notify(forkNotice(old, carried.rejected));
     } catch (err) {
       notify(messageOf(err));
     }
-  }, [getState, adopt, notify]);
+  }, [getState, adoptNew, notify]);
 
   const startSession = useCallback(async () => {
     setSessionError(null);
     setBusy(true);
     try {
       const res = await agentApi.createSession();
-      adopt(res.sessionId, res.view, []);
+      adoptNew(res.sessionId, res.view);
     } catch (err) {
       setSessionError(messageOf(err));
     } finally {
       setBusy(false);
     }
-  }, [adopt, setBusy, setSessionError]);
+  }, [adoptNew, setBusy, setSessionError]);
 
   const resumeSession = useCallback(async () => {
     const saved = savedSessionId();
@@ -134,9 +150,15 @@ function useSessionBootstrap({ store, notify, setBusy, setSessionError }: Bootst
     } finally {
       setBusy(false);
     }
-    if (gone) await startSession();
+    if (gone) {
+      if (accountsOn()) {
+        forgetSession(saved);
+        notify(ELSEWHERE_NOTICE);
+      }
+      await startSession();
+    }
     if (outdated) await forkFromBrief();
-  }, [adopt, startSession, forkFromBrief, setBusy, setSessionError]);
+  }, [adopt, startSession, forkFromBrief, notify, setBusy, setSessionError]);
 
   useEffect(() => {
     // Strict Mode runs effects twice in development; one session is enough.
@@ -145,14 +167,14 @@ function useSessionBootstrap({ store, notify, setBusy, setSessionError }: Bootst
     void resumeSession();
   }, [resumeSession]);
 
-  return { adopt, forkFromBrief, startSession };
+  return { adoptNew, forkFromBrief, startSession };
 }
 
 export function useSession(store: AgentStore, notify: Notify, log: (entry: TraceEntry) => void) {
   const { getState } = store;
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { adopt, forkFromBrief, startSession } = useSessionBootstrap({
+  const { adoptNew, forkFromBrief, startSession } = useSessionBootstrap({
     store,
     notify,
     setBusy,
@@ -187,8 +209,8 @@ export function useSession(store: AgentStore, notify: Notify, log: (entry: Trace
 
   const continueInNewChat = useCallback(async () => {
     const res = await run("Continue in a new chat", (id) => agentApi.forkSession(id));
-    if (res) adopt(res.sessionId, res.view, []);
-  }, [run, adopt]);
+    if (res) adoptNew(res.sessionId, res.view);
+  }, [run, adoptNew]);
 
   const deleteConversation = useCallback(async (): Promise<boolean> => {
     const deleted = await run("Delete conversation", async (id) => {

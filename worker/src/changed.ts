@@ -93,6 +93,10 @@ async function homesOnLists(
     },
   });
   if (look.stopped) throw new Error(`${site.id}: ${look.stopped}. ${look.detail ?? ""}`);
+  // Homes on a list that would not open are not gone. A page past the last one may be.
+  if (look.problem && look.problem !== "gone") {
+    throw new Error(`${site.id}: a list could not be opened: ${look.problem}`);
+  }
   return look.cards.map(({ url }) => ({ url, changedAt: null }));
 }
 

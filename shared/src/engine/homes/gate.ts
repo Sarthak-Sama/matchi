@@ -39,9 +39,14 @@ export function gateOf(catalog: Catalog, room: number, now: number): HomeGate | 
   const maxAge = (source?.checkMaxAgeMinutes ?? 0) * MINUTE_MS;
   const checkedAt = numbers.check[room] === CHECKED_OPEN ? times.checkedAt[room]! : NaN;
   if (numbers.baitRisk[room]! >= BAIT_RISK && !within(checkedAt, now, BAIT_CHECK_MS)) return "bait";
-  if (within(checkedAt, now, maxAge)) return null;
-  if (numbers.status[room] === STATUS_UNKNOWN) return "unchecked";
-  if (now - times.availableFrom[room]! > OLD_OPENING_MS) return "unchecked";
+  const isPassedOn = source?.kind === "agent" || source?.kind === "portal";
+  const isChecked = within(checkedAt, now, maxAge);
+  // Reading an advert again shows only that it is still up, not that its owner still offers the home.
+  if (isChecked && !isPassedOn) return null;
+  if (!isChecked) {
+    if (numbers.status[room] === STATUS_UNKNOWN) return "unchecked";
+    if (now - times.availableFrom[room]! > OLD_OPENING_MS) return "unchecked";
+  }
 
   const seenAt = times.lastSeenAt[room]!;
   const isShareHouse = catalog.houses.numbers.kind[catalog.roomHouse[room]!] === SHARE_HOUSE;
