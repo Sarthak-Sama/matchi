@@ -78,6 +78,7 @@ interface BillingSettings {
   STRIPE_SECRET_KEY?: string | undefined;
   STRIPE_WEBHOOK_SECRET?: string | undefined;
   STRIPE_PRICE_ID?: string | undefined;
+  PLAN_PRICE_YEN?: string | undefined;
 }
 
 // The three Stripe settings, and how each begins. A wrong one is named, never shown.
@@ -91,6 +92,9 @@ const STRIPE_SETTINGS = Object.keys(STRIPE_FORMS) as (keyof typeof STRIPE_FORMS)
 function* billingProblems(env: BillingSettings): Generator<[keyof BillingSettings, string]> {
   for (const flag of ["BILLING_ENABLED", "HOMES_BY_GRANT"] as const) {
     if (env[flag] && !env.ACCOUNTS_ENABLED) yield [flag, "needs ACCOUNTS_ENABLED=1"];
+  }
+  if (env.BILLING_ENABLED && !/^[1-9]\d{1,5}$/.test(env.PLAN_PRICE_YEN ?? "")) {
+    yield ["PLAN_PRICE_YEN", "billing needs the price a month with tax, in yen, digits only"];
   }
   if (!env.BILLING_ENABLED && STRIPE_SETTINGS.every((name) => env[name] === undefined)) return;
   for (const name of STRIPE_SETTINGS) {
@@ -189,6 +193,7 @@ const envSchema = z
     STRIPE_SECRET_KEY: optionalText(),
     STRIPE_WEBHOOK_SECRET: optionalText(),
     STRIPE_PRICE_ID: optionalText(),
+    PLAN_PRICE_YEN: optionalText(),
     HOMES_BY_GRANT: switchSchema("0"),
   })
   .refine((env) => !(env.NODE_ENV === "production" && env.HOMES_SAMPLE), {

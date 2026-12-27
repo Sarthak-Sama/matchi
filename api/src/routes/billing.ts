@@ -3,7 +3,12 @@ import type { FastifyInstance } from "fastify";
 import type { Stripe } from "stripe";
 
 import { requireAccount } from "../auth/current-account.js";
-import { askStripe, openCheckout, type StripeSettings } from "../billing/stripe.js";
+import {
+  askStripe,
+  isAdvertisedPrice,
+  openCheckout,
+  type StripeSettings,
+} from "../billing/stripe.js";
 import { applyEvent, readEvent } from "../billing/webhook.js";
 import type { Config } from "../config.js";
 import { homeDb, rowsOf, type DbPool } from "../db.js";
@@ -13,7 +18,7 @@ export interface BillingDeps {
   pool: DbPool;
   stripe: Stripe;
   settings: StripeSettings;
-  config: Pick<Config, "BILLING_ENABLED" | "CORS_ORIGIN">;
+  config: Pick<Config, "BILLING_ENABLED" | "CORS_ORIGIN" | "PLAN_PRICE_YEN">;
 }
 
 const RATE_LIMIT = { max: 10, timeWindow: "1 minute" };
@@ -35,6 +40,13 @@ export function registerBillingRoute(app: FastifyInstance, deps: BillingDeps): v
   app.post("/v1/billing/checkout", { config: { rateLimit: RATE_LIMIT } }, async (request) => {
     const account = await requireAccount(request);
     if (!(await isSelling())) {
+      throw new ApiError(403, "BILLING_DISABLED", "Plans are not on sale yet.");
+    }
+    const isRightPrice = await askStripe(request.log, NO_ANSWER, () =>
+      isAdvertisedPrice(stripe, settings.priceId, Number(config.PLAN_PRICE_YEN)),
+    );
+    if (!isRightPrice) {
+      request.log.error("Stripe's price is not the one in PLAN_PRICE_YEN, monthly with tax in it");
       throw new ApiError(403, "BILLING_DISABLED", "Plans are not on sale yet.");
     }
     const url = await askStripe(request.log, NO_ANSWER, () =>

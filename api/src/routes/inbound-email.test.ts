@@ -13,8 +13,8 @@ import { noteMail, type MailDoorView } from "../homes/mail-door.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
 import { registerInboundEmailRoute, registerMailDoorRoute } from "./inbound-email.js";
 
-// Needs a local DATABASE_URL; the vitest guard also requires a _test database name. The worker must
-// have started on it once, because it makes the queue's tables.
+// Needs a local DATABASE_URL; the vitest guard also requires a _test database name. The API may
+// not depend on the worker, whose code makes the queue's tables, so that is loaded by its address.
 const url = process.env["DATABASE_URL"] ?? "";
 const isLocal = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
 const DOMAIN = "in.matchi.invalid";
@@ -26,6 +26,8 @@ describe.skipIf(!isLocal)("the mail door", () => {
   const app = Fastify();
 
   beforeAll(async () => {
+    const queue = new URL("../../../worker/src/queue.ts", import.meta.url).href;
+    await ((await import(queue)) as { prepareQueue(db: Pool): Promise<void> }).prepareQueue(pool);
     for (const id of [ann, bob]) {
       await pool.query("INSERT INTO auth.users (id, name, email) VALUES ($1, 'Test', $2)", [
         id,

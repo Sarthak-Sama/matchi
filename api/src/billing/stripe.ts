@@ -118,6 +118,24 @@ const subscriptionsOf = async (stripe: Stripe, customer: string): Promise<Stripe
     })
   ).data;
 
+// The page a person agrees to names one price. Stripe's must be the same, monthly and with tax in it.
+export async function isAdvertisedPrice(
+  stripe: Stripe,
+  priceId: string,
+  yen: number,
+): Promise<boolean> {
+  const price = await stripe.prices.retrieve(priceId);
+  return (
+    price.active &&
+    price.currency === "jpy" &&
+    price.unit_amount === yen &&
+    price.recurring?.interval === "month" &&
+    price.recurring.interval_count === 1 &&
+    price.recurring.usage_type === "licensed" &&
+    price.tax_behavior !== "exclusive"
+  );
+}
+
 // Locks the account's subscription until the transaction ends. The account's own row comes first
 // everywhere, as when it is deleted, so two of these never wait for each other.
 export async function lockSubscription(
