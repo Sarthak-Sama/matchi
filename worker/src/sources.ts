@@ -107,10 +107,53 @@ export const SOURCES: readonly Source[] = [
     permissionRef: "https://modernlivingjapan.com/en/terms",
   }),
   owner({
+    id: "cross-house",
+    termsCheckedAt: "2026-12-27",
+    name: "Cross House",
+    url: "https://x-house.co.jp/",
+    permissionRef: "https://x-house.co.jp/robots.txt",
+  }),
+  owner({
+    id: "interwhao",
+    termsCheckedAt: "2026-12-27",
+    name: "Interwhao",
+    url: "https://www.interwhao.co.jp/",
+    permissionRef: "https://www.interwhao.co.jp/robots.txt",
+  }),
+  owner({
     id: "jf-plaza",
+    termsCheckedAt: "2026-12-27",
     name: "J&F Plaza",
     url: "https://jafplaza.com/",
     permissionRef: "https://jafplaza.com/policy/",
+  }),
+  owner({
+    id: "zestshare",
+    termsCheckedAt: "2026-12-27",
+    name: "Zest share",
+    url: "https://www.zestshare.jp/",
+    permissionRef: "https://www.zestshare.jp/privacy/",
+  }),
+  owner({
+    id: "r-share",
+    termsCheckedAt: "2026-12-27",
+    name: "R-Share",
+    url: "https://r-share-house.com/",
+    permissionRef: "https://r-share-house.com/privacy/",
+  }),
+  owner({
+    id: "fineselect",
+    termsCheckedAt: "2026-12-27",
+    name: "FineSelect",
+    url: "https://fineselect.jp/",
+    permissionRef: "https://fineselect.jp/privacy/",
+  }),
+  owner({
+    id: "share-place",
+    termsCheckedAt: "2026-12-27",
+    name: "Share Place",
+    url: "https://rooms.rebita.co.jp/",
+    permissionRef: "https://www.rebita.co.jp/policy/web/",
   }),
 
   live({
@@ -206,13 +249,6 @@ export const SOURCES: readonly Source[] = [
     url: "https://www.comeonup-house.com/",
     kind: "owner",
     permissionRef: "https://www.comeonup-house.com/privacypolicy",
-  }),
-  closed({
-    id: "cross-house",
-    name: "Cross House",
-    url: "https://x-house.co.jp/",
-    kind: "owner",
-    permissionRef: "https://x-house.co.jp/robots.txt",
   }),
 ];
 
