@@ -127,6 +127,13 @@ export const SOURCES: readonly Source[] = [
     url: "https://jafplaza.com/",
     permissionRef: "https://jafplaza.com/policy/",
   }),
+  owner({
+    id: "zestshare",
+    termsCheckedAt: "2026-12-27",
+    name: "Zest share",
+    url: "https://www.zestshare.jp/",
+    permissionRef: "https://www.zestshare.jp/privacy/",
+  }),
 
   live({
     id: "able",

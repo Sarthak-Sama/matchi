@@ -24,6 +24,7 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | Cross House         | `no_ban_found`    | Door 1, furnished flats only. Checked Dec 27                                         |
 | J&F Plaza           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | Interwhao           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Zest share          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 
 How the verdicts were chosen:
 
@@ -602,3 +603,28 @@ Reader (Dec 27, 2026): works. Stored door. 11 pages were opened.
 - Rooms state their size in mats, and only some in square metres.
 - Not read: deposit and key money, which the house pages do not state, and the area of an address beyond its block.
 - Page signals: none seen. Photos are on `www.interwhao.co.jp`, which `robots.txt` allows.
+
+## Zest share
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://www.zestshare.jp/robots.txt
+- https://www.zestshare.jp/ (footer links)
+- https://www.zestshare.jp/privacy/
+- https://www.zestshare.jp/company/
+- https://www.zestshare.jp/sitemap.xml (to look for a terms page; there is none)
+
+Wording: no site terms were found. The privacy page is about personal information only, and no sentence about copying, automated reading, reuse, linking or commercial use was found on the pages read.
+
+`robots.txt` closes only `/wp-admin/`.
+
+Reader (Dec 27, 2026): works. Stored door. 13 pages were opened.
+
+- One list of 24 houses, then one page each. A house outside the 23 wards is left out by its address. Most houses are for women only.
+- A page prices only its free rooms, so a room that is let is not read.
+- Six rooms compared with the saved pages: all six were right on rent, monthly fee, size, state, address and station.
+- A mixed house states a rule for each floor, and a room takes its floor's rule.
+- Not read: deposit, contract fee and minimum stay, which the house pages do not state, and the area of an address beyond its block.
+- Page signals: `max-image-preview:large`, no `noimageindex`. Photos are on `www.zestshare.jp`, which `robots.txt` allows.

@@ -273,6 +273,19 @@ const CASES = [
       facts: { women_only: true, aircon: true, bicycle_parking: true, walk_minutes: 8 },
     },
   },
+  {
+    // Only free rooms are priced, each floor has its own rule, and one has no working air conditioner.
+    site: "zestshare",
+    fixture: "zestshare-house",
+    url: "https://www.zestshare.jp/sample-house/",
+    expect: {
+      rooms: [
+        ["101", 65000, null, "open", "2026-12-26", "common=15000"],
+        ["201", 48000, null, "open", "2026-12-26", "common=15000"],
+      ],
+      facts: { women_only: true, aircon: true, walk_minutes: 6 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {

@@ -19,6 +19,7 @@ import { oakhouse } from "./oakhouse.js";
 import { socialApartment } from "./social-apartment.js";
 import { suumo } from "./suumo.js";
 import { ur } from "./ur.js";
+import { zestshare } from "./zestshare.js";
 
 export { SAMPLE_SITE_URL, sampleSite } from "./sample-site.js";
 
@@ -39,6 +40,7 @@ const OPEN: readonly Site[] = [
   crossHouse,
   jfPlaza,
   interwhao,
+  zestshare,
 ];
 
 // The person opens these. Matchi never does.
