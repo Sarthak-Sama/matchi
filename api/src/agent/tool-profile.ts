@@ -220,7 +220,11 @@ const SetHomeProfileInputSchema = z
 // A station by its own name first: a loose match could move someone's whole commute.
 const resolveDestination: typeof resolvePlace = async (ctx, from) => {
   const station = await stationFor(ctx, from);
-  if (!station) return resolvePlace(ctx, from);
+  if (!station) {
+    const found = await resolvePlace(ctx, from);
+    // "Kichijoji" is not a school that has Kichijoji in its name: better to say it was not found.
+    return found && looseMatch(found.resolved).length > 0 ? null : found;
+  }
   const name = { untrusted_text: { name_en: station.nameEn, name_ja: station.nameJa } };
   return {
     location: { stationId: station.id },
