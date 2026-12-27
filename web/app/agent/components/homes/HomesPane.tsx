@@ -143,6 +143,7 @@ export function HomesPane({
   onAsk,
   onOpenToAsk,
   onDetails,
+  onShown,
 }: {
   view: AgentStateView;
   homes: HomesView;
@@ -154,6 +155,8 @@ export function HomesPane({
   onAsk: ((text: string) => void) | null;
   onOpenToAsk: (houseId: string) => void;
   onDetails: () => void;
+  // Every home on the page, in order.
+  onShown: (houseIds: string[]) => void;
 }) {
   const reduced = useReducedMotion();
   const desktop = useMediaQuery("(min-width: 1024px)");
@@ -169,6 +172,9 @@ export function HomesPane({
   const news = useHomeOrderNews(sessionId, homes);
 
   const picks = homes.recommendation.shortlist;
+  const onPage = [...picks, ...list.rows].filter((home) => list.cards[home.houseId]);
+  const onPageIds = [...new Set(onPage.map((home) => home.houseId))].join(",");
+  useEffect(() => onShown(onPageIds === "" ? [] : onPageIds.split(",")), [onPageIds, onShown]);
   const context = homeContext(view, list.cards, disabled, actions, now);
   const nextHome = homes.rows.find(
     (home) =>

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ARCHETYPES } from "./types.js";
+import { ARCHETYPES, HOME_FEATURE_KEYS, type HomeFeatureKey } from "./types.js";
 
 export const LAYOUT_CLASSES = ["one_room", "mid", "large"] as const;
 export type LayoutClass = (typeof LAYOUT_CLASSES)[number];
@@ -30,6 +30,13 @@ export const ScaleShiftSchema = z.object({
 });
 export type ScaleShift = z.infer<typeof ScaleShiftSchema>;
 
+// For each home weight, how far its typical yen value lies from the hand-set one, as a log.
+export type HomeShift = Record<HomeFeatureKey, number>;
+export const HomeShiftSchema: z.ZodType<HomeShift> = z.record(
+  z.enum(HOME_FEATURE_KEYS),
+  ShiftSchema,
+);
+
 export const FittedPriorsSchema = z.object({
   kind: z.literal("matchi-fitted-priors"),
   version: z.string().min(1),
@@ -37,6 +44,8 @@ export const FittedPriorsSchema = z.object({
   sessions: z.number().int().nonnegative(),
   mix: z.object({ one_room: MixSchema, mid: MixSchema, large: MixSchema }),
   scaleShift: ScaleShiftSchema,
+  // Missing: the hand-set home weights.
+  homeShift: HomeShiftSchema.optional(),
   source: z.enum(["session-fit", "public-statistics"]).optional(),
   fittedAt: z.string().optional(),
   info: z.record(z.string(), z.unknown()).optional(),

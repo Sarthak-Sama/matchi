@@ -11,6 +11,8 @@ import type {
   RejectReason,
   SavedHomesView,
   ScreenshotReading,
+  SessionOutcomeRequest,
+  SessionOutcomeView,
 } from "@tokyo/shared";
 import { apiBaseUrl, credentialsFor, requestJson } from "../../../lib/api";
 import { SseParser } from "./sse";
@@ -274,11 +276,14 @@ export const agentApi = {
     ),
   areaProfile: (localityId: string) =>
     send<AreaProfile>("GET", `/v1/agent/areas/${encodeURIComponent(localityId)}/profile`),
-  putOutcome: (id: string, consent: boolean, finalPick?: string) =>
-    send<{ stored: boolean }>("PUT", `/v1/agent/session/${encodeURIComponent(id)}/outcome`, {
-      consent,
-      finalPick,
-    }),
+  outcome: (id: string) =>
+    send<SessionOutcomeView>("GET", `/v1/agent/session/${encodeURIComponent(id)}/outcome`),
+  putOutcome: (id: string, outcome: SessionOutcomeRequest) =>
+    send<{ stored: boolean }>(
+      "PUT",
+      `/v1/agent/session/${encodeURIComponent(id)}/outcome`,
+      outcome,
+    ),
   relax: (id: string) =>
     send<{ result: RelaxOption[]; view?: AgentStateView }>(
       "POST",

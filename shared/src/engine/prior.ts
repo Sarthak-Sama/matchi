@@ -168,7 +168,7 @@ export function samplePrior(
     theta[row + AFFLUENCE_INDEX] = affluence;
     theta[row + APPETITE_INDEX] = appetite;
   }
-  fillHomePrior(theta, n, scale, seed, savingMean);
+  fillHomePrior(theta, n, scale, seed, savingMean, fitted?.homeShift);
   return { n, theta, archetype, weights, scale, priors: fitted, savingMean };
 }
 
