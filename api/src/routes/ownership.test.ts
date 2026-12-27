@@ -202,6 +202,9 @@ const NOBODYS = new Set([
   "GET /v1/data-status",
   "GET /v1/agent/areas/:localityId/profile",
   "GET /v1/agent/cleanup",
+  // Whoever holds the link in the email may stop those emails, signed in or not.
+  "GET /v1/email-alerts/unsubscribe/:token",
+  "POST /v1/email-alerts/unsubscribe/:token",
 ]);
 
 interface Person {
@@ -552,6 +555,11 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
             SELECT max(room_id), 'member', $2::uuid, 'says-report' FROM public.rooms
             WHERE $1::uuid IS NOT NULL`,
       says: "says-report",
+    },
+    "public.alert_preferences": {
+      sql: `INSERT INTO public.alert_preferences (account_id, email, updated_at)
+            SELECT $1::uuid, true, '2020-06-07T12:00Z' WHERE $2::uuid IS NOT NULL`,
+      says: "2020-06-07",
     },
     "public.entitlements": {
       sql: `INSERT INTO public.entitlements (account_id, feature, source)

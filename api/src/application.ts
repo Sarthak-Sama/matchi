@@ -33,7 +33,7 @@ import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerMeRoute } from "./routes/me.js";
 import { registerNeighborhoodRoute } from "./routes/neighborhoods.js";
-import { registerNotificationsRoute } from "./routes/notifications.js";
+import { registerNotificationsRoute, registerUnsubscribe } from "./routes/notifications.js";
 import { registerLocalityRoute } from "./routes/localities.js";
 import { registerMemoriesRoute } from "./routes/memories.js";
 import { registerOptimizeRoute } from "./routes/optimize.js";
@@ -163,8 +163,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     registerAgentEventsRoute(instance, { pool: deps.pool });
     // Always: the unsubscribe link in an email already sent has to keep working.
-    registerNotificationsRoute(instance, { pool: deps.pool });
+    registerUnsubscribe(instance, deps.pool);
     if (memories) {
+      registerNotificationsRoute(instance, { pool: deps.pool });
       registerMeRoute(instance, {
         getRuntime: getAgentRuntime,
         pool: deps.pool,
