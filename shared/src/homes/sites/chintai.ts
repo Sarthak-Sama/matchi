@@ -1,16 +1,17 @@
 import { factsIn, type FactKey, type FactValues } from "../../contracts/facts.js";
 import type { Fees } from "../../contracts/fees.js";
 import type { HuntBrief, PageTree, ReadResult, ReadRoom, Site } from "../../contracts/hunt.js";
+import { LAYOUT_NAMES } from "../../domain/layout.js";
 import { bedroomsOf, layoutIn, stopsIn } from "../reader/fields.js";
 import { children, oncePerStation } from "./find-in-page.js";
 import {
-  bedroomsNeeded,
   builtFrom,
   feeIn,
   first,
   floorOf,
   hasClass,
   known,
+  layoutsToAsk,
   moveIn,
   mustWishes,
   noRoom,
@@ -91,29 +92,14 @@ const RENTS = [...range(40, 95, 5), ...range(100, 200, 10), 250, 300, 400, 500, 
 const SIZES = [...range(10, 55, 5), ...range(60, 200, 10)];
 const WALKS = [3, 5, 7, 10, 15, 20];
 const AGES = [0, 1, 2, 3, 5, 7, 10, 15, 20, 25, 30];
-const LAYOUTS: readonly (readonly [code: string, bedrooms: number])[] = [
-  ["1", 1],
-  ["2", 1],
-  ["3", 1],
-  ["4", 1],
-  ["5", 2],
-  ["6", 2],
-  ["7", 2],
-  ["8", 3],
-  ["9", 3],
-  ["A", 3],
-  ["B", 4],
-  ["C", 4],
-  ["D", 4],
-  ["E", 5],
-  ["F", 5],
-];
+// Their codes, in the order of LAYOUT_NAMES. E and F are five rooms and more.
+const LAYOUT_CODES = "123456789ABCD";
 
 function layoutParams(brief: HuntBrief): string[] {
-  const least = bedroomsNeeded(brief) ?? 0;
-  const most = mustWishes(brief).get("bedrooms")?.max ?? Infinity;
-  if (least <= 1 && most === Infinity) return [];
-  return LAYOUTS.filter(([, n]) => n >= least && n <= most).map(([code]) => `m=${code}`);
+  const names = layoutsToAsk(brief, LAYOUT_NAMES);
+  const codes = names.map((name) => LAYOUT_CODES[LAYOUT_NAMES.indexOf(name)]!);
+  const largest = names.length > 0 && names.at(-1) === LAYOUT_NAMES.at(-1);
+  return [...codes, ...(largest ? ["E", "F"] : [])].map((code) => `m=${code}`);
 }
 
 function rangeParams(brief: HuntBrief): string[] {
