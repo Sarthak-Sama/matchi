@@ -5,7 +5,9 @@ import { Analytics } from "@vercel/analytics/next";
 import { Archivo, IBM_Plex_Mono, Newsreader } from "next/font/google";
 
 import "./globals.css";
+import { AccountProvider } from "./agent/components/account/AccountProvider";
 import { ExperienceFrame } from "./components/ExperienceFrame";
+import { accountSettings } from "../lib/accountSettings";
 
 const newsreader = Newsreader({
   subsets: ["latin"],
@@ -46,15 +48,19 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const night = (await cookies()).get("matchi-sky")?.value === "night";
+  const accounts = accountSettings();
   return (
     <html
       data-theme={night ? "night" : "day"}
       data-type="software"
+      data-accounts={accounts ? "on" : undefined}
       lang="en"
       className={`${newsreader.variable} ${archivo.variable} ${plexMono.variable}`}
     >
       <body>
-        <ExperienceFrame initialNight={night}>{children}</ExperienceFrame>
+        <AccountProvider settings={accounts}>
+          <ExperienceFrame initialNight={night}>{children}</ExperienceFrame>
+        </AccountProvider>
         <Analytics />
       </body>
     </html>
