@@ -77,6 +77,8 @@
     "eval:reader": "tsx --env-file-if-exists=.env scripts/src/eval/homes/reader.ts",
     "eval:plans": "tsx --env-file-if-exists=.env scripts/src/eval/homes/plans.ts",
     "eval:wishes": "tsx --env-file-if-exists=.env scripts/src/eval/homes/wishes.ts",
+    "eval:homes:stop": "tsx --env-file-if-exists=.env scripts/src/eval/homes/tune-stop.ts",
+    "eval:bakeoff": "tsx --env-file-if-exists=.env scripts/src/eval/homes/bakeoff.ts",
     "eval:pairs": "tsx --env-file-if-exists=.env scripts/src/eval/homes/pairs.ts",
     "eval:words": "tsx --env-file-if-exists=.env scripts/src/eval/homes/words.ts",
     "eval:extract": "tsx --env-file-if-exists=.env scripts/src/eval/homes/extract.ts"
