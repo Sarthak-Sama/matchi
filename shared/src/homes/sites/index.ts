@@ -3,6 +3,7 @@ import { able } from "./able.js";
 import { aprilMoon } from "./april-moon.js";
 import { begood } from "./begood.js";
 import { housecom } from "./housecom.js";
+import { interwhao } from "./interwhao.js";
 import { jfPlaza } from "./jf-plaza.js";
 import { modernLivingTokyo } from "./modern-living-tokyo.js";
 import { rStore } from "./r-store.js";
@@ -37,6 +38,7 @@ const OPEN: readonly Site[] = [
   modernLivingTokyo,
   crossHouse,
   jfPlaza,
+  interwhao,
 ];
 
 // The person opens these. Matchi never does.

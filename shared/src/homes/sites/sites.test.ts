@@ -260,6 +260,19 @@ const CASES = [
       facts: { women_only: true, size_sqm: 12.5, walk_minutes: 4 },
     },
   },
+  {
+    // Two lines a room; a women's toilet says nothing about who may live there.
+    site: "interwhao",
+    fixture: "interwhao-house",
+    url: "https://www.interwhao.co.jp/g_sample.html",
+    expect: {
+      rooms: [
+        ["201", 61000, null, "open", "2026-12-26", "common=21000 contract=25000 utilities=0"],
+        ["305", 67000, 12, "soon", "2027-02-01", "common=21000 contract=25000 utilities=0"],
+      ],
+      facts: { women_only: true, aircon: true, bicycle_parking: true, walk_minutes: 8 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {

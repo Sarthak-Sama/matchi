@@ -114,6 +114,13 @@ export const SOURCES: readonly Source[] = [
     permissionRef: "https://x-house.co.jp/robots.txt",
   }),
   owner({
+    id: "interwhao",
+    termsCheckedAt: "2026-12-27",
+    name: "Interwhao",
+    url: "https://www.interwhao.co.jp/",
+    permissionRef: "https://www.interwhao.co.jp/robots.txt",
+  }),
+  owner({
     id: "jf-plaza",
     termsCheckedAt: "2026-12-27",
     name: "J&F Plaza",

@@ -23,6 +23,7 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | Come on UP          | `banned`          | **Never opened.** It forbids any unpermitted use. Checked Dec 27                     |
 | Cross House         | `no_ban_found`    | Door 1, furnished flats only. Checked Dec 27                                         |
 | J&F Plaza           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Interwhao           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 
 How the verdicts were chosen:
 
@@ -575,3 +576,29 @@ Reader (Dec 27, 2026): works. Stored door. 10 pages were opened.
 - The entry fee (入居費) is kept as the contract fee. A deposit is kept only where the house states one sum; a range is left unknown.
 - Not read: utilities, the guarantor fee, flats it lets or brokers, and photos.
 - Page signals: none seen.
+
+## Interwhao
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://www.interwhao.co.jp/robots.txt
+- https://www.interwhao.co.jp/ (footer links)
+- https://www.interwhao.co.jp/us (company)
+- https://www.interwhao.co.jp/sitemap_index.xml and `page-sitemap.xml` (to look for a terms or privacy page; there is none)
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> © 2005-2026 インターナショナルハウス（シェアハウス）ならインターワオ All Rights Reserved.
+
+`robots.txt` names group `*` and closes nothing.
+
+Reader (Dec 27, 2026): works. Stored door. 11 pages were opened.
+
+- One list of the 14 houses in Tokyo, then one page each, with a table of the rooms being shown. A house outside the 23 wards is left out by its address. Kanagawa, Chiba and Saitama houses are not listed there.
+- 16 rooms compared with the saved pages. Two faults found and fixed: a women-only toilet had marked three houses as women-only, and a date already past still read as coming soon.
+- The first fee (入居管理料) is kept as the contract fee. Utilities are zero where the page says the monthly fee includes them.
+- Rooms state their size in mats, and only some in square metres.
+- Not read: deposit and key money, which the house pages do not state, and the area of an address beyond its block.
+- Page signals: none seen. Photos are on `www.interwhao.co.jp`, which `robots.txt` allows.
