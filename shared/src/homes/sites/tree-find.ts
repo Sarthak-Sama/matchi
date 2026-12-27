@@ -219,3 +219,9 @@ export function onePerFlat(
 // The date itself is read: the age printed after it is rounded up, or is only "new".
 export const builtFrom = (text: string, now: Date): number | null =>
   builtYearIn(`築年月 ${text.split(/[(（]/)[0]}`, now);
+
+// How long a contract runs. A contract may give the day it ends instead, as 2028年3月.
+export function termIn(contract: string): number | null {
+  const term = /(?<!\d|令和\s?)(\d{1,2})(?:(年)(?!\s?\d{1,2}月)|ヶ月)/.exec(contract);
+  return term ? Number(term[1]) * (term[2] ? 12 : 1) : null;
+}

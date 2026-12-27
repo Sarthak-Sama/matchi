@@ -20,6 +20,7 @@ import {
   walkOf,
   wantsFlats,
   yenIn,
+  termIn,
 } from "./tree-find.js";
 
 const ORIGIN = "https://www.r-store.jp";
@@ -283,7 +284,6 @@ function readRoom(page: PageTree, id: string, now: Date) {
     builtYear: builtFrom(text("築年"), now),
   };
   const contract = text("契約期間");
-  const term = /(\d+)(年|ヶ月)/.exec(contract);
   const day = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(text("最終更新日"));
   const { name, number } = titleParts(textOf(first(header, "h1")));
   const room: ReadRoom = {
@@ -297,7 +297,7 @@ function readRoom(page: PageTree, id: string, now: Date) {
     facts: roomFacts(rows, numbersOf(read)),
     ...roomPictures(main),
     updatedOn: day ? `${day[1]}-${day[2]!.padStart(2, "0")}-${day[3]!.padStart(2, "0")}` : null,
-    termMonths: term ? Number(term[1]) * (term[2] === "年" ? 12 : 1) : null,
+    termMonths: termIn(contract),
     buildingName: name,
   };
   const words = new Map([[room, `${textOf(header)}\n${textOf(panel)}`]]);

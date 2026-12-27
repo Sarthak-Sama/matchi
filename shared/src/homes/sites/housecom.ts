@@ -27,6 +27,7 @@ import {
   walkOf,
   wantsFlats,
   yenIn,
+  termIn,
 } from "./tree-find.js";
 
 const ORIGIN = "https://www.housecom.jp";
@@ -480,7 +481,6 @@ function readRoom(page: PageTree, url: string, now: Date) {
     .map(slashDay)
     .filter((day) => day !== null);
   const contract = textOf(rows.get("契約期間"));
-  const term = /(\d+)(年|ヶ月)/.exec(contract);
   const facts = roomFacts(main, rows, {
     ...known({ size_sqm: sizeSqm, floor, built_year: builtYear }),
     ...known({ bedrooms: bedroomsOf(layout), walk_minutes: walkOf(stops) }),
@@ -504,7 +504,7 @@ function readRoom(page: PageTree, url: string, now: Date) {
     advertiser: textOf(first(main, "p.room-vacant_shop_name")) || null,
     updatedOn: updated ?? null,
     nextUpdateOn: next ?? null,
-    termMonths: term ? Number(term[1]) * (term[2] === "年" ? 12 : 1) : null,
+    termMonths: termIn(contract),
     buildingName: nameOf(textOf(rows.get("建物名称"))),
   };
   const words = new Map([[room, textOf(main)]]);

@@ -24,6 +24,7 @@ import {
   walkOf,
   wantsFlats,
   yenIn,
+  termIn,
 } from "./tree-find.js";
 
 const ORIGIN = "https://www.chintai.net";
@@ -399,7 +400,6 @@ function detailRoom(page: PageTree, url: string, now: Date) {
     stops: stopsFrom(text("交通")),
   };
   const contract = text("契約期間");
-  const term = /(\d+)(年|ヶ月)/.exec(contract);
   const title = textOf(first(page, "h1.c-room-header__title")).split(" / ")[0]!;
   const room: ReadRoom = {
     ...noRoom(rentYen),
@@ -413,7 +413,7 @@ function detailRoom(page: PageTree, url: string, now: Date) {
     advertiser: textOf(first(first(page, "a.p-detail-store") ?? page, "span")) || null,
     updatedOn: slashDay(text("情報更新日")),
     nextUpdateOn: slashDay(text("次回更新予定日")),
-    termMonths: term ? Number(term[1]) * (term[2] === "年" ? 12 : 1) : null,
+    termMonths: termIn(contract),
     buildingName: nameOf(title.replace(/\s*B?\d+階$/, "")),
   };
   const words = [...rows].map(([label, value]) => `${label} ${textOf(value)}`).join("\n");

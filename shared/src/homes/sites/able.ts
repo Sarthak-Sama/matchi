@@ -26,6 +26,7 @@ import {
   wantsFlats,
   yenIn,
   yenOf,
+  termIn,
 } from "./tree-find.js";
 
 const ORIGIN = "https://www.able.co.jp";
@@ -410,7 +411,7 @@ function detailRoom(page: PageTree, url: string, now: Date): ReadRoom | null {
   const tatami = bedroomTatami(layoutText);
   const dates = textOf(rows.get("登録日/掲載有効期限"));
   const at = now.toISOString();
-  const term = /定期借家[^\d]{0,6}(\d+)(年|ヶ月)/.exec(textOf(rows.get("契約")));
+  const contract = textOf(rows.get("契約"));
   return {
     ...noRoom(rentYen),
     label: roomNumber(textOf(rows.get("物件のお問合せ番号")), address),
@@ -434,7 +435,7 @@ function detailRoom(page: PageTree, url: string, now: Date): ReadRoom | null {
     advertiser: shopName(main),
     updatedOn: slashDay(/情報更新日\]?[:：]?\s*(\S+)/.exec(dates)?.[1] ?? ""),
     nextUpdateOn: slashDay(/広告更新予定日\]?[:：]?\s*(\S+)/.exec(dates)?.[1] ?? ""),
-    termMonths: term ? Number(term[1]) * (term[2] === "年" ? 12 : 1) : null,
+    termMonths: contract.includes("定期借家") ? termIn(contract) : null,
     buildingName: name || null,
   };
 }
