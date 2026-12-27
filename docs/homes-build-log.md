@@ -63,6 +63,6 @@ No failures existed before this work, so any failure is new.
 
 ## Needed from you
 
-1. **Nine more briefs** from people unlike you. Put each in its own file in `data/private/briefs/`.
-2. **Three saved pages** (SUUMO, HOME'S, GaijinPot): open your real search, save as "Web page, HTML only" into `data/private/pages/`, and paste the three addresses into `data/private/pages/addresses.txt`.
-3. **Your school**: confirm it in the first brief, which marks it as a guess.
+1. **Three saved pages** (SUUMO, HOME'S, GaijinPot): open your real search, save as "Web page, HTML only" into `data/private/pages/`, and paste the three addresses into `data/private/pages/addresses.txt`. The builder may not open these sites.
+
+The nine other briefs were written by the builder at the owner's request on Dec 27, 2026. They are invented people, so the Wave 1 gate is weaker than the plan meant: the owner judges for them, and no stranger has. A real person's brief can replace any of them.
