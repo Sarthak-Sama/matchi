@@ -24,6 +24,9 @@ const EVEN = 0.5;
 export interface UnitDraws {
   free: Float64Array;
   noisy: Float64Array;
+  // How much of its average is luck. What someone likes and how much looks matter to them are drawn
+  // apart, so any link between the two is chance, and no home should gain a place by it.
+  chanceYen: number;
   // With the look at the average of how much the particles like it.
   vector: HomeVector;
 }
@@ -166,12 +169,6 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
     for (const { odds, stream } of chances) if (drawAt(stream, i) < odds) value -= missYen;
     noisy[i] = value + condition(i) + travel(i);
   }
-  // What someone likes and how much looks matter to them are drawn apart, so on average one tells
-  // nothing about the other. Taking out the chance link keeps a home's place from hanging on it.
-  const chanceYen = weightYen * likedOnAverage - looksYen;
-  for (let i = 0; i < n; i++) {
-    free[i] = free[i]! + chanceYen;
-    noisy[i] = noisy[i]! + chanceYen;
-  }
-  return { free, noisy, vector: vectorOf(scene, unit, likedOnAverage) };
+  const chanceYen = looksYen - weightYen * likedOnAverage;
+  return { free, noisy, chanceYen, vector: vectorOf(scene, unit, likedOnAverage) };
 }

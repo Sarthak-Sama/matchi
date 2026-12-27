@@ -12,10 +12,12 @@ import {
 import { bestExpectedUtility, expectedUtility } from "../utility.js";
 import { SHARE_HOUSE, YES } from "./inventory.js";
 import {
+  PICKS,
   houseIdOf,
   isRiskLow,
   pickableColumns,
   roomOfPlace,
+  shortlistOf,
   vectorOfPlace,
   type Place,
   type Ranking,
@@ -84,7 +86,9 @@ function pairQuestions(pool: Pool): Valued[] {
     if (item.type !== "choose_home") continue;
     for (const other of item.over) asked.add(pairKey(item.chosen.house, other.house));
   }
-  const top = pool.places.slice(0, PAIR_POOL);
+  // The picks too: they may differ in the very thing worth asking about.
+  const picks = shortlistOf(ranking, PICKS);
+  const top = pool.places.filter((place, at) => at < PAIR_POOL || picks.includes(place));
   const questions: Valued[] = [];
   top.forEach((first, at) => {
     for (const second of top.slice(at + 1)) {

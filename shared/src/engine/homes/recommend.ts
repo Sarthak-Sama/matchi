@@ -1,5 +1,5 @@
 import { DEFAULTS } from "../defaults.js";
-import type { HomeGate, HomeVector, UtilityMatrix } from "../types.js";
+import type { Evidence, HomeGate, HomeVector, UtilityMatrix } from "../types.js";
 import { expectedUtility, utilityMatrix } from "../utility.js";
 import { Scorer, bestUnits, pickCandidates, type Candidate } from "./candidates.js";
 import { drawUnit } from "./draws.js";
@@ -7,10 +7,19 @@ import { gateOf } from "./gate.js";
 import type { Screened, Search } from "./screen.js";
 import { buildScene, type Scene } from "./units.js";
 import { readTaste } from "./taste.js";
-import { averagePerson, houseOfUnit, roomOfUnit, type AveragePerson } from "./utility.js";
+import {
+  averagePerson,
+  breakdownOf,
+  houseOfUnit,
+  roomOfUnit,
+  subtractHome,
+  type AveragePerson,
+} from "./utility.js";
 
 export const PICKS = 3;
 const NEAR_SHARE = 0.03;
+// Homes further apart than this in what they cost or offer ask for a different trade.
+const TRADE_SHARE = 0.1;
 const PICKS_PER_OPERATOR = 2;
 
 // One building at one place in the order, with the unit it is shown with.
@@ -35,12 +44,16 @@ export interface Ranking {
   columnOf: ReadonlyMap<number, number>;
   vectors: Map<number, HomeVector>;
   averageValues: Float64Array;
+  // What a home is worth on average, in yen a month.
+  worthOf(place: Place): number;
 }
 
 interface Columns {
   free: Float32Array;
   noisy: Float32Array;
   best: Int32Array;
+  // Of the unit it is shown with.
+  chanceYen: Float64Array;
   vectors: Map<number, HomeVector>;
 }
 
@@ -52,12 +65,13 @@ function drawColumns(scene: Scene, candidates: readonly Candidate[]): Columns {
   const free = new Float32Array(n * width).fill(-Infinity);
   const noisy = new Float32Array(n * width).fill(-Infinity);
   const best = new Int32Array(width);
+  const chanceYen = new Float64Array(width);
   const vectors = new Map<number, HomeVector>();
   candidates.forEach(({ units }, c) => {
     let bestMean = -Infinity;
     for (const unit of units) {
       const drawn = drawUnit(scene, unit);
-      let mean = 0;
+      let mean = -drawn.chanceYen;
       for (let i = 0; i < n; i++) {
         const at = i * width + c;
         const value = drawn.free[i]!;
@@ -69,10 +83,11 @@ function drawColumns(scene: Scene, candidates: readonly Candidate[]): Columns {
       if (mean > bestMean) {
         bestMean = mean;
         best[c] = unit;
+        chanceYen[c] = drawn.chanceYen;
       }
     }
   });
-  return { free, noisy, best, vectors };
+  return { free, noisy, best, chanceYen, vectors };
 }
 
 export function rankHomes(search: Search, screened: Screened): Ranking {
@@ -86,7 +101,7 @@ export function rankHomes(search: Search, screened: Screened): Ranking {
   const columns = candidates.map(({ building }) => building);
   const drawn = drawColumns(scene, candidates);
   const free = utilityMatrix(drawn.free, belief.n, columns.length);
-  const expected = expectedUtility(free, belief.weights);
+  const expected = expectedUtility(free, belief.weights).map((yen, c) => yen - drawn.chanceYen[c]!);
 
   const ranked = columns.map((building, c) => ({ building, unit: drawn.best[c]! }));
   const byValue = ranked
@@ -117,6 +132,10 @@ export function rankHomes(search: Search, screened: Screened): Ranking {
     columnOf,
     vectors: drawn.vectors,
     averageValues,
+    worthOf: ({ building, unit }) => {
+      const column = columnOf.get(building);
+      return column === undefined ? averageValues[unit]! : expected[column]!;
+    },
   };
 }
 
@@ -139,20 +158,52 @@ function gateOfUnit(scene: Scene, unit: number): HomeGate | null {
   return null;
 }
 
-// The first homes of the one order that can be picks today, at most two from one operator.
+const TRADED = ["money", "commute", "walk", "condition", "room_size"] as const;
+const SAYS_TRADE: ReadonlySet<Evidence["type"]> = new Set([
+  "choose_home",
+  "reject_home",
+  "compare_importance",
+  "time_tradeoff",
+]);
+
+// Two homes that give up the same things for the same things, as the average person values them.
+function isSameTrade(ranking: Ranking, a: Place, b: Place): boolean {
+  const { person, scene } = ranking;
+  const gap = subtractHome(
+    breakdownOf(vectorOfPlace(ranking, a), person),
+    breakdownOf(vectorOfPlace(ranking, b), person),
+  );
+  return TRADED.every((term) => Math.abs(gap[term]) < TRADE_SHARE * scene.search.belief.scale);
+}
+
+// The first homes of the one order that can be picks today, at most two from one operator. Until
+// the person says what they would trade, a home that repeats a pick gives way to one worth almost
+// as much that trades differently.
 export function shortlistOf(ranking: Ranking, k: number): Place[] {
   const { scene, order } = ranking;
-  const { info } = scene.search.catalog.houses;
-  const perOperator = new Map<string, number>();
+  const { log, belief, catalog } = scene.search;
+  const operatorOf = ({ unit }: Place): string =>
+    catalog.houses.info[houseOfUnit(scene, unit)]!.operator;
   const picks: Place[] = [];
-  for (const place of order) {
-    if (picks.length >= k) break;
-    if (place.gate !== null) continue;
-    const { operator } = info[houseOfUnit(scene, place.unit)]!;
-    const taken = perOperator.get(operator) ?? 0;
-    if (operator !== "" && taken >= PICKS_PER_OPERATOR) continue;
-    perOperator.set(operator, taken + 1);
-    picks.push(place);
+  const canFollow = (place: Place): boolean => {
+    if (place.gate !== null || picks.includes(place)) return false;
+    const operator = operatorOf(place);
+    if (operator === "") return true;
+    return picks.filter((pick) => operatorOf(pick) === operator).length < PICKS_PER_OPERATOR;
+  };
+  const isNew = (place: Place): boolean => !picks.some((pick) => isSameTrade(ranking, pick, place));
+  const isTradeKnown = log.some((item) => SAYS_TRADE.has(item.type));
+  while (picks.length < k) {
+    const next = order.find(canFollow);
+    if (!next) break;
+    const least = ranking.worthOf(next) - NEAR_SHARE * belief.scale;
+    const other =
+      isTradeKnown || isNew(next)
+        ? undefined
+        : order.find(
+            (place) => canFollow(place) && ranking.worthOf(place) >= least && isNew(place),
+          );
+    picks.push(other ?? next);
   }
   return picks;
 }
