@@ -277,11 +277,12 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     if (!config.LIVE_LOOK_ENABLED) return { state: "off", sites: [], pending: 0 };
     const { profile } = session.engine.snapshot();
     const run = async (): Promise<LookView> => {
-      const [{ brief }, { ranking }] = await Promise.all([
+      const [{ brief }, { ranking }, brought] = await Promise.all([
         briefWithWards(pool, profile, likedWards(session, runtime)),
         open(),
+        listMemberHomes(pool, session.id),
       ]);
-      return look(pool, { brief, ranking, readMore: more });
+      return look(pool, { brief, ranking, brought, readMore: more });
     };
     // An open page asks every few seconds by itself; only a person asks for more.
     if (!more) return run();

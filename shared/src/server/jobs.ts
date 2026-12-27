@@ -70,6 +70,31 @@ export const lookCloserJob: JobSpec<z.infer<typeof RoomPayload>> = {
   retries: 2,
 };
 
+// One flat as its advert gives it, and nothing about who found it.
+const NarrowSearchSchema = z.object({
+  v: z.literal(1),
+  ward: z.string().regex(/^\d{5}$/),
+  sizeSqm: z.number().positive(),
+  rentYen: z.number().int().positive(),
+  monthlyYen: z.number().int().positive(),
+  builtYear: z.number().int().nullable(),
+  // The site it is already known from.
+  except: z.string().nullable(),
+});
+export type NarrowSearch = z.infer<typeof NarrowSearchSchema>;
+
+// Looks up a flat's other adverts on the sites Matchi may open.
+export const proveHomeJob: JobSpec<NarrowSearch> = {
+  name: "prove_home",
+  payload: NarrowSearchSchema,
+  key: ({ ward, sizeSqm, rentYen, except }) =>
+    `prove:${[ward, sizeSqm, rentYen, except ?? ""].join(":")}`,
+  // One flat at a time, after the pages people are waiting for.
+  queue: () => "prove_home",
+  priority: 1,
+  retries: 1,
+};
+
 // The search itself is in public.live_looks, without anything that names a person or a chat.
 const LiveLookPayload = z.object({ v: z.literal(1), lookId: z.string() });
 

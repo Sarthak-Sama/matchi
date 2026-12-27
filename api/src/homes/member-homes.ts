@@ -14,9 +14,10 @@ import {
   type RoomRecord,
   type StationAccess,
 } from "@tokyo/shared";
+import { countOperators } from "@tokyo/shared/server";
 import { z } from "zod";
 
-import { rowsOf, type DbPool } from "../db.js";
+import { homeDb, rowsOf, type DbPool } from "../db.js";
 
 const MAX_ROOMS = 200;
 const PICK_HOURS = 24;
@@ -289,6 +290,7 @@ const UPSERT = `
       || CASE WHEN m.home ? 'screen' THEN jsonb_build_object('screen', m.home->'screen')
            ELSE '{}' END
   WHERE m.session_id = EXCLUDED.session_id AND m.seen_at <= EXCLUDED.seen_at
+  RETURNING member_home_id AS id, xmax = 0 AS "isNew"
 `;
 
 function parseRooms(raw: readonly unknown[]): { rooms: ReadRoom[]; rejected: Added["leftOut"] } {
@@ -327,7 +329,7 @@ export async function addHomes(db: DbPool, sessionId: string, input: unknown): P
     }),
   );
   if (rows.size > 0) {
-    await db.query(UPSERT, [
+    const saved = await rowsOf<{ id: string; isNew: boolean }>(db, UPSERT, [
       sessionId,
       page.via,
       page.site,
@@ -335,6 +337,12 @@ export async function addHomes(db: DbPool, sessionId: string, input: unknown): P
       page.seenAt,
       JSON.stringify([...rows.values()]),
     ]);
+    const operators = saved.flatMap(({ id, isNew }) => {
+      const { house, room } = rows.get(id)!.home;
+      return isNew && house.homeType === "share_house" ? (room.advertiser ?? []) : [];
+    });
+    // Only for a listing site: the address of any other page could say who shared it.
+    if (site) await countOperators(homeDb(db), { site: site.id, kind: "member" }, operators);
   }
   return {
     added: [...rows.keys()].map((id) => `m:${id}`),

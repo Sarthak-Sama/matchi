@@ -80,9 +80,18 @@ export function createAuth({ config, pool, mailer, log }: AuthDeps): Auth {
   const domain = config.AUTH_COOKIE_DOMAIN;
   const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = config;
 
-  const sendMagicLink = async ({ email, url }: { email: string; url: string }): Promise<void> => {
+  const sendMagicLink = async ({
+    email,
+    token,
+  }: {
+    email: string;
+    token: string;
+  }): Promise<void> => {
     // The answer is the same either way, so nobody learns that somebody else has been asking.
     if (!(await underAddressLimit(pool, secret, email))) return;
+    // Mail scanners open links, which would use this one up, so it leads to a page with a button. What
+    // follows the # never reaches a server or its logs.
+    const url = `${webOrigin}/sign-in/link#token=${encodeURIComponent(token)}`;
     try {
       await mailer.send({ to: email, subject: "Sign in to Matchi", text: signInText(url) });
     } catch (error) {

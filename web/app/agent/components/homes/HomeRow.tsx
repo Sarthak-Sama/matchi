@@ -1,11 +1,12 @@
 import type { HomeCard, HomeRanked } from "@tokyo/shared";
 import { JaText } from "../../../components/JaText";
 import {
-  CONFIRMED_MARKS,
-  gateLine,
+  advertsLine,
   moneyLines,
   placeLine,
   plural,
+  rowGateLine,
+  rowMark,
   shortReason,
   verdictOn,
 } from "../../lib/homes";
@@ -25,7 +26,8 @@ export function HomeRow({
 }) {
   const money = moneyLines(home.stay);
   const verdict = verdictOn(context.evidence, home.houseId);
-  const reason = gateLine(home) ?? shortReason(home, context.learning);
+  const reason = rowGateLine(home, card, context.now) ?? shortReason(home, context.learning);
+  const adverts = advertsLine(home);
   return (
     <button
       type="button"
@@ -65,11 +67,10 @@ export function HomeRow({
           </span>
         </span>
         {reason && <span className="mt-1 block">{reason}</span>}
+        {adverts && <span className="mt-1 block text-ink-muted">{adverts}</span>}
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
           <HomeTags card={card} opensOn={home.opensOn} />
-          <span className="rounded-md bg-sage px-1.5 py-0.5 text-moss">
-            {CONFIRMED_MARKS[card.confirmed.how]}
-          </span>
+          <span className="rounded-md bg-sage px-1.5 py-0.5 text-moss">{rowMark(home, card)}</span>
           {home.similar > 0 && (
             <span className="text-ink-muted">
               {plural(home.similar, "similar home")} in this building

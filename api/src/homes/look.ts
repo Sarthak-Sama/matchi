@@ -16,15 +16,25 @@ import {
   isWorkerRunning,
   liveLookJob,
   lookCloserJob,
+  narrowSearchFor,
+  proveHomeJob,
+  stationBook,
+  type Flat,
+  type NarrowSearch,
 } from "@tokyo/shared/server";
 
 import { homeDb, rowsOf, type DbPool } from "../db.js";
+import type { MemberHome } from "./member-homes.js";
 
 // A page asks again every 8 seconds at most, so three missed calls mean it was closed.
 const WANTED_SECONDS = 25;
 const STALE_CHECKS = 8;
 // Few at a time, so little is left to do when the page closes.
 const WAITING_PER_SITE = 3;
+// Flats whose other adverts are looked up: the ones nearest the top, and those the person brought
+// from a site Matchi may not open.
+const TOP_FLATS = 5;
+const BROUGHT_FLATS = 10;
 
 // What the sites' filters need and nothing else: no names, points or words from the conversation.
 export function searchOnly(brief: HuntBrief): HuntBrief {
@@ -74,9 +84,10 @@ interface LookRow {
   sites: LookSite[];
   closer: string[];
   checks: string[];
+  proofs: string[];
 }
 
-const COLUMNS = "state, sites, closer::text[] AS closer, checks::text[] AS checks";
+const COLUMNS = "state, sites, closer::text[] AS closer, checks::text[] AS checks, proofs";
 
 export async function readLook(db: DbPool, lookId: string): Promise<LookRow | null> {
   const [row] = await rowsOf<LookRow>(
@@ -108,6 +119,7 @@ async function askForLook(
        sites = CASE WHEN ${IS_OLD} THEN '[]' ELSE l.sites END,
        closer = CASE WHEN ${IS_OLD} OR (l.state = 'done' AND $3) THEN '{}' ELSE l.closer END,
        checks = CASE WHEN ${IS_OLD} THEN '{}' ELSE l.checks END,
+       proofs = CASE WHEN ${IS_OLD} THEN '{}' ELSE l.proofs END,
        queued_at = CASE WHEN ${IS_DUE} THEN now() ELSE l.queued_at END,
        updated_at = CASE WHEN ${IS_DUE} THEN now() ELSE l.updated_at END
      RETURNING ${COLUMNS}, queued_at = now() AS "isDue"`,
@@ -220,10 +232,107 @@ async function sendHomes(
   return waiting.size + closer.length + checks.length + (isMore ? 1 : 0);
 }
 
+const FLATS_SQL = `
+  SELECT h.address, ARRAY(
+      SELECT a->>'stationGroupId' FROM jsonb_array_elements(h.access) WITH ORDINALITY AS x (a, i)
+      ORDER BY i) AS "stationIds",
+    r.size_sqm AS "sizeSqm", r.rent_yen AS "rentYen",
+    (r.fees->'common'->>'yen')::int AS "commonYen", h.year_built AS "builtYear",
+    h.source_id AS "sourceId"
+  FROM unnest($1::bigint[]) WITH ORDINALITY AS asked (room_id, place)
+  JOIN public.rooms r USING (room_id) JOIN public.houses h USING (house_id)
+  JOIN public.listing_sources s USING (source_id)
+  WHERE s.enabled AND s.door = 'live' AND h.home_type <> 'share_house' AND r.status <> 'closed'
+  ORDER BY asked.place LIMIT ${TOP_FLATS}`;
+
+function broughtFlat({ house, room, site, told }: MemberHome): Flat {
+  const { common } = room.fees;
+  return {
+    address: told.address,
+    stationIds: house.access.map((stop) => stop.stationGroupId),
+    sizeSqm: room.sizeSqm,
+    rentYen: room.rentYen,
+    commonYen: common.state === "known" ? common.yen : null,
+    builtYear: house.yearBuilt,
+    sourceId: site,
+  };
+}
+
+async function broughtFlats(db: DbPool, brought: readonly MemberHome[]): Promise<Flat[]> {
+  const flats = brought.filter(
+    ({ house, room }) => house.homeType !== "share_house" && room.status !== "closed",
+  );
+  if (flats.length === 0) return [];
+  const open = await rowsOf<{ id: string }>(
+    db,
+    "SELECT source_id AS id FROM public.listing_sources WHERE enabled AND door <> 'never'",
+  );
+  const ids = new Set(open.map((row) => row.id));
+  return flats
+    .filter(({ site }) => site === null || !ids.has(site))
+    .slice(0, BROUGHT_FLATS)
+    .map(broughtFlat);
+}
+
+// Which list a flat came from, so one never uses up the other's share.
+const TOP = "top";
+const BROUGHT = "brought";
+
+// Asks for the other adverts of the flats that matter. The person's own finds go first, as their
+// site can't be asked; the top of the list waits until the lists are read and it stands still.
+async function sendProofs(
+  db: DbPool,
+  lookId: string,
+  look: LookRow,
+  ranking: HomeSession,
+  brought: readonly MemberHome[],
+): Promise<number> {
+  const book = await stationBook(homeDb(db));
+  const { rows } = ranking.list({ sort: "best", only: [], from: 0, count: CLOSER_LOOKS });
+  const rooms = rows.map((home) => home.roomId).filter(isStoredId);
+  const top = look.state === "done" ? await rowsOf<Flat>(db, FLATS_SQL, [rooms]) : [];
+  const sent = new Set(look.proofs.map((proof) => proof.slice(proof.indexOf(" ") + 1)));
+  const chosen: { proof: string; search: NarrowSearch }[] = [];
+  const choose = (from: string, flats: readonly Flat[], most: number): void => {
+    let left = most - look.proofs.filter((proof) => proof.startsWith(`${from} `)).length;
+    for (const flat of flats) {
+      const search = narrowSearchFor(book, flat);
+      if (!search || left <= 0) continue;
+      const key = proveHomeJob.key(search);
+      if (sent.has(key)) continue;
+      sent.add(key);
+      chosen.push({ proof: `${from} ${key}`, search });
+      left--;
+    }
+  };
+  choose(BROUGHT, await broughtFlats(db, brought), BROUGHT_FLATS);
+  choose(TOP, top, TOP_FLATS);
+  if (chosen.length > 0) {
+    await rowsOf(
+      db,
+      "UPDATE public.live_looks SET proofs = proofs || $2::text[] WHERE look_id = $1",
+      [lookId, chosen.map(({ proof }) => proof)],
+    );
+    for (const { search } of chosen) await enqueue(homeDb(db), proveHomeJob, search);
+  }
+  return (await stillToRun(db, [...sent])).size;
+}
+
 // One call from an open page. It also says the page is still open, which keeps the look going.
 export async function look(
   db: DbPool,
-  { brief, ranking, readMore }: { brief: HuntBrief; ranking: HomeSession; readMore: boolean },
+  {
+    brief,
+    ranking,
+    brought,
+    readMore,
+  }: {
+    brief: HuntBrief;
+    ranking: HomeSession;
+    // What this person handed over.
+    brought: readonly MemberHome[];
+    readMore: boolean;
+  },
 ): Promise<LookView> {
   const lookId = lookIdOf(brief);
   if (!(await isWorkerRunning(homeDb(db)))) {
@@ -231,7 +340,9 @@ export async function look(
     return { state: "off", sites: sites.map((line) => ({ ...line, reading: false })), pending: 0 };
   }
   const row = await askForLook(db, lookId, brief, readMore);
-  const pending = await sendHomes(db, lookId, row, ranking);
+  const pending =
+    (await sendHomes(db, lookId, row, ranking)) +
+    (await sendProofs(db, lookId, row, ranking, brought));
   // The next call starts a stopped look again.
   return { state: row.state === "stopped" ? "waiting" : row.state, sites: row.sites, pending };
 }
