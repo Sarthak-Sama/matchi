@@ -9,7 +9,7 @@ import {
   type HomeQuestion,
   type UtilityMatrix,
 } from "../types.js";
-import { bestExpectedUtility, expectedUtility } from "../utility.js";
+import { bestExpectedUtility, expectedUtility, utilityMatrix } from "../utility.js";
 import { SHARE_HOUSE, YES } from "./inventory.js";
 import {
   PICKS,
@@ -50,6 +50,8 @@ interface Valued {
 interface Pool {
   ranking: Ranking;
   places: Place[];
+  // Only these places' columns, side by side.
+  free: UtilityMatrix;
   columns: number[];
   expected: Float64Array;
   nowYen: number;
@@ -57,23 +59,30 @@ interface Pool {
 
 function poolOf(ranking: Ranking): Pool {
   const { free, scene, columns, placeOf } = ranking;
-  const { weights } = scene.search.belief;
+  const { weights, n } = scene.search.belief;
   const pickable = pickableColumns(ranking)
     .sort((a, b) => placeOf.get(columns[a]!)!.rank - placeOf.get(columns[b]!)!.rank)
     .slice(0, COMPARED);
+  const u = new Float32Array(n * pickable.length);
+  for (let i = 0, at = 0; i < n; i++) {
+    const row = i * free.nAreas;
+    for (let c = 0; c < pickable.length; c++) u[at++] = free.u[row + pickable[c]!]!;
+  }
+  const close = utilityMatrix(u, n, pickable.length);
+  const all = pickable.map((_, c) => c);
   return {
     ranking,
     places: pickable.map((c) => placeOf.get(columns[c]!)!),
-    columns: pickable,
-    expected: expectedUtility(free, weights, pickable),
-    nowYen: bestExpectedUtility(free, weights, pickable),
+    free: close,
+    columns: all,
+    expected: expectedUtility(close, weights, all),
+    nowYen: bestExpectedUtility(close, weights, all),
   };
 }
 
-function valueOf({ ranking, columns, nowYen }: Pool, answers: readonly Evidence[]): number {
+function valueOf({ ranking, free, columns, nowYen }: Pool, answers: readonly Evidence[]): number {
   const { belief, ctx, profile } = ranking.scene.search;
-  const util: UtilityMatrix = ranking.free;
-  const after = valueAfterAnswer(answers, belief, util, ctx, profile, columns);
+  const after = valueAfterAnswer(answers, belief, free, ctx, profile, columns);
   return Math.max(0, after - nowYen);
 }
 
@@ -266,7 +275,7 @@ function stylePairQuestions(pool: Pool): Valued[] {
   );
 }
 
-function valueOfPhotos({ ranking, columns, nowYen }: Pool, a: Look, b: Look): number {
+function valueOfPhotos({ ranking, free, columns, nowYen }: Pool, a: Look, b: Look): number {
   const { belief } = ranking.scene.search;
   const taste = ranking.scene.taste!;
   const lapse = itemEpsilon(TAP);
@@ -280,7 +289,7 @@ function valueOfPhotos({ ranking, columns, nowYen }: Pool, a: Look, b: Look): nu
     const weights = chance.map((p, i) => belief.weights[i]! * ((1 - lapse) * p + lapse));
     const odds = weights.reduce((sum, weight) => sum + weight, 0);
     const posterior = weights.map((weight) => weight / odds);
-    after += odds * bestExpectedUtility(ranking.free, posterior, columns);
+    after += odds * bestExpectedUtility(free, posterior, columns);
     total += odds;
   }
   return Math.max(0, after / total - nowYen);

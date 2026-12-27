@@ -2,6 +2,7 @@ import {
   HOME_EXCLUSIONS,
   type HomeExclusion,
   type HomeNearMiss,
+  type HomeRanked,
   type HomeRecommendation,
   type HomeSession,
   type HomeSort,
@@ -66,6 +67,7 @@ function emptySession(input: HomeSearchInput): HomeSession {
       nextQuestion: null,
       taste: tasteView(taste, input.log),
     }),
+    picks: () => [],
     list: () => ({ rows: [], total: 0 }),
     whyNot: unknown,
     compare: (a) => {
@@ -112,6 +114,11 @@ class OpenHomes implements HomeSession {
     };
     this.answers.set(k, answer);
     return answer;
+  }
+
+  picks(): HomeRanked[] {
+    const ranking = this.ranking();
+    return shortlistOf(ranking, PICKS).map((place) => rowOf(ranking, place));
   }
 
   list({ sort, only, from, count }: Parameters<HomeSession["list"]>[0]) {

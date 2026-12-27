@@ -278,6 +278,8 @@ export interface HomeNearMiss {
 
 export interface HomeSession {
   recommend(k?: number): HomeRecommendation;
+  // The shortlist of recommend(), without the rest of the answer.
+  picks(): HomeRanked[];
   list(options: { sort: HomeSort; only: readonly HomeFilter[]; from: number; count: number }): {
     rows: HomeRanked[];
     total: number;
