@@ -5,7 +5,14 @@ import type { Pool } from "pg";
 
 import { runIfMain } from "../cli.js";
 import { withLocalPool } from "../db.js";
-import { bytesOf, dot, EMBEDDING_MODEL, floatsFrom, readPhoto } from "./embed.js";
+import {
+  activeModel,
+  homeCondition,
+  photoCondition,
+  rateCondition,
+  type ConditionModel,
+} from "./condition.js";
+import { bytesOf, EMBEDDING_MODEL, floatsFrom, readPhoto } from "./embed.js";
 import {
   isInside,
   photoTypeOf,
@@ -24,7 +31,7 @@ import {
   type SeenHome,
   type StyleSpace,
 } from "./style-space.js";
-import { CHECKED_WORDS, CONDITION, contrastOf, STYLE_WORDS } from "./words.js";
+import { CHECKED_WORDS, contrastOf, STYLE_WORDS } from "./words.js";
 
 const PHOTOS_A_HOME = 3;
 // Unlabelled sets start with building fronts and plans, so a few more may be opened to find rooms.
@@ -34,17 +41,6 @@ const GOOD_WIDTH = 240;
 // Enough to see how rooms differ. A larger set later gives a better space: see rebuildStyleSpace.
 const MIN_REFERENCE_PHOTOS = 40;
 const MIN_REFERENCE_HOMES = 15;
-
-const NEW_CONDITION = 0.9;
-const CONDITION_A_YEAR = 0.012;
-const LOWEST_FROM_AGE = 0.3;
-const AGE_SD = 0.15;
-const RENOVATED_AS_OLD_AS = 5;
-const NO_AGE = { mean: 0.5, sd: 0.25 };
-// The spread was measured on 26 free photos. The other two are guesses until 300 hand labels fit them.
-const CONDITION_SPREAD = 0.025;
-const CONDITION_SLOPE = 1;
-const PHOTO_CONDITION_SD = 0.2;
 
 // Half a spread above the usual home.
 const SHOWS_WORD = 0.5;
@@ -174,29 +170,6 @@ const seenHome = (home: Home): SeenHome => ({
     .map((photo) => ({ type: photo.room_type!, embedding: floatsFrom(photo.embedding!) })),
 });
 
-function conditionFromAge({ yearBuilt, yearRenovated }: Home): { mean: number; sd: number } {
-  const thisYear = new Date().getFullYear();
-  const ages = [
-    yearBuilt === null ? null : thisYear - yearBuilt,
-    yearRenovated === null ? null : thisYear - yearRenovated + RENOVATED_AS_OLD_AS,
-  ].filter((age) => age !== null);
-  if (ages.length === 0) return NO_AGE;
-  const age = Math.max(0, Math.min(...ages));
-  return { mean: Math.max(LOWEST_FROM_AGE, NEW_CONDITION - CONDITION_A_YEAR * age), sd: AGE_SD };
-}
-
-// The building's age and the photos, each counted by how sure it is.
-function conditionOf(home: Home, photos: readonly number[]): { mean: number; sd: number } {
-  const age = conditionFromAge(home);
-  const ofAge = 1 / age.sd ** 2;
-  const ofPhotos = photos.length / PHOTO_CONDITION_SD ** 2;
-  const seen = photos.reduce((sum, value) => sum + value, 0) / photos.length;
-  return {
-    mean: (age.mean * ofAge + seen * ofPhotos) / (ofAge + ofPhotos),
-    sd: Math.sqrt(1 / (ofAge + ofPhotos)),
-  };
-}
-
 interface PhotoScores {
   photoId: string;
   style: number[] | null;
@@ -204,20 +177,17 @@ interface PhotoScores {
   condition: number;
 }
 
-function scorePhotos(space: StyleSpace, condition: Float32Array, home: Home): PhotoScores[] {
+function scorePhotos(space: StyleSpace, condition: ConditionModel, home: Home): PhotoScores[] {
   return home.photos.flatMap((photo) => {
     if (!wasRead(photo) || !photo.embedding || !isInside(photo.room_type)) return [];
-    const vector = centred(space, {
-      type: photo.room_type!,
-      embedding: floatsFrom(photo.embedding),
-    });
-    const kept = dot(vector, condition) / CONDITION_SPREAD;
+    const seen = { type: photo.room_type!, embedding: floatsFrom(photo.embedding) };
+    const vector = centred(space, seen);
     const styled = showsStyle(photo.room_type);
     return {
       photoId: photo.photo_id,
       style: styled ? styleOf(space, vector) : null,
       words: styled ? wordScoresOf(space, vector) : [],
-      condition: 1 / (1 + Math.exp(-CONDITION_SLOPE * kept)),
+      condition: photoCondition(condition, seen),
     };
   });
 }
@@ -232,7 +202,12 @@ const NOTHING_READ: PhotoReading = {
 };
 
 // Without a photo of the inside everything stays empty, and ranking falls back on the year.
-function readingOf(space: StyleSpace, home: Home, photos: readonly PhotoScores[]): PhotoReading {
+function readingOf(
+  space: StyleSpace,
+  condition: ConditionModel,
+  home: Home,
+  photos: readonly PhotoScores[],
+): PhotoReading {
   if (photos.length === 0) return NOTHING_READ;
   const vector = homeVector(space, seenHome(home));
   const wordScores = vector && wordScoresOf(space, vector);
@@ -240,16 +215,19 @@ function readingOf(space: StyleSpace, home: Home, photos: readonly PhotoScores[]
     const photoIds = photos.filter((p) => p.words[w]! >= SHOWS_WORD).map((p) => p.photoId);
     return (wordScores?.[w] ?? 0) >= SHOWS_WORD && photoIds.length > 0 ? [{ word, photoIds }] : [];
   });
-  const condition = conditionOf(
+  const kept = homeCondition(
+    condition,
+    home.photos
+      .filter((photo) => wasRead(photo) && photo.embedding)
+      .map((photo) => ({ type: photo.room_type!, embedding: floatsFrom(photo.embedding!) })),
     home,
-    photos.map((photo) => photo.condition),
   );
   return {
     style: vector && styleOf(space, vector),
     wordScores,
     stylePhotos: photos.filter((photo) => photo.style).length,
-    condition: condition.mean,
-    conditionSd: condition.sd,
+    condition: kept?.mean ?? null,
+    conditionSd: kept?.sd ?? null,
     looks,
   };
 }
@@ -291,7 +269,7 @@ async function saveReading(
 }
 
 async function numberHomes(pool: Pool, space: StyleSpace, homes: readonly Home[]): Promise<number> {
-  const condition = await contrastOf(CONDITION);
+  const condition = await activeModel(pool);
   let styled = 0;
   for (const home of homes) {
     const photos = scorePhotos(space, condition, home);
@@ -306,7 +284,7 @@ async function numberHomes(pool: Pool, space: StyleSpace, homes: readonly Home[]
         [JSON.stringify(photos), space.id],
       );
     }
-    const reading = readingOf(space, home, photos);
+    const reading = readingOf(space, condition, home, photos);
     if (reading.style) styled++;
     await saveReading(pool, space, home, reading);
   }
@@ -400,8 +378,8 @@ export async function readScreenPhotos(
       embedding_model: EMBEDDING_MODEL,
     });
   }
-  const scores = scorePhotos(space, await contrastOf(CONDITION), home);
-  return readingOf(space, home, scores);
+  const condition = await activeModel(pool);
+  return readingOf(space, condition, home, scorePhotos(space, condition, home));
 }
 
 // Call after a closer look: reads what those homes still lack, then fills in their numbers.
@@ -436,7 +414,11 @@ export async function readHomePhotos(
   );
   const active = await loadStyleSpace(pool);
   const space = active ?? (await rebuildStyleSpace(pool, options));
-  if (!space) return result;
+  if (!space) {
+    // How well kept a home looks does not wait for the style space.
+    await rateCondition(pool, roomIds);
+    return result;
+  }
   return { ...result, homesWithStyle: await numberHomes(pool, space, homes), spaceId: space.id };
 }
 

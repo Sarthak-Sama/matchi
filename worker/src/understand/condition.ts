@@ -151,7 +151,7 @@ export async function useConditionModel(
   });
 }
 
-async function activeModel(db: Pool): Promise<ConditionModel> {
+export async function activeModel(db: Pool): Promise<ConditionModel> {
   const { rows } = await db.query<Omit<ConditionModel, "weights"> & { weights: Buffer }>(
     `SELECT model_id AS id, weights, offsets, sd FROM public.condition_models
      WHERE active AND embedding_model = $1`,
