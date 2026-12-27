@@ -27,7 +27,7 @@ No site's `robots.txt` sets a crawl-delay. None of the pages opened carried `noi
 
 ## Two things to decide or fix
 
-1. **Tokyo Sharehouse and CHINTAI forbid more than copying.** Both say that using posted information "or any other use" (利用) without permission is infringement. The plan summarises this as "unauthorised copying". The stated consequence is copyright infringement, which is why the verdict is `rights_reserved` and not `banned`. If the plan's rule "a reuse ban means Matchi does not open the site" is meant to cover this wording, both are `banned`. The plan lists Hituji among refused sites for prohibiting unpermitted reuse, so the owner or lawyer should settle this before either is enabled.
+1. **Tokyo Sharehouse and CHINTAI forbid more than copying.** Both say that using posted information "or any other use" (利用) without permission is infringement. The plan summarises this as "unauthorised copying". The stated consequence is copyright infringement, which is why the verdict is `rights_reserved` and not `banned`. If the plan's rule "a reuse ban means Matchi does not open the site" is meant to cover this wording, both are `banned`. The plan lists Hituji among refused sites for prohibiting unpermitted reuse, so the owner or lawyer should settle this before either is enabled. **Settled for the owner's own testing only:** they said yes on Dec 27, 2026, knowing this wording. Anyone else's use still needs permission.
 2. **Footer lines and the database rule.** Sources marked `rights_reserved` cannot use the stored door (migration 0053). Oakhouse, Able, Housecom, CHINTAI and R-Store all print "All rights reserved" in a footer. The plan's table words Oakhouse as "all rights reserved" but puts it in door 1, so a footer line alone is treated here as `no_ban_found`.
 
 ## Photo hosts
@@ -52,7 +52,7 @@ Only the hosts seen on home pages are known. **Which host serves listing photos 
 | `www.chintai.net`                                    | CHINTAI               | Same file as the site |
 | `cf.r-store.jp`                                      | R-Store               | 200, `Allow: /`       |
 
-An object store often answers 403 when a file simply does not exist. It is still recorded as a stop, so those photo folders are **not confirmed open**.
+An object store often answers 403 when a file simply does not exist. On Dec 27, 2026 the owner agreed to read that answer as RFC 9309 does, as no rules, for hosts that only hold pictures. A picture that is itself refused still stops the reader.
 
 ## Oakhouse
 
@@ -154,7 +154,7 @@ Plan table: agrees ("no ban on reading or reuse"). New: the footer copyright lin
 **Reader: live (kept 24 hours), built Dec 26, 2026.** At most 17 pages were opened.
 
 - Page signals: no `noimageindex`, `max-image-preview:none` or `X-Robots-Tag` on the list and room pages read.
-- Photos and floor plans come from `img.able.co.jp`, whose `robots.txt` answers 403, so none are kept or shown.
+- Photos and floor plans come from `img.able.co.jp`, whose `robots.txt` answers 403. Opened since Dec 27, 2026 with the owner's yes.
 - Filters: wards, layout, size, age, walk and the tick boxes were applied. The rent limit is ignored by the site, so it is not sent; lists are read cheapest first. "2F and up" did not narrow houses. A search that finds nothing appears to answer 404.
 - One flat appears once for each shop that lets it (14 of 100 rows on one page were repeats).
 - Not read: key, disinfection and support charges, insurance, and guarantor fees stated as a share of rent.
@@ -191,7 +191,7 @@ Plan table: agrees.
 **Reader: live (kept 24 hours), built Dec 26, 2026.** At most 21 pages were opened.
 
 - Page signals: `robots` is `index` on the list, building and room pages read; no `noimageindex` or `X-Robots-Tag`.
-- Photos and floor plans come from `img-hc.s3-ap-northeast-1.amazonaws.com`, whose `robots.txt` answers 403, so none are kept or shown.
+- Photos and floor plans come from `img-hc.s3-ap-northeast-1.amazonaws.com`, whose `robots.txt` answers 403. Opened since Dec 27, 2026 with the owner's yes.
 - Filters: rent, size, age, layout and tags were applied, several tags together. `cc_byr` and `cc_wtm` are codes, not years or minutes; only walk codes 1 to 3 are used. `cc_wtm=7` answers 404.
 - Lists show each room once; a building's page repeats it for each shop. Past rents on that page are not read.
 - A dash for the fee, deposit or key money means none; a dash for renewal, cleaning or contract fee is left unknown.
@@ -244,7 +244,7 @@ Reader (Dec 26, 2026): works. Live door.
 - A ward must be sent without the prefecture, or the two mean either.
 - A list card shows one room of each building. On six saved lists that was 206 of 347 rooms.
 - Page signals: no `noimageindex` seen.
-- Photos are on `livingpass-image.goodrooms.jp`. Its `robots.txt` answers 403, so the opener will not fetch them.
+- Photos are on `livingpass-image.goodrooms.jp`. Its `robots.txt` answers 403. Opened since Dec 27, 2026 with the owner's yes.
 
 ## Tokyo Sharehouse
 
