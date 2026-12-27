@@ -2,6 +2,7 @@ import type { Site } from "../../contracts/hunt.js";
 import { able } from "./able.js";
 import { housecom } from "./housecom.js";
 import { rStore } from "./r-store.js";
+import { sampleSite } from "./sample-site.js";
 import { couri } from "./couri.js";
 import { gaijinpot } from "./gaijinpot.js";
 import { goodroom } from "./goodroom.js";
@@ -10,6 +11,8 @@ import { oakhouse } from "./oakhouse.js";
 import { suumo } from "./suumo.js";
 import { ur } from "./ur.js";
 
+export { SAMPLE_SITE_URL, sampleSite } from "./sample-site.js";
+
 // Matchi opens these.
 const OPEN: readonly Site[] = [oakhouse, couri, goodroom, able, housecom, rStore];
 
@@ -17,6 +20,10 @@ const OPEN: readonly Site[] = [oakhouse, couri, goodroom, able, housecom, rStore
 const CLOSED: readonly Site[] = [suumo, homesCoJp, gaijinpot, ur];
 
 export const SITES: readonly Site[] = [...OPEN, ...CLOSED];
+
+// The sample site too, for the crawl and the store, which know a source by its id.
+export const siteById = (id: string): Site | null =>
+  [...SITES, sampleSite].find((site) => site.id === id) ?? null;
 
 export function siteFor(url: string): Site | null {
   const host = new URL(url).hostname;

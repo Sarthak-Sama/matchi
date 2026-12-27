@@ -107,6 +107,9 @@ export interface Site {
   addresses(brief: HuntBrief): { url: string; covers: string }[];
   // Door 1 only: its sitemap or list pages.
   fullList?(): string[];
+  // Its sitemap's dates move whenever a home's page does, so a page with an older date is not read
+  // again. Left out where they are missing or nobody has checked them.
+  datesItsList?: boolean;
   // What the home at this address is. Null when the address is not a home's own page, which is how
   // a sitemap is sorted.
   kindOf?(url: string): HomeKind | null;

@@ -24,6 +24,8 @@ export interface JobSpec<P extends Versioned = Versioned> {
   retries: number;
   /** Jobs that return the same name here run one at a time, such as one site's pages. */
   queue?(payload: P): string;
+  /** Jobs that are ready run lowest first. 0 when left out. */
+  priority?: number;
 }
 
 /**
@@ -39,13 +41,14 @@ export async function enqueue<P extends Versioned>(
   const checked = job.payload.parse(payload);
   await db.query(
     `SELECT graphile_worker.add_job($1, payload := $2::json, queue_name := $3,
-       max_attempts := $4, job_key := $5)`,
+       max_attempts := $4, job_key := $5, priority := $6)`,
     [
       job.name,
       JSON.stringify(checked),
       job.queue?.(checked) ?? null,
       job.retries + 1,
       job.key(checked),
+      job.priority ?? 0,
     ],
   );
 }

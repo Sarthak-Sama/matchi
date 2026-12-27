@@ -1,18 +1,12 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { read, type ReadResult, type ReadRoom, siteFor } from "@tokyo/shared";
 import { pageTreeFromHtml } from "@tokyo/shared/server";
 
 import { runIfMain } from "../../lib/cli.js";
-
-// Saved pages are kept only in the main checkout, which every worktree shares.
-function pagesDir(): string {
-  const git = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  return join(dirname(git.toString().trim()), "data/private/pages");
-}
+import { privatePath } from "../repo.js";
 
 const MONEY = ["common", "utilities", "deposit", "key_money"] as const;
 
@@ -109,7 +103,7 @@ function readPage(html: string, hand: Expected | undefined): { result: ReadResul
 
 function main(): void {
   const { values } = parseArgs({ options: { dir: { type: "string" } } });
-  const dir = values.dir ?? pagesDir();
+  const dir = values.dir ?? privatePath("pages");
   const files = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".html")) : [];
   if (!files.length) {
     console.log(`No saved pages in ${dir}. Save some .html files there to run this eval.`);

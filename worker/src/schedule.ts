@@ -20,7 +20,7 @@ const SOURCES_SQL = `
       AND url ~ '^http://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?(/|$)'))
   ORDER BY source_id`;
 
-async function sourcesOnSchedule(db: Pool): Promise<string[]> {
+export async function sourcesOnSchedule(db: Pool): Promise<string[]> {
   const { rows } = await db.query<{ source_id: string }>(SOURCES_SQL);
   return rows.map((row) => row.source_id);
 }
