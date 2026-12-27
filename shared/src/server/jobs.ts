@@ -67,6 +67,32 @@ export const lookCloserJob: JobSpec<z.infer<typeof RoomPayload>> = {
   retries: 2,
 };
 
+// The search itself is in public.live_looks, without anything that names a person or a chat.
+const LiveLookPayload = z.object({ v: z.literal(1), lookId: z.string() });
+
+export const liveLookJob: JobSpec<z.infer<typeof LiveLookPayload>> = {
+  name: "live_look",
+  payload: LiveLookPayload,
+  key: ({ lookId }) => `look:${lookId}`,
+  queue: ({ lookId }) => `look:${lookId}`,
+  retries: 2,
+};
+
+/** The running worker holds this Postgres lock, and loses it when it dies. */
+export const WORKER_LOCK = "matchi-worker";
+
+export async function isWorkerRunning(db: Db): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_database d ON d.oid = l.database
+       WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+         AND d.datname = current_database()
+         AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtext($1)::bigint) AS running`,
+    [WORKER_LOCK],
+  );
+  return (rows[0] as { running: boolean }).running;
+}
+
 const RoomOpenedPayload = RoomPayload.extend({ openedAt: z.iso.datetime() });
 
 export const roomOpenedJob: JobSpec<z.infer<typeof RoomOpenedPayload>> = {

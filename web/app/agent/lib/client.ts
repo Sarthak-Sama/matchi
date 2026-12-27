@@ -5,6 +5,8 @@ import type {
   HomeDetail,
   HomeRanked,
   HomeSort,
+  HomesUpdates,
+  LookView,
   ReadRoom,
   RejectReason,
 } from "@tokyo/shared";
@@ -74,6 +76,21 @@ export interface HomeListQuery {
   from: number;
 }
 
+export interface ShownHome {
+  houseId: string;
+  roomId: string;
+}
+
+export interface UpdatesQuery {
+  cursor: string;
+  // When the list on the page was made.
+  since: string;
+  shown: readonly ShownHome[];
+  total: number;
+}
+
+export type HomeReport = "there" | "gone" | "price";
+
 // Homes the person's own browser read. The API checks every row again.
 export interface AddedHomes {
   via: "paste" | "extension";
@@ -93,6 +110,23 @@ export const homesApi = {
       `${homesPath(id)}/list?${new URLSearchParams({ sort, only: only.join(","), from: String(from) })}`,
     ),
   rerank: (id: string) => send<ViewResponse>("POST", `${homesPath(id)}/rerank`),
+  look: (id: string, more: boolean) => send<LookView>("POST", `${homesPath(id)}/look`, { more }),
+  // Nothing when nothing changed.
+  updates: (id: string, { cursor, since, shown, total }: UpdatesQuery) =>
+    send<HomesUpdates | undefined>(
+      "GET",
+      `${homesPath(id)}/updates?${new URLSearchParams({
+        cursor,
+        since,
+        shown: shown.map((home) => `${home.houseId}~${home.roomId}`).join(","),
+        total: String(total),
+      })}`,
+    ),
+  report: (id: string, { houseId, roomId }: ShownHome, what: HomeReport) =>
+    send<ViewResponse>("POST", `${homesPath(id)}/${encodeURIComponent(houseId)}/report`, {
+      what,
+      roomId,
+    }),
   detail: (id: string, houseId: string) =>
     send<HomeDetail>("GET", `${homesPath(id)}/${encodeURIComponent(houseId)}`),
   doors: (id: string) => send<DoorsView>("GET", `${homesPath(id)}/doors`),

@@ -23,6 +23,7 @@ export function WhereILooked({
   const [doors, setDoors] = useState<DoorsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const { look } = actions.updates;
 
   useEffect(() => {
     let active = true;
@@ -34,7 +35,7 @@ export function WhereILooked({
     return () => {
       active = false;
     };
-  }, [sessionId, searched, attempt, actions.handedOver]);
+  }, [sessionId, searched, attempt, actions.handedOver, look?.state === "done"]);
 
   if (error)
     return (
@@ -47,7 +48,7 @@ export function WhereILooked({
     );
   if (!doors) return null;
   return (
-    <Doors view={doors} hasExtension={actions.hasExtension}>
+    <Doors view={doors} look={look} hasExtension={actions.hasExtension}>
       <PastePage
         result={actions.pasted}
         onResult={(result) => void actions.addPage(result)}

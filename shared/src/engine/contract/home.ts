@@ -267,6 +267,17 @@ export interface HomeCard {
 }
 export type HomeCardPatch = Pick<HomeCard, "houseId" | "roomId"> & Partial<HomeCard>;
 
+// What changed since the page last asked. It never carries a new order, only the news of one.
+export interface HomesUpdates {
+  cursor: string;
+  pending: number;
+  cards: HomeCardPatch[];
+  orderChanged: boolean;
+  // Homes that fit and were first seen after the list on screen was made.
+  newHomes: number;
+  total: number;
+}
+
 export interface HomeDetail {
   card: HomeCard;
   ranked: HomeRanked | null;
@@ -282,6 +293,8 @@ export interface HomesCoverage {
   homes: number;
   sites: number;
   looked: { site: string; name: string; rooms: number; free: number; at: string; unread: number }[];
+  // Sites being read for this search while its page is open. Empty when nothing can read them.
+  stillReading?: string[];
 }
 
 export interface HomesView {

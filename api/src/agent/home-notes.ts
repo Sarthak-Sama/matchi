@@ -63,6 +63,7 @@ interface Said {
   assumedMonths: number | null;
   homes: number;
   sites: number;
+  stillReading: readonly string[];
   closed: readonly string[];
   isSample: boolean;
 }
@@ -92,6 +93,9 @@ function inEnglish(said: Said): (string | null)[] {
       (closed.length > 0
         ? ` I can't open ${listed(closed, " or ")} myself; the links under "Where I looked" have your filters set.`
         : ""),
+    said.stillReading.length > 0
+      ? `While this page is open I also read ${listed(said.stillReading, " and ")}, and offer you the homes I find.`
+      : null,
   ];
 }
 
@@ -114,6 +118,9 @@ function inJapanese(said: Said): (string | null)[] {
       (closed.length > 0
         ? `${closed.join("、")}は私からは開けません。「Where I looked」に条件入りのリンクがあります。`
         : ""),
+    said.stillReading.length > 0
+      ? `このページを開いている間は${said.stillReading.join("、")}も読み、見つかった部屋をお知らせします。`
+      : null,
   ];
 }
 
@@ -144,6 +151,7 @@ export function withHomeNotes(
     assumedMonths: top?.stay.monthsAssumed ? top.stay.months : null,
     homes: homes.coverage.homes,
     sites: homes.coverage.sites,
+    stillReading: homes.coverage.stillReading ?? [],
     closed: closedSites(homes),
     isSample: homes.sample,
   };

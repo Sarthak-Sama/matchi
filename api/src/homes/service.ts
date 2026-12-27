@@ -9,6 +9,7 @@ import type {
 } from "@tokyo/shared";
 
 import type { AgentSession } from "../agent/session.js";
+import type { CardRef } from "./cards.js";
 
 export interface HomesPage {
   rows: HomeRanked[];
@@ -31,6 +32,10 @@ export interface OpenHomes {
     count: number;
   }): Promise<HomesPage>;
   cards(houseIds: readonly string[]): Promise<Record<string, HomeCard>>;
+  // The same for exact rooms, so one that closed is not replaced by another in its house.
+  shown(refs: readonly CardRef[]): Promise<HomeCard[]>;
+  // The homes view() puts on the page, in its order.
+  order(): string[];
   // Null when the home is not one this conversation can see.
   detail(houseId: string): Promise<HomeDetail | null>;
 }

@@ -1,5 +1,6 @@
+import type { HomeCardPatch } from "@tokyo/shared";
 import type { StoredTurn } from "./client";
-import { keepHomeOrder, sameHomeOrder } from "./homes";
+import { keepHomeOrder, patchCards, sameHomeOrder } from "./homes";
 import { describeChatError, type ChatErrorInfo } from "./errors";
 import { makeNameOf, type NameOf } from "./evidence";
 import { choicesFor, type QuickChoice } from "./reply";
@@ -59,6 +60,7 @@ export type AgentAction =
       trace: TraceEntry;
     }
   | { type: "viewChanged"; view: AgentStateView; keepHomeOrder?: boolean }
+  | { type: "homesUpdated"; cards: readonly HomeCardPatch[]; orderChanged: boolean }
   | { type: "turnStarted"; echo?: string }
   | { type: "assistantDelta"; delta: string }
   | { type: "groundingChecked"; grounding: NonNullable<ChatMessage["grounding"]> }
@@ -157,6 +159,12 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       return adopt(action);
     case "viewChanged":
       return changeView(state, action);
+    case "homesUpdated": {
+      const { view } = state;
+      if (!view?.homes) return state;
+      const homes = patchCards(view.homes, action.cards);
+      return { ...state, view: { ...view, homes }, homesOrderChanged: action.orderChanged };
+    }
     case "turnStarted": {
       const started = { ...state, streamingMessageId: null, chatError: null };
       const echo = action.echo;

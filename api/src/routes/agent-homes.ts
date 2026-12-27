@@ -1,5 +1,12 @@
 import { FactKeySchema, RejectReasonSchema } from "@tokyo/shared";
-import type { AgentStateView, DoorsView, HomeDetail, HomeSession } from "@tokyo/shared";
+import type {
+  AgentStateView,
+  DoorsView,
+  HomeDetail,
+  HomeSession,
+  HomesUpdates,
+  LookView,
+} from "@tokyo/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
@@ -18,15 +25,18 @@ import type { Config } from "../config.js";
 import type { DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
 import { briefWithWards, doorsFor } from "../homes/doors.js";
+import { look } from "../homes/look.js";
 import { addHomes, listMemberHomes } from "../homes/member-homes.js";
+import { reportHome } from "../homes/report.js";
 import type { HomesPage, HomesService } from "../homes/service.js";
+import { homeUpdates } from "../homes/updates.js";
 import { IdParamsSchema, createDirectSessions, viewOf } from "./lib/direct-session.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentHomesDeps {
   getRuntime: () => Promise<AgentRuntime>;
   pool: DbPool;
-  config: Pick<Config, "EXTENSION_ENABLED" | "PASTE_ENABLED">;
+  config: Pick<Config, "EXTENSION_ENABLED" | "PASTE_ENABLED" | "LIVE_LOOK_ENABLED">;
 }
 
 const HOMES_PER_PAGE = 20;
@@ -68,6 +78,32 @@ const ListQuerySchema = z.object({
     .pipe(FiltersSchema),
   from: z.coerce.number().int().nonnegative().max(1_000_000).default(0),
 });
+const LookBodySchema = z.object({ more: z.boolean().default(false) }).strict();
+const MAX_SHOWN = 100;
+// "<house>~<room>,…", the page's first list in order and then any other home on it.
+const ShownSchema = z
+  .string()
+  .max(10_000)
+  .regex(/^(?:[\w:-]+~[\w:-]+(?:,|$))*$/)
+  .transform((text) =>
+    text
+      .split(",")
+      .filter((pair) => pair !== "")
+      .slice(0, MAX_SHOWN)
+      .map((pair) => {
+        const [houseId, roomId] = pair.split("~") as [string, string];
+        return { houseId, roomId };
+      }),
+  );
+const UpdatesQuerySchema = z.object({
+  cursor: z.string().regex(/^\d{4}-\d\d-\d\dT[\d:.]+Z(?:\|\d{1,3})?$/),
+  since: z.iso.datetime(),
+  shown: ShownSchema.default([]),
+  total: z.coerce.number().int().nonnegative(),
+});
+const ReportBodySchema = z
+  .object({ what: z.enum(["there", "gone", "price"]), roomId: HouseIdSchema })
+  .strict();
 const AddedBodySchema = z.looseObject({
   via: z.string(),
   sourceUrl: z.string().nullable(),
@@ -187,6 +223,35 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     const { profile } = session.engine.snapshot();
     const { brief } = await briefWithWards(pool, profile, likedWards(session, runtime));
     return doorsFor(pool, session.id, brief);
+  });
+
+  app.post(`${path}/look`, async (request): Promise<LookView> => {
+    const { more } = parseOrThrow(LookBodySchema, request.body ?? {});
+    const { session, runtime, open } = await opened(request);
+    if (!config.LIVE_LOOK_ENABLED) return { state: "off", sites: [], pending: 0 };
+    const { profile } = session.engine.snapshot();
+    const [{ brief }, { ranking }] = await Promise.all([
+      briefWithWards(pool, profile, likedWards(session, runtime)),
+      open(),
+    ]);
+    return look(pool, { brief, ranking, readMore: more });
+  });
+
+  app.get(`${path}/updates`, async (request, reply): Promise<HomesUpdates | undefined> => {
+    const asked = parseOrThrow(UpdatesQuerySchema, request.query);
+    const { open } = await opened(request);
+    const updates = await homeUpdates(pool, open, asked);
+    return updates ?? reply.status(204).send();
+  });
+
+  app.post(`${path}/:houseId/report`, async (request): Promise<{ view: AgentStateView }> => {
+    const { houseId } = parseOrThrow(HouseParamsSchema, request.params);
+    const { what, roomId } = parseOrThrow(ReportBodySchema, request.body);
+    const { session, runtime, open } = await opened(request);
+    const [card] = await (await open()).shown([{ houseId, roomId }]);
+    if (!card || card.sample) throw homeNotFound();
+    await reportHome(pool, session.id, { houseId, roomId: card.roomId, what });
+    return { view: await viewOf(session, runtime, request.log) };
   });
 
   app.post(`${path}/rerank`, async (request): Promise<{ view: AgentStateView }> => {

@@ -1,4 +1,5 @@
 import {
+  briefFromProfile,
   placeStationsOf,
   type AreaFeatures,
   type Engine,
@@ -30,6 +31,7 @@ import {
 import { createCommutes } from "./commute.js";
 import { handedOver, memberSourceId, type HandedOver } from "./handed-over.js";
 import { InventoryStore, type StoredHomes } from "./inventory-store.js";
+import { sitesBeingRead } from "./look.js";
 import { listMemberHomes, type MemberHome } from "./member-homes.js";
 import type { HomesPage, HomesService, OpenHomes } from "./service.js";
 import { createTasteSpace } from "./taste-space.js";
@@ -37,7 +39,8 @@ import { createTasteSpace } from "./taste-space.js";
 export interface HomesDeps {
   pool: DbPool;
   graphs: TransitGraphs;
-  config: Pick<Config, "HOMES_SAMPLE" | "CARD_PHOTOS" | "TASTE_ENABLED">;
+  config: Pick<Config, "HOMES_SAMPLE" | "CARD_PHOTOS" | "TASTE_ENABLED"> &
+    Partial<Pick<Config, "LIVE_LOOK_ENABLED">>;
   // The same list the engines were made with: homes point into it.
   areas: () => Promise<readonly AreaFeatures[]>;
   log?: { warn(obj: object, msg: string): void };
@@ -280,12 +283,21 @@ export function createHomesService(deps: HomesDeps): HomesService {
       };
     };
 
-    const view = async (): Promise<HomesView> => {
-      const answer = ranking.recommend();
+    // The picks first, then the first page of the list.
+    const firstRows = (answer: HomeRecommendation): HomeRanked[] => {
       const picks = new Set(answer.shortlist.map((home) => home.houseId));
       const page = ranking.list({ sort: "best", only: [], from: 0, count: FIRST_PAGE }).rows;
-      const rows = [...answer.shortlist, ...page.filter((home) => !picks.has(home.houseId))];
-      const [cards, lines] = await Promise.all([cardsFor(refsIn(answer, rows)), lookedNow()]);
+      return [...answer.shortlist, ...page.filter((home) => !picks.has(home.houseId))];
+    };
+
+    const view = async (): Promise<HomesView> => {
+      const answer = ranking.recommend();
+      const rows = firstRows(answer);
+      const [cards, lines, stillReading] = await Promise.all([
+        cardsFor(refsIn(answer, rows)),
+        lookedNow(),
+        config.LIVE_LOOK_ENABLED && !sample ? sitesBeingRead(pool, briefFromProfile(profile)) : [],
+      ]);
       const hasCard = (home: HomeRanked): boolean => cards[home.houseId] !== undefined;
       return {
         recommendation: { ...answer, shortlist: answer.shortlist.filter(hasCard) },
@@ -295,6 +307,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
           homes: answer.openCount,
           sites: sitesOf(stored, mine),
           looked: [...lines, ...(mine ? lookedByPerson(mine) : [])],
+          stillReading,
         },
         pendingChecks: 0,
         cursor: stored.asOf,
@@ -315,7 +328,15 @@ export function createHomesService(deps: HomesDeps): HomesService {
       };
     };
 
-    return { ranking, view, list, cards: (ids) => cardsFor(ids.map(refOf)), detail };
+    return {
+      ranking,
+      view,
+      list,
+      cards: (ids) => cardsFor(ids.map(refOf)),
+      shown: async (refs) => Object.values(await cardsFor(refs)),
+      order: () => firstRows(ranking.recommend()).map((home) => home.houseId),
+      detail,
+    };
   };
 
   return {

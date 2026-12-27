@@ -8,6 +8,7 @@ import type { DbPool } from "../db.js";
 import { emptyGraphs } from "../test-support/fixtures.js";
 import { InventoryStore } from "./inventory-store.js";
 import { addHomes } from "./member-homes.js";
+import { homeUpdates } from "./updates.js";
 import { createHomesService } from "./view.js";
 
 // Needs a local DATABASE_URL; the vitest guard also requires a _test database name or ALLOW_DESTRUCTIVE_TESTS=1.
@@ -118,6 +119,40 @@ describe.skipIf(!isLocal)("stored homes against the local database", () => {
     expect(await theirs.cards([id])).toEqual({});
     expect(theirs.ranking.whyNot(id).kind).toBe("unknown_home");
     expect(JSON.stringify(await theirs.view())).not.toContain(id);
+  });
+
+  it("tells a page about its own homes and no other conversation's", async () => {
+    const { added } = await addHomes(pool, sessions[0], {
+      via: "paste",
+      sourceUrl: "https://listing.invalid/2",
+      seenAt: new Date().toISOString(),
+      rooms: [{ label: "202", layout: "1K", sizeSqm: 25, rentYen: 81_000 }],
+    });
+    const mine = added[0]!;
+    const closed = await addHouse(real);
+    const { rows } = await pool.query<{ id: string }>(
+      `UPDATE public.rooms SET status = 'closed', updated_at = now() WHERE house_id = $1
+       RETURNING room_id::text AS id`,
+      [closed],
+    );
+    const homes = service();
+    const asked = {
+      cursor: new Date(Date.now() - 60_000).toISOString(),
+      since: new Date(Date.now() - 60_000).toISOString(),
+      shown: [
+        { houseId: mine, roomId: mine },
+        { houseId: closed, roomId: rows[0]!.id },
+      ],
+      total: 0,
+    };
+    const updatesFor = (id: string) => homeUpdates(pool, () => homes.open(session(id)), asked);
+
+    const [forMe, forThem] = [await updatesFor(sessions[0]), await updatesFor(sessions[1])];
+    expect(forMe?.cards.map((card) => card.houseId).sort()).toEqual([closed, mine].sort());
+    expect(forThem?.cards.map((card) => [card.houseId, card.status])).toEqual([
+      [closed, "just_closed"],
+    ]);
+    expect(JSON.stringify(forThem)).not.toContain(mine);
   });
 
   it("drops homes that closed, vanished or belong to a source that was switched off", async () => {
