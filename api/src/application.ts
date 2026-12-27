@@ -29,6 +29,7 @@ import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerNeighborhoodRoute } from "./routes/neighborhoods.js";
 import { registerLocalityRoute } from "./routes/localities.js";
+import { registerMemoriesRoute } from "./routes/memories.js";
 import { registerOptimizeRoute } from "./routes/optimize.js";
 import { registerPlacesRoute } from "./routes/places.js";
 import { registerStationsRoute } from "./routes/stations.js";
@@ -140,6 +141,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       homesEnabled: deps.config.HOMES_ENABLED,
     });
     registerAgentEventsRoute(instance, { pool: deps.pool });
+    registerMemoriesRoute(instance, { pool: deps.pool });
     registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     done();
   });
