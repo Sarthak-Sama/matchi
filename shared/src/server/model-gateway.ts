@@ -29,7 +29,7 @@ const MAX_TOTAL_BYTES = 12 * 1024 * 1024;
 
 // Spending is kept beside the chat's daily counts. The `tokens` column of this row holds
 // thousandths of a yen, so the cap can be taken in one statement.
-const SPENT_KEY = "vision_milliyen";
+export const SPENT_KEY = "vision_milliyen";
 const TOKENS_KEY = "vision_tokens";
 
 interface Setup {
