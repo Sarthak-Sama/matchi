@@ -277,6 +277,8 @@ export interface HomeCard {
   confirmed: HomeConfirmed;
   status: "open" | "soon" | "just_closed";
   checking: boolean;
+  // Matchi reads its site on its own, so it can tell when a room opens there.
+  isCrawled: boolean;
   looks: Look[];
   hasInsidePhoto: boolean;
   facts: FactValues;

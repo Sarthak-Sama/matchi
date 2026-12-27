@@ -102,5 +102,7 @@ export const roomOpenedJob: JobSpec<z.infer<typeof RoomOpenedPayload>> = {
   name: "room_opened",
   payload: RoomOpenedPayload,
   key: ({ roomId, openedAt }) => `opened:${roomId}:${openedAt}`,
+  // One at a time: each may rank a conversation, and a person's daily limit is counted as it goes.
+  queue: () => "alerts",
   retries: 8,
 };

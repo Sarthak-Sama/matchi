@@ -13,5 +13,6 @@ export * from "./save-homes.js";
 export * from "./stations.js";
 export * from "./tie-twins.js";
 export * from "./check-wishes.js";
+export * from "./watches.js";
 export { pageKey } from "./home-drafts.js";
 export { inTransaction } from "./transaction.js";

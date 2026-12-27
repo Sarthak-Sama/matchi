@@ -29,9 +29,11 @@ const SEED = 1;
 const PICKS = 3;
 const ROWS = 60;
 
-// The worker may not depend on the API; a static import would leave this package's root.
-function apiModule<Module>(file: string): Promise<Module> {
-  const path = fileURLToPath(new URL(`../../api/src/${file}`, import.meta.url));
+// The worker may not depend on the API; a static import would leave this package's root. The built
+// worker needs the built API beside it.
+export function apiModule<Module>(name: string): Promise<Module> {
+  const file = import.meta.url.endsWith(".js") ? `dist/${name}.js` : `src/${name}.ts`;
+  const path = fileURLToPath(new URL(`../../api/${file}`, import.meta.url));
   return import(path) as Promise<Module>;
 }
 
@@ -39,11 +41,11 @@ async function loadAreas(pool: Pool) {
   const [features, anchors, transit] = await Promise.all([
     apiModule<{
       loadFeatureStore(pool: Pool): Promise<{ areas: AreaFeatures[]; params: ModelParams }>;
-    }>("agent/feature-store.ts"),
+    }>("agent/feature-store"),
     apiModule<{
       createComputeAnchorTimes(deps: { pool: Pool; graphs: TransitGraphs }): ComputeAnchorTimes;
-    }>("agent/anchor-times.ts"),
-    apiModule<{ reloadGraph(pool: Pool): Promise<TransitGraphs> }>("domain/transit/loader.ts"),
+    }>("agent/anchor-times"),
+    apiModule<{ reloadGraph(pool: Pool): Promise<TransitGraphs> }>("domain/transit/loader"),
   ]);
   const { areas, params } = await features.loadFeatureStore(pool);
   const graphs = await transit.reloadGraph(pool);

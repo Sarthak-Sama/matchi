@@ -11,6 +11,7 @@ import { DataSources } from "./DataSources";
 import { HomesLoading } from "./homes/HomesNotice";
 import { HomesPane } from "./homes/HomesPane";
 import type { OpenHome } from "./homes/HomeSheet";
+import { WatchesProvider } from "./homes/WatchButton";
 import { ShareOutcome } from "./ShareOutcome";
 import { ShortlistBody, type ShortlistActions } from "./ShortlistBody";
 import { YourBrief } from "./YourBrief";
@@ -157,18 +158,19 @@ function HomesTab({
         />
       )}
       {view.homes ? (
-        <HomesPane
-          key={sessionId}
-          view={view}
-          homes={view.homes}
-          sessionId={sessionId}
-          orderChanged={homes.orderChanged}
-          disabled={disabled}
-          actions={homes.actions}
-          onOpen={(home, card) => homes.onOpen({ home, card })}
-          onAsk={homes.onAsk}
-          onDetails={onDetails}
-        />
+        <WatchesProvider key={sessionId} sessionId={sessionId}>
+          <HomesPane
+            view={view}
+            homes={view.homes}
+            sessionId={sessionId}
+            orderChanged={homes.orderChanged}
+            disabled={disabled}
+            actions={homes.actions}
+            onOpen={(home, card) => homes.onOpen({ home, card })}
+            onAsk={homes.onAsk}
+            onDetails={onDetails}
+          />
+        </WatchesProvider>
       ) : (
         <HomesLoading step={homes.step} />
       )}

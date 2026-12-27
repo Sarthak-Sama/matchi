@@ -30,6 +30,7 @@ import { registerLocalityRoute } from "./routes/localities.js";
 import { registerOptimizeRoute } from "./routes/optimize.js";
 import { registerPlacesRoute } from "./routes/places.js";
 import { registerStationsRoute } from "./routes/stations.js";
+import { registerWatchesRoute } from "./routes/watches.js";
 import type { TransitGraphs } from "@tokyo/shared";
 
 export interface AppDeps {
@@ -104,6 +105,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       limits: deps.config,
     });
     registerAgentHomesRoute(instance, {
+      getRuntime: getAgentRuntime,
+      pool: deps.pool,
+      config: deps.config,
+    });
+    registerWatchesRoute(instance, {
       getRuntime: getAgentRuntime,
       pool: deps.pool,
       config: deps.config,

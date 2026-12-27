@@ -27,6 +27,7 @@ import type { HomeActions } from "../../lib/useHomes";
 import { btn, linkBtn } from "../ui";
 import { StaySum } from "./FeeTable";
 import { HomePhoto } from "./HomePhotos";
+import { WatchButton } from "./WatchButton";
 
 export interface HomeContext {
   now: number;
@@ -484,6 +485,9 @@ export function HomeCard({
       <OtherAdverts home={home} />
       <div className="border-t border-line pt-3">
         <HomeActionsBar home={home} card={card} context={context} />
+        <div className="mt-2 empty:hidden">
+          <WatchButton card={card} />
+        </div>
         <div className="mt-1 flex items-center justify-between gap-4">
           <button
             className={`${linkBtn} min-h-11`}

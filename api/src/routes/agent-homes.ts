@@ -126,7 +126,7 @@ function asApiError(err: unknown): unknown {
   return err;
 }
 
-function likedWards(session: AgentSession, runtime: AgentRuntime): string[] {
+export function likedWards(session: AgentSession, runtime: AgentRuntime): string[] {
   const { areas, areaIndex } = runtime.features;
   const { evidence } = session.engine.snapshot();
   const liked = evidence.flatMap((item) => (item.type === "like_area" ? [item.area] : []));

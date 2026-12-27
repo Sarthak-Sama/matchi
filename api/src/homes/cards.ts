@@ -94,6 +94,7 @@ interface CardRow extends HouseFields, RoomFields {
   reportedGoneAt: Date | null;
   // Set when somebody else passed this home on, so the person did not open its page.
   passedOn: boolean;
+  isCrawled: boolean;
 }
 
 // Invented homes never answer for real ones, nor a source that is off, nor a home past its time.
@@ -114,6 +115,7 @@ const CARDS_SQL = `
     r.check_result AS "checkResult", r.facts AS "roomFacts", r.looks AS "roomLooks",
     r.last_seen_at AS "lastSeenAt", r.checked_at AS "checkedAt",
     r.reported_gone_at AS "reportedGoneAt", false AS "passedOn",
+    s.door = 'stored' AS "isCrawled",
     (r.style IS NOT NULL OR h.style_photos > 0 OR EXISTS (
       SELECT 1 FROM public.house_photos p WHERE ${PHOTO_OF_ROOM} AND p.room_type = ANY($4::text[])
     )) AS "hasInsidePhoto",
@@ -303,6 +305,7 @@ function cardOf(row: CardRow, places: Places, cardPhotos: CardPhotos, now: numbe
     confirmed: confirmedOf(row, now),
     status: statusOf(row, now),
     checking: false,
+    isCrawled: row.isCrawled,
     looks: row.roomLooks.length > 0 ? row.roomLooks : row.houseLooks,
     hasInsidePhoto: row.hasInsidePhoto,
     facts,
@@ -348,6 +351,7 @@ export function handedOverCard(
     lastSeenAt: new Date(home.seenAt),
     checkedAt: room.checkedAt === null ? null : new Date(room.checkedAt),
     reportedGoneAt: room.reportedGoneAt === null ? null : new Date(room.reportedGoneAt),
+    isCrawled: false,
     passedOn: home.via === "mail" || home.via === "agent",
   };
   return cardOf(row, places, cardPhotos, Date.now());

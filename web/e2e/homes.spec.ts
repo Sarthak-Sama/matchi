@@ -75,6 +75,7 @@ function homeCard(i: number): HomeCard {
     confirmed: { by: "Example Rooms", kind: "owner", how: "owner_page", at: minutesAgo(20 + i) },
     status: "open",
     checking: false,
+    isCrawled: true,
     looks: [{ word: "modern", photoIds: [`p${i + 1}`] }],
     hasInsidePhoto: true,
     facts: { aircon: true, women_only: false, foreigners_ok: true },
@@ -345,6 +346,8 @@ function answer(world: World, route: Route) {
   }
   if (call === `POST ${HOMES_PATH}/rerank`) return json({ view: viewOf(world) });
   if (call === `POST ${HOMES_PATH}/look`) return json({ state: "off", sites: [], pending: 0 });
+  if (call === `GET ${HOMES_PATH}/watches`)
+    return json({ houses: [], top3: false, alertKey: null, lastLookedAt: null, news: [] });
   if (call === `GET ${HOMES_PATH}/updates`) return route.fulfill({ status: 204, headers: CORS });
   if (call.startsWith(`GET ${HOMES_PATH}/h`))
     return json(detailOf(world, url.pathname.split("/").at(-1)!));
