@@ -216,7 +216,16 @@ function feesOfAdvert(fees: Fees, sharedBy: number): Record<string, unknown> {
   return Object.fromEntries(
     FEE_KEYS.map((key) => {
       const fee = fees[key];
-      if (fee.state === "known") return [FEE_WORDS[key], { yen: roundYen(fee.yen / sharedBy) }];
+      if (fee.state === "known") {
+        const { other } = fee;
+        const said = { yen: roundYen(fee.yen / sharedBy) };
+        return [
+          FEE_WORDS[key],
+          other
+            ? { ...said, [`but_the_${other.from}_says_yen`]: roundYen(other.yen / sharedBy) }
+            : said,
+        ];
+      }
       return [FEE_WORDS[key], fee.state === "zero" ? NONE : NOT_STATED];
     }),
   );

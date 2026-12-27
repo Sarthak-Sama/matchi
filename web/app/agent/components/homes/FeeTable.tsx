@@ -1,8 +1,17 @@
-import type { Fees, StayCost } from "@tokyo/shared";
+import type { Fee, Fees, StayCost } from "@tokyo/shared";
 import { yen } from "../../lib/format";
 import { ALL_FEES, feeAmount, moneyLines, staySum, type SumLine } from "../../lib/homes";
 
 const FEE_ORIGINS = { listing: null, flyer: "from the flyer", reply: "from the agent’s reply" };
+
+const SAID_BY = { listing: "listing", flyer: "flyer", reply: "agent’s reply" };
+
+// Two papers, two figures: the higher one counts, and the person should ask.
+function disagreement(fee: Fee): string | null {
+  if (fee.state !== "known" || !fee.other) return null;
+  const other = fee.other.yen === 0 ? "none" : yen(fee.other.yen);
+  return `The ${SAID_BY[fee.other.from]} says ${other}, the ${SAID_BY[fee.from]} ${yen(fee.yen)}. Ask which is right.`;
+}
 
 export function FeeTable({ fees }: { fees: Fees }) {
   return (
@@ -18,12 +27,14 @@ export function FeeTable({ fees }: { fees: Fees }) {
         {ALL_FEES.map(({ key, name }) => {
           const fee = fees[key];
           const known = fee.state !== "unknown";
+          const twoFigures = disagreement(fee);
           const origin = known ? FEE_ORIGINS[fee.from] : null;
           return (
             <tr key={key}>
               <th scope="row" className="py-2.5 text-left font-normal">
                 {name}
                 {origin && <span className="ml-2 text-xs text-ink-muted">{origin}</span>}
+                {twoFigures && <span className="block text-xs text-brick">{twoFigures}</span>}
               </th>
               <td className={`tnum py-2.5 text-right ${known ? "font-semibold" : "text-brick"}`}>
                 {feeAmount(fee)}

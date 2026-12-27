@@ -8,6 +8,7 @@ export interface Mail {
   subject: string;
   text: string;
   html?: string;
+  replyTo?: string;
   headers?: Record<string, string>;
   // The same key within 24 hours sends one email, however often it is tried.
   idempotencyKey?: string;
@@ -18,6 +19,9 @@ export interface Mail {
 export interface Mailer {
   send(mail: Mail): Promise<void>;
 }
+
+// The service said no, so it is certain that nothing was sent. After any other error it may have been.
+export class MailRefused extends Error {}
 
 export interface MailSettings {
   RESEND_API_KEY?: string | undefined;
@@ -36,7 +40,7 @@ export const LOCAL_MAIL_DIR = path.resolve(
 
 function resendMailer(apiKey: string, from: string): Mailer {
   return {
-    async send({ idempotencyKey, ...mail }) {
+    async send({ idempotencyKey, replyTo, ...mail }) {
       const response = await fetch(RESEND_URL, {
         method: "POST",
         headers: {
@@ -44,11 +48,21 @@ function resendMailer(apiKey: string, from: string): Mailer {
           "content-type": "application/json",
           ...(idempotencyKey !== undefined && { "idempotency-key": idempotencyKey }),
         },
-        body: JSON.stringify({ from, ...mail }),
+        body: JSON.stringify({
+          from,
+          ...mail,
+          ...(replyTo !== undefined && { reply_to: replyTo }),
+        }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       await response.body?.cancel();
-      if (!response.ok) throw new Error(`The mail service answered ${String(response.status)}`);
+      if (response.ok) return;
+      const message = `The mail service answered ${String(response.status)}`;
+      // 409: a mail with the same key is already on its way.
+      const isRefusal = response.status >= 400 && response.status < 500;
+      throw isRefusal && ![408, 409].includes(response.status)
+        ? new MailRefused(message)
+        : new Error(message);
     },
   };
 }

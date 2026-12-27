@@ -145,13 +145,17 @@ interface Cells {
   room: PageTree[];
 }
 
+// Some rents are typed without 円.
+function sumIn(cell: PageTree | undefined): string {
+  const said = textOf(cell);
+  return /^[\d,]+$/.test(said) ? `${said}円` : said;
+}
+
 function roomOf(house: House, cells: Cells, url: string, now: Date): ReadRoom | null {
   const [number, pictures, rent, common, entry] = cells.money;
   const [area, state, note] = cells.room;
   const label = textOf(number);
-  // Some rents are typed without 円.
-  const said = textOf(rent);
-  const rentYen = yenIn(/^[\d,]+$/.test(said) ? `${said}円` : said);
+  const rentYen = yenIn(sumIn(rent));
   if (!label || !rentYen) return null;
   const at = now.toISOString();
   const size = normalize(textOf(area));
@@ -198,7 +202,7 @@ function readHouse(page: PageTree, url: string, now: Date): Fixed {
   const lines = body ? select(body, "tr").map((row) => select(row, "td")) : [];
   for (let i = 0; i + 1 < lines.length; i += 2) {
     const cells = { money: lines[i]!, room: lines[i + 1]! };
-    const words = [...cells.money, ...cells.room].map(textOf).join("\n");
+    const words = [...cells.money.map(sumIn), ...cells.room.map(textOf)].join("\n");
     // The table ends on a blank pair.
     if (!textOf(cells.money[0])) continue;
     const room = roomOf(house, cells, url, now);

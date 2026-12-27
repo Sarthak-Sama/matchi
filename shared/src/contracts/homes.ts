@@ -150,6 +150,8 @@ export interface RoomRecord extends PhotoReading {
 }
 
 export interface FeePrior {
+  // Learned from this site alone. Without one it is for every home of the kind.
+  sourceId?: string | null;
   homeType: HomeKind;
   fee: keyof Fees;
   pZero: number;

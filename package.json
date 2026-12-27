@@ -73,6 +73,7 @@
     "eval:requests": "tsx --env-file-if-exists=.env scripts/src/eval/homes/request-checks.ts",
     "eval:golden": "tsx --env-file-if-exists=.env scripts/src/eval/homes/golden.ts",
     "eval:marks": "tsx --env-file-if-exists=.env scripts/src/eval/homes/marks.ts",
+    "eval:labels": "tsx --env-file-if-exists=.env scripts/src/eval/homes/labels.ts",
     "eval:reader": "tsx --env-file-if-exists=.env scripts/src/eval/homes/reader.ts",
     "eval:plans": "tsx --env-file-if-exists=.env scripts/src/eval/homes/plans.ts",
     "eval:wishes": "tsx --env-file-if-exists=.env scripts/src/eval/homes/wishes.ts",

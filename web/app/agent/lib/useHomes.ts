@@ -10,10 +10,12 @@ import type {
   ReadRoom,
   RejectReason,
 } from "@tokyo/shared";
+import { accountsOn, ApiClientError } from "../../../lib/api";
 import type { AgentStore } from "./agentState";
 import {
   homesApi,
   agentApi,
+  tasteApi,
   type AddedHomes,
   type HomeEvidence,
   type HomeListPage,
@@ -21,11 +23,11 @@ import {
   type ShownHome,
 } from "./client";
 import { messageOf } from "./errors";
-import { withoutId } from "./evidence";
 import { HOMES_PER_PAGE, describeHomeChange, homeOrder, plural, verdictOn } from "./homes";
 import { readPaste, type PasteResult } from "./readPaste";
+import { resizeImage } from "./resizeImage";
 import { engineEntry, type TraceEntry } from "./trace";
-import type { AgentStateView, LoggedEvidence } from "./types";
+import type { AgentStateView } from "./types";
 import { useExtension, type ExtensionPage } from "./useExtension";
 import { useHomeUpdates } from "./useHomeUpdates";
 import type { RunEngine } from "./useSession";
@@ -37,6 +39,21 @@ type ReadPage = Extract<PasteResult, { state: "read" }>;
 
 export type HomeFilterKey = FactKey | "confirmed_today";
 
+type WordSign = 1 | -1 | 0;
+
+export const spokenWord = (word: string, sign: WordSign) => (sign === -1 ? `not ${word}` : word);
+
+// The last thing they changed about the look they want, while it can still be undone.
+interface TasteChange {
+  text: string;
+  undo: () => Promise<boolean>;
+}
+
+function describeWordChange(word: string, before: WordSign, now: WordSign): string {
+  if (now === 0) return `Took out “${spokenWord(word, before)}”.`;
+  return `${before === 0 ? "Added" : "Changed to"} “${spokenWord(word, now)}”.`;
+}
+
 interface HomeActionDeps {
   store: AgentStore;
   run: RunEngine;
@@ -44,9 +61,126 @@ interface HomeActionDeps {
   notify: Notify;
 }
 
+// Pictures somebody adds to show what they like
+
+const POLL_MS = 1500;
+const POLLS = 40;
+const UNOPENED = "I can’t open that file. Try a JPEG, PNG or WebP photo.";
+const STILL_READING =
+  "I’m still reading that photo. It will count the next time the list is worked out.";
+
+export type PictureStep =
+  | { at: "chosen" | "sending" | "reading"; image: string }
+  | { at: "added"; image: string; kept: boolean }
+  | { at: "failed"; message: string };
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function usePictures({
+  store,
+  run,
+  show,
+}: Pick<HomeActionDeps, "store" | "run"> & { show: (view: AgentStateView) => void }) {
+  const { getState } = store;
+  const [step, setStep] = useState<PictureStep | null>(null);
+  // Counts what was started, so an answer to something since cancelled is ignored.
+  const latest = useRef(0);
+  useEffect(
+    () => () => {
+      latest.current++;
+    },
+    [],
+  );
+
+  const choose = useCallback(async (file: Blob) => {
+    const mine = ++latest.current;
+    const image = await resizeImage(file);
+    if (latest.current !== mine) return;
+    setStep(image ? { at: "chosen", image } : { at: "failed", message: UNOPENED });
+  }, []);
+
+  const close = useCallback(() => {
+    latest.current++;
+    setStep(null);
+  }, []);
+
+  const send = useCallback(async () => {
+    const { sessionId } = getState();
+    if (step?.at !== "chosen" || !sessionId) return;
+    const { image } = step;
+    const mine = ++latest.current;
+    const isCurrent = () => latest.current === mine && getState().sessionId === sessionId;
+    setStep({ at: "sending", image });
+    try {
+      let upload = await tasteApi.upload(sessionId, image);
+      if (upload.uploadId === null) {
+        if (getState().sessionId === sessionId) show(upload.view);
+        if (isCurrent()) setStep({ at: "added", image, kept: false });
+        return;
+      }
+      const { uploadId } = upload;
+      if (isCurrent()) setStep({ at: "reading", image });
+      for (let polls = 0; upload.state === "pending" && polls < POLLS; polls++) {
+        await pause(POLL_MS);
+        if (!isCurrent()) return;
+        upload = await tasteApi.uploadState(uploadId);
+      }
+      if (!isCurrent()) return;
+      if (upload.state === "ready") {
+        const res = await run("Update the list", (id) => homesApi.rerank(id));
+        if (res) show(res.view);
+        if (isCurrent()) setStep({ at: "added", image, kept: true });
+        return;
+      }
+      const message = upload.state === "failed" ? upload.message : STILL_READING;
+      setStep({ at: "failed", message: message ?? "I couldn’t read that photo." });
+    } catch (err) {
+      if (isCurrent()) setStep({ at: "failed", message: messageOf(err) });
+    }
+  }, [step, getState, run, show]);
+
+  // Takes back a picture and what it taught. One kept in an account is deleted there too.
+  const remove = useCallback(
+    async (evidenceId: string) => {
+      const res = await run("Remove your photo", async (id) => {
+        const wasKept = accountsOn() && (await deletedUpload(evidenceId.replace(UPLOAD, "")));
+        if (!wasKept) await agentApi.removeEvidence(id, evidenceId);
+        return homesApi.rerank(id);
+      });
+      if (!res) return;
+      show(res.view);
+      close();
+    },
+    [run, show, close],
+  );
+
+  return useMemo(
+    () => ({ step, choose, send, close, remove }),
+    [step, choose, send, close, remove],
+  );
+}
+
+export type PictureActions = ReturnType<typeof usePictures>;
+
+const UPLOAD = /^upload:/;
+export const isUpload = ({ id }: { id: string }) => UPLOAD.test(id);
+
+const NOT_KEPT = new Set(["UPLOAD_NOT_FOUND", "SIGN_IN_REQUIRED", "UNAUTHORIZED"]);
+
+// False when no account holds it: it was only ever an answer in this conversation.
+async function deletedUpload(uploadId: string): Promise<boolean> {
+  try {
+    await tasteApi.deleteUpload(uploadId);
+    return true;
+  } catch (err) {
+    if (err instanceof ApiClientError && NOT_KEPT.has(err.code)) return false;
+    throw err;
+  }
+}
+
 export function useHomes({ store, run, log, notify }: HomeActionDeps) {
   const { dispatch, getState } = store;
-  const [removedWord, setRemovedWord] = useState<LoggedEvidence | null>(null);
+  const [tasteChange, setTasteChange] = useState<TasteChange | null>(null);
   const [pasted, setPasted] = useState<PasteResult | null>(null);
 
   const show = useCallback(
@@ -109,34 +243,75 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       });
       if (!res) return false;
       show(res.view);
+      setTasteChange(null);
       log(engineEntry(`style words: ${words.map((w) => w.word).join(", ")}`));
       return true;
     },
     [run, show, log],
   );
 
-  const removeWord = useCallback(
-    async (item: LoggedEvidence) => {
-      const res = await run("Remove a style word", async (id) => {
-        await agentApi.removeEvidence(id, item.id);
-        return homesApi.rerank(id);
-      });
-      if (!res) return;
+  const sayWord = useCallback(
+    async (label: string, word: string, sign: WordSign) => {
+      const res = await run(label, (id) => homesApi.addEvidence(id, { kind: "word", word, sign }));
+      if (!res) return false;
       show(res.view);
-      setRemovedWord(item);
+      log(engineEntry(`style word: ${word} ${sign}`));
+      return true;
     },
-    [run, show],
+    [run, show, log],
   );
 
-  const putWordBack = useCallback(async () => {
-    if (!removedWord) return;
-    const res = await run("Put the word back", (id) =>
-      agentApi.addEvidence(id, [withoutId(removedWord)]),
-    );
-    if (!res) return;
-    show(res.view);
-    setRemovedWord(null);
-  }, [removedWord, run, show]);
+  // Sign 0 takes the word back.
+  const setWord = useCallback(
+    async (word: string, sign: WordSign) => {
+      const { stated = [] } = getState().view?.homes?.recommendation.taste ?? {};
+      const before = stated.find((one) => one.word === word)?.sign ?? 0;
+      if (!(await sayWord("Save your style", word, sign))) return;
+      setTasteChange({
+        text: describeWordChange(word, before, sign),
+        undo: () => sayWord("Undo", word, before),
+      });
+    },
+    [getState, sayWord],
+  );
+
+  const pickStyle = useCallback(
+    async (chosen: string[], over: string[]) => {
+      const known = new Set(getState().view?.evidence.map(({ id }) => id));
+      const res = await run("Save your choice", (id) =>
+        homesApi.addEvidence(id, { kind: "style", chosen, over }),
+      );
+      if (!res) return false;
+      show(res.view);
+      log(engineEntry(`style photos: ${chosen.length} of ${chosen.length + over.length}`));
+      const pick = res.view.evidence.find(
+        ({ id, type }) => type === "pick_style" && !known.has(id),
+      );
+      setTasteChange(
+        pick
+          ? {
+              text: `Counted the ${chosen.length === 1 ? "photo" : `${chosen.length} photos`} you picked.`,
+              undo: async () => {
+                const undone = await run("Undo", async (id) => {
+                  await agentApi.removeEvidence(id, pick.id);
+                  return homesApi.rerank(id);
+                });
+                if (undone) show(undone.view);
+                return undone !== null;
+              },
+            }
+          : null,
+      );
+      return true;
+    },
+    [getState, run, show, log],
+  );
+
+  const undoTaste = useCallback(async () => {
+    if (tasteChange && (await tasteChange.undo())) setTasteChange(null);
+  }, [tasteChange]);
+
+  const pictures = usePictures({ store, run, show });
 
   const updates = useHomeUpdates(store);
   const { askNow } = updates;
@@ -277,9 +452,11 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       prefer,
       undoVerdict,
       addWords,
-      removeWord,
-      removedWord,
-      putWordBack,
+      setWord,
+      tasteChange,
+      undoTaste,
+      pickStyle,
+      pictures,
       updateOrder,
       report,
       updates,
@@ -297,9 +474,11 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       prefer,
       undoVerdict,
       addWords,
-      removeWord,
-      removedWord,
-      putWordBack,
+      setWord,
+      tasteChange,
+      undoTaste,
+      pickStyle,
+      pictures,
       updateOrder,
       report,
       updates,

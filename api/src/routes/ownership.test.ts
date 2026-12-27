@@ -80,6 +80,7 @@ interface Target {
   session: string;
   memory: string;
   upload?: string;
+  inquiry?: string;
 }
 interface Ask {
   url: string;
@@ -136,6 +137,7 @@ const SOMEBODYS: Record<string, (t: Target) => Ask> = {
   "POST /v1/agent/session/:id/why-not": at("/why-not", { localityId: "a" }),
   "POST /v1/agent/session/:id/compare": at("/compare", { a: "a", b: "b" }),
   "POST /v1/agent/session/:id/relax": at("/relax"),
+  "GET /v1/agent/session/:id/outcome": at("/outcome"),
   "PUT /v1/agent/session/:id/outcome": at("/outcome", { consent: false }),
   "POST /v1/agent/session/:id/homes/evidence": at("/homes/evidence", {
     kind: "choose",
@@ -173,8 +175,27 @@ const SOMEBODYS: Record<string, (t: Target) => Ask> = {
   }),
   "GET /v1/taste/uploads/:id": (t) => ({ url: `/v1/taste/uploads/${t.upload ?? ""}` }),
   "DELETE /v1/taste/uploads/:id": (t) => ({ url: `/v1/taste/uploads/${t.upload ?? ""}` }),
+  "POST /v1/me/inquiries": (t) => ({
+    url: "/v1/me/inquiries",
+    payload: { sessionId: t.session, houseId: "1" },
+  }),
+  "GET /v1/me/inquiries/:id": (t) => ({ url: `/v1/me/inquiries/${t.inquiry ?? ""}` }),
+  "PUT /v1/me/inquiries/:id": (t) => ({
+    url: `/v1/me/inquiries/${t.inquiry ?? ""}`,
+    payload: { subject: "x", body: "x" },
+  }),
+  "DELETE /v1/me/inquiries/:id": (t) => ({ url: `/v1/me/inquiries/${t.inquiry ?? ""}` }),
+  "POST /v1/me/inquiries/:id/approve": (t) => ({
+    url: `/v1/me/inquiries/${t.inquiry ?? ""}/approve`,
+    payload: { fingerprint: "0".repeat(64) },
+  }),
 };
 const SIGN_IN_FIRST = new Set([
+  "POST /v1/me/inquiries",
+  "GET /v1/me/inquiries/:id",
+  "PUT /v1/me/inquiries/:id",
+  "DELETE /v1/me/inquiries/:id",
+  "POST /v1/me/inquiries/:id/approve",
   "POST /v1/agent/session/:id/claim",
   "DELETE /v1/me/memories/:id",
   "GET /v1/taste/uploads/:id",
@@ -380,7 +401,18 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
       [ann.id],
     );
     const picture = await storeUpload(pool, ann.id, tinyPng());
-    const target = { session, memory: rows[0]!.id, upload: picture!.uploadId };
+    const { rows: inquiries } = await pool.query<{ id: string }>(
+      `INSERT INTO public.inquiries (account_id, home_name, to_address, to_found_on, reply_to,
+         subject, body) VALUES ($1, 'x', 'x@x.invalid', 'https://x.invalid', 'x' || gen_random_uuid(), 'x', 'x')
+       RETURNING inquiry_id AS id`,
+      [ann.id],
+    );
+    const target = {
+      session,
+      memory: rows[0]!.id,
+      upload: picture!.uploadId,
+      inquiry: inquiries[0]!.id,
+    };
     const before = await rowsNaming([session, ann.id]);
     expect(Object.keys(before)).toContain("public.member_homes");
 
@@ -588,6 +620,19 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
       sql: `INSERT INTO public.mail_door_mails (mail_id, account_id, token, message)
             VALUES ('m', $1, 'secret-door-' || $2::text, '{"text":"says-door-mail"}')`,
       says: "says-door-mail",
+    },
+    "public.inquiries": {
+      sql: `INSERT INTO public.inquiries (account_id, session_id, home_name, to_address,
+              to_found_on, reply_to, subject, body)
+            VALUES ($1, $2, 'x', 'x@x.invalid', 'https://x.invalid', 'secret-reply-address', 'x',
+              'says-inquiry')`,
+      says: "says-inquiry",
+    },
+    "public.inquiry_messages": {
+      sql: `INSERT INTO public.inquiry_messages (mail_id, inquiry_id, body)
+            SELECT 'm', inquiry_id, 'says-reply ' || $2::text FROM public.inquiries
+            WHERE account_id = $1`,
+      says: "says-reply",
     },
     "public.member_homes": {
       sql: `INSERT INTO public.member_homes (member_home_id, session_id, via, seen_at, home)

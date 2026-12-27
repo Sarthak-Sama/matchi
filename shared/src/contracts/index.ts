@@ -11,3 +11,4 @@ export * from "./watches.js";
 export * from "./account.js";
 export * from "./screen.js";
 export * from "./saved.js";
+export * from "./inquiries.js";

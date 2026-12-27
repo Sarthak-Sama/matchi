@@ -1,8 +1,15 @@
 "use client";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { MAX_SHOWN_HOMES } from "@tokyo/shared";
 import { confidenceMeter, hasBrief } from "../lib/derive";
 import { makeNameOf } from "../lib/evidence";
-import type { AgentStateView, Profile, Recommendation, ShortlistItem } from "../lib/types";
+import type {
+  AgentStateView,
+  LoggedEvidence,
+  Profile,
+  Recommendation,
+  ShortlistItem,
+} from "../lib/types";
 import { isHomeEvidence } from "../lib/homes";
 import { useCompare } from "../lib/useCompare";
 import type { HomeActions } from "../lib/useHomes";
@@ -11,11 +18,12 @@ import { DataSources } from "./DataSources";
 import { HomesLoading } from "./homes/HomesNotice";
 import { HomesPane } from "./homes/HomesPane";
 import type { OpenHome } from "./homes/HomeSheet";
-import { ShareOutcome } from "./ShareOutcome";
+import { ShareOutcome, TookOneOfThese, useSharedOutcome } from "./ShareOutcome";
 import { ShortlistBody, type ShortlistActions } from "./ShortlistBody";
 import { YourBrief } from "./YourBrief";
 
 const NO_ITEMS: ShortlistItem[] = [];
+const NO_EVIDENCE: LoggedEvidence[] = [];
 
 function useCompareRetention(
   shortlist: ShortlistItem[],
@@ -126,6 +134,7 @@ function HomesTab({
   areaActions,
   homes,
   onDetails,
+  onShown,
 }: {
   view: AgentStateView;
   sessionId: string;
@@ -134,6 +143,7 @@ function HomesTab({
   areaActions: ShortlistActions;
   homes: HomesProps;
   onDetails: () => void;
+  onShown: (houseIds: string[]) => void;
 }) {
   const disabled = busy || streaming;
   return (
@@ -169,6 +179,7 @@ function HomesTab({
           onAsk={homes.onAsk}
           onOpenToAsk={homes.onOpenToAsk}
           onDetails={onDetails}
+          onShown={onShown}
         />
       ) : (
         <HomesLoading step={homes.step} />
@@ -213,6 +224,16 @@ export function ShortlistPane({
   const ready = hasBrief(profile);
   const shortlist = rec?.shortlist ?? NO_ITEMS;
   useCompareRetention(shortlist, pinned, sessionId);
+  const [shownHomes, setShownHomes] = useState<string[]>([]);
+  const areHomesShown = tab === "homes" && view?.homes != null;
+  const outcome = useSharedOutcome({
+    sessionId,
+    busy: engineBusy || streaming,
+    evidence: view?.evidence ?? NO_EVIDENCE,
+    shortlist,
+    pinned,
+    shownHomes: areHomesShown ? shownHomes.slice(0, MAX_SHOWN_HOMES) : null,
+  });
 
   if (tab === "homes" && view && sessionId)
     return (
@@ -221,6 +242,7 @@ export function ShortlistPane({
         aria-busy={streaming}
       >
         <TabSwitch tab={tab} onTab={onTab} />
+        <TookOneOfThese outcome={outcome} />
         <HomesTab
           view={view}
           sessionId={sessionId}
@@ -229,7 +251,9 @@ export function ShortlistPane({
           areaActions={actions}
           homes={homes}
           onDetails={onDetails}
+          onShown={setShownHomes}
         />
+        <ShareOutcome outcome={outcome} />
       </div>
     );
 
@@ -239,6 +263,7 @@ export function ShortlistPane({
       aria-busy={streaming}
     >
       {tab && <TabSwitch tab={tab} onTab={onTab} />}
+      <TookOneOfThese outcome={outcome} />
       <ShortlistStatus rec={rec} profile={profile} engineBusy={engineBusy} summary={summary} />
       {sessionId && (
         <ShortlistBody
@@ -255,16 +280,7 @@ export function ShortlistPane({
         />
       )}
       {!sessionId && <ShortlistSkeleton />}
-      {ready && rec && (
-        <ShareOutcome
-          key={sessionId}
-          sessionId={sessionId}
-          busy={engineBusy}
-          evidence={view?.evidence ?? []}
-          shortlist={shortlist}
-          pinned={pinned}
-        />
-      )}
+      {ready && rec && <ShareOutcome outcome={outcome} />}
       <DataSources />
     </div>
   );

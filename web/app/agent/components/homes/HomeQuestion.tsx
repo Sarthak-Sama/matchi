@@ -1,5 +1,5 @@
 "use client";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FACTS, type HomeKind, type HomeQuestion as Question, type Wish } from "@tokyo/shared";
 import { describeEvidence, makeNameOf } from "../../lib/evidence";
 import { yen } from "../../lib/format";
@@ -7,6 +7,8 @@ import { commutes, lowerFirst, moneyLines, placeLine, plural } from "../../lib/h
 import type { AgentStateView, Evidence, Profile } from "../../lib/types";
 import type { HomeActions } from "../../lib/useHomes";
 import { answerTile, btnPrimary, linkBtn } from "../ui";
+import { PhotoPair } from "./PhotoPair";
+import { StyleGrid } from "./StyleGrid";
 
 type HomeWants = NonNullable<Profile["home"]>;
 type Asked<K extends Question["kind"]> = Extract<Question, { kind: K }>;
@@ -41,6 +43,81 @@ function typedWords(text: string) {
         ? { word: part.slice(4).trim(), sign: -1 as const }
         : { word: part, sign: 1 as const },
     );
+}
+
+// Words first. Photos are for somebody who can't say it.
+function StyleQuestion({
+  sessionId,
+  view,
+  answers,
+  homes,
+  onSkip,
+}: {
+  sessionId: string;
+  view: AgentStateView;
+  answers: HomeAnswers;
+  homes: HomeActions;
+  onSkip: () => void;
+}) {
+  const [isLooking, setIsLooking] = useState(false);
+  const prompt = useRef<HTMLParagraphElement>(null);
+  const wasLooking = useRef(false);
+  // Words and photos take each other's place, with the button that swapped them.
+  useEffect(() => {
+    if (wasLooking.current !== isLooking) prompt.current?.focus({ preventScroll: true });
+    wasLooking.current = isLooking;
+  }, [isLooking]);
+  if (isLooking)
+    return (
+      <>
+        <p ref={prompt} tabIndex={-1} className="outline-none">
+          Which of these feel right?
+        </p>
+        <StyleGrid
+          sessionId={sessionId}
+          disabled={answers.disabled}
+          homes={homes}
+          onSave={(receipt, save) =>
+            answers.onAnswer(receipt, async () => {
+              const isSaved = await save();
+              if (isSaved) setIsLooking(false);
+              return isSaved;
+            })
+          }
+          leave={{ label: "None of these, I’ll use words", onLeave: () => setIsLooking(false) }}
+        />
+      </>
+    );
+  const hasPicked = view.evidence.some((item) => item.type === "pick_style");
+  return (
+    <>
+      <p ref={prompt} tabIndex={-1} className="outline-none">
+        {hasPicked
+          ? "Your photos count now. Is there a word for that feeling?"
+          : "How should it feel? A few words is enough."}
+      </p>
+      <StyleWordsAnswer {...answers} homes={homes} />
+      <div className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-ink-muted">
+        {hasPicked ? (
+          <button type="button" className={`${linkBtn} min-h-11`} onClick={onSkip}>
+            Skip this
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={`${linkBtn} min-h-11`}
+              disabled={answers.disabled}
+              onClick={() => setIsLooking(true)}
+            >
+              Hard to say? Pick from photos
+            </button>
+            <span>It takes a few more taps.</span>
+          </>
+        )}
+      </div>
+    </>
+  );
 }
 
 function StyleWordsAnswer({ disabled, onAnswer, homes }: HomeAnswers & { homes: HomeActions }) {
@@ -289,6 +366,38 @@ function HomePairQuestion({
   );
 }
 
+function StylePairQuestion({
+  q,
+  view,
+  homes,
+  answers,
+  onSkip,
+}: {
+  q: Asked<"style_pair">;
+  view: AgentStateView;
+  homes: HomeActions;
+  answers: HomeAnswers;
+  onSkip: () => void;
+}) {
+  const { stylePair, cards = {} } = view.homes ?? {};
+  if (!stylePair) return null;
+  return (
+    <>
+      <p>Going by the look alone, which would you rather live in?</p>
+      <PhotoPair
+        key={`${stylePair.a.id} ${stylePair.b.id}`}
+        pair={stylePair}
+        names={[q.a, q.b].map(({ houseId }) => cards[houseId ?? ""]?.name)}
+        disabled={answers.disabled}
+        onSkip={onSkip}
+        onChoose={(chosen, over) =>
+          answers.onAnswer("You picked a photo", () => homes.pickStyle([chosen.id], [over.id]))
+        }
+      />
+    </>
+  );
+}
+
 function TradeQuestion({ q, answers }: { q: Asked<"time_tradeoff">; answers: HomeAnswers }) {
   const answer = (accept: boolean) => {
     const evidence: Evidence = {
@@ -348,30 +457,40 @@ function ConflictQuestion({
   );
 }
 
+// What an answer is worth changes with every other answer, which doesn't make it a new question.
+function questionId(q: Question): string {
+  return q.kind === "style_pair" ? JSON.stringify([q.a, q.b]) : JSON.stringify(q);
+}
+
 export function HomeQuestion({
   q,
+  sessionId,
   view,
   homes,
   answers,
   budgetAnswer,
 }: {
-  q: Exclude<Question, { kind: "style_grid" | "style_pair" }>;
+  q: Question;
+  sessionId: string;
   view: AgentStateView;
   homes: HomeActions;
   answers: HomeAnswers;
   budgetAnswer: ReactNode;
 }) {
   const [skipped, setSkipped] = useState<string | null>(null);
-  const id = JSON.stringify(q);
+  const id = questionId(q);
   if (skipped === id) return null;
   switch (q.kind) {
     case "home_fact": {
       if (q.missing === "style_words")
         return (
-          <>
-            <p>How should it feel? A few words is enough.</p>
-            <StyleWordsAnswer {...answers} homes={homes} />
-          </>
+          <StyleQuestion
+            sessionId={sessionId}
+            view={view}
+            answers={answers}
+            homes={homes}
+            onSkip={() => setSkipped(id)}
+          />
         );
       if (q.missing === "budget")
         return (
@@ -398,6 +517,28 @@ export function HomeQuestion({
           profile={view.profile}
           total={view.homes?.recommendation.total ?? 0}
           answers={answers}
+        />
+      );
+    case "style_grid":
+      return (
+        <>
+          <p>Which of these feel right?</p>
+          <StyleGrid
+            sessionId={sessionId}
+            disabled={answers.disabled}
+            homes={homes}
+            onSave={answers.onAnswer}
+          />
+        </>
+      );
+    case "style_pair":
+      return (
+        <StylePairQuestion
+          q={q}
+          view={view}
+          homes={homes}
+          answers={answers}
+          onSkip={() => setSkipped(id)}
         />
       );
     case "home_pair":

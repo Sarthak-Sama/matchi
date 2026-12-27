@@ -221,6 +221,7 @@ export function mayBeSameHome(a: HomeIdentity, b: HomeIdentity): boolean {
   if (a.siteId === b.siteId || roomsConflict(a, b) || namesDiffer(a, b)) return false;
   if (!agree(floorOf(a), floorOf(b)) || !sameSizeExactly(a, b) || !sameLayout(a, b)) return false;
   const sameAddress = isExactBlock(a.addressBlock) && agree(a.addressBlock, b.addressBlock);
-  if (sameBuilding(a, b) || sameAddress) return nearRent(a, b);
-  return shareStation(a, b) && yearsApart(a, b) === 0 && agree(a.rentYen, b.rentYen);
+  // A different rent with no number to prove the match is usually the flat next door.
+  if (!agree(a.rentYen, b.rentYen)) return false;
+  return sameBuilding(a, b) || sameAddress || (shareStation(a, b) && yearsApart(a, b) === 0);
 }

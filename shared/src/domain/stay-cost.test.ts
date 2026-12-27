@@ -39,7 +39,7 @@ const terms: StayTerms = {
   sharedBy: 1,
 };
 
-const table = feePriorTable([]).apartment;
+const table = feePriorTable([]).ofKind.apartment;
 
 function expected(row: Fees) {
   const values = feeRow(row);

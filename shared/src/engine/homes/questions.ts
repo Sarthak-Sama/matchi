@@ -26,7 +26,7 @@ import { newPricer, priceRoom } from "./screen.js";
 import { statedWords, tapsIn } from "./taste-learn.js";
 import { TAPS_TO_LEARN, averageLikedShare, readTaste, standing, type Look } from "./taste.js";
 import { MISS_SHARE, PARAM } from "./units.js";
-import { factReader, fitOf } from "./wishes.js";
+import { askedOf, factReader, fitOf } from "./wishes.js";
 
 const COMPARED = 60;
 const PAIR_POOL = 6;
@@ -129,10 +129,7 @@ function narrowQuestion(pool: Pool): Valued[] {
     const { group, kind } = FACTS[fact];
     if (kind !== "boolean" || group === "rule" || group === "contract" || wished.has(fact))
       continue;
-    const asked = {
-      wish: { fact, strength: "must" as const },
-      read: factReader(search.catalog, fact),
-    };
+    const asked = askedOf(search.catalog, { fact, strength: "must" });
     let bestWith = -Infinity;
     let bestAnyway = -Infinity;
     places.forEach((place, at) => {

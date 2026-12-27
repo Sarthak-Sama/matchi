@@ -13,6 +13,7 @@ import {
   type HomesView,
   type HomeVector,
   type LoggedEvidence,
+  type StylePicture,
 } from "@tokyo/shared";
 
 const API = "http://api.e2e.invalid";
@@ -147,6 +148,16 @@ const MODERN: LoggedEvidence = {
   space: "test",
   strength: "normal",
 };
+
+const ROOMS: StylePicture[] = Array.from({ length: 12 }, (_, i) => ({
+  id: `ref:room-${i + 1}`,
+  url: `${PHOTOS}/room-${i + 1}.svg`,
+  about: `Example room ${i + 1}`,
+  credit: "Example Photographer",
+  licence: { name: "CC BY 2.0", url: "https://creativecommons.org/licenses/by/2.0/" },
+  sourceUrl: `https://rooms.example.com/photo/${i + 1}`,
+  isStandIn: false,
+}));
 
 const TOTAL = 47;
 const CARDS = Object.fromEntries(
@@ -291,6 +302,7 @@ const sse = (events: AgentStreamEvent[]) =>
 
 const FIRST_ORDER = Array.from({ length: TOTAL }, (_, i) => i);
 const PLAIN_ORDER = [2, 0, 1, ...FIRST_ORDER.slice(3)];
+const PICKED_ORDER = [1, 2, 0, ...FIRST_ORDER.slice(3)];
 
 function answer(world: World, route: Route) {
   const request = route.request();
@@ -301,6 +313,8 @@ function answer(world: World, route: Route) {
   if (call === "POST /v1/agent/session") return json({ sessionId: SESSION_ID, view: EMPTY_VIEW });
   if (call === `GET /v1/agent/session/${SESSION_ID}`)
     return json({ turns: [], view: viewOf(world) });
+  if (call === `GET /v1/agent/session/${SESSION_ID}/outcome`)
+    return json({ stored: false, tookOneOf: null });
   if (call === "POST /v1/agent/turn")
     return route.fulfill({
       headers: { ...CORS, "content-type": "text/event-stream" },
@@ -334,7 +348,16 @@ function answer(world: World, route: Route) {
     });
   }
   if (call === `POST ${HOMES_PATH}/evidence`) {
-    const sent = request.postDataJSON() as { houseId: string };
+    const sent = request.postDataJSON() as { kind: string; houseId: string; chosen: string[] };
+    if (sent.kind === "word") {
+      world.evidence = world.evidence.filter((item) => item.id !== MODERN.id);
+      world.order = PLAIN_ORDER;
+      return json({ view: viewOf(world) });
+    }
+    if (sent.kind === "style") {
+      world.order = PICKED_ORDER;
+      return json({ view: viewOf(world) });
+    }
     world.evidence = [
       ...world.evidence,
       {
@@ -347,11 +370,7 @@ function answer(world: World, route: Route) {
     ];
     return json({ view: viewOf(world) });
   }
-  if (call === "DELETE /v1/agent/evidence/word-modern") {
-    world.evidence = world.evidence.filter((item) => item.id !== "word-modern");
-    world.order = PLAIN_ORDER;
-    return json({ view: viewOf(world) });
-  }
+  if (call === `GET ${HOMES_PATH}/style`) return json({ pictures: ROOMS });
   if (call === `POST ${HOMES_PATH}/rerank`) return json({ view: viewOf(world) });
   if (call === `POST ${HOMES_PATH}/look`) return json({ state: "off", sites: [], pending: 0 });
   if (call === `GET ${HOMES_PATH}/watches`)
@@ -459,20 +478,42 @@ test("a home search, from the first answer to a home worth asking about", async 
   });
 
   await test.step("removing a style word changes the order", async () => {
+    const sent = page.waitForRequest((req) => req.url().endsWith("/homes/evidence"));
     await pane.getByRole("button", { name: "Remove “modern”" }).click();
+    expect((await sent).postDataJSON()).toEqual({ kind: "word", word: "modern", sign: 0 });
     await expect(picks.first()).toContainText("Sparrow Terrace");
     await expect(pane.getByText("New #1: Sparrow Terrace.")).toBeVisible();
     await expect(pane.getByText("Took out “modern”.")).toBeVisible();
   });
 
+  await test.step("picking two photos changes the order", async () => {
+    await pane.getByRole("button", { name: "Pick from photos" }).click();
+    const photos = pane.getByRole("group", { name: "Photos of rooms" });
+    await expect(photos.getByRole("button")).toHaveCount(12);
+    await photos.getByRole("button", { name: "Example room 2", exact: true }).click();
+    await photos.getByRole("button", { name: "Example room 5", exact: true }).click();
+    const sent = page.waitForRequest((req) => req.url().endsWith("/homes/evidence"));
+    await pane.getByRole("button", { name: "Done" }).click();
+    const ids = ROOMS.map(({ id }) => id);
+    const chosen = ["ref:room-2", "ref:room-5"];
+    expect((await sent).postDataJSON()).toEqual({
+      kind: "style",
+      chosen,
+      over: ids.filter((id) => !chosen.includes(id)),
+    });
+    await expect(picks.first()).toContainText("Lantern Court");
+    await expect(photos).toBeHidden();
+  });
+
   await test.step("the sheet never turns an unknown fee into zero", async () => {
-    await picks.first().getByRole("button", { name: "Details for Sparrow Terrace" }).click();
-    const sheet = page.getByRole("dialog", { name: "Sparrow Terrace" });
+    await picks.first().getByRole("button", { name: "Details for Lantern Court" }).click();
+    const sheet = page.getByRole("dialog", { name: "Lantern Court" });
     await expect(sheet.getByRole("row", { name: "Key money Not stated" })).toBeVisible();
     await expect(sheet.getByRole("row", { name: "Agency fee None" })).toBeVisible();
     await expect(sheet.getByRole("row", { name: "Deposit ¥20,000" })).toBeVisible();
     await expect(sheet.getByRole("table")).not.toContainText("¥0");
     await expect(sheet.getByRole("row")).toHaveCount(FEE_KEYS.length + 1);
+    await expect(sheet).toContainText("Matchi never sends it");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
   });

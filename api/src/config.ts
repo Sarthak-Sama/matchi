@@ -113,16 +113,39 @@ interface MailDoorSettings {
   RESEND_WEBHOOK_SECRET?: string | undefined;
 }
 
+const MAIL_DOMAIN = /^([a-z0-9-]+\.)+[a-z0-9-]+$/;
+const WEBHOOK_SECRET = /^whsec_[A-Za-z0-9+/]{32,}=*$/;
+
 function* mailDoorProblems(env: MailDoorSettings): Generator<[keyof MailDoorSettings, string]> {
   if (!env.MAIL_DOOR_ENABLED) return;
   for (const flag of ["ACCOUNTS_ENABLED", "HOMES_ENABLED"] as const) {
     if (!env[flag]) yield ["MAIL_DOOR_ENABLED", `needs ${flag}=1`];
   }
-  if (!/^([a-z0-9-]+\.)+[a-z0-9-]+$/.test(env.MAIL_DOOR_DOMAIN ?? "")) {
+  if (!MAIL_DOMAIN.test(env.MAIL_DOOR_DOMAIN ?? "")) {
     yield ["MAIL_DOOR_DOMAIN", "the mail door needs the bare domain, in small letters"];
   }
-  if (!/^whsec_[A-Za-z0-9+/]{32,}=*$/.test(env.RESEND_WEBHOOK_SECRET ?? "")) {
+  if (!WEBHOOK_SECRET.test(env.RESEND_WEBHOOK_SECRET ?? "")) {
     yield ["RESEND_WEBHOOK_SECRET", "the mail door needs the webhook's signing secret, whsec_…"];
+  }
+}
+
+type InquirySettings = MailDoorSettings & {
+  INQUIRY_SEND_ENABLED: boolean;
+  REPLY_READING_ENABLED: boolean;
+};
+
+function* inquiryProblems(env: InquirySettings): Generator<[keyof InquirySettings, string]> {
+  for (const flag of ["INQUIRY_SEND_ENABLED", "REPLY_READING_ENABLED"] as const) {
+    if (!env[flag]) continue;
+    if (!env.ACCOUNTS_ENABLED || !env.HOMES_ENABLED) {
+      yield [flag, "needs ACCOUNTS_ENABLED=1 and HOMES_ENABLED=1"];
+    }
+    if (!MAIL_DOMAIN.test(env.MAIL_DOOR_DOMAIN ?? "")) {
+      yield [flag, "needs MAIL_DOOR_DOMAIN, the bare domain replies come to, in small letters"];
+    }
+    if (!WEBHOOK_SECRET.test(env.RESEND_WEBHOOK_SECRET ?? "")) {
+      yield [flag, "needs RESEND_WEBHOOK_SECRET, the webhook's signing secret, whsec_…"];
+    }
   }
 }
 
@@ -213,6 +236,7 @@ const envSchema = z
     const problems = [
       ...billingProblems(env),
       ...mailDoorProblems(env),
+      ...inquiryProblems(env),
       ...(env.ACCOUNTS_ENABLED ? accountProblems(env) : []),
     ];
     for (const [setting, message] of problems) {

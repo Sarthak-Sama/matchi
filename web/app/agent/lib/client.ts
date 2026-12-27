@@ -6,13 +6,18 @@ import type {
   HomeRanked,
   HomeSort,
   HomesUpdates,
+  InquiriesView,
+  InquiryView,
   LookView,
   ReadRoom,
   RejectReason,
   SavedHomesView,
   ScreenshotReading,
+  SessionOutcomeRequest,
+  SessionOutcomeView,
+  StylePicture,
 } from "@tokyo/shared";
-import { apiBaseUrl, credentialsFor, requestJson } from "../../../lib/api";
+import { ApiClientError, apiBaseUrl, credentialsFor, requestJson } from "../../../lib/api";
 import { SseParser } from "./sse";
 import type { AddedRank } from "./useExtension";
 import type {
@@ -65,7 +70,10 @@ export interface SessionStateResponse extends ViewResponse {
 export type HomeEvidence =
   | { kind: "choose"; houseId: string; over?: string[] }
   | { kind: "reject"; houseId: string; over?: string[]; reason?: RejectReason }
-  | { kind: "word"; word: string; sign: 1 | -1 };
+  // 0 takes back what they said of the word.
+  | { kind: "word"; word: string; sign: 1 | -1 | 0 }
+  // Pictures by the ids the page was given: those picked, and every other one that was shown.
+  | { kind: "style"; chosen: string[]; over: string[] };
 
 export interface HomeListPage {
   rows: HomeRanked[];
@@ -114,6 +122,8 @@ export const homesApi = {
       "GET",
       `${homesPath(id)}/list?${new URLSearchParams({ sort, only: only.join(","), from: String(from) })}`,
     ),
+  stylePictures: (id: string) =>
+    send<{ pictures: StylePicture[] }>("GET", `${homesPath(id)}/style`),
   rerank: (id: string) => send<ViewResponse>("POST", `${homesPath(id)}/rerank`),
   look: (id: string, more: boolean) => send<LookView>("POST", `${homesPath(id)}/look`, { more }),
   // Nothing when nothing changed.
@@ -160,6 +170,21 @@ export const homesApi = {
     ),
 };
 
+export type Upload =
+  // Kept in the account, and read a little later.
+  | { uploadId: string; state: "pending" | "ready" | "failed"; message?: string }
+  // Read at once and not kept.
+  | { uploadId: null; state: "ready"; view: AgentStateView };
+
+const uploadPath = (uploadId: string) => `/v1/taste/uploads/${encodeURIComponent(uploadId)}`;
+
+export const tasteApi = {
+  upload: (sessionId: string, image: string) =>
+    send<Upload>("POST", "/v1/taste/uploads", { sessionId, image }),
+  uploadState: (uploadId: string) => send<Upload>("GET", uploadPath(uploadId)),
+  deleteUpload: (uploadId: string) => send<void>("DELETE", uploadPath(uploadId)),
+};
+
 export const savedApi = {
   ofConversation: (id: string) => send<SavedHomesView>("GET", `${homesPath(id)}/saved`),
   ofAccount: () => send<SavedHomesView>("GET", "/v1/me/saved"),
@@ -167,11 +192,32 @@ export const savedApi = {
     send<unknown>("DELETE", `${homesPath(id)}/watches/by-id/${encodeURIComponent(watchId)}`),
 };
 
+const INQUIRIES = "/v1/me/inquiries";
+const inquiryPath = (id: string) => `${INQUIRIES}/${encodeURIComponent(id)}`;
+
+export const inquiriesApi = {
+  list: () => send<InquiriesView>("GET", INQUIRIES),
+  ofHome: (houseId: string) =>
+    send<InquiriesView>("GET", `${INQUIRIES}?${new URLSearchParams({ houseId })}`),
+  // Answers with the one this home already has, if any.
+  write: (sessionId: string, houseId: string, language: "ja" | "en") =>
+    send<InquiryView>("POST", INQUIRIES, { sessionId, houseId, language }),
+  get: (id: string) => send<InquiryView>("GET", inquiryPath(id)),
+  // Also takes an approval back, even with the same words.
+  change: (id: string, words: { subject: string; body: string }) =>
+    send<InquiryView>("PUT", inquiryPath(id), words),
+  discard: (id: string) => send<void>("DELETE", inquiryPath(id)),
+  approve: ({ id, fingerprint }: InquiryView) =>
+    send<InquiryView>("POST", `${inquiryPath(id)}/approve`, { fingerprint }),
+};
+
 interface EvidenceResponse extends ViewResponse {
   results: ObserveResult[];
 }
 
-// A browser may only send a home by its id. The API looks up the numbers itself.
+const PICTURE_ID = /^(photo|home|ref):/;
+
+// A browser may only send a home or a picture by its id. The API looks up the numbers itself.
 export function homeEvidenceFrom(item: Evidence): HomeEvidence | null {
   switch (item.type) {
     case "choose_home":
@@ -185,10 +231,24 @@ export function homeEvidenceFrom(item: Evidence): HomeEvidence | null {
       };
     case "style_word":
       return { kind: "word", word: item.word, sign: item.sign };
+    case "pick_style": {
+      const [chosen, over] = [item.chosen, item.rejected].map((shown) =>
+        shown.map(({ photo }) => photo),
+      ) as [string[], string[]];
+      // A picture somebody added has no such id.
+      return [...chosen, ...over].every((id) => PICTURE_ID.test(id))
+        ? { kind: "style", chosen, over }
+        : null;
+    }
     default:
       return null;
   }
 }
+
+const photosGone = (): ObserveResult => ({
+  ok: false,
+  error: { code: "invalid_evidence", message: "Those photos can’t be put back." },
+});
 
 async function addOneByOne(id: string, items: Evidence[]): Promise<EvidenceResponse> {
   const results: ObserveResult[] = [];
@@ -196,12 +256,17 @@ async function addOneByOne(id: string, items: Evidence[]): Promise<EvidenceRespo
   for (const item of items) {
     const byId = homeEvidenceFrom(item);
     if (byId) {
-      view = (await homesApi.addEvidence(id, byId)).view;
+      try {
+        view = (await homesApi.addEvidence(id, byId)).view;
+      } catch (err) {
+        if (!(err instanceof ApiClientError && err.code === "PICTURE_NOT_FOUND")) throw err;
+        results.push(photosGone());
+        continue;
+      }
       const added = view.evidence.at(-1);
       results.push({ ok: true, id: added?.id ?? "", predictive: 1, surprising: false });
     } else if (item.type === "pick_style") {
-      const message = "Photo choices can’t be put back yet.";
-      results.push({ ok: false, error: { code: "invalid_evidence", message } });
+      results.push(photosGone());
     } else {
       const added = await postEvidence(id, [item]);
       view = added.view;
@@ -274,11 +339,14 @@ export const agentApi = {
     ),
   areaProfile: (localityId: string) =>
     send<AreaProfile>("GET", `/v1/agent/areas/${encodeURIComponent(localityId)}/profile`),
-  putOutcome: (id: string, consent: boolean, finalPick?: string) =>
-    send<{ stored: boolean }>("PUT", `/v1/agent/session/${encodeURIComponent(id)}/outcome`, {
-      consent,
-      finalPick,
-    }),
+  outcome: (id: string) =>
+    send<SessionOutcomeView>("GET", `/v1/agent/session/${encodeURIComponent(id)}/outcome`),
+  putOutcome: (id: string, outcome: SessionOutcomeRequest) =>
+    send<{ stored: boolean }>(
+      "PUT",
+      `/v1/agent/session/${encodeURIComponent(id)}/outcome`,
+      outcome,
+    ),
   relax: (id: string) =>
     send<{ result: RelaxOption[]; view?: AgentStateView }>(
       "POST",
