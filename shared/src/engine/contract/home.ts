@@ -309,4 +309,6 @@ export interface HomesView {
   pendingChecks: number;
   cursor: string;
   sample: boolean;
+  // Nothing fits by the named places themselves, so these homes are within this far of them.
+  widenedKm?: number;
 }

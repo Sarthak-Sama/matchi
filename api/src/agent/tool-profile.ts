@@ -256,7 +256,7 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
     "(most one-way minutes), tripsPerWeek (5 unless said) and person (1, 2, …) when it is only one person's " +
     "destination; anchors replaces the list, add_anchors appends, remove_anchor_ids removes. budget: yen a month. " +
     "Limits are firm unless the person says otherwise (firm: false).\n" +
-    "home: types; layouts as said (1R, 1K, 2LDK); places: stations they want to live near, with maxWalk minutes; " +
+    "home: types; layouts as said (1R, 1K, 2LDK); places: stations they want to live near, with maxWalk minutes, and withinKm to look further out; " +
     "areas: wards or neighbourhoods to live in; stayMonths; moveInBy (YYYY-MM-DD); moveInBudget; maxDeposit and " +
     "maxKeyMoney (0 for none); asCheapAsPossible; maxAgeYears for the building's age; party {people, ownDoors, " +
     "bedrooms, moneyIs each or total}; wishes {fact, strength, min, max}, added to or replacing the wish about the " +
