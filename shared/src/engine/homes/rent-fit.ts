@@ -59,7 +59,7 @@ function rentFacts(search: Search, room: number): number[] {
   ];
 }
 
-function fitRent(rows: number[][], prices: readonly number[]): RentFit {
+export function fitRent(rows: number[][], prices: readonly number[]): RentFit {
   const width = rows[0]!.length;
   const means = Array.from({ length: width }, (_, k) => {
     let sum = 0;
@@ -125,7 +125,7 @@ export function oddYen(
   return hasInsidePhoto(search.catalog, room) ? odd * PHOTOS_EXPLAIN_PRICE : odd;
 }
 
-const predictedLog = (fit: RentFit, facts: readonly number[]): number =>
+export const predictedLog = (fit: RentFit, facts: readonly number[]): number =>
   centre(facts, fit.means).reduce((sum, x, k) => sum + x * fit.weights[k + 1]!, fit.weights[0]!);
 
 // The usual price of a home like this one, for the whole home, or null before there is a fit.

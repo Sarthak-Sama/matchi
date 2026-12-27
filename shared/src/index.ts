@@ -32,6 +32,7 @@ export { proposalStats, sessionPosterior, simulateExactSession } from "./engine/
 export type { FitSession, ProposalStats, SessionPosterior } from "./engine/fit.js";
 export * from "./domain/stay-cost.js";
 export { buildCatalog, patchCatalog, type CatalogInput } from "./engine/homes/inventory.js";
+export { fitRent, predictedLog, type RentFit } from "./engine/homes/rent-fit.js";
 export {
   taughtScore,
   taughtWordAccuracy,
