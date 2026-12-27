@@ -20,10 +20,9 @@ import {
 // every fee. A crawl reads the houses; a closer look reads a room.
 
 const HOST = "https://www.social-apartment.com";
-// The operator also runs houses in Kansai, which its addresses tell apart.
-const HOUSE_PATH = /^\/builds\/(?:tokyo|kanagawa|chiba|saitama)\/[\w-]+\/view\/\d+\/?$/;
-const ROOM_PATH =
-  /^\/builds\/(?:tokyo|kanagawa|chiba|saitama)\/[\w-]+\/view\/room\/\d+\/[\w-]+\/?$/;
+// Only homes in the 23 wards are served, and a house's address names its ward.
+const HOUSE_PATH = /^\/builds\/tokyo\/[\w-]+-ku\/view\/\d+\/?$/;
+const ROOM_PATH = /^\/builds\/tokyo\/[\w-]+-ku\/view\/room\/\d+\/[\w-]+\/?$/;
 
 type Words = Map<ReadRoom | HouseCard, string>;
 type Fixed = ReadResult & { words?: Words };

@@ -23,7 +23,8 @@ import {
 } from "./tree-find.js";
 
 // A house has a page of its own, with its stations and rules, and a second page with a table of
-// every room. A list names both, and the rooms are kept under the house's own page.
+// every room. A list names both, and both are filed under the table's address: a crawl closes a
+// room only when the page it opened at its house's address shows every room.
 
 const HOST = "https://bgj.co.jp";
 const LIST = `${HOST}/area-search/?rtype_share=1&pagination=1`;
@@ -113,7 +114,7 @@ function readTitle(page: PageTree, url: string): Fixed {
   const lines = access ? select(access, "p").map(textOf) : [];
   if (!name || !id || !access || OUTSIDE_TOKYO.test(lines.join("\n"))) return nothing();
   const stops = stopsOf(lines);
-  const card = house(name, titlePage(id), stops, houseFacts(page, stops));
+  const card = house(name, roomsPage(id), stops, houseFacts(page, stops));
   return { ...nothing(), houses: [card], words: new Map([[card, textOf(page)]]) };
 }
 
@@ -188,7 +189,7 @@ function readRooms(page: PageTree, url: string, now: Date): Fixed {
     found.rooms.push(room);
     found.words!.set(room, textOf(row));
   }
-  const card = house(name, titlePage(id), [], {});
+  const card = house(name, url, [], {});
   found.houses.push(card);
   found.words!.set(card, textOf(side));
   // The page's own list of free rooms, which the whole table must agree with.

@@ -39,24 +39,28 @@ No site's `robots.txt` sets a crawl-delay. None of the pages opened carried `noi
 
 Only the hosts seen on home pages are known. **Which host serves listing photos is unverified** for every site, because no listing page was opened. A host's `robots.txt` answering 403 is recorded as a stop: nothing else was asked of it.
 
-| Host                                                 | Seen on               | Its `robots.txt`      |
-| ---------------------------------------------------- | --------------------- | --------------------- |
-| `www.oakhouse.jp`                                    | Oakhouse              | Same file as the site |
-| `oakhouse-moc.s3.ap-northeast-1.amazonaws.com`       | Oakhouse              | 403 (AccessDenied)    |
-| `couri-s.com`                                        | COURI                 | Same file as the site |
-| `www.able.co.jp`                                     | Able                  | Same file as the site |
-| `img.able.co.jp`                                     | Able                  | 403 (AccessDenied)    |
-| `www.housecom.jp`                                    | Housecom              | Same file as the site |
-| `img-hc.s3-ap-northeast-1.amazonaws.com`             | Housecom, floor plans | 403 (AccessDenied)    |
-| `www.goodrooms.jp`                                   | goodroom              | Same file as the site |
-| `d1sw4fcdq5we39.cloudfront.net`                      | goodroom              | 404, none             |
-| `livingpass-image.goodrooms.jp`                      | goodroom              | 403 (AccessDenied)    |
-| `tokyosharehouse.com`                                | Tokyo Sharehouse      | Same file as the site |
-| `d7r2f1uovvuak.cloudfront.net`                       | Tokyo Sharehouse      | 200, no rules         |
-| `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`) | Tokyo Sharehouse      | 403 (AccessDenied)    |
-| `www.chintai.net`                                    | CHINTAI               | Same file as the site |
-| `img.chintai.net`, `thumbnail.chintai.net`           | CHINTAI, listings     | 403                   |
-| `cf.r-store.jp`                                      | R-Store               | 200, `Allow: /`       |
+| Host                                                      | Seen on                    | Its `robots.txt`      |
+| --------------------------------------------------------- | -------------------------- | --------------------- |
+| `www.oakhouse.jp`                                         | Oakhouse                   | Same file as the site |
+| `oakhouse-moc.s3.ap-northeast-1.amazonaws.com`            | Oakhouse                   | 403 (AccessDenied)    |
+| `couri-s.com`                                             | COURI                      | Same file as the site |
+| `www.able.co.jp`                                          | Able                       | Same file as the site |
+| `img.able.co.jp`                                          | Able                       | 403 (AccessDenied)    |
+| `www.housecom.jp`                                         | Housecom                   | Same file as the site |
+| `img-hc.s3-ap-northeast-1.amazonaws.com`                  | Housecom, floor plans      | 403 (AccessDenied)    |
+| `www.goodrooms.jp`                                        | goodroom                   | Same file as the site |
+| `d1sw4fcdq5we39.cloudfront.net`                           | goodroom                   | 404, none             |
+| `livingpass-image.goodrooms.jp`                           | goodroom                   | 403 (AccessDenied)    |
+| `tokyosharehouse.com`                                     | Tokyo Sharehouse           | Same file as the site |
+| `d7r2f1uovvuak.cloudfront.net`                            | Tokyo Sharehouse           | 200, no rules         |
+| `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`)      | Tokyo Sharehouse           | 403 (AccessDenied)    |
+| `www.chintai.net`                                         | CHINTAI                    | Same file as the site |
+| `img.chintai.net`, `thumbnail.chintai.net`                | CHINTAI, listings          | 403                   |
+| `cf.r-store.jp`                                           | R-Store                    | 200, `Allow: /`       |
+| `bgoodjapan.s3.amazonaws.com`                             | BeGood, listings           | 403 (AccessDenied)    |
+| `sa-site-production-strg.s3.ap-northeast-1.amazonaws.com` | Social Apartment, listings | 403 (AccessDenied)    |
+| `aprilmoon.tokyo`                                         | april moon, listings       | Same file as the site |
+| `pub-10606840d46041678456183a40a1950a.r2.dev`             | Modern Living Tokyo        | 404, none             |
 
 An object store often answers 403 when a file simply does not exist. On Dec 27, 2026 the owner agreed to read that answer as RFC 9309 does, as no rules, for hosts that only hold pictures. A picture that is itself refused still stops the reader.
 
@@ -399,6 +403,15 @@ Meaning: to stop unauthorised access and automated **improper** operations. It d
 
 Page signal on the pages read: `max-image-preview:large`.
 
+Reader (Dec 27, 2026): works. Stored door.
+
+- A list of 8 pages names each house twice, its own page (stations, house rules) and its rooms page (every room). Both are filed under the rooms page's address. A full crawl is 120 pages for 56 houses; two houses outside Tokyo are dropped by their line names.
+- 16 houses read live: 250 rooms, 30 free, none dropped. 50 rooms compared with the saved page, no field wrong. The first list also leaves one empty record a house, which ranking never sees.
+- A rule that a house is for women only is stated only in the house rules on its own page.
+- Page signals: `max-image-preview:large`.
+- Photos are on `bgoodjapan.s3.amazonaws.com`, whose `robots.txt` answers 403. Opened since Dec 27, 2026 with the owner's yes.
+- Not read: utilities, which the FAQ says the monthly fee includes, and move-in fees.
+
 ## Social Apartment
 
 **Verdict: `no_ban_found`.**
@@ -417,6 +430,14 @@ Wording: no site terms were found, and no sentence about copying, automated read
 > Copyright © Global Agents All Rights Reserved.
 
 `robots.txt` holds only a comment, so nothing is closed. `/sitemap.xml` answers 404.
+
+Reader (Dec 27, 2026): works. Stored door.
+
+- One list of every house, then one page for each with its free rooms. Only the 24 houses in the 23 wards are read, 25 pages a crawl; the other 20 are never served.
+- A full crawl of all 44 houses read 59 rooms with none dropped, and a repeat changed nothing. All 59 matched the saved pages on rent, management fee, size, layout and date. 7 rooms looked at closely matched on utilities, deposit and key money.
+- The advertised rent is the two-year plan's. One year costs 4,000 yen a month more and a shorter stay 8,000 more, which is not kept. Nor are the early-exit charge, guarantor, insurance and cleaning.
+- Utilities shown as 0 yen are kept as unknown: the management fee covers only the shared areas.
+- Page signals: none. Photos are not read; the room pages load theirs from `sa-site-production-strg.s3.ap-northeast-1.amazonaws.com`.
 
 ## april moon
 
@@ -437,6 +458,13 @@ Wording: no site terms were found. The privacy policy covers personal data only.
 `robots.txt`, group `*`: `Disallow: /wp-admin/`, `Allow: /wp-admin/admin-ajax.php`.
 
 The reader opens only pages under `/sharehouse/` and the list of houses.
+
+Reader (Dec 27, 2026): works. Stored door.
+
+- One list of 22 houses, then each house's rooms view, which lists only free and coming rooms. A full crawl is 23 pages.
+- 28 rooms, none dropped, a repeat changed nothing. All 28 compared: one field was wrong (two-person entry "please ask" kept as no, 4 rooms), and is fixed.
+- Not read: the address (on another view), utilities and the handling fee. There is no fact for a men-only room, so one reads only as not women-only.
+- Page signals: `max-image-preview:large`. Photos are on `aprilmoon.tokyo`, which `robots.txt` allows.
 
 ## Modern Living Tokyo
 
@@ -461,6 +489,15 @@ The terms also say that using the site means accepting them. No sentence names c
 `robots.txt`, group `*`: `Allow: /`, `Disallow: /admin/`, `/api/`, `/dashboard/`, `/*/dashboard/`. A sitemap is listed. Nothing under `/api/` is ever asked for.
 
 The site publishes figures about who lives in its houses. They are never read or kept.
+
+Reader (Dec 27, 2026): works. Stored door.
+
+- The sitemap names 91 Japanese building pages, each listing every room with its state and rent. A full crawl is 92 pages. Flats are read once a day, and so are the share houses, since their addresses do not tell them apart.
+- 411 rooms in 89 buildings, none dropped. All 411 agreed with the data behind the site's own list on rent, size, floor, state and date.
+- A date marked 予定 (expected) is kept as a plain date. A room offered only on inquiry, or not yet published, has an unknown status.
+- During a move-in campaign the usual rent is kept, not the first 90 days' rent.
+- Page signals: `index, follow`. Photos are not read; they are on `pub-10606840d46041678456183a40a1950a.r2.dev`, whose `robots.txt` answers 404.
+- Not read: fees (the pages draw only a move-in total) and utilities, which are extra.
 
 ## Come on UP
 
