@@ -9,6 +9,7 @@ import type {
   LookView,
   ReadRoom,
   RejectReason,
+  ScreenshotReading,
 } from "@tokyo/shared";
 import { apiBaseUrl, requestJson } from "../../../lib/api";
 import { SseParser } from "./sse";
@@ -28,6 +29,8 @@ import type {
 } from "./types";
 
 const STREAM_INACTIVITY_MS = 45_000;
+// A model reads the picture, and is asked twice when its first answer doesn't fit.
+const SCREENSHOT_TIMEOUT_MS = 100_000;
 
 const AGENT_ERROR_MESSAGES = {
   timeout: "The API took too long to respond.",
@@ -93,7 +96,7 @@ export type HomeReport = "there" | "gone" | "price";
 
 // Homes the person's own browser read. The API checks every row again.
 export interface AddedHomes {
-  via: "paste" | "extension";
+  via: "paste" | "extension" | "photo";
   sourceUrl: string | null;
   seenAt: string;
   rooms: ReadRoom[];
@@ -131,10 +134,27 @@ export const homesApi = {
     send<HomeDetail>("GET", `${homesPath(id)}/${encodeURIComponent(houseId)}`),
   doors: (id: string) => send<DoorsView>("GET", `${homesPath(id)}/doors`),
   addHomes: (id: string, homes: AddedHomes) =>
-    send<ViewResponse & { leftOut: { why: string; text: string }[]; ranks?: AddedRank[] }>(
+    send<
+      ViewResponse & {
+        leftOut: { why: string; text: string }[];
+        ranks?: AddedRank[];
+        homes?: { url: string; id: string }[];
+      }
+    >("POST", `${homesPath(id)}/added`, homes),
+  // The cuttings of one home's photos, as base64 JPEG.
+  addPhotos: (id: string, homeId: string, crops: readonly string[]) =>
+    send<({ state: "looked"; inside: number } & ViewResponse) | { state: "unavailable" }>(
       "POST",
-      `${homesPath(id)}/added`,
-      homes,
+      `${homesPath(id)}/added/photos`,
+      { homeId, crops },
+    ),
+  readScreenshot: (id: string, image: string) =>
+    requestJson<ScreenshotReading>(
+      "POST",
+      `${homesPath(id)}/added/read`,
+      { image },
+      AGENT_ERROR_MESSAGES,
+      SCREENSHOT_TIMEOUT_MS,
     ),
 };
 

@@ -95,6 +95,8 @@ interface CardRow extends HouseFields, RoomFields {
   // Set when somebody else passed this home on, so the person did not open its page.
   passedOn: boolean;
   isCrawled: boolean;
+  // Set when its figures came off a screenshot and the person confirmed them.
+  toldByPerson: boolean;
 }
 
 // Invented homes never answer for real ones, nor a source that is off, nor a home past its time.
@@ -114,7 +116,7 @@ const CARDS_SQL = `
     r.available_from::text AS "availableFrom", r.preview_url AS "previewUrl",
     r.check_result AS "checkResult", r.facts AS "roomFacts", r.looks AS "roomLooks",
     r.last_seen_at AS "lastSeenAt", r.checked_at AS "checkedAt",
-    r.reported_gone_at AS "reportedGoneAt", false AS "passedOn",
+    r.reported_gone_at AS "reportedGoneAt", false AS "passedOn", false AS "toldByPerson",
     s.door = 'stored' AS "isCrawled",
     (r.style IS NOT NULL OR h.style_photos > 0 OR EXISTS (
       SELECT 1 FROM public.house_photos p WHERE ${PHOTO_OF_ROOM} AND p.room_type = ANY($4::text[])
@@ -223,6 +225,7 @@ export function confirmedOf(row: CardRow, now: number): HomeConfirmed {
         : stale;
     case "member":
       if (!isWithin(DAY_MS)) return stale;
+      if (row.toldByPerson) return { by, kind, how: "told_by_you", at };
       return { by, kind, how: row.passedOn ? "portal_only" : "you_opened", at };
     case "agent":
     case "portal": {
@@ -353,8 +356,11 @@ export function handedOverCard(
     reportedGoneAt: room.reportedGoneAt === null ? null : new Date(room.reportedGoneAt),
     isCrawled: false,
     passedOn: home.via === "mail" || home.via === "agent",
+    toldByPerson: home.via === "photo",
   };
-  return cardOf(row, places, cardPhotos, Date.now());
+  const card = cardOf(row, places, cardPhotos, Date.now());
+  if (home.via !== "extension") return card;
+  return { ...card, screenPhotos: Math.max(house.stylePhotos, room.stylePhotos) };
 }
 
 export type DetailParts = Pick<HomeDetail, "fees" | "photos" | "rooms" | "history" | "planUrl">;

@@ -9,7 +9,7 @@ import { btn, field } from "../ui";
 type Read = Extract<PasteResult, { state: "read" }>;
 
 const FAILED = {
-  nothing: "I couldn't find any homes there. Was it a results page?",
+  nothing: "I couldn't find any homes there. Was it a results page? A screenshot works too.",
   wrong_page: "That doesn't look like a listing page, so I didn't read it.",
   too_big: "That page is too big to read. Copy just the list of results.",
 } as const;

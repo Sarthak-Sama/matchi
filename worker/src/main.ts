@@ -8,6 +8,7 @@ import { Client, type Pool } from "pg";
 
 import { hasFlag, runIfMain } from "./cli.js";
 import { createPool } from "./db.js";
+import { screenLooks, type ScreenLooks } from "./look-at-screen.js";
 import { freeDeadJobs, hasDueWork, loadJobs, prepareQueue, taskFor } from "./queue.js";
 import { cronItems, SCHEDULE_TASK, scheduleTask } from "./schedule.js";
 
@@ -85,8 +86,15 @@ async function isHealthy(lock: Client | null): Promise<boolean> {
   }
 }
 
-async function serveHealth(isWorking: () => Promise<boolean>): Promise<Server> {
+async function serveHealth(
+  isWorking: () => Promise<boolean>,
+  screen: () => ScreenLooks | null,
+): Promise<Server> {
   const server = createServer(async (request, response) => {
+    if (request.url === "/look-at-screen") {
+      const looks = screen();
+      return void (looks ? await looks(request, response) : response.writeHead(503).end());
+    }
     if (request.url !== "/health") return void response.writeHead(404).end();
     const ok = await isWorking();
     response.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
@@ -137,12 +145,19 @@ async function main(): Promise<void> {
   const url = databaseUrl();
   const stop = stopOnSignal();
   let lock: Client | null = null;
-  const health = isOnce ? null : await serveHealth(() => isHealthy(lock));
+  let screen: ScreenLooks | null = null;
+  const health = isOnce
+    ? null
+    : await serveHealth(
+        () => isHealthy(lock),
+        () => screen,
+      );
   try {
     lock = await takeLock(url, isOnce, stop);
     if (!lock) return;
     // Twice the jobs, so one that holds a transaction can still ask something else.
     const pool = createPool(url, JOBS_AT_ONCE * 2);
+    screen = screenLooks(pool, process.env.WORKER_SECRET);
     try {
       await work(pool, isOnce, stop);
     } finally {

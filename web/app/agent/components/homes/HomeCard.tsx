@@ -148,17 +148,20 @@ function SourceText({ card, now, onLeave }: { card: Card; now: number; onLeave: 
     <p className="text-[13px] leading-relaxed">
       {confirmedLine(card, now)}.{" "}
       {card.checking && <span className="font-semibold">Checking it’s still open… </span>}
-      <a
-        href={card.sourceUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onLeave}
-        className="inline-flex items-center gap-1 py-1 font-semibold whitespace-nowrap text-moss underline decoration-line-strong underline-offset-[3px] hover:text-vermilion-deep"
-      >
-        Open on {card.sourceName}
-        <ExternalLinkIcon className="size-3" />
-        <span className="sr-only">(opens in a new tab)</span>
-      </a>
+      {/* A screenshot or a pasted page without links has nowhere to open. */}
+      {card.sourceUrl && (
+        <a
+          href={card.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={onLeave}
+          className="inline-flex items-center gap-1 py-1 font-semibold whitespace-nowrap text-moss underline decoration-line-strong underline-offset-[3px] hover:text-vermilion-deep"
+        >
+          Open on {card.sourceName}
+          <ExternalLinkIcon className="size-3" />
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      )}
     </p>
   );
 }

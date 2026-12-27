@@ -1,12 +1,12 @@
 // Runs on Matchi's own page only: the one way between the extension and Matchi.
 import {
+  homeCropsIn,
   isObject,
   isWebUrl,
+  lookedIn,
   outcomeIn,
   ranksIn,
-  type HandedPage,
   type Message,
-  type Outcome,
   type Rank,
 } from "./messages";
 
@@ -19,7 +19,8 @@ const ORIGINS = (chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? [
 
 // Null until the page says it has a home search.
 let ranks: Rank[] | null = null;
-const waiting = new Map<string, (outcome: Outcome) => void>();
+// What Matchi's page was handed and has not answered, by a number only that hand-over knows.
+const waiting = new Map<string, (answer: unknown) => void>();
 
 const tell = (message: object): void =>
   window.postMessage({ from: "matchi-extension", ...message }, location.origin);
@@ -38,22 +39,28 @@ function fromPage(event: MessageEvent): void {
     ranks = data.ranks === null ? null : ranksIn(data.ranks);
     send({ type: "changed" });
   }
-  if (data.type === "added" && typeof data.id === "string") {
+  if (typeof data.id !== "string") return;
+  if (data.type === "added") {
     const outcome = outcomeIn(data);
     if (outcome) waiting.get(data.id)?.(outcome);
   }
+  if (data.type === "looked") waiting.get(data.id)?.(lookedIn(data));
 }
 
-function handOver(page: HandedPage, reply: (outcome: Outcome) => void): void {
+function handOver(
+  message: { type: string; [part: string]: unknown },
+  late: object,
+  reply: (answer: unknown) => void,
+): void {
   const id = crypto.randomUUID();
-  const done = (outcome: Outcome): void => {
+  const done = (answer: unknown): void => {
     clearTimeout(timer);
     waiting.delete(id);
-    reply(outcome);
+    reply(answer);
   };
-  const timer = setTimeout(() => done({ state: "failed" }), ADD_TIMEOUT_MS);
+  const timer = setTimeout(() => done(late), ADD_TIMEOUT_MS);
   waiting.set(id, done);
-  tell({ type: "homes", id, page });
+  tell({ ...message, id });
 }
 
 function fromExtension(
@@ -62,9 +69,13 @@ function fromExtension(
   reply: (response: unknown) => void,
 ): boolean {
   if (message.type === "status") reply({ ranks });
-  if (message.type !== "homes") return false;
-  handOver(message.page, reply);
-  // The reply comes once Matchi has added the homes.
+  if (message.type === "homes") {
+    handOver({ type: "homes", page: message.page }, { state: "failed" }, reply);
+  } else if (message.type === "photos") {
+    const homes = homeCropsIn(message.homes);
+    handOver({ type: "photos", homes }, { state: "unavailable" }, reply);
+  } else return false;
+  // The reply comes once Matchi has done it.
   return true;
 }
 

@@ -1,9 +1,13 @@
 // Decides which pages may be read, and carries messages between them and the Matchi tab.
-// It keeps no pages and no homes: only the per-site switches and which tabs Matchi's links opened.
+// It keeps no pages, no homes and no pictures: only the per-site switches, which tabs Matchi's
+// links opened and which tabs the icon was clicked in.
 import { SITES, siteFor, type Site } from "@tokyo/shared";
 
+import { cutHomes } from "./crops";
 import {
   handedPage,
+  lookedIn,
+  shotsIn,
   isObject,
   isWebUrl,
   onSameSite,
@@ -11,12 +15,16 @@ import {
   statusIn,
   outcomeIn,
   type HandedPage,
+  type Looked,
   type Message,
   type Outcome,
   type Rank,
+  type Shot,
 } from "./messages";
 
 const OPENING_MS = 2 * 60_000;
+// Chrome allows two pictures of a tab a second.
+const CAPTURE_GAP_MS = 600;
 
 // The manifest is the one place that says where Matchi lives.
 const MATCHI = (chrome.runtime.getManifest().content_scripts?.[0]?.matches ?? []).map(
@@ -27,6 +35,7 @@ const originsOf = (site: Site): string[] => site.hosts.map((host) => `*://*.${ho
 const switchKey = (site: string): string => `browse:${site}`;
 const fromKey = (tabId: number): string => `from:${tabId}`;
 const openingKey = (tabId: number, site: string): string => `opening:${tabId}:${site}`;
+const photosKey = (tabId: number): string => `photos:${tabId}`;
 
 async function ask(tabId: number, message: Message): Promise<unknown> {
   try {
@@ -88,6 +97,65 @@ async function readTab(tabId: number, auto: boolean): Promise<void> {
   }
 }
 
+// ---- Photos, after a click on the icon ----
+
+// Chrome lets a click picture that tab until it leaves the site, so that is what a click covers.
+async function clicked(tabId: number, url: string): Promise<void> {
+  await chrome.storage.session.set({ [photosKey(tabId)]: new URL(url).origin });
+}
+
+// Only the tab the person is looking at, still on the site they clicked on.
+async function windowOf(tabId: number, origin: string): Promise<number | null> {
+  const tab = await chrome.tabs.get(tabId);
+  if (!tab.active || !tab.url || new URL(tab.url).origin !== origin) return null;
+  return tab.windowId;
+}
+
+let captures: Promise<unknown> = Promise.resolve();
+
+// What is on screen now, held in memory until its photos are cut out.
+function pictureOf(tabId: number, origin: string): Promise<ImageBitmap | null> {
+  const taken = captures.then(async () => {
+    const window = await windowOf(tabId, origin);
+    if (window === null) return null;
+    const url = await chrome.tabs.captureVisibleTab(window, { format: "jpeg", quality: 92 });
+    if ((await windowOf(tabId, origin)) !== window) return null;
+    const bytes = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+    return createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+  });
+  captures = taken
+    .catch(() => undefined)
+    .then(() => new Promise((done) => setTimeout(done, CAPTURE_GAP_MS)));
+  // Chrome refuses once the click no longer covers the tab.
+  return taken.catch(async () => {
+    await chrome.storage.session.remove(photosKey(tabId));
+    return null;
+  });
+}
+
+const isSameShot = (a: Shot, b: Shot): boolean =>
+  a.url === b.url &&
+  [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height].every((d) => Math.abs(d) <= 1);
+
+async function lookAt(tabId: number, pageUrl: string): Promise<Looked> {
+  const origin = new URL(pageUrl).origin;
+  const key = photosKey(tabId);
+  if ((await chrome.storage.session.get(key))[key] !== origin) return { state: "none" };
+  const before = shotsIn(await ask(tabId, { type: "shots" }), pageUrl);
+  if (!before || before.shots.length === 0) return { state: "none" };
+  const picture = await pictureOf(tabId, origin);
+  if (!picture) return { state: "none" };
+  // A page that moved while it was pictured would have its cuttings in the wrong places.
+  const after = shotsIn(await ask(tabId, { type: "shots" }), pageUrl);
+  const still = before.shots.filter((shot) => after?.shots.some((s) => isSameShot(s, shot)));
+  const homes = await cutHomes(picture, before.viewportWidth, still);
+  picture.close();
+  if (homes.length === 0) return { state: "none" };
+  const searching = (await matchiTabs()).find((tab) => tab.ranks !== null);
+  if (!searching) return { state: "unavailable" };
+  return lookedIn(await ask(searching.id, { type: "photos", homes }));
+}
+
 // ---- Which tabs may be read without a click ----
 
 async function openedFromMatchi(tab: chrome.tabs.Tab, site: string): Promise<boolean> {
@@ -136,7 +204,7 @@ chrome.tabs.onUpdated.addListener((_tabId, change, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  void chrome.storage.session.remove(fromKey(tabId));
+  void chrome.storage.session.remove([fromKey(tabId), photosKey(tabId)]);
   refreshSoon(tabId);
 });
 
@@ -147,7 +215,11 @@ chrome.action.onClicked.addListener((tab) => {
   const site = isWebUrl(tab.url) ? siteFor(tab.url) : null;
   // Asked first: Chrome only allows the question right after a click. One site at a time.
   if (site) void chrome.permissions.request({ origins: originsOf(site) });
-  if (!isWebUrl(tab.url) || !MATCHI.includes(new URL(tab.url).origin)) void readTab(tab.id, false);
+  if (!isWebUrl(tab.url)) void readTab(tab.id, false);
+  else if (!MATCHI.includes(new URL(tab.url).origin)) {
+    const tabId = tab.id;
+    void clicked(tabId, tab.url).then(() => readTab(tabId, false));
+  }
 });
 
 // ---- One switch per site, off at first ----
@@ -205,6 +277,12 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
     return false;
   }
   if (message.type === "changed") refreshSoon();
+  if (message.type === "look") {
+    void lookAt(tabId, sender.url)
+      .catch((): Looked => ({ state: "unavailable" }))
+      .then(reply);
+    return true;
+  }
   if (message.type !== "homes") return false;
   const page = handedPage(message.page, sender.url);
   if (!page) return false;

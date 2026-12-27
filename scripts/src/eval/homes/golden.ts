@@ -538,6 +538,7 @@ const CONFIRMED_WORDS: Record<HomeCard["confirmed"]["how"], string> = {
   owner_page: "seen on the owner's own page",
   agent_advert: "advertised by an agent",
   you_opened: "opened by the person",
+  told_by_you: "read off a screenshot and confirmed by the person",
   portal_only: "only a listing site says so",
   reported_gone: "reported gone",
   stale: "not checked lately",

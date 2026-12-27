@@ -9,6 +9,7 @@ import {
   UNKNOWN_FEES,
   type HandedOverVia,
   type HouseRecord,
+  type PhotoReading,
   type ReadRoom,
   type RoomRecord,
   type StationAccess,
@@ -285,6 +286,8 @@ const UPSERT = `
     via = EXCLUDED.via, site = EXCLUDED.site, source_url = EXCLUDED.source_url,
     seen_at = EXCLUDED.seen_at, updated_at = now(),
     home = jsonb_set(EXCLUDED.home, '{room,firstSeenAt}', m.home->'room'->'firstSeenAt')
+      || CASE WHEN m.home ? 'screen' THEN jsonb_build_object('screen', m.home->'screen')
+           ELSE '{}' END
   WHERE m.session_id = EXCLUDED.session_id AND m.seen_at <= EXCLUDED.seen_at
 `;
 
@@ -345,7 +348,8 @@ interface Row {
   site: string | null;
   sourceUrl: string | null;
   seenAt: Date;
-  home: { house: HouseRecord; room: RoomRecord; told: Told };
+  // What the photos on the person's screen said, kept apart so reading the page again keeps it.
+  home: { house: HouseRecord; room: RoomRecord; told: Told; screen?: PhotoReading };
 }
 
 // Older finds are still listed, with when they were seen; they only stop being picks.
@@ -364,8 +368,24 @@ export async function listMemberHomes(db: DbPool, sessionId: string): Promise<Me
     sourceUrl,
     seenAt: seenAt.toISOString(),
     pickUntil: new Date(seenAt.getTime() + PICK_HOURS * 3_600_000).toISOString(),
-    house: home.house,
-    room: home.room,
+    house: { ...home.house, ...home.screen },
+    room: { ...home.room, ...home.screen },
     told: home.told,
   }));
+}
+
+// A later look with fewer photos of the inside, such as one halfway down a page, changes nothing.
+export async function keepScreenReading(
+  db: DbPool,
+  sessionId: string,
+  homeId: string,
+  reading: PhotoReading,
+): Promise<void> {
+  await db.query(
+    `UPDATE public.member_homes
+     SET home = home || jsonb_build_object('screen', $3::jsonb), updated_at = now()
+     WHERE session_id = $1::uuid AND 'm:' || member_home_id = $2
+       AND COALESCE((home->'screen'->>'stylePhotos')::int, 0) <= $4::int`,
+    [sessionId, homeId, JSON.stringify(reading), reading.stylePhotos],
+  );
 }
