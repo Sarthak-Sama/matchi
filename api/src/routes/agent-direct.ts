@@ -9,6 +9,7 @@ import { enforceDailyLimit } from "../agent/usage.js";
 import type { AgentLimits } from "../config.js";
 import type { DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
+import { runtimeFor } from "../homes/entitlements.js";
 import type { DirectSessions } from "./lib/direct-session.js";
 import {
   IdParamsSchema,
@@ -48,7 +49,10 @@ function registerSessionRoutes(
   app.post("/v1/agent/session", async (request) => {
     const { fromId } = parseOrThrow(CreateSessionBodySchema, request.body ?? {});
     await enforceDailyLimit(deps.pool, deps.limits, request.ip, "session");
-    const [runtime, viewer] = await Promise.all([deps.getRuntime(), viewerOf(request)]);
+    const [runtime, viewer] = await Promise.all([
+      runtimeFor(deps.getRuntime, request),
+      viewerOf(request),
+    ]);
     const session =
       fromId === undefined
         ? await startSession(runtime, viewer, request.log)

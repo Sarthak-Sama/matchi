@@ -96,6 +96,10 @@ const envSchema = z
     AGENT_MAX_TOKENS_PER_SESSION: z.coerce.number().int().positive().optional(),
     AGENT_YEN_PER_MTOK_INPUT: z.coerce.number().nonnegative().optional(),
     AGENT_YEN_PER_MTOK_OUTPUT: z.coerce.number().nonnegative().optional(),
+    // What a plan allows one account. They apply only while accounts and billing are both on.
+    ACCOUNT_TURNS_PER_DAY: z.coerce.number().int().positive().default(60),
+    ACCOUNT_TASTE_PER_DAY: z.coerce.number().int().positive().default(40),
+    ACCOUNT_CHECKS_PER_HOUR: z.coerce.number().int().positive().default(20),
     AGENT_DATABASE_URL: z.string().min(1).optional(),
     CRON_SECRET: z.string().min(1).optional(),
     AGENT_QUERY_AREAS: z

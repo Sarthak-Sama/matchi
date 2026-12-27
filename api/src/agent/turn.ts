@@ -83,6 +83,7 @@ export interface RunTurnInput {
   onError?: (err: unknown) => void;
   turnId?: string;
   onMutated?: () => Promise<void>;
+  planNote?: string;
   limits?: TurnLimits;
 }
 
@@ -148,5 +149,5 @@ export function turnCostYen(record: TurnRecord, limits: TurnLimits): number | nu
   const yen =
     (prompt * limits.prices.inputYenPerMtok + completion * limits.prices.outputYenPerMtok) /
     1_000_000;
-  return Math.round(yen * 100) / 100;
+  return Math.round(yen * 10_000) / 10_000;
 }

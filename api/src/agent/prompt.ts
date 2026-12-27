@@ -111,6 +111,33 @@ Answering about homes (this replaces the reply format above):
 
 const WITH_HOMES = `${SYSTEM_PROMPT}\n\n${HOMES_PROMPT}`;
 
+interface PlanFacts {
+  // Null while home search is switched off for everybody, so no plan has it.
+  homes: boolean | null;
+  turnsPerDay: number;
+}
+
+// All the chat may say about someone's plan. Kept out of the rules above, so repeating it is not
+// taken for a leak of them.
+export function planNote({ homes, turnsPerDay }: PlanFacts): string {
+  const homeSearch = "searching real homes to rent (flats, houses, rooms in share houses).";
+  const lines = [
+    `Up to ${String(turnsPerDay)} messages to you a day, counted from midnight to midnight in Tokyo. You can't see how many are left.`,
+    "Included: finding and comparing neighbourhoods.",
+    ...(homes === true ? [`Included: ${homeSearch}`] : []),
+    ...(homes === false ? [`Not included: ${homeSearch} That belongs to a paid plan.`] : []),
+    "Speak of the plan only when they ask about it or ask for something it leaves out. Then say plainly what is above, in one or two sentences.",
+    "You know nothing else about plans. Never state a price, a trial, a date or a way to upgrade; say you don't know.",
+    ...(homes === false
+      ? [
+          "When they ask for a home, a flat or a room, say that home search belongs to a paid plan, then help with neighbourhoods. Never name a home, and never say you searched for one.",
+        ]
+      : []),
+  ];
+  const plans = { true: "a plan with home search", false: "the free plan", null: "a plan" };
+  return `PLAN. This person is on ${plans[`${homes}`]}.\n${lines.map((line) => `- ${line}`).join("\n")}`;
+}
+
 export interface ContextInput {
   view: AgentStateView;
   homesEnabled?: boolean;
@@ -119,6 +146,7 @@ export interface ContextInput {
   turns: readonly { role: "user" | "assistant"; content: string }[];
   message: string;
   queryAreasEnabled: boolean;
+  planNote?: string;
 }
 
 const CONTEXT_TURNS = 8;
@@ -275,6 +303,7 @@ export function buildContextMessages(input: ContextInput): ChatMessage[] {
     { role: "system", content: input.homesEnabled ? WITH_HOMES : SYSTEM_PROMPT },
   ];
   if (reference !== "") messages.push({ role: "system", content: reference });
+  if (input.planNote !== undefined) messages.push({ role: "system", content: input.planNote });
   if (digest !== null) messages.push(digest);
   for (const turn of input.turns.slice(-window))
     messages.push({ role: turn.role, content: turn.content });

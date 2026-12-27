@@ -18,6 +18,7 @@ import { warnIfPoolTooLarge } from "./db.js";
 import type { DbPool, ReadPool } from "./db.js";
 import { registerErrorHandler } from "./error-handler.js";
 import { ApiError } from "./errors.js";
+import { usePlans } from "./homes/entitlements.js";
 import { createHomesService } from "./homes/view.js";
 import { registerAgentRoute } from "./routes/agent.js";
 import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
@@ -35,6 +36,7 @@ import { registerMemoriesRoute } from "./routes/memories.js";
 import { registerOptimizeRoute } from "./routes/optimize.js";
 import { registerPlacesRoute } from "./routes/places.js";
 import { registerStationsRoute } from "./routes/stations.js";
+import { registerTasteRoute } from "./routes/taste.js";
 import { registerWatchesRoute } from "./routes/watches.js";
 import type { TransitGraphs } from "@tokyo/shared";
 
@@ -94,6 +96,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
   }
 
+  if (deps.config.ACCOUNTS_ENABLED && deps.config.BILLING_ENABLED) {
+    usePlans(app, deps.pool, deps.config);
+  }
+
   void app.register((instance, _opts, done) => {
     registerHealthRoute(instance, { pool: deps.pool });
     registerStationsRoute(instance, deps);
@@ -148,6 +154,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (memories) {
       registerMeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
       registerMemoriesRoute(instance, { pool: deps.pool, memories });
+      registerTasteRoute(instance, { pool: deps.pool });
     }
     registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     done();

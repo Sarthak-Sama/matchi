@@ -1,13 +1,13 @@
 import { MAX_WATCHED_HOUSES, type WatchesView } from "@tokyo/shared";
 import { isPushEndpoint, liveAdverts } from "@tokyo/shared/server";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
 import { fileWatches } from "../agent/session-store-pg.js";
 import { homeDb, type DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
-import type { HomesService } from "../homes/service.js";
+import { homesFor, planOf } from "../homes/entitlements.js";
 import {
   alertKeyOf,
   noteVisit,
@@ -72,10 +72,20 @@ export function registerWatchesRoute(app: FastifyInstance, deps: WatchesDeps): v
   const path = "/v1/agent/session/:id/homes/watches";
 
   const opened = async (request: FastifyRequest) => {
-    const { session, runtime } = await sessions.sessionFor(request);
-    const homes: HomesService | undefined = runtime.homes;
-    if (!homes) throw new ApiError(403, "HOMES_DISABLED", "Home search is turned off.");
-    return { session, homes };
+    const { session } = await sessions.sessionFor(request);
+    return { session, homes: await homesFor(deps.getRuntime, request) };
+  };
+
+  // Someone whose plan has ended can still stop a watch, and is told nothing more.
+  const stopped = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    stop: (sessionId: string) => Promise<unknown>,
+  ): Promise<WatchesView | undefined> => {
+    const { homes: isOn } = await planOf(request);
+    const { session } = isOn ? await opened(request) : await sessions.sessionFor(request);
+    await stop(session.id);
+    return isOn ? watchesOf(pool, config, session.id) : reply.status(204).send();
   };
 
   app.get(path, async (request): Promise<WatchesView> => {
@@ -106,20 +116,17 @@ export function registerWatchesRoute(app: FastifyInstance, deps: WatchesDeps): v
     return watchesOf(pool, config, session.id);
   });
 
-  app.delete(`${path}/:houseId`, async (request): Promise<WatchesView> => {
+  app.delete(`${path}/:houseId`, async (request, reply) => {
     const { houseId } = parseOrThrow(WatchParamsSchema, request.params);
-    const { session } = await opened(request);
-    if (houseId === TOP3) await stopTop3(pool, session.id);
-    else await stopHouse(pool, session.id, houseId);
-    return watchesOf(pool, config, session.id);
+    return stopped(request, reply, (id) =>
+      houseId === TOP3 ? stopTop3(pool, id) : stopHouse(pool, id, houseId),
+    );
   });
 
   // For a house its site no longer shows, which has no house id left to name it by.
-  app.delete(`${path}/by-id/:watchId`, async (request): Promise<WatchesView> => {
+  app.delete(`${path}/by-id/:watchId`, async (request, reply) => {
     const { watchId } = parseOrThrow(WatchIdParamsSchema, request.params);
-    const { session } = await opened(request);
-    await stopWatch(pool, session.id, watchId);
-    return watchesOf(pool, config, session.id);
+    return stopped(request, reply, (id) => stopWatch(pool, id, watchId));
   });
 
   app.post(

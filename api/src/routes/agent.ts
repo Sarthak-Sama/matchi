@@ -8,13 +8,16 @@ import type { ModelClient } from "../agent/model-client.js";
 import type { AgentSession, Lease } from "../agent/session.js";
 import { SessionConflictError } from "../agent/session.js";
 import { acquireLease, releaseLease, requireSession, viewerOf } from "../agent/session-guard.js";
+import { planNote } from "../agent/prompt.js";
 import { createAgentTools } from "../agent/tools.js";
 import type { ToolContext } from "../agent/tool-types.js";
 import { turnLimitsFrom, turnTokens } from "../agent/turn.js";
 import type { TurnRecord } from "../agent/turn.js";
-import { addTokens, enforceDailyLimit } from "../agent/usage.js";
+import { addTokens, enforceDailyLimit, recordUse, settleUse } from "../agent/usage.js";
+import type { Use } from "../agent/usage.js";
 import type { AgentLimits } from "../config.js";
 import type { DbPool, ReadPool } from "../db.js";
+import { holdUse, planOf, runtimeFor } from "../homes/entitlements.js";
 import { openSse } from "./agent-stream.js";
 import { keepMemories } from "./lib/direct-session.js";
 import { parseOrThrow } from "./lib/validation.js";
@@ -71,22 +74,39 @@ async function recordTokens(
   }
 }
 
+// Before the lease is given back: once `done` is out, a failed turn must have stopped counting.
+async function chargeTurn(run: TurnRun, record: TurnRecord | undefined): Promise<void> {
+  const { request, deps, held } = run;
+  const isAnswered = record?.outcome === "ok" && !record.replayed && run.isSaved();
+  const use: Use = {
+    kind: "turn",
+    units: isAnswered ? 1 : 0,
+    tokens: record === undefined ? 0 : Math.round(turnTokens(record)),
+    yen: record?.costYen ?? 0,
+  };
+  try {
+    if (held === null) await recordUse(deps.pool, await viewerOf(request), use);
+    else await settleUse(deps.pool, held, use);
+  } catch (err) {
+    request.log.warn({ err }, "agent usage ledger write failed");
+  }
+}
+
 async function acquireTurnSession(
   deps: AgentRouteDeps,
   runtime: AgentRuntime,
   request: FastifyRequest,
   sessionId: string,
   turnId: string | undefined,
-): Promise<{ session: AgentSession; lease: Lease }> {
+): Promise<{ session: AgentSession; lease: Lease; held: string | null }> {
   const viewer = await viewerOf(request);
   const ttlMs = TURN_DEADLINE_MS + LEASE_MARGIN_MS;
   const lease = await acquireLease(runtime.sessions, sessionId, ttlMs, viewer);
   try {
     const session = await requireSession(runtime.sessions, sessionId, viewer);
-    if (findReplay(session.turns, turnId) === undefined) {
-      await enforceDailyLimit(deps.pool, deps.limits, request.ip, "turn");
-    }
-    return { session, lease };
+    if (findReplay(session.turns, turnId) !== undefined) return { session, lease, held: null };
+    await enforceDailyLimit(deps.pool, deps.limits, request.ip, "turn");
+    return { session, lease, held: await holdUse(request, deps.pool, "turn") };
   } catch (err) {
     await releaseLease(runtime.sessions, sessionId, lease, request.log);
     throw err;
@@ -126,6 +146,10 @@ interface TurnRun {
   signal: AbortSignal;
   sse: ReturnType<typeof openSse>;
   save: () => Promise<void>;
+  isSaved: () => boolean;
+  // This turn's place under the person's daily limit, or null when they have none.
+  held: string | null;
+  planNote: string | undefined;
 }
 
 async function runAndFinish(run: TurnRun): Promise<void> {
@@ -148,6 +172,7 @@ async function runAndFinish(run: TurnRun): Promise<void> {
       signal: run.signal,
       onMutated: run.save,
       limits: turnLimitsFrom(deps.limits),
+      planNote: run.planNote,
       onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
     });
   } catch (err) {
@@ -155,6 +180,7 @@ async function runAndFinish(run: TurnRun): Promise<void> {
   } finally {
     // `done` must follow the save: clients send their next message on `done`, and a serverless instance may freeze once the response ends.
     if (record?.replayed !== true) await run.save();
+    await chargeTurn(run, record);
     await releaseLease(runtime.sessions, sessionId, run.lease, request.log);
     sse.emit({ type: "done" });
     if (record !== undefined) {
@@ -187,7 +213,7 @@ function createTurnSaver(
   session: AgentSession,
   sse: ReturnType<typeof openSse>,
   clientAbort: AbortSignal,
-): { signal: AbortSignal; save: () => Promise<void> } {
+): Pick<TurnRun, "signal" | "save" | "isSaved"> {
   const saveFailed = new AbortController();
   const signal = AbortSignal.any([
     clientAbort,
@@ -214,14 +240,13 @@ function createTurnSaver(
     }
     await keepMemories(runtime, session, request.log);
   };
-  return { signal, save };
+  return { signal, save, isSaved: () => !saveFailed.signal.aborted };
 }
 
 export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): void {
-  const tools = createAgentTools({
-    queryAreasEnabled: deps.queryAreasEnabled,
-    homesEnabled: deps.homesEnabled,
-  });
+  const { queryAreasEnabled, homesEnabled } = deps;
+  const areaTools = createAgentTools({ queryAreasEnabled });
+  const allTools = createAgentTools({ queryAreasEnabled, homesEnabled });
 
   app.post("/v1/agent/turn", { config: { rateLimit: TURN_RATE_LIMIT } }, async (request, reply) => {
     const { sessionId, message, turnId } = parseOrThrow(TurnBodySchema, request.body);
@@ -229,25 +254,40 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
     if (model === null) return replyModelNotConfigured(reply);
 
     const clientAbort = abortWhenClientCloses(reply);
-    const runtime = await deps.getRuntime();
-    const { session, lease } = await acquireTurnSession(deps, runtime, request, sessionId, turnId);
+    const [runtime, plan] = await Promise.all([
+      runtimeFor(deps.getRuntime, request),
+      planOf(request),
+    ]);
+    const { session, lease, held } = await acquireTurnSession(
+      deps,
+      runtime,
+      request,
+      sessionId,
+      turnId,
+    );
 
     const sse = openSse(reply);
-    const { signal, save } = createTurnSaver(request, runtime, session, sse, clientAbort);
     void runAndFinish({
       request,
       deps,
       runtime,
-      tools,
+      tools: plan.homes ? allTools : areaTools,
       model,
       session,
       lease,
       sessionId,
       message,
       turnId,
-      signal,
       sse,
-      save,
+      ...createTurnSaver(request, runtime, session, sse, clientAbort),
+      held,
+      planNote:
+        plan.limits === null
+          ? undefined
+          : planNote({
+              homes: homesEnabled ? plan.homes : null,
+              turnsPerDay: plan.limits.turn.most,
+            }),
     });
     return reply;
   });

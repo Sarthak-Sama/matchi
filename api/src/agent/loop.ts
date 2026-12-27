@@ -54,6 +54,7 @@ async function contextMessages(input: RunTurnInput): Promise<ChatMessage[]> {
     message: input.message,
     columnComments: input.columnComments,
     queryAreasEnabled,
+    planNote: input.planNote,
   });
 }
 

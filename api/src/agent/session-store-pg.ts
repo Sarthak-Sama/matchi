@@ -15,6 +15,7 @@ import type { DbPool } from "../db.js";
 import { homeDb, rowsOf } from "../db.js";
 import { dropOutdatedRecalls } from "./memories.js";
 import { mayUse, type Viewer } from "./session-guard.js";
+import { rollUpUse } from "./usage.js";
 import {
   MAX_STORED_TURNS,
   SESSION_SCHEMA_VERSION,
@@ -176,6 +177,7 @@ export async function deleteAccount(
        WHERE strpos(value, $1) > 0 OR strpos(value, to_json($2::text)::text) > 0`,
       [account.id, account.email],
     );
+    await rollUpUse(db, account.id);
     // Everything else refers to this row and goes with it.
     await db.query("DELETE FROM auth.users WHERE id = $1", [account.id]);
   });

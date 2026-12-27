@@ -1,5 +1,7 @@
+import { inTransaction, type Db } from "@tokyo/shared/server";
+
 import type { AgentLimits } from "../config.js";
-import { rowsOf } from "../db.js";
+import { homeDb, rowsOf } from "../db.js";
 import type { DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
 
@@ -90,4 +92,97 @@ export async function addTokens(pool: DbPool, ip: string, tokens: number): Promi
   const used = Math.round(tokens);
   if (!(used > 0)) return;
   await upsertUsage(pool, ip, { turns: 0, sessions: 0, tokens: used });
+}
+
+// ---- The ledger: what was used and what it cost, by account. Never what was said ----
+
+// A chat message, a choice between homes, a fresh look at the sites.
+export type LimitedUse = "turn" | "taste" | "check";
+
+export interface Limit {
+  most: number;
+  per: "day" | "hour";
+}
+
+export interface Use {
+  // The feature: a limited use, or the name of the model's task.
+  kind: string;
+  // What counts towards a limit. 0 for work that failed, whose cost is still recorded.
+  units: 0 | 1;
+  tokens: number;
+  // 0 with tokens above 0 means no price is configured.
+  yen: number;
+}
+
+// Longer than a turn may take. After that the server died, and the use no longer counts.
+const HELD_SECONDS = 75;
+const heldKind = (kind: LimitedUse): string => `${kind}_started`;
+
+const PERIOD_START = {
+  day: "date_trunc('day', now(), 'Asia/Tokyo')",
+  hour: "now() - interval '1 hour'",
+};
+
+// Null when the limit is reached. The account's row is locked first and the count is a statement of
+// its own, so it sees every use held or settled before it, whichever server did that.
+export async function reserveUse(
+  pool: DbPool,
+  accountId: string,
+  kind: LimitedUse,
+  limit: Limit,
+): Promise<string | null> {
+  return inTransaction(homeDb(pool), async (db) => {
+    await db.query("SELECT 1 FROM auth.users WHERE id = $1::uuid FOR NO KEY UPDATE", [accountId]);
+    const [held] = await rowsOf<{ id: string }>(
+      db,
+      `INSERT INTO public.usage_ledger (account_id, kind)
+       SELECT $1::uuid, $3
+       WHERE (SELECT coalesce(sum(units), 0) FROM public.usage_ledger
+              WHERE account_id = $1::uuid AND at >= ${PERIOD_START[limit.per]}
+                AND (kind = $2 OR (kind = $3
+                  AND at > now() - ${String(HELD_SECONDS)} * interval '1 second'))) < $4::int
+       RETURNING ledger_id::text AS id`,
+      [accountId, kind, heldKind(kind), limit.most],
+    );
+    return held?.id ?? null;
+  });
+}
+
+// Turns a held use into what it came to. When its account was deleted meanwhile, the cost is kept
+// under nobody's name.
+export async function settleUse(pool: DbPool, held: string, use: Use): Promise<void> {
+  if (use.units === 0 && use.tokens === 0) {
+    await pool.query("DELETE FROM public.usage_ledger WHERE ledger_id = $1::bigint", [held]);
+    return;
+  }
+  const settled = await rowsOf(
+    pool,
+    `UPDATE public.usage_ledger SET kind = $2, units = $3::int, tokens = $4::int, yen = $5::numeric
+     WHERE ledger_id = $1::bigint RETURNING 1`,
+    [held, use.kind, use.units, use.tokens, use.yen],
+  );
+  if (settled.length === 0) await recordUse(pool, null, use);
+}
+
+// Locks the account's row so it can't be deleted halfway. Null, or an account that is gone, is
+// recorded as nobody's.
+export async function recordUse(pool: DbPool, accountId: string | null, use: Use): Promise<void> {
+  if (use.units === 0 && use.tokens === 0) return;
+  await pool.query(
+    `WITH who AS (SELECT id FROM auth.users WHERE id = $1::uuid FOR KEY SHARE)
+     INSERT INTO public.usage_ledger (account_id, kind, units, tokens, yen)
+     VALUES ((SELECT id FROM who), $2, $3::int, $4::int, $5::numeric)`,
+    [accountId, use.kind, use.units, use.tokens, use.yen],
+  );
+}
+
+// For deleting an account: what its use cost stays as nameless totals, one a feature and month.
+export async function rollUpUse(db: Db, accountId: string): Promise<void> {
+  await db.query(
+    `WITH gone AS (DELETE FROM public.usage_ledger WHERE account_id = $1::uuid RETURNING *)
+     INSERT INTO public.usage_ledger (kind, units, tokens, yen, at)
+     SELECT kind, sum(units), sum(tokens), sum(yen), date_trunc('month', at, 'Asia/Tokyo') AS month
+     FROM gone GROUP BY kind, month HAVING sum(tokens) > 0 OR sum(yen) > 0`,
+    [accountId],
+  );
 }

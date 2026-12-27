@@ -16,6 +16,7 @@ import {
 import { buildSessionView } from "../../agent/state-view.js";
 import { withoutRememberedWords } from "../../agent/memories.js";
 import { ApiError } from "../../errors.js";
+import { runtimeFor } from "../../homes/entitlements.js";
 import { parseOrThrow } from "./validation.js";
 
 const DIRECT_LEASE_TTL_MS = 5_000;
@@ -57,13 +58,19 @@ export function createDirectSessions(getRuntime: () => Promise<AgentRuntime>): D
   return {
     async sessionFor(request) {
       const { id } = parseOrThrow(IdParamsSchema, request.params);
-      const [runtime, viewer] = await Promise.all([getRuntime(), viewerOf(request)]);
+      const [runtime, viewer] = await Promise.all([
+        runtimeFor(getRuntime, request),
+        viewerOf(request),
+      ]);
       return { session: await requireSession(runtime.sessions, id, viewer), runtime };
     },
 
     async mutate(request, sessionId, change) {
       const { log } = request;
-      const [runtime, viewer] = await Promise.all([getRuntime(), viewerOf(request)]);
+      const [runtime, viewer] = await Promise.all([
+        runtimeFor(getRuntime, request),
+        viewerOf(request),
+      ]);
       const lease = await acquireLease(runtime.sessions, sessionId, DIRECT_LEASE_TTL_MS, viewer);
       try {
         const session = await requireSession(runtime.sessions, sessionId, viewer);
