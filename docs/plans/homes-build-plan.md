@@ -792,8 +792,8 @@ U_ih = + ρ_i · max(0, B − M_h)            money left under the budget
 | `D` | stay in months, one for the whole search. Until stated: 24 for a flat, a house or no stated kind, because flats are usually let for two years ([Japan Property Management Association](https://kurashitokanri.jpm.jp/posts/rental-long-term-pros-cons-duration)); 12 when only share houses are wanted. The card says it is assumed |
 | `N_h` | `(M_h · max(0, D_min − D) + S_h + R_h · floor((D−1)/T_h)) / D` |
 | `ρ_i` | what a yen saved below the budget is worth: lognormal, mean 0.15, spread 0.5, at most 1.5. What the person says moves the mean: 0.3 when saving matters, 0.45 a lot, 0.8 above all, 1.2 "as cheap as possible", 0.08 when it hardly matters (_guesses_). It moves the mean, not the evidence, because so few renters care that a plain statement would be taken for a slip |
-| `E_h` | the rent its size, building year, walk and commute would explain, fitted on this search's homes of the same kind once there are 50, else 3.6 |
-| `δ_i` | lognormal, mean 0.5, spread 0.5. A home that is cheap for its facts usually has a reason. Once photos of the inside have been read, 0.2 (_guess_) |
+| `E_h` | the rent its size, building year, walk, commute and its area's usual rent would explain, fitted on this search's homes of the same kind once there are 50, else 3.6 |
+| `δ_i` | lognormal, mean 0.3, spread 0.5. A home that is cheap for its facts usually has a reason, but at 0.5 it buried real bargains under dearer old flats. Once photos of the inside have been read, 0.4 of that (_guess_) |
 | `w_h` | `Σ s_k p_k / max(4, Σ s_k)` over the wants: `s_k` is 1, or 2 for "a lot"; `p_k` is below |
 | `S_h` | known money that does not come back: key money, agency, guarantor, contract, cleaning. For a flat without furniture, add ¥90,000 per home and ¥40,000 per person for beds, a fridge, a washing machine and lights (_guess_; shown as Matchi's estimate, and the person can change it) |
 | `R_h`, `T_h` | renewal fee and contract length |

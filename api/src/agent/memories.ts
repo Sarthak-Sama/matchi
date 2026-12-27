@@ -70,6 +70,7 @@ const NOT_KEPT: ReadonlySet<FactKey> = new Set<FactKey>([
   "older_people_ok",
   "foreigners_ok",
   "women_only",
+  "men_only",
   "min_age",
   "max_age",
 ]);

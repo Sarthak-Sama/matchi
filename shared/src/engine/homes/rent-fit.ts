@@ -17,7 +17,7 @@ export interface RentFit {
   sd: number;
 }
 
-// What a home's size, year, walk and commute explain of its monthly price, one fit for each kind,
+// What a home's size, year, walk, commute and the usual rent of its area explain of its monthly price, one fit for each kind,
 // on this search's homes before any money limit cuts them off.
 export function rentFits(search: Search, screened: Screened): (RentFit | null)[] {
   const { roomHouse, houses, rooms } = search.catalog;
@@ -49,11 +49,13 @@ function rentFacts(search: Search, room: number): number[] {
   const { houses, rooms, roomHouse } = search.catalog;
   const house = roomHouse[room]!;
   const size = rooms.numbers.sizeSqm[room]!;
+  const locality = houses.numbers.locality[house]!;
   return [
     size > 0 ? Math.log(size) : NaN,
     search.thisYear - houses.numbers.yearBuilt[house]!,
     houses.numbers.walk[house]!,
     search.travel.hours[house]!,
+    locality < 0 ? NaN : Math.log(search.ctx.rent[locality]!),
   ];
 }
 
