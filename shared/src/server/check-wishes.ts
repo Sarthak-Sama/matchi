@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import type { WishNote } from "../contracts/homes.js";
+import { askableWishes } from "../domain/resident-wishes.js";
 import type { JobSpec } from "./jobs.js";
 import { SPENT_KEY, visionJson, type VisionOptions } from "./model-gateway.js";
 import type { Db } from "./open-page.js";
@@ -32,26 +33,8 @@ export interface WishAnswer extends WishNote {
   homeId: string;
 }
 
-// Who lives in a house is never judged, so such a wish never reaches the model. A home's own stated
-// rule is a fact and is matched as one. A wish dropped by mistake only goes unanswered.
-const ABOUT_WHO_LIVES_THERE: readonly RegExp[] = [
-  /\b(foreign\w*|nationalit\w*|ethnic\w*|race|racial|religio\w*|gender|sexual\w*|lgbt\w*|gays?|lesbians?|queer)\b/,
-  /\b(wom[ae]n|m[ae]n|females?|males?|girls?|boys?|lady|ladies|guys|co-?ed|mixed (house|home|share))\b/,
-  /\b(ages?|aged|elderly|seniors?|young|younger|\d0s|students?|children|kids?|bab(y|ies)|famil(y|ies)|couples?|singles)\b/,
-  /\b(residents?|tenants?|housemates?|flatmates?|room-?mates?|neighbou?rs?)\b/,
-  /\b(who (lives|live)|people (who |that )?(live|living|in (the|my) (house|building)))\b/,
-  /\b(japanese|chinese|korean|american|european|asian|african|indian|muslim|christian|white|black|english[- ]speaking|older) (only|people|persons?|community|house(hold)?\b)/,
-  /\b(no|only|mostly|other) (japanese(?![- ](style|room|bath|garden))|chinese|koreans?|americans?|europeans?|asians?|africans?|indians?|muslims?|christians?|whites|blacks)\b/,
-  /外国|国籍|日本人|中国人|韓国人|欧米|女性|男性|女子|男子|性別|男女|年齢|年代|\d0代|若い|高齢|年配|学生|子供|子ども|住人|住民|入居者|同居人|ルームメイト|隣人|宗教|ゲイ|レズ/,
-];
-
 const plain = (text: string): string =>
   text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-
-export const askableWishes = (wishes: readonly string[]): string[] =>
-  [...new Set(wishes)].filter(
-    (wish) => !ABOUT_WHO_LIVES_THERE.some((pattern) => pattern.test(plain(wish))),
-  );
 
 const linesOf = (home: AdvertHome): string[] => {
   let room = MAX_ADVERT_CHARS;

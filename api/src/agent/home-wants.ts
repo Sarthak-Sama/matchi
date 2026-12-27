@@ -1,4 +1,13 @@
-import { FACTS, FactKeySchema, HomeKindSchema, aliasKey, romanizedKey } from "@tokyo/shared";
+import {
+  FACTS,
+  FactKeySchema,
+  HomeKindSchema,
+  aliasKey,
+  askableWishes,
+  isAboutResidents,
+  romanizedKey,
+  turnsOthersAway,
+} from "@tokyo/shared";
 import type { Anchor, FactKey, HomeKind, HomeWants, Party, Profile, Wish } from "@tokyo/shared";
 import { resolveStops, stationBook } from "@tokyo/shared/server";
 import type { Station, StationBook } from "@tokyo/shared/server";
@@ -187,7 +196,9 @@ function mergeWishes(
       min: thisYear() - input.maxAgeYears,
     });
   }
-  for (const wish of input.wishes ?? []) byFact.set(wish.fact, checkWish(wish));
+  for (const wish of input.wishes ?? []) {
+    if (!turnsOthersAway(wish.fact, wish.strength)) byFact.set(wish.fact, checkWish(wish));
+  }
   // Leave for a piano is the stricter of the two, and asking for both only loses silent adverts.
   if (byFact.has("piano_ok")) byFact.delete("instruments_ok");
   for (const fact of input.removeWishes ?? []) byFact.delete(fact as FactKey);
@@ -420,6 +431,8 @@ export interface MergedHome {
   home: HomeWants;
   layout: string | undefined;
   takenAs: TakenAs[];
+  // Said, but about who lives there, so not kept.
+  aboutResidents: string[];
 }
 
 export async function mergeHomeWants(
@@ -431,6 +444,12 @@ export async function mergeHomeWants(
     throw new ToolFailure("invalid_input", `moveInBy is in the past. Today is ${today()}.`);
   }
   const cleared = input.clear ?? [];
+  const aboutResidents = [
+    ...(input.openWishes ?? []).filter(isAboutResidents),
+    ...(input.wishes ?? [])
+      .filter((wish) => turnsOthersAway(wish.fact, wish.strength))
+      .map((wish) => `not: ${FACTS[wish.fact].label.toLowerCase()}`),
+  ];
   const current: HomeWants = profile.home ?? { types: [] };
   const kept: HomeWants = { types: [], ...omit(current, cleared) };
   const layouts = input.layouts ? wantsFromLayouts(input.layouts, ctx) : null;
@@ -447,9 +466,9 @@ export async function mergeHomeWants(
     places,
     areas,
     wishes: mergeWishes(current.wishes ?? [], input, layouts?.wishes ?? null),
-    openWishes: mergeOpenWishes(current.openWishes ?? [], input),
+    openWishes: askableWishes(mergeOpenWishes(current.openWishes ?? [], input)),
     ...(party ? { party } : {}),
   };
   const layout = cleared.includes("layouts") ? undefined : profile.layout;
-  return { home, layout: layouts?.layout ?? layout, takenAs };
+  return { home, layout: layouts?.layout ?? layout, takenAs, aboutResidents };
 }

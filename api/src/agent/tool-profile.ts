@@ -293,6 +293,7 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
     if (homeInput) engine.setMode("homes");
 
     const resolved = anchorUpdate?.resolved ?? [];
+    const aboutResidents = merged?.aboutResidents ?? [];
     const takenAs = [...resolved.flatMap(looseMatch), ...(merged?.takenAs ?? [])];
     return ok({
       profile: {
@@ -308,6 +309,11 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
       })),
       ...optionalFields(takenAs.length > 0 && takenAs, (names) => ({
         taken_as: names.map(({ said, used }) => ({ said: { untrusted_text: said }, used })),
+      })),
+      ...optionalFields(aboutResidents.length > 0 && aboutResidents, (wishes) => ({
+        about_residents: wishes.map((wish) => ({ untrusted_text: wish })),
+        about_residents_label:
+          "Matchi never chooses homes by who lives there, so this was not kept; code tells the person",
       })),
     });
   },

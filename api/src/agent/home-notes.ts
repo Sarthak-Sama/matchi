@@ -21,6 +21,7 @@ interface Notes {
   searched: boolean;
   notFound: string[];
   takenAs: { said: string; used: string }[];
+  aboutResidents: string[];
   unreadWords: boolean;
 }
 
@@ -32,7 +33,13 @@ const strings = (value: unknown): string[] =>
 
 // What this turn's tools reported that the person must hear, whether or not the model says it.
 function notesIn(toolResults: readonly unknown[]): Notes {
-  const notes: Notes = { searched: false, notFound: [], takenAs: [], unreadWords: false };
+  const notes: Notes = {
+    searched: false,
+    notFound: [],
+    takenAs: [],
+    aboutResidents: [],
+    unreadWords: false,
+  };
   for (const result of toolResults) {
     if (!isRecord(result)) continue;
     if ("homes_that_fit_count" in result) notes.searched = true;
@@ -40,6 +47,7 @@ function notesIn(toolResults: readonly unknown[]): Notes {
       ...strings(result["places_not_found"]),
       ...strings(result["destinations_not_found"]),
     );
+    notes.aboutResidents.push(...strings(result["about_residents"]));
     for (const item of Array.isArray(result["taken_as"]) ? result["taken_as"] : []) {
       const [said] = strings([item.said]);
       if (said && typeof item.used === "string") notes.takenAs.push({ said, used: item.used });
@@ -58,6 +66,7 @@ function closedSites({ coverage }: HomesView): string[] {
 interface Said {
   notFound: readonly string[];
   takenAs: Notes["takenAs"];
+  aboutResidents: readonly string[];
   unreadWords: boolean;
   openWishes: readonly string[];
   assumedMonths: number | null;
@@ -68,7 +77,7 @@ interface Said {
 }
 
 function inEnglish(said: Said): (string | null)[] {
-  const { notFound, takenAs, openWishes, assumedMonths, closed } = said;
+  const { notFound, takenAs, aboutResidents, openWishes, assumedMonths, closed } = said;
   const plural = (count: number, word: string): string =>
     `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
   return [
@@ -79,6 +88,12 @@ function inEnglish(said: Said): (string | null)[] {
         )}, so it isn't part of this search. Which station is nearest?`
       : null,
     ...takenAs.map(({ said: name, used }) => `I took "${name}" to mean ${used}.`),
+    aboutResidents.length > 0
+      ? `I never choose homes by who lives there, so I left out ${listed(
+          aboutResidents.map((wish) => `"${wish}"`),
+          " and ",
+        )}.`
+      : null,
     openWishes.length > 0
       ? `Adverts don't say: ${openWishes.map((wish) => `"${wish}"`).join(", ")}. I've kept ${openWishes.length === 1 ? "it" : "them"} to ask about.`
       : null,
@@ -96,13 +111,16 @@ function inEnglish(said: Said): (string | null)[] {
 }
 
 function inJapanese(said: Said): (string | null)[] {
-  const { notFound, takenAs, openWishes, assumedMonths, closed } = said;
+  const { notFound, takenAs, aboutResidents, openWishes, assumedMonths, closed } = said;
   const quoted = (words: readonly string[]): string => words.map((word) => `「${word}」`).join("");
   return [
     notFound.length > 0
       ? `${quoted(notFound)}が見つからなかったので、この検索には入っていません。最寄り駅を教えてください。`
       : null,
     ...takenAs.map(({ said: name, used }) => `「${name}」は${used}のことだと考えました。`),
+    aboutResidents.length > 0
+      ? `住んでいる人では家を選ばないので、${quoted(aboutResidents)}は条件に入れていません。`
+      : null,
     openWishes.length > 0
       ? `広告に書かれていないご希望：${quoted(openWishes)}。問い合わせで確認できるように残してあります。`
       : null,
@@ -139,6 +157,7 @@ export function withHomeNotes(
   const said: Said = {
     notFound: [...new Set(notes.notFound)],
     takenAs: notes.takenAs,
+    aboutResidents: [...new Set(notes.aboutResidents)],
     unreadWords: notes.unreadWords,
     openWishes: (profile.home?.openWishes ?? []).map(tidyName),
     assumedMonths: top?.stay.monthsAssumed ? top.stay.months : null,

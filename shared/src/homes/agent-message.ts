@@ -1,6 +1,7 @@
 import { FACTS, type FactKey, type Wish } from "../contracts/facts.js";
 import type { HomeKind } from "../contracts/homes.js";
 import type { HuntBrief } from "../contracts/hunt.js";
+import { askableWishes } from "../domain/resident-wishes.js";
 
 const FACT_JA: Readonly<Record<FactKey, string>> = {
   separate_bath_toilet: "バス・トイレ別",
@@ -247,7 +248,8 @@ function wishLines({ wishes }: HuntBrief): Line[] {
   });
 }
 
-function ownWords({ style, openWishes = [] }: HuntBrief): Line[] {
+function ownWords({ style, openWishes: said = [] }: HuntBrief): Line[] {
+  const openWishes = askableWishes(said);
   const quoted = (words: readonly string[], open: string, close: string, join: string) =>
     words.map((word) => `${open}${word}${close}`).join(join);
   const lines: Line[] = [];

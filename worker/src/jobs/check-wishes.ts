@@ -1,9 +1,8 @@
 // Asks about the person's open wishes for up to twelve of their likeliest homes, and keeps the
 // answers for that conversation. Pairs already answered for the same advert words are skipped.
-import { FACTS, type FactKey, type FactValues } from "@tokyo/shared";
+import { FACTS, askableWishes, type FactKey, type FactValues } from "@tokyo/shared";
 import {
   advertHash,
-  askableWishes,
   checkWishes,
   checkWishesJob,
   storedWishAnswers,
