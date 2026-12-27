@@ -1,6 +1,7 @@
 import { median } from "../../domain/stats.js";
 import { homeValue } from "../home-kernels.js";
 import { LAMBDA_B_INDEX, PARAM_COUNT, SAVING_INDEX, type HomeWaiting } from "../types.js";
+import { conditionNoise, travelNoise } from "./draws.js";
 import { drawAt, normalStream, SALT } from "./noise.js";
 import { PRIVATE_ROOM, SHARE_HOUSE, WHOLE_UNIT } from "./inventory.js";
 import { noisyOf, type Place, type Ranking } from "./recommend.js";
@@ -103,7 +104,9 @@ export function worthWaitingFor(ranking: Ranking, top: Place | undefined): HomeW
   for (const { room, reason, usualYen, spread, vector } of houses.slice(0, TRIED)) {
     const houseId = catalog.houseIds[catalog.roomHouse[room]!]!;
     const prices = normalStream(seed, SALT.price, houseId);
-    let pBeatsTop = best ? 0 : 1;
+    const travel = travelNoise(scene, catalog.roomHouse[room]!);
+    const condition = conditionNoise(scene, room);
+    let pBeatsTop = 0;
     for (let i = 0; best && i < belief.n; i++) {
       const row = i * PARAM_COUNT;
       const yen = usualYen * Math.exp(spread * drawAt(prices, i)) * party.unit;
@@ -112,10 +115,12 @@ export function worthWaitingFor(ranking: Ranking, top: Place | undefined): HomeW
       const value =
         homeValue(belief.theta, row, vector) +
         belief.theta[row + SAVING_INDEX]! * saved -
-        belief.theta[row + LAMBDA_B_INDEX]! * over;
+        belief.theta[row + LAMBDA_B_INDEX]! * over +
+        travel(i) +
+        condition(i);
       if (value > best[i]!) pBeatsTop += belief.weights[i]!;
     }
-    if (pBeatsTop <= BEATS) continue;
+    if (best && pBeatsTop <= BEATS) continue;
     waiting.push({
       houseId,
       reason,
@@ -124,9 +129,9 @@ export function worthWaitingFor(ranking: Ranking, top: Place | undefined): HomeW
         Math.round(usualYen * Math.exp(-RANGE_Z * spread)),
         Math.round(usualYen * Math.exp(RANGE_Z * spread)),
       ],
-      pBeatsTop: Math.min(1, pBeatsTop),
+      pBeatsTop: best && Math.min(1, pBeatsTop),
       pOpens30Days: null,
     });
   }
-  return waiting.sort((a, b) => b.pBeatsTop - a.pBeatsTop).slice(0, SHOWN);
+  return waiting.sort((a, b) => (b.pBeatsTop ?? 0) - (a.pBeatsTop ?? 0)).slice(0, SHOWN);
 }

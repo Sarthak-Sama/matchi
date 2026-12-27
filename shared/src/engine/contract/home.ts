@@ -145,7 +145,8 @@ export interface HomeWaiting {
   reason: "full" | "more_rooms_needed";
   usualYen: number;
   rangeYen: [number, number];
-  pBeatsTop: number;
+  // Against the best home shown today. Null when there is none.
+  pBeatsTop: number | null;
   pOpens30Days: number | null;
 }
 

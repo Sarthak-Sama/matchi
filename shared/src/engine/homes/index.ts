@@ -101,7 +101,7 @@ class OpenHomes implements HomeSession {
     const answer: HomeRecommendation = {
       shortlist: picks.map((place) => rowOf(ranking, place)),
       total: ranking.order.length,
-      waiting: worthWaitingFor(ranking, picks[0]),
+      waiting: worthWaitingFor(ranking, picks[0] ?? ranking.order[0]),
       ...this.leftOut(ranking),
       riskYen,
       ...next,

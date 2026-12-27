@@ -50,14 +50,15 @@ function missChances(scene: Scene, unit: number): Chance[] {
   return chances;
 }
 
-interface TravelNoise {
-  // Hours a month per person that one draw adds, and the hours it adds beyond the cap.
-  extra(i: number): { hours: number; overCap: number };
-}
+// What one draw of a home's unknowns adds to its worth, in yen a month.
+type Noise = (i: number) => number;
 
-function travelNoise(scene: Scene, house: number): TravelNoise {
+const NONE: Noise = () => 0;
+
+export function travelNoise(scene: Scene, house: number): Noise {
   const { search } = scene;
-  const { profile, party, travel, catalog, seed } = search;
+  const { profile, party, travel, catalog, seed, belief } = search;
+  if (profile.anchors.length === 0) return NONE;
   const caps = capHours(profile);
   const correlation = search.ctx.travelAnchorCorrelation ?? TRAVEL_ANCHOR_CORRELATION;
   const together = Math.sqrt(correlation);
@@ -76,21 +77,32 @@ function travelNoise(scene: Scene, house: number): TravelNoise {
       ofHouse: normalStream(seed, SALT.commute, `${catalog.houseIds[house]}|${anchor.id}`),
     };
   });
-  const out = { hours: 0, overCap: 0 };
-  return {
-    extra(i) {
-      out.hours = 0;
-      out.overCap = 0;
-      for (const leg of legs) {
-        const z = together * drawAt(leg.ofAnchor, i) + alone * drawAt(leg.ofHouse, i);
-        const drawn = Math.max(1, leg.minutes + leg.sd * z) * leg.perMinute;
-        const usual = leg.minutes * leg.perMinute;
-        out.hours += (drawn - usual) / party.commuters;
-        out.overCap +=
-          (Math.max(0, drawn - leg.cap) - Math.max(0, usual - leg.cap)) / party.commuters;
-      }
-      return out;
-    },
+  return (i) => {
+    // Hours a month per person, and the hours beyond the cap.
+    let hours = 0;
+    let overCap = 0;
+    for (const leg of legs) {
+      const z = together * drawAt(leg.ofAnchor, i) + alone * drawAt(leg.ofHouse, i);
+      const drawn = Math.max(1, leg.minutes + leg.sd * z) * leg.perMinute;
+      const usual = leg.minutes * leg.perMinute;
+      hours += (drawn - usual) / party.commuters;
+      overCap += (Math.max(0, drawn - leg.cap) - Math.max(0, usual - leg.cap)) / party.commuters;
+    }
+    const row = i * PARAM_COUNT;
+    return -belief.theta[row + C_T_INDEX]! * (hours + belief.theta[row + GAMMA_INDEX]! * overCap);
+  };
+}
+
+export function conditionNoise(scene: Scene, room: number, condition?: number): Noise {
+  const { search } = scene;
+  const { belief, seed, catalog } = search;
+  const usual = condition ?? conditionOf(search, room, false);
+  const sd = conditionOf(search, room, true);
+  if (!(sd > 0)) return NONE;
+  const stream = normalStream(seed, SALT.condition, catalog.roomIds[room]!);
+  return (i) => {
+    const drawn = Math.min(1, Math.max(0, usual + sd * drawAt(stream, i)));
+    return belief.theta[i * PARAM_COUNT + PARAM.condition]! * (drawn - usual);
   };
 }
 
@@ -124,10 +136,7 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
   const missYen = MISS_SHARE * belief.scale;
   const expectedYen = units.missYen[unit]! + units.waitYen[unit]!;
   const travel = travelNoise(scene, houseOfUnit(scene, unit));
-  const hasTravel = search.profile.anchors.length > 0;
-  const condition = units.condition[unit]!;
-  const conditionSd = conditionOf(search, room, true);
-  const conditionStream = normalStream(seed, SALT.condition, id);
+  const condition = conditionNoise(scene, room, units.condition[unit]!);
   const tasteStream = normalStream(seed, SALT.taste, id);
 
   let likedOnAverage = taste ? 0 : EVEN;
@@ -151,15 +160,7 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
       value -= mean * (Math.exp(spread * drawAt(feeStream, i) - (spread * spread) / 2) - 1);
     }
     for (const { odds, stream } of chances) if (drawAt(stream, i) < odds) value -= missYen;
-    if (conditionSd > 0) {
-      const drawn = condition + conditionSd * drawAt(conditionStream, i);
-      value += theta[row + PARAM.condition]! * (Math.min(1, Math.max(0, drawn)) - condition);
-    }
-    if (hasTravel) {
-      const { hours, overCap } = travel.extra(i);
-      value -= theta[row + C_T_INDEX]! * (hours + theta[row + GAMMA_INDEX]! * overCap);
-    }
-    noisy[i] = value;
+    noisy[i] = value + condition(i) + travel(i);
   }
   return { free, noisy, vector: vectorOf(scene, unit, likedOnAverage) };
 }

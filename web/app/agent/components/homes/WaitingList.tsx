@@ -10,6 +10,9 @@ const WHY_WAIT: Record<HomeWaiting["reason"], string> = {
   more_rooms_needed: "It doesn’t have enough free rooms for all of you yet.",
 };
 
+// A guess about a room nobody has seen is never certain.
+const beats = (p: number): string => (p > 0.95 ? "over 95%" : `${Math.round(p * 100)}%`);
+
 function WaitingHome({ home, card }: { home: HomeWaiting; card: HomeCard }) {
   const [low, high] = home.rangeYen;
   const range = low === high ? "" : ` (${yen(low)} to ${yen(high)})`;
@@ -25,8 +28,8 @@ function WaitingHome({ home, card }: { home: HomeWaiting; card: HomeCard }) {
         {WHY_WAIT[home.reason]} Usually {yen(home.usualYen)} a month{range}.
       </p>
       <p className="tnum">
-        If a room opens, it’s {Math.round(home.pBeatsTop * 100)}% likely to suit you better than
-        your top pick.
+        {home.pBeatsTop !== null &&
+          `If a room opens, it’s ${beats(home.pBeatsTop)} likely to suit you better than the best home I found today.`}
         {home.pOpens30Days !== null &&
           ` About ${Math.round(home.pOpens30Days * 100)}% likely to open within 30 days.`}
       </p>
