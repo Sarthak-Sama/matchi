@@ -134,6 +134,13 @@ export const SOURCES: readonly Source[] = [
     url: "https://www.zestshare.jp/",
     permissionRef: "https://www.zestshare.jp/privacy/",
   }),
+  owner({
+    id: "r-share",
+    termsCheckedAt: "2026-12-27",
+    name: "R-Share",
+    url: "https://r-share-house.com/",
+    permissionRef: "https://r-share-house.com/privacy/",
+  }),
 
   live({
     id: "able",

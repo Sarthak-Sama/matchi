@@ -6,6 +6,7 @@ import { housecom } from "./housecom.js";
 import { interwhao } from "./interwhao.js";
 import { jfPlaza } from "./jf-plaza.js";
 import { modernLivingTokyo } from "./modern-living-tokyo.js";
+import { rShare } from "./r-share.js";
 import { rStore } from "./r-store.js";
 import { chintai } from "./chintai.js";
 import { tokyoSharehouse } from "./tokyo-sharehouse.js";
@@ -41,6 +42,7 @@ const OPEN: readonly Site[] = [
   jfPlaza,
   interwhao,
   zestshare,
+  rShare,
 ];
 
 // The person opens these. Matchi never does.

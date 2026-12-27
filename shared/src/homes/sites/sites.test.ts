@@ -286,6 +286,33 @@ const CASES = [
       facts: { women_only: true, aircon: true, walk_minutes: 6 },
     },
   },
+  {
+    // The deposit's kept part is the cleaning fee; the monthly fee holds the bills.
+    site: "r-share",
+    fixture: "r-share-house",
+    url: "https://r-share-house.com/property_information/sample-bunko/",
+    expect: {
+      rooms: [
+        [
+          "イ(101)",
+          55000,
+          7.4,
+          "open",
+          "2026-12-26",
+          "cleaning=20000 common=15000 contract=55000 deposit=30000 utilities=0",
+        ],
+        [
+          "ロ(102)",
+          62000,
+          9,
+          "soon",
+          "2027-01-15",
+          "cleaning=20000 common=15000 contract=55000 deposit=30000 utilities=0",
+        ],
+      ],
+      facts: { women_only: true, max_age: 39, foreigners_ok: true, walk_minutes: 7 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {

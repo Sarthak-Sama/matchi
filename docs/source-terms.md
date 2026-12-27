@@ -25,6 +25,7 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | J&F Plaza           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | Interwhao           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | Zest share          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| R-Share             | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 
 How the verdicts were chosen:
 
@@ -628,3 +629,31 @@ Reader (Dec 27, 2026): works. Stored door. 13 pages were opened.
 - A mixed house states a rule for each floor, and a room takes its floor's rule.
 - Not read: deposit, contract fee and minimum stay, which the house pages do not state, and the area of an address beyond its block.
 - Page signals: `max-image-preview:large`, no `noimageindex`. Photos are on `www.zestshare.jp`, which `robots.txt` allows.
+
+## R-Share
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://r-share-house.com/robots.txt
+- https://r-share-house.com/ (footer links)
+- https://r-share-house.com/privacy/
+- https://r-share-house.com/page_sitemap/ (to look for a terms page; there is none)
+- https://r-share-house.com/qa/
+
+Wording: no site terms were found. The privacy page is about personal information only, and no sentence about copying, automated reading, reuse, linking or commercial use was found on the pages read. The footer says:
+
+> Copyright（C）2025 Rバンク All Rights Reserved.
+
+`robots.txt` closes nothing.
+
+Reader (Dec 27, 2026): works. Stored door. 14 pages were opened.
+
+- A paged list of houses, then one page each, showing only the rooms that are free or will be. Houses outside the 23 wards are left out by their address. Only two of the four list pages were opened.
+- The address is the ward, sometimes with the district, never the block.
+- The questions page says the monthly fee includes power, water, gas and internet, so utilities are zero.
+- The part of the deposit that is kept is the cleaning fee. Where a house states a second figure for some rooms, it is left unknown.
+- Eight rooms compared with the saved pages. Faults found and fixed: a coming room lost its date, a mixed house was not marked as mixed, and the conditions and fittings were not read.
+- Not read: the guarantor fee, which depends on the company that accepts the person.
+- Page signals: `max-image-preview:large`, no `noimageindex`. Photos are on `r-share-house.com`, which `robots.txt` allows.
