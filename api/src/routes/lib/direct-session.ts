@@ -14,6 +14,7 @@ import {
   type Viewer,
 } from "../../agent/session-guard.js";
 import { buildSessionView } from "../../agent/state-view.js";
+import { withoutRememberedWords } from "../../agent/memories.js";
 import { ApiError } from "../../errors.js";
 import { parseOrThrow } from "./validation.js";
 
@@ -112,7 +113,8 @@ export async function startSession(
   }
 }
 
-// The copy behind a share link. It belongs to nobody, so whoever gets the link can open it.
+// The copy behind a share link. It belongs to nobody, so whoever gets the link can open it. What the
+// owner said in other conversations still counts there, but not in their words.
 export async function forkSession(
   sessions: SessionStore,
   fromId: string,
@@ -120,7 +122,11 @@ export async function forkSession(
 ): Promise<AgentSession> {
   const source = await requireSession(sessions, fromId, viewer);
   const fork = await sessions.create();
-  fork.engine.restore(source.engine.snapshot(), source.anchorTimes);
+  const snapshot = source.engine.snapshot();
+  fork.engine.restore(
+    { ...snapshot, evidence: withoutRememberedWords(snapshot.evidence as LoggedEvidence[]) },
+    source.anchorTimes,
+  );
   fork.seed = source.seed;
   fork.anchorTimes = { ...source.anchorTimes };
   await sessions.save(fork);

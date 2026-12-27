@@ -252,6 +252,11 @@ function heldBy({ profile, evidence }: SessionState): Held[] {
   return [...traits.map(heldTrait), ...said];
 }
 
+export const withoutRememberedWords = (log: readonly LoggedEvidence[]): LoggedEvidence[] =>
+  log.map((item) =>
+    item.id.startsWith(RECALLED) ? (omit(item, ["quote"]) as LoggedEvidence) : item,
+  );
+
 // Takes out of a conversation what has since been said otherwise there, so that nothing remembered
 // outweighs it. For the caller to run before it saves.
 export function dropOutdatedRecalls(engine: Engine): void {
