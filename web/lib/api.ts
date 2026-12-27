@@ -11,7 +11,7 @@ export const accountsOn = (): boolean =>
   typeof document !== "undefined" && document.documentElement.dataset.accounts === "on";
 
 // Only what can belong to somebody. With accounts off the API refuses requests with cookies.
-const PRIVATE_PATHS = /^\/v1\/(auth|me|agent(?!\/areas\/))(\/|\?|$)/;
+const PRIVATE_PATHS = /^\/v1\/(auth|me|billing|agent(?!\/areas\/))(\/|\?|$)/;
 
 export const credentialsFor = (path: string): RequestCredentials | undefined =>
   accountsOn() && PRIVATE_PATHS.test(path) ? "include" : undefined;

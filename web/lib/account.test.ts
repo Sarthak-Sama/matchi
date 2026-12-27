@@ -84,6 +84,7 @@ it("sends the cookie only with accounts on, and only where something can be priv
   const sent = [
     "/v1/me",
     "/v1/me/export",
+    "/v1/billing/checkout",
     "/v1/auth/get-session",
     "/v1/agent/session",
     "/v1/agent/turn",

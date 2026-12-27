@@ -228,6 +228,131 @@ const CASES = [
       facts: { furnished: true, south_facing: true, built_year: 1998, walk_minutes: 9 },
     },
   },
+  {
+    // The usual entry fee, not the campaign's; a homes card below has its own rent.
+    site: "cross-house",
+    fixture: "cross-house-flat",
+    url: "https://x-house.co.jp/sharehouse/tokyo/city/nakano/xross-9001/",
+    expect: {
+      rooms: [
+        [
+          "AP12",
+          64000,
+          15.4,
+          "open",
+          null,
+          "agency=0 common=1200 contract=40000 deposit=0 renewal=15000",
+        ],
+      ],
+      facts: { women_only: true, two_people_ok: true, furnished: true, max_age: 45 },
+    },
+  },
+  {
+    // A deposit given as a range says nothing about one room, and 0 m2 is no size.
+    site: "jf-plaza",
+    fixture: "jf-plaza-house",
+    url: "https://jafplaza.com/share_item/sample/",
+    expect: {
+      rooms: [
+        ["101", 65000, null, "full", null, "common=15000 contract=30000"],
+        ["102", 75000, 12.5, "soon", "2027-01-20", "common=15000 contract=30000"],
+      ],
+      facts: { women_only: true, size_sqm: 12.5, walk_minutes: 4 },
+    },
+  },
+  {
+    // Two lines a room; a women's toilet says nothing about who may live there.
+    site: "interwhao",
+    fixture: "interwhao-house",
+    url: "https://www.interwhao.co.jp/g_sample.html",
+    expect: {
+      rooms: [
+        ["201", 61000, null, "open", "2026-12-26", "common=21000 contract=25000 utilities=0"],
+        ["305", 67000, 12, "soon", "2027-02-01", "common=21000 contract=25000 utilities=0"],
+      ],
+      facts: { women_only: true, aircon: true, bicycle_parking: true, walk_minutes: 8 },
+    },
+  },
+  {
+    // Only free rooms are priced, each floor has its own rule, and one has no working air conditioner.
+    site: "zestshare",
+    fixture: "zestshare-house",
+    url: "https://www.zestshare.jp/sample-house/",
+    expect: {
+      rooms: [
+        ["101", 65000, null, "open", "2026-12-26", "common=15000"],
+        ["201", 48000, null, "open", "2026-12-26", "common=15000"],
+      ],
+      facts: { women_only: true, aircon: true, walk_minutes: 6 },
+    },
+  },
+  {
+    // The deposit's kept part is the cleaning fee; the monthly fee holds the bills.
+    site: "r-share",
+    fixture: "r-share-house",
+    url: "https://r-share-house.com/property_information/sample-bunko/",
+    expect: {
+      rooms: [
+        [
+          "イ(101)",
+          55000,
+          7.4,
+          "open",
+          "2026-12-26",
+          "cleaning=20000 common=15000 contract=55000 deposit=30000 utilities=0",
+        ],
+        [
+          "ロ(102)",
+          62000,
+          9,
+          "soon",
+          "2027-01-15",
+          "cleaning=20000 common=15000 contract=55000 deposit=30000 utilities=0",
+        ],
+      ],
+      facts: { women_only: true, max_age: 39, foreigners_ok: true, walk_minutes: 7 },
+    },
+  },
+  {
+    // Rooms are tabled twice. A note states what is kept from the deposit, or only what returns.
+    site: "fineselect",
+    fixture: "fineselect-house",
+    url: "https://fineselect.jp/sys/properties/view/9",
+    expect: {
+      rooms: [
+        ["101", 61000, null, "open", "2026-12-26", "cleaning=10000 common=16000 deposit=30000"],
+        ["202", 54000, null, "open", "2026-12-26", "common=16000 deposit=30000"],
+      ],
+      facts: { women_only: true, free_internet: true, foreigners_ok: true, walk_minutes: 9 },
+    },
+  },
+  {
+    // Key money in months is that many rents, and a house's own letting has no agent to pay.
+    site: "share-place",
+    fixture: "share-place-house",
+    url: "https://rooms.rebita.co.jp/property/sp-sample/",
+    expect: {
+      rooms: [
+        [
+          "101",
+          70000,
+          11.5,
+          "open",
+          null,
+          "agency=0 cleaning=30000 common=18000 deposit=60000 key_money=70000 renewal=44000",
+        ],
+        [
+          "202",
+          73000,
+          12,
+          "open",
+          null,
+          "agency=0 cleaning=30000 common=18000 deposit=60000 key_money=73000 renewal=44000",
+        ],
+      ],
+      facts: { women_only: false, walk_minutes: 7 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {

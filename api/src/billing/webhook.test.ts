@@ -37,15 +37,25 @@ interface StandIn {
   customers: Map<string, { id: string; account: string | null; deleted: boolean }>;
   subscriptions: StandInSubscription[];
   sessions: { id: string; customer: string; status: string; url: string }[];
+  price: Record<string, unknown>;
   calls: string[];
   isDown: boolean;
   // Runs before an answer about subscriptions is sent, after it was decided.
   beforeAnswer: (() => Promise<void>) | null;
 }
+const PRICE = {
+  id: "price_stand_in",
+  active: true,
+  currency: "jpy",
+  unit_amount: 1480,
+  recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
+  tax_behavior: "inclusive",
+};
 const stripeNow: StandIn = {
   customers: new Map(),
   subscriptions: [],
   sessions: [],
+  price: PRICE,
   calls: [],
   isDown: false,
   beforeAnswer: null,
@@ -61,7 +71,7 @@ const listOf = (data: object[]) => ({ object: "list", data, has_more: false });
 
 async function answer(request: IncomingMessage): Promise<object | null> {
   const { pathname, searchParams } = new URL(request.url ?? "", "http://stripe.invalid");
-  const route = `${request.method ?? ""} ${pathname.replace(/\/(cus|cs)_\w+/, "/:id")}`;
+  const route = `${request.method ?? ""} ${pathname.replace(/\/(cus|cs|price)_\w+/, "/:id")}`;
   const id = /(cus|cs)_\w+/.exec(pathname)?.[0] ?? "";
   const body = await bodyOf(request);
   const newId = (kind: string) => `${kind}_${randomBytes(8).toString("hex")}`;
@@ -74,6 +84,8 @@ async function answer(request: IncomingMessage): Promise<object | null> {
       stripeNow.customers.set(made.id, made);
       return made;
     }
+    case "GET /v1/prices/:id":
+      return stripeNow.price;
     case "GET /v1/customers/:id":
       return stripeNow.customers.get(id) ?? null;
     case "DELETE /v1/customers/:id": {
@@ -160,6 +172,7 @@ describe.skipIf(!isLocal)("paying for a plan", () => {
           STRIPE_SECRET_KEY: KEY,
           STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
           STRIPE_PRICE_ID: "price_stand_in",
+          PLAN_PRICE_YEN: "1480",
         }),
       }),
       pool,
@@ -181,7 +194,7 @@ describe.skipIf(!isLocal)("paying for a plan", () => {
     await Promise.all([app, unsold, keyless].map((one) => one!.ready()));
   });
   beforeEach(async () => {
-    Object.assign(stripeNow, { calls: [], isDown: false, beforeAnswer: null });
+    Object.assign(stripeNow, { calls: [], isDown: false, beforeAnswer: null, price: PRICE });
     await setCleared(true);
   });
   afterAll(async () => {
@@ -401,6 +414,19 @@ describe.skipIf(!isLocal)("paying for a plan", () => {
     expect((await checkout()).statusCode).toBe(401);
     expect((await checkout(other, keyless)).statusCode).toBe(404);
     expect((await call("POST", "/v1/billing/portal", who, unsold)).statusCode).toBe(200);
+  });
+
+  it("sells nothing at a price other than the advertised one", async () => {
+    const who = await signIn();
+    const yearly = { interval: "year", interval_count: 1, usage_type: "licensed" };
+    const wrong = [{ unit_amount: 14_800 }, { tax_behavior: "exclusive" }, { recurring: yearly }];
+    for (const change of wrong) {
+      stripeNow.price = { ...PRICE, ...change };
+      expect((await checkout(who)).statusCode).toBe(403);
+    }
+    stripeNow.price = PRICE;
+    expect(stripeNow.calls).not.toContain("POST /v1/checkout/sessions");
+    expect((await checkout(who)).statusCode).toBe(200);
   });
 
   it("ends the subscription of a deleted account, or deletes nothing", async () => {

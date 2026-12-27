@@ -102,9 +102,9 @@ interface CardRow extends HouseFields, RoomFields {
 }
 
 // Invented homes never answer for real ones, nor a source that is off, nor a home past its time.
-const MAY_SHOW = `s.enabled AND (s.kind = 'sample') = $1
+export const MAY_SHOW = `s.enabled AND (s.kind = 'sample') = $1
   AND (h.expires_at IS NULL OR h.expires_at > now())`;
-const ROOM_KEPT = `(s.keep_hours IS NULL
+export const ROOM_KEPT = `(s.keep_hours IS NULL
   OR r.last_seen_at > now() - s.keep_hours * interval '1 hour')`;
 const PHOTO_OF_ROOM = `p.house_id = h.house_id AND (p.room_id IS NULL OR p.room_id = r.room_id)`;
 
@@ -248,7 +248,10 @@ function statusOf(row: CardRow, now: number): HomeCard["status"] {
 }
 
 // Whether a card may load pictures from this site, and which.
-function photosAllowed(cardPhotos: CardPhotos, display: PhotoDisplay): "none" | "preview" | "all" {
+export function photosAllowed(
+  cardPhotos: CardPhotos,
+  display: PhotoDisplay,
+): "none" | "preview" | "all" {
   if (cardPhotos === "off" || display === "none") return "none";
   if (cardPhotos === "owner" || display === "full") return "all";
   return display === "preview" ? "preview" : "none";

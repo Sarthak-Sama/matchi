@@ -66,7 +66,8 @@ export function YourData() {
           <p className="mt-2">
             <b>What goes, now and for good:</b> your email address and passkeys, every conversation
             in your account with its shortlist and watched homes, any answers you shared to help
-            improve Matchi, and everything Matchi remembers.
+            improve Matchi, and everything Matchi remembers. A paid plan ends at once too, with any
+            days left.
           </p>
           <p className="mt-2">
             <b>What stays:</b> copies you made with Share, because anyone with the link can use

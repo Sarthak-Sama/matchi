@@ -166,6 +166,11 @@ const SOMEBODYS: Record<string, (t: Target) => Ask> = {
   "POST /v1/agent/session/:id/claim": at("/claim"),
   "DELETE /v1/agent/sessions/:id": (t) => ({ url: `/v1/agent/sessions/${t.session}` }),
   "DELETE /v1/me/memories/:id": (t) => ({ url: `/v1/me/memories/${t.memory}` }),
+  "GET /v1/agent/session/:id/homes/style": at("/homes/style"),
+  "POST /v1/taste/uploads": (t) => ({
+    url: "/v1/taste/uploads",
+    payload: { sessionId: t.session, image: tinyPng() },
+  }),
   "GET /v1/taste/uploads/:id": (t) => ({ url: `/v1/taste/uploads/${t.upload ?? ""}` }),
   "DELETE /v1/taste/uploads/:id": (t) => ({ url: `/v1/taste/uploads/${t.upload ?? ""}` }),
 };

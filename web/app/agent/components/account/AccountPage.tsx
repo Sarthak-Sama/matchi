@@ -21,7 +21,13 @@ const SAVED_LINES: Record<Saved, string> = {
     "The conversation you began in this browser isn’t in your account yet. It is still safe here. Reload this page to try again.",
 };
 
-function Account({ email, saved }: { email: string; saved: Saved }) {
+interface AccountProps {
+  email: string;
+  saved: Saved;
+  hasPlans: boolean;
+}
+
+function Account({ email, saved, hasPlans }: AccountProps) {
   const { data, error, reload } = useLoaded(conversations);
   return (
     <>
@@ -45,6 +51,13 @@ function Account({ email, saved }: { email: string; saved: Saved }) {
           See your saved homes
         </Link>
       </Section>
+      {hasPlans && (
+        <Section id="plan" title="Plan and payment">
+          <Link href="/account/billing" className={`${btn} mt-3`}>
+            See your plan
+          </Link>
+        </Section>
+      )}
       <Section id="email-alerts" title="Email alerts">
         <EmailAlerts />
       </Section>
@@ -61,12 +74,12 @@ function Account({ email, saved }: { email: string; saved: Saved }) {
   );
 }
 
-export function AccountPage() {
+export function AccountPage({ hasPlans }: { hasPlans: boolean }) {
   const account = useAccount();
   return (
     <AccountFrame>
       {account.status === "signed_in" ? (
-        <Account email={account.email} saved={account.saved} />
+        <Account email={account.email} saved={account.saved} hasPlans={hasPlans} />
       ) : (
         <>
           <h1 className="font-serif text-4xl tracking-editorial sm:text-5xl">Your account</h1>

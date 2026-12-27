@@ -71,8 +71,9 @@ export function tablePairs(node: PageTree): Map<string, PageTree> {
 }
 
 export const yenIn = (text: string): number | null => {
-  const man = /(\d+(?:\.\d+)?)\s*万/.exec(text);
-  if (man) return Math.round(Number(man[1]) * 10_000);
+  // "1万5000円" is 15,000.
+  const man = /(\d+(?:\.\d+)?)\s*万(?:\s*(\d,?\d{3})\s*円)?/.exec(text);
+  if (man) return Math.round(Number(man[1]) * 10_000 + Number(man[2]?.replace(",", "") ?? 0));
   const yen =
     /(\d{1,3}(?:,\d{3})+|\d+)\s*円/.exec(text) ?? /¥\s*(\d{1,3}(?:,\d{3})+|\d+)/.exec(text);
   return yen ? Number(yen[1]!.replaceAll(",", "")) : null;
