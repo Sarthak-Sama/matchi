@@ -1,4 +1,10 @@
-import type { PhotoDisplay, SourceDoor, SourceKind } from "@tokyo/shared";
+import {
+  SAMPLE_SITE_URL,
+  sampleSite,
+  type PhotoDisplay,
+  type SourceDoor,
+  type SourceKind,
+} from "@tokyo/shared";
 import type { Pool } from "pg";
 
 type Permission =
@@ -246,4 +252,18 @@ export async function registerSources(pool: Pool): Promise<void> {
       MIN_GAP_MS,
     ]);
   }
+}
+
+const SAMPLE_GAP_MS = 100;
+
+// Invented homes on this computer. The API leaves out every source of kind 'sample' unless it is
+// told to show them, and then labels each card.
+export async function registerSampleSite(pool: Pool): Promise<void> {
+  await pool.query(
+    `INSERT INTO public.listing_sources
+       (source_id, name, url, kind, door, permission, min_gap_ms, enabled)
+     VALUES ($1, $2, $3, 'sample', 'stored', 'sample', $4, true)
+     ON CONFLICT (source_id) DO UPDATE SET url = excluded.url, enabled = true`,
+    [sampleSite.id, sampleSite.name, SAMPLE_SITE_URL, SAMPLE_GAP_MS],
+  );
 }

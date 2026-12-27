@@ -3,7 +3,12 @@ import { Pool } from "pg";
 
 export function createPool(url = process.env.DATABASE_URL, max = 4): Pool {
   if (!url) throw new Error("DATABASE_URL is required");
-  return new Pool({ connectionString: url, ssl: databaseSslFor(url), max });
+  const pool = new Pool({ connectionString: url, ssl: databaseSslFor(url), max });
+  // A dropped connection must not end the process: the pool opens another by itself.
+  const report = (error: Error): void => console.error(`Database connection: ${error.message}`);
+  pool.on("error", report);
+  pool.on("connect", (client) => client.on("error", report));
+  return pool;
 }
 
 // The commands run by hand write homes, and the .env beside them may name the live database.

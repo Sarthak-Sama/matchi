@@ -131,16 +131,6 @@ async function work(pool: Pool, isOnce: boolean, stop: AbortSignal): Promise<voi
   await runner.promise;
 }
 
-// A dropped connection must not end the process: the queue reconnects by itself.
-function poolFor(url: string): Pool {
-  // Twice the jobs, so one that holds a transaction can still ask something else.
-  const pool = createPool(url, JOBS_AT_ONCE * 2);
-  const report = (error: Error): void => console.error(`Database connection: ${error.message}`);
-  pool.on("error", report);
-  pool.on("connect", (client) => client.on("error", report));
-  return pool;
-}
-
 async function main(): Promise<void> {
   const isOnce = hasFlag("--once");
   const url = databaseUrl();
@@ -150,7 +140,8 @@ async function main(): Promise<void> {
   try {
     lock = await takeLock(url, isOnce, stop);
     if (!lock) return;
-    const pool = poolFor(url);
+    // Twice the jobs, so one that holds a transaction can still ask something else.
+    const pool = createPool(url, JOBS_AT_ONCE * 2);
     try {
       await work(pool, isOnce, stop);
     } finally {
