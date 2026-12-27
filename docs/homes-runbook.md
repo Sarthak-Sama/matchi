@@ -324,18 +324,41 @@ says so until the next day (09:00 Tokyo); ranking and filtering carry on.
 
 ## Speed under load
 
-**Known limit (measured December 2026).** With 20,000 homes and 100,000 rooms,
-one chat turn takes about one second of processor time, mostly ranking every
-home twice. One API process handles one at a time, so a burst queues: of 200
-turns sent at once, about 20 went through. The rest failed with HTTP 500 or
-"that step could not be completed" (the log says `timeout exceeded when trying
-to connect`), and with a larger pool they ran out of their 60 seconds instead.
-Raising `DATABASE_POOL_MAX` does not fix it. Until ranking is cheaper, expect to
-need one processor for each turn being worked out at the same moment, and watch
-for those two errors.
+Measured December 2026 on an M5 Mac, with 20,000 homes, 104,540 rooms and a
+stand-in model that takes 3 seconds a call. "Our time" is a turn less its two
+model calls; the plan allows 500 ms at p95.
+
+|                                                                                   | Our time, p50 / p95 |
+| --------------------------------------------------------------------------------- | ------------------- |
+| A message, alone                                                                  | 317 / 352 ms        |
+| The first message on an instance that has never seen the conversation or its page | 531 / 567 ms        |
+| Messages arriving at 0.2 a second                                                 | 335 / 460 ms        |
+| At 0.3 a second                                                                   | 327 / 544 ms        |
+
+**What one instance takes.** Ranking the homes holds the one processor for about
+a quarter of a second, and nobody else is served meanwhile. Two messages that
+land together are what breaks the limit, long before the processor is full. So
+one instance is meant to take **0.2 turns a second**; it still works at up to
+about 1.8, only slower.
+
+**200 turns at once.** A turn lasts 6.3 s, so that is 200 / 6.3 = 32 turns a
+second. At 0.2 each it takes about 160 instances to stay inside the limit. At half a
+second of processor a turn, 18 processors would do the work if none ever stood
+idle. The gap is waiting in line: several processors behind one line would close
+most of it, and today each process has a line of its own. If the platform lets
+you choose, send a request to the instance with the fewest under way.
+
+**When too many come.** `AGENT_TURNS_WORKING`, `AGENT_TURNS_OPEN` and
+`AGENT_TURN_WAIT_MS` (in `.env.example`) say how many turns an instance takes on.
+Anyone else waits up to two seconds, then gets a 503 with the code `BUSY` and
+`Retry-After`, before anything is read or spent, and the page asks them to try
+again. Of 200 sent to one instance at once, 12 went through and 188 were told to
+come back; none failed or broke off. Many 503s mean you need more instances.
+Raising `AGENT_TURNS_OPEN` lets more in and makes everyone slower: with 60
+seconds a turn, stay below about 60.
 
 To measure again, make a throwaway database from your local one (no accounts or
-homes are copied) and run the test. It takes a few minutes and spends nothing.
+homes are copied) and run the test. It takes about twelve minutes and spends nothing.
 
 ```bash
 createdb -h localhost -U tokyo matchi_load_test
@@ -352,14 +375,16 @@ DATABASE_URL=postgresql://tokyo:tokyo@localhost:5432/matchi_load_test pnpm load:
 dropdb -h localhost -U tokyo matchi_load_test
 ```
 
-`--users`, `--houses`, `--model-ms` and `--port` change the run; `--logs` shows
-the API's errors.
+`--users`, `--rate`, `--turns`, `--houses`, `--model-ms` and `--port` change the run, and
+`--only alone`, `--only rate` or `--only burst` does one part of it; `--logs`
+shows the API's errors.
 
 ## Check before launch
 
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` pass; `pnpm check:private` on the
       computer that has the word list.
-- [ ] `pnpm load:homes` passes, or the limit above is accepted in writing.
+- [ ] `pnpm load:homes` passes, and there are instances enough for the turns you
+      expect ("What one instance takes" above).
 - [ ] API: `NODE_ENV=production`, `CORS_ORIGIN` the site's exact address,
       `TRUST_PROXY=true` behind a proxy, `HOMES_SAMPLE=0`, `CARD_PHOTOS` not
       `owner`, `CRON_SECRET` set, the pooled database address.

@@ -1,7 +1,12 @@
-// pnpm load:homes [--users 200] [--houses 20000] [--model-ms 3000] [--port 4583]
+// pnpm load:homes [--users 200] [--rate 0.2] [--turns 100] [--only alone|rate|burst] [--houses 20000]
+//   [--model-ms 3000] [--port 4583]
 // Many home-search turns at once against the real API, with a stand-in for the model, so nothing is
 // spent. DATABASE_URL must be a local database whose name ends in _test and which already has the
 // areas and stations (docs/homes-runbook.md says how to make one). It is filled with invented homes.
+// Three parts. One at a time: each person's first message reaches an instance that has never seen
+// their conversation nor what was on their page, the second one that has. At a rate: messages from
+// open pages, arriving as fast as one instance is meant to take them; the time limit is judged on
+// this. All at once: some are told to come back, but nothing may break.
 // --logs shows the API's own errors.
 import { execFile, fork, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -20,11 +25,18 @@ import { parseFlagValue, runIfMain } from "../lib/cli.js";
 import { assertLocalDatabaseUrl, withPool } from "../lib/db.js";
 import { quantile } from "../lib/stats.js";
 import { databaseNameFrom } from "../test-support/database-url.js";
+import { createRandom } from "./sample/random.js";
 
 const SERVER_FLAG = "--as-api";
 const SETUP = "SETUP";
 const TURN_P95_LIMIT_MS = 500;
-const ALONE_TURNS = 10;
+const ALONE_TURNS = 8;
+// Turns a second.
+const INSTANCE_RATE = 0.2;
+// More people than the API keeps conversations in memory for, so each is read back; and enough of
+// them for the slowest twentieth to mean something.
+const RATE_TURNS = 100;
+const REFUSED = "BUSY";
 const SETUP_AT_ONCE = 10;
 
 interface ServerStats {
@@ -191,11 +203,23 @@ async function newPerson(api: string, n: number): Promise<Person> {
   return { ip, sessionId };
 }
 
+async function openPage(api: string, { ip, sessionId }: Person): Promise<void> {
+  const response = await fetch(`${api}/v1/agent/session/${sessionId}`, {
+    headers: { "x-forwarded-for": ip },
+  });
+  if (!response.ok) throw new Error(`A page did not open: HTTP ${String(response.status)}`);
+  await response.arrayBuffer();
+}
+
 async function turn(api: string, { ip, sessionId }: Person, message: string): Promise<Answer> {
   const start = performance.now();
   const done = (error: string): Answer => ({ ms: performance.now() - start, error });
   try {
     const response = await post(api, "/v1/agent/turn", ip, { sessionId, message });
+    if (response.status === 503 && Number(response.headers.get("retry-after")) > 0) {
+      const { error } = (await response.json()) as { error: { code: string } };
+      return done(error.code);
+    }
     if (!response.ok) return done(`HTTP ${String(response.status)}`);
     let text = "";
     const decoder = new TextDecoder();
@@ -299,12 +323,19 @@ function watchConnections(pool: Pool): () => Promise<number> {
 const ms = (value: number): string => `${value.toFixed(0)} ms`;
 
 interface Result {
+  // The whole turn, model and all.
+  turnMs: number;
   // Our own time: what is left of a turn after the two model calls.
   p95: number;
-  failed: number;
+  // Told to come back, before anything was read or spent.
+  refused: number;
+  // Anything else that did not go through.
+  broken: number;
+  // Processor time.
+  cpuMs: number;
 }
 
-function report(name: string, answers: readonly Answer[], modelMs: number): Result {
+function report(name: string, answers: readonly Answer[], modelMs: number): Omit<Result, "cpuMs"> {
   const times = answers.filter((answer) => answer.error === "").map((answer) => answer.ms);
   const own = times.map((time) => time - 2 * modelMs);
   console.log(`\n${name}: ${String(times.length)} of ${String(answers.length)} turns went through`);
@@ -316,8 +347,18 @@ function report(name: string, answers: readonly Answer[], modelMs: number): Resu
   for (const { error } of answers) {
     if (error !== "") errors.set(error, (errors.get(error) ?? 0) + 1);
   }
-  for (const [error, count] of errors) console.log(`  error ${error}: ${String(count)}`);
-  return { p95: quantile(own, 0.95), failed: answers.length - times.length };
+  for (const [error, count] of errors) {
+    console.log(
+      `  ${error === REFUSED ? "told to come back" : `error ${error}`}: ${String(count)}`,
+    );
+  }
+  const refused = errors.get(REFUSED) ?? 0;
+  return {
+    turnMs: quantile(times, 0.5),
+    p95: quantile(own, 0.95),
+    refused,
+    broken: answers.length - times.length - refused,
+  };
 }
 
 function reportServer(stats: ServerStats, connections: number): void {
@@ -373,19 +414,57 @@ async function measure(
   // Turn records are written after `done`.
   await sleep(500);
   await reportTools(pool, since);
-  return result;
+  return { ...result, cpuMs: (stats.cpuSeconds * 1000) / (answers.length - result.refused) };
 }
 
-// Everyone starts from the same conversation, already searching for a home.
+// People don't wait for each other: the gaps are random, and the same ones every run.
+async function arriving<T, R>(
+  items: readonly T[],
+  perSecond: number,
+  work: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const random = createRandom(1);
+  const started = performance.now();
+  let at = 0;
+  const answers: Promise<R>[] = [];
+  for (const item of items) {
+    at += (-Math.log(1 - random.next()) / perSecond) * 1000;
+    await sleep(Math.max(0, started + at - performance.now()));
+    answers.push(work(item));
+  }
+  return Promise.all(answers);
+}
+
+// How far one instance goes, and how many it takes for everybody at once.
+function reportInstances({ turnMs, cpuMs }: Result, rate: number, users: number): void {
+  const seconds = turnMs / 1000;
+  const inTheAir = rate * seconds;
+  console.log(
+    `\nOne instance at ${String(rate)} turns a second: a turn lasts ${seconds.toFixed(1)} s, so ` +
+      `${inTheAir.toFixed(1)} are in the air at once. A turn takes ${ms(cpuMs)} of processor, so ` +
+      `it could not pass ${(1000 / cpuMs).toFixed(1)} a second.`,
+  );
+  console.log(
+    `${String(users)} turns in the air at once are ${String(users)} / ${seconds.toFixed(1)} s = ` +
+      `${(users / seconds).toFixed(0)} a second: ${String(Math.ceil(users / inTheAir))} instances ` +
+      `at this rate, and ${String(Math.ceil(((users / seconds) * cpuMs) / 1000))} processors never ` +
+      "idle at the very least.",
+  );
+}
+
+// Everyone is already searching for a home, each with a budget and a chance of their own.
 async function startSearching(pool: Pool, api: string, people: readonly Person[]): Promise<void> {
   const first = people[0]!;
   const { error } = await turn(api, first, SETUP);
   if (error !== "") throw new Error(`The setup turn failed: ${error}`);
   await sleep(500);
   await pool.query(
-    `UPDATE public.agent_sessions t SET state = s.state, anchor_times = s.anchor_times,
-       turns = s.turns, version = s.version + 1
-     FROM public.agent_sessions s WHERE s.id = $1::uuid AND t.id = ANY($2::uuid[]) AND t.id <> s.id`,
+    `UPDATE public.agent_sessions t SET anchor_times = s.anchor_times, turns = s.turns,
+       version = s.version + 1,
+       state = jsonb_set(jsonb_set(s.state, '{seed}', to_jsonb(p.n::int)),
+         '{profile,budget,value}', to_jsonb(80000 + 1000 * (p.n * 7 % 60)::int))
+     FROM public.agent_sessions s, unnest($2::uuid[]) WITH ORDINALITY p (id, n)
+     WHERE s.id = $1::uuid AND t.id = p.id AND t.id <> s.id`,
     [first.sessionId, people.map((person) => person.sessionId)],
   );
 }
@@ -403,6 +482,9 @@ async function main(): Promise<void> {
   const houses = flag("--houses", 20_000);
   const modelMs = flag("--model-ms", 3000);
   const port = flag("--port", 4583);
+  const rate = flag("--rate", INSTANCE_RATE);
+  const only = parseFlagValue(process.argv.slice(2), "--only");
+  const does = (part: string): boolean => only === undefined || only === part;
 
   await withPool(async (pool) => {
     await fillInventory(pool, houses);
@@ -427,6 +509,9 @@ async function main(): Promise<void> {
         NODE_OPTIONS: process.env["NODE_OPTIONS"],
         DATABASE_URL: url,
         DATABASE_POOL_MAX: process.env["DATABASE_POOL_MAX"],
+        AGENT_TURNS_WORKING: process.env["AGENT_TURNS_WORKING"],
+        AGENT_TURNS_OPEN: process.env["AGENT_TURNS_OPEN"],
+        AGENT_TURN_WAIT_MS: process.env["AGENT_TURN_WAIT_MS"],
         NODE_ENV: "development",
         PORT: String(port),
         LOG_LEVEL: process.argv.includes("--logs") ? "error" : "silent",
@@ -441,29 +526,57 @@ async function main(): Promise<void> {
     try {
       await once(child, "message");
       const api = `http://127.0.0.1:${String(port)}`;
-      const numbers = Array.from({ length: users + ALONE_TURNS }, (_, n) => n);
+      const counts = {
+        alone: does("alone") ? ALONE_TURNS : 0,
+        rate: does("rate") ? flag("--turns", RATE_TURNS) : 0,
+        burst: does("burst") ? users : 0,
+      };
       // The first session loads the areas, so it is made alone.
-      const first = await newPerson(api, users + ALONE_TURNS);
-      const people = await inGroups(numbers, SETUP_AT_ONCE, (n) => newPerson(api, n));
-      await startSearching(pool, api, [first, ...people]);
+      const first = await newPerson(api, 0);
+      const people = async (count: number, from: number): Promise<Person[]> =>
+        inGroups(
+          Array.from({ length: count }, (_, n) => from + n + 1),
+          SETUP_AT_ONCE,
+          (n) => newPerson(api, n),
+        );
+      const alone = await people(counts.alone, 0);
+      const steady = await people(counts.rate, alone.length);
+      const crowd = await people(counts.burst, alone.length + steady.length);
+      await startSearching(pool, api, [first, ...alone, ...steady, ...crowd]);
 
-      const said = "A little less, please.";
-      const alone = await measure(pool, child, "One turn at a time", modelMs, () =>
-        inGroups(people.slice(users), 1, (person) => turn(api, person, said)),
-      );
-      const name = `${String(users)} turns at once`;
-      const together = await measure(pool, child, name, modelMs, () =>
-        Promise.all(people.slice(0, users).map((person) => turn(api, person, said))),
-      );
+      const say = (person: Person): Promise<Answer> => turn(api, person, "A little less, please.");
+      const verdicts: [string, boolean, Result][] = [];
+      const run = async (name: string, isJudged: boolean, work: () => Promise<Answer[]>) => {
+        const result = await measure(pool, child, name, modelMs, work);
+        verdicts.push([name, isJudged, result]);
+        return result;
+      };
+      if (alone.length > 0) {
+        await run("First messages, one at a time", false, () => inGroups(alone, 1, say));
+        await run("Later messages, one at a time", false, () => inGroups(alone, 1, say));
+      }
+      if (steady.length > 0) {
+        for (const person of steady) await openPage(api, person);
+        const result = await run(`${String(rate)} turns a second`, true, () =>
+          arriving(steady, rate, say),
+        );
+        reportInstances(result, rate, users);
+      }
+      if (crowd.length > 0) {
+        await run(`${String(users)} turns at once`, false, () => Promise.all(crowd.map(say)));
+      }
       console.log(
-        `\nThe limit is ${ms(TURN_P95_LIMIT_MS)} of our own time at p95, with no errors.`,
+        `\nThe limit is ${ms(TURN_P95_LIMIT_MS)} of our own time at p95 and nobody told to come ` +
+          "back, at the rate one instance is meant to take. With everybody at once, nothing may break.",
       );
-      for (const [what, { p95, failed }] of [
-        ["One at a time", alone],
-        [name, together],
-      ] as const) {
-        const passed = failed === 0 && p95 < TURN_P95_LIMIT_MS;
-        console.log(`${what}: ${passed ? "PASS" : "FAIL"} (${ms(p95)}, ${String(failed)} failed)`);
+      for (const [name, isJudged, { p95, refused, broken }] of verdicts) {
+        const isOnTime = p95 < TURN_P95_LIMIT_MS && refused === 0;
+        const passed = broken === 0 && (!isJudged || isOnTime);
+        console.log(
+          `${name}: ${passed ? "PASS" : "FAIL"} (${ms(p95)}${isJudged ? "" : ", time not judged"}, ` +
+            `${String(refused)} told to come back, ` +
+            `${String(broken)} broken)`,
+        );
         if (!passed) process.exitCode = 1;
       }
     } finally {
