@@ -77,6 +77,9 @@ interface Said {
   aboutResidents: readonly string[];
   unreadWords: string[];
   openWishes: readonly string[];
+  // Picks open to one sex only, when the person hasn't said whether that suits them.
+  womenOnly: readonly string[];
+  menOnly: readonly string[];
   assumedMonths: number | null;
   widened: { km: number; places: string[] } | null;
   homes: number;
@@ -86,12 +89,24 @@ interface Said {
   isSample: boolean;
 }
 
+const onlyFor = (names: readonly string[], who: string): string | null =>
+  names.length === 0
+    ? null
+    : `${listed(names, " and ")} ${names.length === 1 ? "is" : "are"} for ${who} only. If that rules ${names.length === 1 ? "it" : "them"} out, tell me and I'll leave out homes like that.`;
+
+const onlyForJa = (names: readonly string[], who: string): string | null =>
+  names.length === 0
+    ? null
+    : `${names.map((name) => `「${name}」`).join("")}は${who}専用です。入居できない場合は教えてください。同じ条件の部屋を外します。`;
+
 function inEnglish(said: Said): (string | null)[] {
   const { notFound, outside, takenAs, widened, aboutResidents, openWishes } = said;
   const { assumedMonths, closed } = said;
   const plural = (count: number, word: string): string =>
     `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
   return [
+    onlyFor(said.womenOnly, "women"),
+    onlyFor(said.menOnly, "men"),
     notFound.length > 0
       ? `I couldn't find ${listed(
           notFound.map((name) => `"${name}"`),
@@ -141,6 +156,8 @@ function inJapanese(said: Said): (string | null)[] {
   const { assumedMonths, closed } = said;
   const quoted = (words: readonly string[]): string => words.map((word) => `「${word}」`).join("");
   return [
+    onlyForJa(said.womenOnly, "女性"),
+    onlyForJa(said.menOnly, "男性"),
     notFound.length > 0
       ? `${quoted(notFound)}が見つからなかったので、この検索には入っていません。最寄り駅を教えてください。`
       : null,
@@ -192,7 +209,16 @@ export function withHomeNotes(
   const notes = notesIn(toolResults);
   if (reply === "" || homes === null || !notes.searched) return reply;
   const [top] = homes.recommendation.shortlist;
+  const inJa = isJapanese(reply);
+  const names = namesOf(homes.cards);
+  const picksFor = (rule: "women_only" | "men_only"): string[] =>
+    homes.recommendation.shortlist
+      .filter(({ asks }) => asks.includes(rule))
+      .map(({ houseId }) => names.get(houseId)!)
+      .map(({ name_en, name_ja }) => (inJa ? (name_ja ?? name_en) : name_en));
   const said: Said = {
+    womenOnly: picksFor("women_only"),
+    menOnly: picksFor("men_only"),
     notFound: [...new Set(notes.notFound)],
     outside: [...new Set(notes.outside)],
     takenAs: notes.takenAs,
@@ -213,7 +239,7 @@ export function withHomeNotes(
     isSample: homes.sample,
   };
   const before = turns.filter((turn) => turn.role === "assistant").map((turn) => turn.content);
-  const lines = (isJapanese(reply) ? inJapanese(said) : inEnglish(said)).filter(
+  const lines = (inJa ? inJapanese(said) : inEnglish(said)).filter(
     (line): line is string => line !== null && !before.some((text) => text.includes(line)),
   );
   if (lines.length === 0) return reply;
