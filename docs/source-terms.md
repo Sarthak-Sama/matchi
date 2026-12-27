@@ -27,6 +27,11 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | Zest share          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | R-Share             | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | FineSelect          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Share Place         | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Tulip               | `rights_reserved` | **Not read further.** Forbids reposting its photos. Checked Dec 27                   |
+| SHARE PARK          | `rights_reserved` | **Not read further.** A listing site whose terms forbid copying. Checked Dec 27      |
+| SHARE HOUSE 180°    | `no_ban_found`    | No reader: room tables need scripts. Checked Dec 27                                  |
+| Borderless House    | not checked       | **Never opened.** `robots.txt` could not be reached. Dec 27                          |
 
 How the verdicts were chosen:
 
@@ -683,3 +688,63 @@ Reader (Dec 27, 2026): works. Stored door. 15 pages were opened.
 - A note states what is kept from the deposit (償却) or only what is returned (返金). The second gives no figure for the kept part, so it stays unknown.
 - Not read: what the monthly fee includes, the contract fee and the minimum stay, which the house pages do not state.
 - Page signals: none seen. Photos are on `fineselect.jp`, which has no `robots.txt`.
+
+## Share Place
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://rooms.rebita.co.jp/robots.txt and https://www.rebita.co.jp/robots.txt
+- https://rooms.rebita.co.jp/ (footer links)
+- https://www.rebita.co.jp/policy/ and https://www.rebita.co.jp/policy/web/ (the operator's website policy)
+
+Wording: the website policy is about personal information, cookies and access logs. No sentence about copying, automated reading, reuse, linking or commercial use was found. The footer says:
+
+> copyright©ReBITA All Rights Reserved
+
+Neither `robots.txt` closes anything.
+
+Reader (Dec 27, 2026): works. Stored door. 15 pages were opened across the two hosts.
+
+- The property sitemap, then one page for each share house. Houses outside the 23 wards are left out by their address. The `path-` pages are ordinary rentals and are not read.
+- A house's page lists its free rooms with rent and fee, above the deposit, the part of it kept, key money and renewal fee that every room shares.
+- Nine rooms compared with the saved pages: all nine were right on rent, monthly fee, size, deposit and key money.
+- The move-in date stays unknown. A room's own page carries a note such as "12月中旬入居可能見込み", but it gives no year and lacks the stations, so it is not read.
+- The contract term stays unknown: a house page says two years where one of its rooms says one.
+- Not read: utilities, the guarantor fee (a share of the rent), and what the house page says about who lives there.
+- Page signals: `max-image-preview:large`, no `noimageindex`. Photos are on `rooms.rebita.co.jp`, which `robots.txt` allows.
+
+## Tulip
+
+**Verdict: `rights_reserved`. Stopped at the home page.**
+
+Pages read (Dec 27, 2026): https://tulip-e.com/robots.txt and https://tulip-e.com/.
+
+The footer says:
+
+> copyright Tulip Real Estate Co., Ltd.全ての著作権はチューリップ不動産が所有します。※写真の無断転載を禁じます。
+
+`robots.txt` closes only its WordPress admin and one plugin file. The sentence forbids reposting photos without permission. Whether its rooms may be read without photos is the owner's decision.
+
+## SHARE PARK
+
+**Verdict: `rights_reserved`. Stopped at the terms.**
+
+Pages read (Dec 27, 2026): `robots.txt`, the home page, https://share-park.com/pages/sitepolicy/ and https://share-park.com/pages/company.
+
+It is a listing site run by 株式会社シェアカンパニー, not an owner. Its terms say:
+
+> 本サイトで掲載している写真、図面、画像、イラスト、プログラム、ロゴマーク、商標等の著作権、その他の知的財産権は、すべて当社およびその他の権利者に帰属します。本サイト上で掲載されている場合、又は、当社およびその他の権利者の許可を得ている場合を除き、著作権、その他の知的財産権を無断で使用、複製、送信、配布、転載または改変その他の利用を行うことは著作権侵害となり法的に罰せられるほか、損害賠償を請求される
+
+## SHARE HOUSE 180°
+
+**Verdict: `no_ban_found`. No reader was built.**
+
+Pages read (Dec 27, 2026): `robots.txt`, the home, privacy, company and Kanto vacancy pages, the sitemaps, one house page and one ward page. No terms page was found, and `robots.txt` closes nothing.
+
+A house page states the address, stations, monthly fee, utilities and size range for the whole house, and loads its room table by script. The one page that lists every vacancy gives rent and room number but no address or fee. A reader would need both, so none was built.
+
+## Borderless House
+
+**Not checked (Dec 27, 2026).** `robots.txt` could not be reached: the connection failed twice on `www.borderless-house.jp` and once on `borderless-house.jp`, though both names resolve. No page was opened.

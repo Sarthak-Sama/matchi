@@ -148,6 +148,13 @@ export const SOURCES: readonly Source[] = [
     url: "https://fineselect.jp/",
     permissionRef: "https://fineselect.jp/privacy/",
   }),
+  owner({
+    id: "share-place",
+    termsCheckedAt: "2026-12-27",
+    name: "Share Place",
+    url: "https://rooms.rebita.co.jp/",
+    permissionRef: "https://www.rebita.co.jp/policy/web/",
+  }),
 
   live({
     id: "able",

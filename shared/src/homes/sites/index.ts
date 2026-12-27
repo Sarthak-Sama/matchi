@@ -18,6 +18,7 @@ import { gaijinpot } from "./gaijinpot.js";
 import { goodroom } from "./goodroom.js";
 import { homesCoJp } from "./homes-co-jp.js";
 import { oakhouse } from "./oakhouse.js";
+import { sharePlace } from "./share-place.js";
 import { socialApartment } from "./social-apartment.js";
 import { suumo } from "./suumo.js";
 import { ur } from "./ur.js";
@@ -45,6 +46,7 @@ const OPEN: readonly Site[] = [
   zestshare,
   rShare,
   fineselect,
+  sharePlace,
 ];
 
 // The person opens these. Matchi never does.

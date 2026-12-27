@@ -326,6 +326,33 @@ const CASES = [
       facts: { women_only: true, free_internet: true, foreigners_ok: true, walk_minutes: 9 },
     },
   },
+  {
+    // Key money in months is that many rents, and a house's own letting has no agent to pay.
+    site: "share-place",
+    fixture: "share-place-house",
+    url: "https://rooms.rebita.co.jp/property/sp-sample/",
+    expect: {
+      rooms: [
+        [
+          "101",
+          70000,
+          11.5,
+          "open",
+          null,
+          "agency=0 cleaning=30000 common=18000 deposit=60000 key_money=70000 renewal=44000",
+        ],
+        [
+          "202",
+          73000,
+          12,
+          "open",
+          null,
+          "agency=0 cleaning=30000 common=18000 deposit=60000 key_money=73000 renewal=44000",
+        ],
+      ],
+      facts: { women_only: false, walk_minutes: 7 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {
