@@ -33,6 +33,8 @@ const LABELS: readonly (readonly [RegExp, FactKey, boolean])[] = [
   [/カップル(?!.*(?:不可|NG))|二人入居可|2名入居可/, "two_people_ok", true],
   [/女性専用(?!部屋)/, "women_only", true],
   [/男性\/女性|男性専用/, "women_only", false],
+  [/男性\/女性/, "men_only", false],
+  [/男性専用(?!部屋)/, "men_only", true],
   [/短期契約|マンスリー利用可/, "monthly_ok", true],
   [/保証人不要/, "no_guarantor_person", true],
   [/家具・家電なし/, "furnished", false],
@@ -47,8 +49,8 @@ const LABELS: readonly (readonly [RegExp, FactKey, boolean])[] = [
 function factsOfItems(items: readonly string[]): FactValues {
   const facts: FactValues = {};
   for (const item of items) {
-    // "Some rooms are for women" says nothing about this one.
-    if (/女性専用部屋あり/.test(item)) continue;
+    // "Some rooms are for women" (or men) says nothing about this one.
+    if (/[女男]性専用部屋あり/.test(item)) continue;
     Object.assign(facts, factsIn(item));
     for (const [words, fact, value] of LABELS) if (words.test(item)) facts[fact] = value;
   }

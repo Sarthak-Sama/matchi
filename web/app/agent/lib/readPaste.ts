@@ -56,11 +56,14 @@ function sourceOf(page: Document): { sourceUrl: string | null; knownUrl: string 
   return { sourceUrl, knownUrl: known.length > 0 ? sourceUrl : null };
 }
 
-export function readPaste(html: string): PasteResult {
+// `pageUrl` is the page's own address, when whatever sent it knows it.
+export function readPaste(html: string, pageUrl?: string): PasteResult {
   const page = parse(html);
   if (page === null) return { state: "too_big" };
   if (!isListing(page)) return { state: "wrong_page" };
-  const { sourceUrl, knownUrl } = sourceOf(page);
+  const { sourceUrl, knownUrl } = pageUrl
+    ? { sourceUrl: pageUrl, knownUrl: pageUrl }
+    : sourceOf(page);
   const site = knownUrl === null ? null : siteFor(knownUrl);
   const result = read(pageTreeFromDom(page.body), sourceUrl ?? "", site ?? undefined);
   if (result.rooms.length === 0 && result.rejected.length === 0) return { state: "nothing" };

@@ -126,6 +126,8 @@ function entryFacts(text: string): FactValues {
   if (text.includes("女性専用")) facts.women_only = true;
   else if (text.includes("男性")) facts.women_only = false;
   else if (text.includes("女性")) facts.women_only = true;
+  if (/男性(?:専用|限定)/.test(text)) facts.men_only = true;
+  else if (text.includes("男性")) facts.men_only = !text.includes("女性");
   const oldest = /(\d)0代まで/.exec(text);
   const limit = /(\d{2})歳まで/.exec(text);
   if (oldest) facts.max_age = Number(oldest[1]) * 10 + 9;
@@ -245,6 +247,7 @@ function roomFacts(room: PageTree): FactValues {
   // The lit figures say who the room is for.
   if (lit("female-1")) facts.women_only = !lit("male-1");
   else if (lit("male-1")) facts.women_only = false;
+  if (lit("male-1")) facts.men_only = !lit("female-1");
   const rule = textOf(first(room, "span.condition"));
   if (/[2二]人NG/.test(rule)) facts.two_people_ok = false;
   if (/[2二]人OK/.test(rule)) facts.two_people_ok = true;

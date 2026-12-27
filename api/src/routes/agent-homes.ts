@@ -1,4 +1,4 @@
-import { FactKeySchema, RejectReasonSchema } from "@tokyo/shared";
+import { FactKeySchema, RejectReasonSchema, SCREEN_CROPS } from "@tokyo/shared";
 import type {
   AgentStateView,
   DoorsView,
@@ -6,6 +6,7 @@ import type {
   HomeSession,
   HomesUpdates,
   LookView,
+  ScreenshotReading,
 } from "@tokyo/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -22,11 +23,20 @@ import {
 import type { HomeAnswer } from "../agent/tool-homes.js";
 import { ToolFailure } from "../agent/tool-types.js";
 import type { Config } from "../config.js";
-import type { DbPool } from "../db.js";
+import { homeDb, type DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
 import { briefWithWards, doorsFor } from "../homes/doors.js";
 import { look } from "../homes/look.js";
-import { addHomes, listMemberHomes } from "../homes/member-homes.js";
+import { addHomes, keepScreenReading, listMemberHomes } from "../homes/member-homes.js";
+import {
+  CROP_LIMITS,
+  lookAtScreen,
+  pictureFrom,
+  readScreenshot,
+  SCREENSHOT_LIMITS,
+  type Picture,
+  type PictureLimits,
+} from "../homes/read-listing.js";
 import { reportHome } from "../homes/report.js";
 import type { HomesPage, HomesService } from "../homes/service.js";
 import { homeUpdates } from "../homes/updates.js";
@@ -36,7 +46,10 @@ import { parseOrThrow } from "./lib/validation.js";
 export interface AgentHomesDeps {
   getRuntime: () => Promise<AgentRuntime>;
   pool: DbPool;
-  config: Pick<Config, "EXTENSION_ENABLED" | "PASTE_ENABLED" | "LIVE_LOOK_ENABLED">;
+  config: Pick<
+    Config,
+    "EXTENSION_ENABLED" | "PASTE_ENABLED" | "LIVE_LOOK_ENABLED" | "WORKER_URL" | "WORKER_SECRET"
+  >;
 }
 
 const HOMES_PER_PAGE = 20;
@@ -110,6 +123,15 @@ const AddedBodySchema = z.looseObject({
   rooms: z.array(z.unknown()),
 });
 const LinkedRoomSchema = z.object({ url: z.string() });
+const ScreenshotBodySchema = z.object({ image: z.string() }).strict();
+const PhotosBodySchema = z
+  .object({
+    homeId: z.string().max(100),
+    crops: z.array(z.string()).min(1).max(SCREEN_CROPS.perHome),
+  })
+  .strict();
+// A screenshot as base64, with room for the words around it.
+const SCREENSHOT_BODY_BYTES = Math.ceil(SCREENSHOT_LIMITS.bytes / 3) * 4 + 1000;
 
 function homesOf(runtime: AgentRuntime): HomesService {
   if (runtime.homes) return runtime.homes;
@@ -145,6 +167,29 @@ function shortlistedAreas({ engine }: AgentSession): string[] {
     // Without a commute or a budget there is no ranking of areas to go by.
     return [];
   }
+}
+
+function picturesFrom(sent: readonly string[], limits: PictureLimits): Picture[] {
+  return sent.map((base64) => {
+    const picture = pictureFrom(base64, limits);
+    if (picture) return picture;
+    throw new ApiError(
+      400,
+      "UNREADABLE_PICTURE",
+      "That isn't a picture I can read, or it's too big.",
+    );
+  });
+}
+
+// Each added home's id, so photos seen on its page later can be tied to it.
+async function idsOf(
+  pool: DbPool,
+  sessionId: string,
+  added: readonly string[],
+): Promise<{ url: string; id: string }[]> {
+  const mine = new Set(added);
+  const homes = await listMemberHomes(pool, sessionId);
+  return homes.flatMap(({ id, house }) => (mine.has(id) ? [{ url: house.url, id }] : []));
 }
 
 interface AddedRank {
@@ -198,7 +243,7 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     const homes = homesOf(await deps.getRuntime());
     const body = parseOrThrow(EvidenceBodySchema, request.body);
     const answer = answerFrom(body);
-    return sessions.mutate(id, request.log, async (session) => {
+    return sessions.mutate(request, id, async (session) => {
       const { ranking } = await homes.open(session);
       const space = body.kind === "word" ? await currentStyleSpace(pool) : null;
       try {
@@ -267,12 +312,67 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     if (!isAllowed) {
       throw new ApiError(403, "HOMES_DOOR_DISABLED", "Adding homes this way is turned off.");
     }
-    return sessions.mutate(id, request.log, async (session) => {
+    return sessions.mutate(request, id, async (session) => {
       const { added, leftOut } = await addHomes(pool, session.id, body);
       session.engine.setMode("homes");
       const { ranking } = await homes.open(session);
-      return { leftOut, ranks: await ranksOf(pool, session, ranking, added, body) };
+      const ranks = await ranksOf(pool, session, ranking, added, body);
+      return { leftOut, ranks, homes: await idsOf(pool, session.id, added) };
     });
+  });
+
+  // Uploads cost more than other calls, so each conversation gets its own limit on top of the one
+  // for its address.
+  const limitFor = (max: number, timeWindow: string) => {
+    const check = app.createRateLimit({
+      max,
+      timeWindow,
+      keyGenerator: (request) => (request.params as { id: string }).id,
+    });
+    return async (request: FastifyRequest): Promise<void> => {
+      const used = await check(request);
+      if (!used.isAllowed && used.isExceeded) {
+        throw new ApiError(429, "RATE_LIMITED", "That's a lot of pictures. Try again later.");
+      }
+    };
+  };
+  const screenshotLimit = limitFor(10, "1 hour");
+  const photosLimit = limitFor(40, "1 minute");
+
+  app.post(
+    `${path}/added/read`,
+    { bodyLimit: SCREENSHOT_BODY_BYTES },
+    async (request): Promise<ScreenshotReading> => {
+      await opened(request);
+      if (!config.PASTE_ENABLED) {
+        throw new ApiError(403, "HOMES_DOOR_DISABLED", "Adding homes this way is turned off.");
+      }
+      await screenshotLimit(request);
+      const { image } = parseOrThrow(ScreenshotBodySchema, request.body);
+      const [picture] = picturesFrom([image], SCREENSHOT_LIMITS);
+      return readScreenshot(picture!, { db: homeDb(pool) });
+    },
+  );
+
+  app.post(`${path}/added/photos`, async (request) => {
+    const { session, runtime } = await opened(request);
+    if (!config.EXTENSION_ENABLED) {
+      throw new ApiError(403, "HOMES_DOOR_DISABLED", "Adding homes this way is turned off.");
+    }
+    await photosLimit(request);
+    const { homeId, crops } = parseOrThrow(PhotosBodySchema, request.body);
+    const pictures = picturesFrom(crops, CROP_LIMITS);
+    const home = (await listMemberHomes(pool, session.id)).find((one) => one.id === homeId);
+    if (!home) throw homeNotFound();
+    const reading = await lookAtScreen(
+      config,
+      { shareHouse: home.house.homeType === "share_house", yearBuilt: home.house.yearBuilt },
+      pictures,
+    );
+    if (!reading) return { state: "unavailable" as const };
+    await keepScreenReading(pool, session.id, homeId, reading);
+    const view = await viewOf(session, runtime, request.log);
+    return { state: "looked" as const, inside: reading.stylePhotos, view };
   });
 
   app.get(`${path}/:houseId`, async (request): Promise<HomeDetail> => {

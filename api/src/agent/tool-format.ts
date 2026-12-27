@@ -341,7 +341,9 @@ export function formatProfile(p: Profile): Record<string, unknown> {
       cap: formatLimit(a.cap, "minutes", "one-way minutes to this anchor"),
     })),
     layout: p.layout ?? null,
-    budget: formatLimit(p.budget, "yen", "monthly rent budget"),
+    budget: p.budget?.rather
+      ? { ...formatLimit(p.budget, "yen", "monthly rent budget"), rather_yen: p.budget.rather }
+      : formatLimit(p.budget, "yen", "monthly rent budget"),
     commute_cap: formatLimit(p.commuteCap, "minutes", "one-way minutes to the main anchor"),
     enough_multipliers: p.enoughMultipliers,
   };

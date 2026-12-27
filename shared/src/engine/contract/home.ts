@@ -248,7 +248,15 @@ export interface HomeSession {
 export interface HomeConfirmed {
   by: string;
   kind: SourceKind;
-  how: "owner_page" | "agent_advert" | "you_opened" | "portal_only" | "reported_gone" | "stale";
+  // "told_by_you": figures the person read off a screenshot with a model's help and confirmed.
+  how:
+    | "owner_page"
+    | "agent_advert"
+    | "you_opened"
+    | "told_by_you"
+    | "portal_only"
+    | "reported_gone"
+    | "stale";
   at: string | null;
 }
 
@@ -284,6 +292,8 @@ export interface HomeCard {
   looks: Look[];
   hasInsidePhoto: boolean;
   facts: FactValues;
+  // Set for a home the extension added: photos of the inside judged off the person's screen.
+  screenPhotos?: number;
 }
 export type HomeCardPatch = Pick<HomeCard, "houseId" | "roomId"> & Partial<HomeCard>;
 

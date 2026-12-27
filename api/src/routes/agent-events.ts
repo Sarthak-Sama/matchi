@@ -1,8 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { sessionNotFound, viewerOf } from "../agent/session-guard.js";
+import { rowsOf, type DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
-import type { DbPool } from "../db.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentEventsDeps {
@@ -50,13 +51,29 @@ export function registerAgentEventsRoute(app: FastifyInstance, deps: AgentEvents
     { config: { rateLimit: EVENTS_RATE_LIMIT } },
     async (request, reply) => {
       const { items } = parseOrThrow(BodySchema, parseBeaconBody(request.body));
+      const sessionIds = items.map((i) => i.sessionId);
+      const [foreign] = await rowsOf<{ id: string }>(
+        deps.pool,
+        `SELECT id FROM public.agent_sessions
+         WHERE id = ANY($1::uuid[]) AND account_id IS NOT NULL
+           AND account_id IS DISTINCT FROM $2::uuid LIMIT 1`,
+        [sessionIds, await viewerOf(request)],
+      );
+      if (foreign) throw sessionNotFound(foreign.id);
+      // A page sends its last events as it closes, which may be after its conversation or account was
+      // deleted. With accounts on those are dropped, so that nothing is left behind.
       await deps.pool.query(
-        `INSERT INTO public.agent_events (session_id, kind, payload)
-       SELECT session_id, kind, payload::jsonb FROM unnest($1::uuid[], $2::text[], $3::text[]) AS t(session_id, kind, payload)`,
+        `WITH known AS (
+           SELECT id FROM public.agent_sessions WHERE id = ANY($1::uuid[]) FOR KEY SHARE)
+         INSERT INTO public.agent_events (session_id, kind, payload)
+         SELECT t.session_id, t.kind, t.payload::jsonb
+         FROM unnest($1::uuid[], $2::text[], $3::text[]) AS t(session_id, kind, payload)
+         WHERE NOT $4::boolean OR t.session_id IN (SELECT id FROM known)`,
         [
-          items.map((i) => i.sessionId),
+          sessionIds,
           items.map((i) => i.kind),
           items.map((i) => JSON.stringify({ areaId: i.areaId, ...i.payload })),
+          request.server.accountSessions !== undefined,
         ],
       );
       reply.status(202).send({ accepted: items.length });

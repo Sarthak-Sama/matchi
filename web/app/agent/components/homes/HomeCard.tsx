@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
-import type { HomeCard as Card, HomeRanked, RejectReason } from "@tokyo/shared";
+import { FACTS, type HomeCard as Card, type HomeRanked, type RejectReason } from "@tokyo/shared";
 import { ExternalLinkIcon } from "../../../components/icons";
 import { JaText } from "../../../components/JaText";
 import { sentenceCase } from "../../../../lib/format";
@@ -39,6 +39,8 @@ export interface HomeContext {
   nameOf: (houseId: string) => string | undefined;
 }
 
+const ONE_SEX = ["women_only", "men_only"] as const;
+
 export function HomeTags({ card, opensOn }: { card: Card; opensOn: string | null }) {
   const tag = "rounded-md border px-1.5 py-0.5 text-xs font-semibold";
   return (
@@ -52,6 +54,11 @@ export function HomeTags({ card, opensOn }: { card: Card; opensOn: string | null
       {card.status !== "just_closed" && opensOn && (
         <span className={`${tag} border-moss text-moss`}>Opens {shortDate(opensOn)}</span>
       )}
+      {ONE_SEX.filter((rule) => card.facts[rule] === true).map((rule) => (
+        <span key={rule} className={`${tag} border-brick text-brick`}>
+          {FACTS[rule].label}
+        </span>
+      ))}
     </>
   );
 }
@@ -148,17 +155,20 @@ function SourceText({ card, now, onLeave }: { card: Card; now: number; onLeave: 
     <p className="text-[13px] leading-relaxed">
       {confirmedLine(card, now)}.{" "}
       {card.checking && <span className="font-semibold">Checking it’s still open… </span>}
-      <a
-        href={card.sourceUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onLeave}
-        className="inline-flex items-center gap-1 py-1 font-semibold whitespace-nowrap text-moss underline decoration-line-strong underline-offset-[3px] hover:text-vermilion-deep"
-      >
-        Open on {card.sourceName}
-        <ExternalLinkIcon className="size-3" />
-        <span className="sr-only">(opens in a new tab)</span>
-      </a>
+      {/* A screenshot or a pasted page without links has nowhere to open. */}
+      {card.sourceUrl && (
+        <a
+          href={card.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={onLeave}
+          className="inline-flex items-center gap-1 py-1 font-semibold whitespace-nowrap text-moss underline decoration-line-strong underline-offset-[3px] hover:text-vermilion-deep"
+        >
+          Open on {card.sourceName}
+          <ExternalLinkIcon className="size-3" />
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      )}
     </p>
   );
 }

@@ -28,6 +28,11 @@ export function registerErrorHandler(app: FastifyInstance): void {
       return;
     }
 
+    if ("statusCode" in err && err.statusCode === 413) {
+      reply.status(413).send({ error: { code: "TOO_LARGE", message: "That is too big to send." } });
+      return;
+    }
+
     if (err instanceof SessionOutdatedError) {
       reply.status(410).send({
         error: { code: "SESSION_OUTDATED", message: err.message, details: { reset: err.reset } },

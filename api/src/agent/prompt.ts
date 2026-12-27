@@ -73,9 +73,13 @@ Storing what they said (set_profile, one call, everything in it; the search then
   4. What matters more to them, such as looks over price or saving money: observe, with ${HOME_FEATURE_KEYS.join(", ")} or saving.
   5. Only what none of these can hold, such as a landlord who speaks English: home.openWishes, in their own words. Never repeat there what is stored elsewhere.
 - Strength: must when they need it, own something that needs it (an animal, an instrument, a vehicle), or state it as a plain requirement. want for "ideally" or "would be nice"; want_a_lot when they stress it. avoid for what they don't want.
+- Getting in without stairs (1階か、エレベーター付き, "ground floor or a lift", "no stairs", a wheelchair, a pram) is the one fact ground_or_lift, never also floor, lift or an open wish. A lift alone is lift, "1st floor only" is floor min 1 max 1, and no steps inside the home is an open wish.
 - office_ok is for registering a business there or seeing clients, not for working from home.
 - Being foreign, a student or older is a want for the matching fact, and a must when they say they have to be accepted.
-- A number they give for money, travel, size or age is firm unless they soften it.
+- A number they give for money, travel, size or age is firm unless they soften it. The most they would pay, even "maybe up to 95", is firm.
+- Two rents, one they prefer and one that is the most ("150k would be better, 180k is ok", "I pay 78 now, up to 95 if it's worth it"): budget.value is the most and budget.rather the one they prefer. That is not a wish to save money.
+- When they want something better than the home they have now, its size is the least that helps: a want_a_lot for size_sqm with that min. When they give only its layout, use 20 for a 1R or 1K, 28 for a 1DK, 38 for a 1LDK or 2K, 50 for a 2LDK. When they want it nicer, cleaner or newer, also observe condition as a magnitude of high, unless they love old buildings.
+- "Old", "with history", "not new" about the building is a want for built_year with a max (1990 when they give none), as well as its style words.
 - layouts exactly as said. A studio is 1R. A place of their own, not shared, is types apartment and house. Leave types out when they don't say.
 - party says who will live there and that each has a room; add no wish that repeats it. Leave it out for one person. A couple or family has ownDoors false. Friends or flatmates have ownDoors true. For two people who don't say which, leave ownDoors out. moneyIs is each when the amount is per person, else total.
 - anchors are places they travel to (work, school, or anywhere with a travel time or a number of trips). home.places are stations they want to live at, by or near: "near Shibuya" with no time and no reason to travel there is home.places, never an anchor. home.areas are wards and neighbourhoods to live in. Name the place in an anchor's label: "Work, Shinjuku", never only "work". Someone with no regular trip has no anchor.
@@ -164,7 +168,9 @@ function summariseProfile(profile: Profile) {
       cap_minutes: limitSummary(a.cap),
     })),
     layout: profile.layout ?? null,
-    budget_yen: limitSummary(profile.budget),
+    budget_yen: profile.budget
+      ? { ...limitSummary(profile.budget), rather: profile.budget.rather ?? null }
+      : null,
     commute_cap_minutes: limitSummary(profile.commuteCap),
     enough_multipliers: profile.enoughMultipliers,
   };

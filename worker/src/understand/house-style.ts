@@ -369,6 +369,41 @@ export interface PhotosRead {
   spaceId: string | null;
 }
 
+// Photos cut off a person's screen, for one home. Nothing about them is saved here, and only
+// numbers go back. Null until there is a space to number them in.
+export async function readScreenPhotos(
+  pool: Pool,
+  { shareHouse, yearBuilt }: { shareHouse: boolean; yearBuilt: number | null },
+  pictures: readonly Uint8Array[],
+): Promise<PhotoReading | null> {
+  const space = await loadStyleSpace(pool);
+  if (!space) return null;
+  const home: Home = {
+    houseId: "",
+    roomId: shareHouse ? null : "",
+    sourceId: "",
+    yearBuilt,
+    yearRenovated: null,
+    photos: [],
+  };
+  for (const [i, bytes] of pictures.entries()) {
+    const numbers = await readPhoto(bytes);
+    if (!numbers) continue;
+    const type = typeIn(home, (await photoTypeOf(numbers.embedding)).type);
+    if (!isInside(type) || numbers.width < MIN_WIDTH) continue;
+    home.photos.push({
+      photo_id: `screen:${i}`,
+      url: "",
+      tags: null,
+      room_type: type,
+      embedding: bytesOf(numbers.embedding),
+      embedding_model: EMBEDDING_MODEL,
+    });
+  }
+  const scores = scorePhotos(space, await contrastOf(CONDITION), home);
+  return readingOf(space, home, scores);
+}
+
 // Call after a closer look: reads what those homes still lack, then fills in their numbers.
 export async function readHomePhotos(
   pool: Pool,

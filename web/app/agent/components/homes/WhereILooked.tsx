@@ -7,6 +7,7 @@ import { homesApi } from "../../lib/client";
 import { messageOf } from "../../lib/errors";
 import type { HomeActions } from "../../lib/useHomes";
 import { linkBtn } from "../ui";
+import { AddListing } from "./AddListing";
 import { Doors } from "./Doors";
 import { PastePage } from "./PastePage";
 
@@ -48,7 +49,12 @@ export function WhereILooked({
     );
   if (!doors) return null;
   return (
-    <Doors view={doors} look={look} hasExtension={actions.hasExtension}>
+    <Doors
+      view={doors}
+      look={look}
+      hasExtension={actions.hasExtension}
+      screenshot={<AddListing sessionId={sessionId} onAdd={actions.addScreenshot} />}
+    >
       <PastePage
         result={actions.pasted}
         onResult={(result) => void actions.addPage(result)}

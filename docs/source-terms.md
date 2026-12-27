@@ -6,16 +6,21 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 
 ## Verdicts
 
-| Site             | Verdict           | Who it may be used for, under the build plan                                         |
-| ---------------- | ----------------- | ------------------------------------------------------------------------------------ |
-| Oakhouse         | `no_ban_found`    | Door 1. See the note on the footer line                                              |
-| COURI            | `no_ban_found`    | Door 1                                                                               |
-| Able             | `no_ban_found`    | Door 2                                                                               |
-| Housecom         | `no_ban_found`    | Door 2                                                                               |
-| goodroom         | `no_ban_found`    | Door 2. It has terms for the rental site that the plan missed                        |
-| Tokyo Sharehouse | `rights_reserved` | The owner's own testing only. **Read the note: the wording forbids unpermitted use** |
-| CHINTAI          | `rights_reserved` | The owner's own testing only. **Same note**                                          |
-| R-Store          | `rights_reserved` | The owner's own testing only                                                         |
+| Site                | Verdict           | Who it may be used for, under the build plan                                         |
+| ------------------- | ----------------- | ------------------------------------------------------------------------------------ |
+| Oakhouse            | `no_ban_found`    | Door 1. See the note on the footer line                                              |
+| COURI               | `no_ban_found`    | Door 1                                                                               |
+| Able                | `no_ban_found`    | Door 2                                                                               |
+| Housecom            | `no_ban_found`    | Door 2                                                                               |
+| goodroom            | `no_ban_found`    | Door 2. It has terms for the rental site that the plan missed                        |
+| Tokyo Sharehouse    | `rights_reserved` | The owner's own testing only. **Read the note: the wording forbids unpermitted use** |
+| CHINTAI             | `rights_reserved` | The owner's own testing only. **Same note**                                          |
+| R-Store             | `rights_reserved` | The owner's own testing only                                                         |
+| BeGood              | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Social Apartment    | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| april moon          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Modern Living Tokyo | `no_ban_found`    | Door 1. Checked Dec 27. **Read the note on its ownership line**                      |
+| Come on UP          | `banned`          | **Never opened.** It forbids any unpermitted use. Checked Dec 27                     |
 
 How the verdicts were chosen:
 
@@ -34,24 +39,28 @@ No site's `robots.txt` sets a crawl-delay. None of the pages opened carried `noi
 
 Only the hosts seen on home pages are known. **Which host serves listing photos is unverified** for every site, because no listing page was opened. A host's `robots.txt` answering 403 is recorded as a stop: nothing else was asked of it.
 
-| Host                                                 | Seen on               | Its `robots.txt`      |
-| ---------------------------------------------------- | --------------------- | --------------------- |
-| `www.oakhouse.jp`                                    | Oakhouse              | Same file as the site |
-| `oakhouse-moc.s3.ap-northeast-1.amazonaws.com`       | Oakhouse              | 403 (AccessDenied)    |
-| `couri-s.com`                                        | COURI                 | Same file as the site |
-| `www.able.co.jp`                                     | Able                  | Same file as the site |
-| `img.able.co.jp`                                     | Able                  | 403 (AccessDenied)    |
-| `www.housecom.jp`                                    | Housecom              | Same file as the site |
-| `img-hc.s3-ap-northeast-1.amazonaws.com`             | Housecom, floor plans | 403 (AccessDenied)    |
-| `www.goodrooms.jp`                                   | goodroom              | Same file as the site |
-| `d1sw4fcdq5we39.cloudfront.net`                      | goodroom              | 404, none             |
-| `livingpass-image.goodrooms.jp`                      | goodroom              | 403 (AccessDenied)    |
-| `tokyosharehouse.com`                                | Tokyo Sharehouse      | Same file as the site |
-| `d7r2f1uovvuak.cloudfront.net`                       | Tokyo Sharehouse      | 200, no rules         |
-| `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`) | Tokyo Sharehouse      | 403 (AccessDenied)    |
-| `www.chintai.net`                                    | CHINTAI               | Same file as the site |
-| `img.chintai.net`, `thumbnail.chintai.net`           | CHINTAI, listings     | 403                   |
-| `cf.r-store.jp`                                      | R-Store               | 200, `Allow: /`       |
+| Host                                                      | Seen on                    | Its `robots.txt`      |
+| --------------------------------------------------------- | -------------------------- | --------------------- |
+| `www.oakhouse.jp`                                         | Oakhouse                   | Same file as the site |
+| `oakhouse-moc.s3.ap-northeast-1.amazonaws.com`            | Oakhouse                   | 403 (AccessDenied)    |
+| `couri-s.com`                                             | COURI                      | Same file as the site |
+| `www.able.co.jp`                                          | Able                       | Same file as the site |
+| `img.able.co.jp`                                          | Able                       | 403 (AccessDenied)    |
+| `www.housecom.jp`                                         | Housecom                   | Same file as the site |
+| `img-hc.s3-ap-northeast-1.amazonaws.com`                  | Housecom, floor plans      | 403 (AccessDenied)    |
+| `www.goodrooms.jp`                                        | goodroom                   | Same file as the site |
+| `d1sw4fcdq5we39.cloudfront.net`                           | goodroom                   | 404, none             |
+| `livingpass-image.goodrooms.jp`                           | goodroom                   | 403 (AccessDenied)    |
+| `tokyosharehouse.com`                                     | Tokyo Sharehouse           | Same file as the site |
+| `d7r2f1uovvuak.cloudfront.net`                            | Tokyo Sharehouse           | 200, no rules         |
+| `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`)      | Tokyo Sharehouse           | 403 (AccessDenied)    |
+| `www.chintai.net`                                         | CHINTAI                    | Same file as the site |
+| `img.chintai.net`, `thumbnail.chintai.net`                | CHINTAI, listings          | 403                   |
+| `cf.r-store.jp`                                           | R-Store                    | 200, `Allow: /`       |
+| `bgoodjapan.s3.amazonaws.com`                             | BeGood, listings           | 403 (AccessDenied)    |
+| `sa-site-production-strg.s3.ap-northeast-1.amazonaws.com` | Social Apartment, listings | 403 (AccessDenied)    |
+| `aprilmoon.tokyo`                                         | april moon, listings       | Same file as the site |
+| `pub-10606840d46041678456183a40a1950a.r2.dev`             | Modern Living Tokyo        | 404, none             |
 
 An object store often answers 403 when a file simply does not exist. On Dec 27, 2026 the owner agreed to read that answer as RFC 9309 does, as no rules, for hosts that only hold pictures. A picture that is itself refused still stops the reader.
 
@@ -362,3 +371,151 @@ Plan table: agrees.
 - Most listed flats are taken (about 95 in 100 in one ward). Lists are read newest first, at most 8 pages; taken flats are left out.
 - A taken flat's own page gives no room and shows no rent, so a later check reports it as not found, not as closed.
 - A list card gives rent and monthly fee only; the other fees come from the flat's page.
+
+## Wave 2 sites
+
+Checked **Dec 27, 2026**, before any of their listing pages was opened, under the same reader name and gap. Only `robots.txt`, the home page (for its footer links) and company and policy pages were opened.
+
+## BeGood
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://bgj.co.jp/robots.txt
+- https://bgj.co.jp/ (footer links)
+- https://bgj.co.jp/company/
+- https://bgj.co.jp/company/privacy/
+- https://bgj.co.jp/qa/
+- https://bgj.co.jp/wp-sitemap.xml, `wp-sitemap-posts-page-1.xml`, `wp-sitemap-posts-qa-1.xml` (to look for an unlinked terms page; there is none)
+
+Wording: no site terms exist. The footer says:
+
+> ©2023 BeGoodJapan Inc. All Rights Reserved.
+
+The privacy policy, on why the site uses reCAPTCHA:
+
+> 当社は、当社のWebサイトにおける不正アクセスや自動化された不正な操作等を防止するため、reCAPTCHAを利用しています。
+
+Meaning: to stop unauthorised access and automated **improper** operations. It describes their own guard and sets no condition on visitors. Reading public pages slowly under our own name is not taken to be what it describes. A captcha that is actually shown stops the reader.
+
+`robots.txt`, group `*`: `Disallow: /wp-admin/`, `Allow: /wp-admin/admin-ajax.php`. A sitemap is listed.
+
+Page signal on the pages read: `max-image-preview:large`.
+
+Reader (Dec 27, 2026): works. Stored door.
+
+- A list of 8 pages names each house twice, its own page (stations, house rules) and its rooms page (every room). Both are filed under the rooms page's address. A full crawl is 120 pages for 56 houses; two houses outside Tokyo are dropped by their line names.
+- 16 houses read live: 250 rooms, 30 free, none dropped. 50 rooms compared with the saved page, no field wrong. The first list also leaves one empty record a house, which ranking never sees.
+- A rule that a house is for women only is stated only in the house rules on its own page.
+- Page signals: `max-image-preview:large`.
+- Photos are on `bgoodjapan.s3.amazonaws.com`, whose `robots.txt` answers 403. Opened since Dec 27, 2026 with the owner's yes.
+- Not read: utilities, which the FAQ says the monthly fee includes, and move-in fees.
+
+## Social Apartment
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://www.social-apartment.com/robots.txt
+- https://www.social-apartment.com/ (footer links)
+- https://www.social-apartment.com/privacy
+- https://www.social-apartment.com/customer_harassment_policy
+- https://www.global-agents.co.jp/robots.txt
+- https://www.global-agents.co.jp/ (the operator)
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> Copyright © Global Agents All Rights Reserved.
+
+`robots.txt` holds only a comment, so nothing is closed. `/sitemap.xml` answers 404.
+
+Reader (Dec 27, 2026): works. Stored door.
+
+- One list of every house, then one page for each with its free rooms. Only the 24 houses in the 23 wards are read, 25 pages a crawl; the other 20 are never served.
+- A full crawl of all 44 houses read 59 rooms with none dropped, and a repeat changed nothing. All 59 matched the saved pages on rent, management fee, size, layout and date. 7 rooms looked at closely matched on utilities, deposit and key money.
+- The advertised rent is the two-year plan's. One year costs 4,000 yen a month more and a shorter stay 8,000 more, which is not kept. Nor are the early-exit charge, guarantor, insurance and cleaning.
+- Utilities shown as 0 yen are kept as unknown: the management fee covers only the shared areas.
+- Page signals: none. Photos are not read; the room pages load theirs from `sa-site-production-strg.s3.ap-northeast-1.amazonaws.com`.
+
+## april moon
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://aprilmoon.tokyo/robots.txt
+- https://aprilmoon.tokyo/ (footer links)
+- https://aprilmoon.tokyo/about/company-profile/
+- https://aprilmoon.tokyo/about/company-profile/privacy-policy/
+- https://aprilmoon.tokyo/wp-sitemap.xml and `wp-sitemap-posts-page-1.xml` (to look for an unlinked terms page; there is none)
+
+Wording: no site terms were found. The privacy policy covers personal data only. It mentions refusing users who break 「本サービスの利用規約」 or use the service for improper ends (不正・不当な目的), but no such terms page is published. The pages end:
+
+> (C) 2022 株式会社aprilmoon
+
+`robots.txt`, group `*`: `Disallow: /wp-admin/`, `Allow: /wp-admin/admin-ajax.php`.
+
+The reader opens only pages under `/sharehouse/` and the list of houses.
+
+Reader (Dec 27, 2026): works. Stored door.
+
+- One list of 22 houses, then each house's rooms view, which lists only free and coming rooms. A full crawl is 23 pages.
+- 28 rooms, none dropped, a repeat changed nothing. All 28 compared: one field was wrong (two-person entry "please ask" kept as no, 4 rooms), and is fixed.
+- Not read: the address (on another view), utilities and the handling fee. A room for men is read from its entry line (性別) or the 男性専用物件 tag.
+- Page signals: `max-image-preview:large`. Photos are on `aprilmoon.tokyo`, which `robots.txt` allows.
+
+## Modern Living Tokyo
+
+**Verdict: `no_ban_found`. Taken in place of Come on UP.**
+
+Pages read:
+
+- https://modernlivingjapan.com/robots.txt
+- https://modernlivingjapan.com/en (footer links)
+- https://modernlivingjapan.com/en/terms
+- https://modernlivingjapan.com/en/privacy
+- https://modernlivingjapan.com/en/cancellation
+
+Wording, terms of use (last updated January 2025), the whole of its section on rights:
+
+> Our Service and its original content, features, and functionality are and will remain the exclusive property of Modern Living Tokyo and its licensors.
+
+The terms also say that using the site means accepting them. No sentence names copying, reproduction, automated reading, reuse, permission, linking or commercial use.
+
+**This is a judgement.** The line claims ownership and forbids nothing, so it is treated like a footer copyright line. Anyone reading it as a ban on reuse should set this source to `none`.
+
+`robots.txt`, group `*`: `Allow: /`, `Disallow: /admin/`, `/api/`, `/dashboard/`, `/*/dashboard/`. A sitemap is listed. Nothing under `/api/` is ever asked for.
+
+The site publishes figures about who lives in its houses. They are never read or kept.
+
+Reader (Dec 27, 2026): works. Stored door.
+
+- The sitemap names 91 Japanese building pages, each listing every room with its state and rent. A full crawl is 92 pages. Flats are read once a day, and so are the share houses, since their addresses do not tell them apart.
+- 411 rooms in 89 buildings, none dropped. All 411 agreed with the data behind the site's own list on rent, size, floor, state and date.
+- A date marked 予定 (expected) is kept as a plain date. A room offered only on inquiry, or not yet published, has an unknown status.
+- During a move-in campaign the usual rent is kept, not the first 90 days' rent.
+- Page signals: `index, follow`. Photos are not read; they are on `pub-10606840d46041678456183a40a1950a.r2.dev`, whose `robots.txt` answers 404.
+- Not read: fees (the pages draw only a move-in total) and utilities, which are extra.
+
+## Come on UP
+
+**Verdict: `banned`. Matchi does not open it.**
+
+Pages read:
+
+- https://www.comeonup-house.com/robots.txt
+- https://www.comeonup-house.com/ (footer links)
+- https://www.comeonup-house.com/company
+- https://www.comeonup-house.com/privacypolicy
+
+Wording, in the privacy policy under 著作権・肖像権:
+
+> 当社Webサイト内の文章や画像、すべてのコンテンツは著作権・肖像権等により保護されています。無断での使用や転用は禁止されています。
+
+Meaning: all text, images and content are protected by copyright and likeness rights. **Use** or diversion without permission is forbidden.
+
+`robots.txt`: `Disallow:` (nothing closed). Linking is allowed by the policy.
+
+Plan table: **differs.** The plan says "Only a privacy policy is linked"; that policy carries the ban. No listing page was opened, so its photo host is unchecked.

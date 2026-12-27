@@ -52,7 +52,7 @@ function buildAnchor(anchor: FormAnchor, tripsPerWeek: number, lateReturn: boole
 
 export function buildProfile(
   form: ProfileForm,
-  base?: Pick<Profile, "enoughMultipliers">,
+  base?: Pick<Profile, "enoughMultipliers" | "budget">,
 ): { ok: true; profile: Profile } | { ok: false; error: string } {
   const trips = positive(form.tripsPerWeek);
   if (form.anchor && trips === null)
@@ -66,7 +66,11 @@ export function buildProfile(
   const cap = positive(form.commuteCap);
   const limits: Pick<Profile, "layout" | "budget" | "commuteCap"> = {};
   if (form.layout) limits.layout = form.layout;
-  if (budget !== null) limits.budget = { value: budget, firm: form.budgetFirm };
+  if (budget !== null) {
+    limits.budget = { value: budget, firm: form.budgetFirm };
+    const rather = base?.budget?.rather;
+    if (rather !== undefined && rather < budget) limits.budget.rather = rather;
+  }
   if (cap !== null) limits.commuteCap = { value: cap, firm: form.commuteCapFirm };
   const profile: Profile = {
     anchors:

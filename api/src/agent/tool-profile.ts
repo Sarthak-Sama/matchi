@@ -133,13 +133,16 @@ function assertBudgetWithinCap(budget: SetProfileInput["budget"]): void {
 
 function candidateProfile(
   current: Profile,
-  input: SetProfileInput,
+  input: Omit<SetProfileInput, "budget"> & Pick<Profile, "budget">,
   anchorUpdate: { anchors: Anchor[] } | null,
 ): Profile {
   const candidate = { ...current };
   if (anchorUpdate) candidate.anchors = anchorUpdate.anchors;
   if (input.layout !== undefined) candidate.layout = input.layout;
-  if (input.budget) candidate.budget = input.budget;
+  if (input.budget) {
+    const { rather, ...most } = input.budget;
+    candidate.budget = rather !== undefined && rather < most.value ? { ...most, rather } : most;
+  }
   if (input.commuteCap) candidate.commuteCap = input.commuteCap;
   if (input.enoughMultipliers) {
     candidate.enoughMultipliers = { ...current.enoughMultipliers, ...input.enoughMultipliers };
@@ -211,7 +214,7 @@ const SetHomeProfileInputSchema = z
     anchors: z.array(HomeAnchorInputSchema).max(MAX_HOME_ANCHORS).optional(),
     add_anchors: z.array(HomeAnchorInputSchema).max(MAX_HOME_ANCHORS).optional(),
     remove_anchor_ids: z.array(z.string().min(1)).max(MAX_HOME_ANCHORS).optional(),
-    budget: FirmLimitSchema.optional(),
+    budget: FirmLimitSchema.extend({ rather: z.number().positive().optional() }).optional(),
     commuteCap: FirmLimitSchema.optional(),
     home: HomeInputSchema.optional(),
   })
@@ -220,7 +223,11 @@ const SetHomeProfileInputSchema = z
 // A station by its own name first: a loose match could move someone's whole commute.
 const resolveDestination: typeof resolvePlace = async (ctx, from) => {
   const station = await stationFor(ctx, from);
-  if (!station) return resolvePlace(ctx, from);
+  if (!station) {
+    const found = await resolvePlace(ctx, from);
+    // "Kichijoji" is not a school that has Kichijoji in its name: better to say it was not found.
+    return found && looseMatch(found.resolved).length > 0 ? null : found;
+  }
   const name = { untrusted_text: { name_en: station.nameEn, name_ja: station.nameJa } };
   return {
     location: { stationId: station.id },
@@ -254,7 +261,7 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
     "left out keep their value. Everything they said goes in one call.\n" +
     "anchors: places they travel to, each with a label, a place (free text, looked up for you), an optional cap " +
     "(most one-way minutes), tripsPerWeek (5 unless said) and person (1, 2, …) when it is only one person's " +
-    "destination; anchors replaces the list, add_anchors appends, remove_anchor_ids removes. budget: yen a month. " +
+    "destination; anchors replaces the list, add_anchors appends, remove_anchor_ids removes. budget: yen a month, with rather when they prefer to pay less than their most. " +
     "Limits are firm unless the person says otherwise (firm: false).\n" +
     "home: types; layouts as said (1R, 1K, 2LDK); places: stations they want to live near, with maxWalk minutes, and withinKm to look further out; " +
     "areas: wards or neighbourhoods to live in; stayMonths; moveInBy (YYYY-MM-DD); moveInBudget; maxDeposit and " +

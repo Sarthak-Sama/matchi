@@ -185,6 +185,7 @@ export function Doors({
   look,
   hasExtension,
   installUrl,
+  screenshot,
   children,
 }: {
   view: DoorsView;
@@ -193,6 +194,7 @@ export function Doors({
   installUrl?: string;
   // The paste box, shown to people without the extension.
   children?: ReactNode;
+  screenshot?: ReactNode;
 }) {
   const closed = new Set(view.open.map((door) => door.site));
   const read = view.looked.filter((line) => !closed.has(line.site));
@@ -246,6 +248,14 @@ export function Doors({
             </details>
           )}
         </div>
+      )}
+      {screenshot && (
+        <details className="border-t border-line">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm underline underline-offset-[3px]">
+            A screenshot works too
+          </summary>
+          {screenshot}
+        </details>
       )}
       <AgentMessage {...view.agentMessage} />
     </section>

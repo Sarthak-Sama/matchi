@@ -191,6 +191,8 @@ const FACT_DEFS = {
     "barrier-free",
     "barrier free",
   ]),
+  // Derived: from the lift and the floor. No advert's words set it.
+  ground_or_lift: stated("building", "Ground floor or lift", []),
   quake_resistant: stated("building", "Earthquake-resistant", [
     "耐震構造",
     "免震構造",
@@ -313,6 +315,12 @@ const FACT_DEFS = {
     ["女性専用", "女性限定", "女性のみ", "women only", "female only", "ladies only"],
     ["男女可", "男女入居可", "性別不問", "男性可"],
   ),
+  men_only: stated(
+    "rule",
+    "Men only",
+    ["男性専用", "男性限定", "男性のみ", "men only", "male only", "gentlemen only"],
+    ["男女可", "男女入居可", "性別不問", "女性可"],
+  ),
   min_age: ruleNumber("Youngest age accepted"),
   max_age: ruleNumber("Oldest age accepted"),
   japanese_needed: stated("rule", "Japanese needed", [
@@ -394,12 +402,45 @@ const hasAny = (text: string, words: readonly string[]): boolean =>
 // A stated "no" wins, because its words often contain the "yes" words.
 export function factsIn(words: string): FactValues {
   const text = tidy(words);
+  // "Women only" holds the words "men only".
+  const aboutMen = text.replace(/women|female/g, "*");
   const facts: FactValues = {};
   for (const { key, yes, no } of LEXICON) {
-    if (hasAny(text, no)) facts[key] = false;
-    else if (hasAny(text, yes)) facts[key] = true;
+    const read = key === "men_only" ? aboutMen : text;
+    if (hasAny(read, no)) facts[key] = false;
+    else if (hasAny(read, yes)) facts[key] = true;
   }
   return facts;
+}
+
+type Stated = (fact: FactKey) => boolean | undefined;
+
+// Facts that follow from others. The floor is NaN when nobody stated it.
+export const DERIVED_FACTS: Partial<
+  Record<FactKey, (stated: Stated, floor: number) => boolean | undefined>
+> = {
+  // A basement is not the ground floor.
+  ground_or_lift: (stated, floor) => {
+    const lift = stated("lift");
+    if (lift === true || floor === 1) return true;
+    return lift === false && floor >= 2 ? false : undefined;
+  },
+  // A house for one sex is not one for the other.
+  women_only: (stated) => stated("women_only") ?? (stated("men_only") ? false : undefined),
+  men_only: (stated) => stated("men_only") ?? (stated("women_only") ? false : undefined),
+};
+
+// What a home's facts say once the derived ones are worked out.
+export function withDerivedFacts(facts: FactValues, floor: number | null): FactValues {
+  const level = floor ?? (typeof facts.floor === "number" ? facts.floor : NaN);
+  const stated: Stated = (fact) => facts[fact] as boolean | undefined;
+  const all = { ...facts };
+  for (const [key, derive] of Object.entries(DERIVED_FACTS)) {
+    const value = derive(stated, level);
+    if (value === undefined) delete all[key as FactKey];
+    else all[key as FactKey] = value;
+  }
+  return all;
 }
 
 export const WishStrengthSchema = z.enum(["must", "want", "want_a_lot", "avoid"]);

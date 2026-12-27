@@ -39,7 +39,7 @@ function briefFacts(profile: Profile | undefined): string[] {
   const facts = [
     ...anchors.map(({ label, cap }) => (cap ? `${label} ≤ ${cap.value} min` : label)),
     commuteCap ? `≤ ${commuteCap.value} min` : null,
-    budget ? yen(budget.value) : null,
+    budget?.rather ? `${yen(budget.rather)} to ${yen(budget.value)}` : budget && yen(budget.value),
     ...(home ? homeFacts(home) : []),
     home?.layouts ? null : layout,
   ];

@@ -7,7 +7,7 @@ import { findReplay, runTurn } from "../agent/loop.js";
 import type { ModelClient } from "../agent/model-client.js";
 import type { AgentSession, Lease } from "../agent/session.js";
 import { SessionConflictError } from "../agent/session.js";
-import { acquireLease, releaseLease, requireSession } from "../agent/session-guard.js";
+import { acquireLease, releaseLease, requireSession, viewerOf } from "../agent/session-guard.js";
 import { createAgentTools } from "../agent/tools.js";
 import type { ToolContext } from "../agent/tool-types.js";
 import { turnLimitsFrom, turnTokens } from "../agent/turn.js";
@@ -16,6 +16,7 @@ import { addTokens, enforceDailyLimit } from "../agent/usage.js";
 import type { AgentLimits } from "../config.js";
 import type { DbPool, ReadPool } from "../db.js";
 import { openSse } from "./agent-stream.js";
+import { keepMemories } from "./lib/direct-session.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface AgentRouteDeps {
@@ -47,8 +48,10 @@ async function recordTurn(
 ): Promise<void> {
   request.log.info({ turn: record }, "agent turn");
   try {
+    // Written after the lease is given back, so the conversation may have been deleted by now.
     await pool.query(
-      "INSERT INTO public.agent_events (session_id, kind, payload) VALUES ($1, 'turn', $2)",
+      `INSERT INTO public.agent_events (session_id, kind, payload)
+       SELECT id, 'turn', $2::jsonb FROM public.agent_sessions WHERE id = $1::uuid FOR KEY SHARE`,
       [sessionId, JSON.stringify(record)],
     );
   } catch (err) {
@@ -75,9 +78,11 @@ async function acquireTurnSession(
   sessionId: string,
   turnId: string | undefined,
 ): Promise<{ session: AgentSession; lease: Lease }> {
-  const lease = await acquireLease(runtime.sessions, sessionId, TURN_DEADLINE_MS + LEASE_MARGIN_MS);
+  const viewer = await viewerOf(request);
+  const ttlMs = TURN_DEADLINE_MS + LEASE_MARGIN_MS;
+  const lease = await acquireLease(runtime.sessions, sessionId, ttlMs, viewer);
   try {
-    const session = await requireSession(runtime.sessions, sessionId);
+    const session = await requireSession(runtime.sessions, sessionId, viewer);
     if (findReplay(session.turns, turnId) === undefined) {
       await enforceDailyLimit(deps.pool, deps.limits, request.ip, "turn");
     }
@@ -205,7 +210,9 @@ function createTurnSaver(
         message: "This turn could not be saved; the next message may not see it.",
       });
       saveFailed.abort();
+      return;
     }
+    await keepMemories(runtime, session, request.log);
   };
   return { signal, save };
 }

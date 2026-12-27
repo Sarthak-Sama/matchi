@@ -61,7 +61,6 @@
     "worker:once": "tsx --env-file-if-exists=.env worker/src/once.ts",
     "hunt": "tsx --env-file-if-exists=.env worker/src/hunt.ts",
     "worker:dev": "tsx --env-file-if-exists=.env worker/src/main.ts",
-    "import:address-points": "tsx --env-file-if-exists=.env scripts/src/import-address-points.ts",
     "check:private": "tsx scripts/src/homes/check-private.ts",
     "report:homes": "tsx --env-file-if-exists=.env scripts/src/homes/report.ts",
     "load:homes": "tsx --env-file-if-exists=.env scripts/src/homes/load-test.ts",

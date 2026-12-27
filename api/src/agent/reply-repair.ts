@@ -74,7 +74,9 @@ function dropClausesIn(sentence: string, bad: (s: string) => boolean): string {
   const clauses = sentence.split(CLAUSE_END);
   const kept = clauses.filter((c) => !bad(c));
   if (kept.length === 0) return "";
-  const end = /[.!?。！？]$/.exec(sentence.trim())?.[0] ?? "";
+  // The last clause, when kept, still carries the sentence's mark.
+  const isEndKept = kept.at(-1) === clauses.at(-1);
+  const end = isEndKept ? "" : (/[.!?。！？]$/.exec(sentence.trim())?.[0] ?? "");
   let joined = kept.join("").replace(TRAILING_PUNCTUATION, "");
   if (kept[0] !== clauses[0]) {
     joined = joined.replace(LEADING_CONJUNCTION, "");
@@ -84,6 +86,5 @@ function dropClausesIn(sentence: string, bad: (s: string) => boolean): string {
 }
 
 function tidy(line: string): string {
-  const fixed = line.replace(/(?<!\.)\.\.(?!\.)/g, ".");
-  return (fixed.match(/\*\*/g) ?? []).length % 2 === 1 ? fixed.replaceAll("**", "") : fixed;
+  return (line.match(/\*\*/g) ?? []).length % 2 === 1 ? line.replaceAll("**", "") : line;
 }

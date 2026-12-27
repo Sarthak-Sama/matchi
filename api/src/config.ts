@@ -11,6 +11,66 @@ const switchSchema = (fallback: "0" | "1") =>
     .default(fallback)
     .transform((value) => value === "1");
 
+// An empty line in .env means the setting is not given.
+const optionalText = () =>
+  z
+    .string()
+    .transform((value) => value.trim() || undefined)
+    .optional();
+
+const isOrigin = (value: string | undefined): value is string =>
+  value !== undefined &&
+  /^https?:/.test(value) &&
+  URL.canParse(value) &&
+  new URL(value).origin === value;
+
+const belongsTo = (domain: string, origin: string): boolean => {
+  const { hostname } = new URL(origin);
+  return hostname === domain || hostname.endsWith(`.${domain}`);
+};
+
+interface AccountSettings {
+  NODE_ENV: (typeof NODE_ENVS)[number];
+  CORS_ORIGIN: string;
+  API_BASE_URL?: string | undefined;
+  AUTH_SECRET?: string | undefined;
+  AUTH_COOKIE_DOMAIN?: string | undefined;
+  GOOGLE_CLIENT_ID?: string | undefined;
+  GOOGLE_CLIENT_SECRET?: string | undefined;
+  RESEND_API_KEY?: string | undefined;
+  MAIL_FROM?: string | undefined;
+}
+
+function* accountProblems(env: AccountSettings): Generator<[keyof AccountSettings, string]> {
+  const { CORS_ORIGIN: web, API_BASE_URL: api, AUTH_COOKIE_DOMAIN: domain } = env;
+  const production = env.NODE_ENV === "production";
+  if ((env.AUTH_SECRET?.length ?? 0) < 32) {
+    yield ["AUTH_SECRET", "accounts need a random secret of 32 characters or more"];
+  }
+  if (!isOrigin(web)) yield ["CORS_ORIGIN", "accounts need the site's one exact origin"];
+  if (!isOrigin(api)) yield ["API_BASE_URL", "accounts need the API's own exact origin"];
+  if (isOrigin(web) && isOrigin(api)) {
+    if (production && !(web.startsWith("https:") && api.startsWith("https:"))) {
+      yield ["API_BASE_URL", "the site and the API must both use https in production"];
+    }
+    if (domain !== undefined && !(belongsTo(domain, web) && belongsTo(domain, api))) {
+      yield ["AUTH_COOKIE_DOMAIN", "must be the domain the site and the API share"];
+    }
+  }
+  if (domain === "vercel.app" || (production && domain === undefined)) {
+    yield ["AUTH_COOKIE_DOMAIN", "accounts need your own domain, shared by the site and the API"];
+  }
+  if ((env.GOOGLE_CLIENT_ID === undefined) !== (env.GOOGLE_CLIENT_SECRET === undefined)) {
+    yield ["GOOGLE_CLIENT_ID", "set both Google settings or neither"];
+  }
+  if (production && env.RESEND_API_KEY === undefined) {
+    yield ["RESEND_API_KEY", "sign-in links cannot be sent without it"];
+  }
+  if (env.RESEND_API_KEY !== undefined && env.MAIL_FROM === undefined) {
+    yield ["MAIL_FROM", "is required with RESEND_API_KEY"];
+  }
+}
+
 const envSchema = z
   .object({
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
@@ -43,6 +103,11 @@ const envSchema = z
       .optional()
       .transform((value) => value === "1"),
 
+    // Where the worker reads photos off a person's screen, and the word it asks for. Without a
+    // secret the worker only answers this computer.
+    WORKER_URL: z.url().default("http://127.0.0.1:8790"),
+    WORKER_SECRET: z.string().min(16).optional(),
+
     HOMES_ENABLED: switchSchema("0"),
     HOMES_SAMPLE: switchSchema("0"),
     LIVE_LOOK_ENABLED: switchSchema("0"),
@@ -51,6 +116,13 @@ const envSchema = z
     TASTE_ENABLED: switchSchema("1"),
     CARD_PHOTOS: z.enum(["off", "owner", "preview"]).default("off"),
     ACCOUNTS_ENABLED: switchSchema("0"),
+    API_BASE_URL: optionalText(),
+    AUTH_SECRET: optionalText(),
+    AUTH_COOKIE_DOMAIN: optionalText(),
+    GOOGLE_CLIENT_ID: optionalText(),
+    GOOGLE_CLIENT_SECRET: optionalText(),
+    RESEND_API_KEY: optionalText(),
+    MAIL_FROM: optionalText(),
     ALERTS_ENABLED: switchSchema("0"),
     VAPID_PUBLIC_KEY: z.string().optional(),
     MAIL_DOOR_ENABLED: switchSchema("0"),
@@ -70,6 +142,12 @@ const envSchema = z
     path: ["CORS_ORIGIN"],
     message:
       'must name explicit origins in production (e.g. "https://matchi.app") — "*" is development-only',
+  })
+  .superRefine((env, context) => {
+    if (!env.ACCOUNTS_ENABLED) return;
+    for (const [setting, message] of accountProblems(env)) {
+      context.addIssue({ code: "custom", path: [setting], message });
+    }
   });
 
 export type Config = z.infer<typeof envSchema>;

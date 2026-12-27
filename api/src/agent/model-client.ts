@@ -80,7 +80,8 @@ export interface OpenAiCompatibleOptions {
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_TIMEOUT_MS = 25_000;
-const MAX_COMPLETION_TOKENS = 1_500;
+// A long first message can hold twenty wishes, each quoted back in the profile call.
+const MAX_COMPLETION_TOKENS = 4_000;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
 
 const isRetryableStatus = (status: number): boolean => status === 429 || status >= 500;

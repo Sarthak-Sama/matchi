@@ -88,7 +88,7 @@ export interface Scene {
   screened: Screened;
   units: Units;
   taste: Taste | null;
-  // The money line: the budget, or the middle price of what fits when none was given.
+  // The money line: what they would rather pay, else the budget, or the middle price of what fits when none was given.
   budgetYen: number;
   walk: Float64Array;
   shared: Float64Array;
@@ -289,7 +289,10 @@ export function buildScene(search: Search, screened: Screened, taste: Taste | nu
     screened,
     units: emptyUnits(buildings.count, screened.rooms.length),
     taste,
-    budgetYen: search.profile.budget?.value ?? middlePrice(search, screened),
+    budgetYen:
+      search.profile.budget?.rather ??
+      search.profile.budget?.value ??
+      middlePrice(search, screened),
     walk: walkOf(search, averageArea),
     shared: sharedSpaceOf(catalog),
     averageArea,

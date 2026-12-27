@@ -133,6 +133,10 @@ export function confirmedLine(card: HomeCard, now: number): string {
       return `${by} advertises it${at ? `, updated ${dayAgo(at, now)}` : ""}. Ask if it’s still free`;
     case "you_opened":
       return at ? `On ${by} when you opened it at ${clockTime(at)}` : `On ${by} when you opened it`;
+    case "told_by_you":
+      return at
+        ? `From your screenshot at ${clockTime(at)}, with the figures you confirmed`
+        : "From your screenshot, with the figures you confirmed";
     case "portal_only":
       return `${by} says it’s free. I couldn’t check with the owner`;
     case "stale":
@@ -146,6 +150,7 @@ export const CONFIRMED_MARKS: Record<HomeCard["confirmed"]["how"], string> = {
   owner_page: "Owner’s page",
   agent_advert: "Agent’s advert",
   you_opened: "Opened by you",
+  told_by_you: "Told by you",
   portal_only: "Portal only",
   reported_gone: "Reported gone",
   stale: "Not checked today",
@@ -402,6 +407,10 @@ const ASK_WORDS: Record<string, { en: string; ja: string }> = {
     ja: "それぞれの寝室に、ほかの寝室を通らずに入れますか。",
   },
   deposit: { en: "How much is the deposit?", ja: "敷金はいくらですか。" },
+  ground_or_lift: {
+    en: "Is it on the ground floor, or is there a lift?",
+    ja: "お部屋は1階ですか。2階以上の場合、エレベーターはありますか。",
+  },
   size_sqm: { en: "How big is it in m²?", ja: "専有面積を教えてください。" },
   bedrooms: { en: "How many bedrooms does it have?", ja: "寝室はいくつありますか。" },
   floor: { en: "Which floor is it on?", ja: "何階のお部屋ですか。" },

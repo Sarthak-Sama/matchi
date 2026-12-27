@@ -166,6 +166,8 @@ export function confirmedWords(card: HomeCard, now = Date.now()): string {
       return `${by} advertises it${at ? `, updated ${daysAgo(at, now)}` : ""}; ask if it's still free`;
     case "you_opened":
       return `on ${by} when they opened the page${at ? ` ${timeAgo(at, now)}` : ""}`;
+    case "told_by_you":
+      return "read from their screenshot; they confirmed the figures themselves";
     case "portal_only":
       return `${by} says it's free; not checked with the owner`;
     case "stale":

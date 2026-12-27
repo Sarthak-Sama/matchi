@@ -137,6 +137,8 @@ function roomOf(house: House, row: PageTree, now: string): Row | null {
   const common = yenIn(text, "共益費");
   const facts: FactValues = { ...house.facts };
   if (/男女OK|男性専用|男性限定/.test(text)) facts.women_only = false;
+  if (/男女OK/.test(text)) facts.men_only = false;
+  if (/男性専用|男性限定/.test(text)) facts.men_only = true;
   if (/女性専用|女性限定/.test(text)) facts.women_only = true;
   if (/二人入居可|2人入居可/.test(text)) facts.two_people_ok = true;
   const walks = house.stops.map((stop) => stop.walkMinutes!);

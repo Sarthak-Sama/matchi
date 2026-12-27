@@ -2,7 +2,7 @@
 
 SUUMO, LIFULL HOME'S, GaijinPot and UR don't let Matchi read them, so you open them yourself. This
 reads the page you have open, inside your browser, and puts Matchi's rank beside each home in your
-first twenty.
+first twenty. After you click its icon it also judges the photos you can see.
 
 ## Load it in Chrome
 
@@ -28,15 +28,26 @@ and reload your Matchi tab.
 - Pages of one site while you browse, if you switch that on: right-click the icon and tick
   **Read … pages while I browse**. Every switch is off at first.
 
+## Photos
+
+A click on the icon lets Chrome picture that tab until it leaves the site. So after one click, the
+photos you can see are judged as each page of homes is read in that tab, and again whenever you
+click. Matchi takes one picture of the visible part of the tab, cuts out the photos that sit in a
+home's own block (on a home's own page, its photos), and sends only those cuttings, at most 224
+pixels wide, to your own Matchi. It turns them into numbers and drops them: neither the picture nor
+a cutting is saved, here or there. Photos need the Matchi worker running (`pnpm worker:dev`); without
+it the page is still read.
+
 ## What it can and can't see
 
 - It asks for one site at a time, never for all sites.
-- It opens nothing, clicks nothing and fetches nothing. You turn the pages.
-- The page is read inside your browser. Matchi gets the homes' facts and links, the page's address
-  and how many rows were unclear. The page itself stays where it is, and a page that isn't a listing
-  sends nothing.
+- It opens nothing, clicks nothing and fetches nothing, not even a photo from the site. You turn the
+  pages.
+- The page is read inside your browser. Matchi gets the homes' facts and links, the page's address,
+  how many rows were unclear and, after a click, the cuttings of photos above. The page itself stays
+  where it is, and a page that isn't a listing sends nothing.
 - It holds no key or login and talks only to your open Matchi tab. It remembers your switches, and,
-  until you close the browser, which tabs Matchi's links opened.
+  until you close the browser, which tabs Matchi's links opened and which tabs you clicked in.
 - The site can tell that a label was added beside its homes, and could work out the number on it. It
   is only ever given the ranks of homes on that page.
 

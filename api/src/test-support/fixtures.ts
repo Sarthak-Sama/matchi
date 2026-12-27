@@ -31,6 +31,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     INQUIRY_SEND_ENABLED: false,
     REPLY_READING_ENABLED: false,
     BILLING_ENABLED: false,
+    WORKER_URL: "http://127.0.0.1:8790",
     ...overrides,
   };
 }
