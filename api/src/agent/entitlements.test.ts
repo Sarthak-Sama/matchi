@@ -77,11 +77,15 @@ interface Person {
   headers: Record<string, string>;
 }
 
-const build = (BILLING_ENABLED = true): { app: FastifyInstance; routes: string[] } => {
+const build = (
+  BILLING_ENABLED = true,
+  HOMES_BY_GRANT = false,
+): { app: FastifyInstance; routes: string[] } => {
   const app = buildApp({
     config: testConfig({
       ACCOUNTS_ENABLED: true,
       BILLING_ENABLED,
+      HOMES_BY_GRANT,
       ACCOUNT_TURNS_PER_DAY: TURNS_A_DAY,
       AGENT_YEN_PER_MTOK_INPUT: 50,
       AGENT_YEN_PER_MTOK_OUTPUT: 200,
@@ -107,8 +111,8 @@ const build = (BILLING_ENABLED = true): { app: FastifyInstance; routes: string[]
 
 describe.skipIf(!isLocal)("what a plan gives", () => {
   // Two servers, as two instances of the API would be.
-  const [one, two, unbilled] = [build(), build(), build(false)];
-  const apps = [one.app, two.app, unbilled.app];
+  const [one, two, unbilled, trial] = [build(), build(), build(false), build(false, true)];
+  const apps = [one.app, two.app, unbilled.app, trial.app];
   const people: string[] = [];
 
   const signIn = async (): Promise<Person> => {
@@ -244,10 +248,75 @@ describe.skipIf(!isLocal)("what a plan gives", () => {
     expect(toolsAsked()).not.toContain("search_homes");
   });
 
-  it("changes nothing for someone not signed in, or while billing is off", async () => {
+  const refusal = async (app: FastifyInstance, session: string, who?: Person) =>
+    (await call(app, "GET", `/v1/agent/session/${session}/homes/list`, who)).json<{
+      error: { code: string; message: string };
+    }>().error;
+
+  it("gives somebody signed out the area guide, and says what home search needs", async () => {
+    const session = await begin();
+    expect((await say(one.app, session)).body).toContain("Noted.");
+    expect(toolsAsked().filter((name) => HOME_TOOL_NAMES.includes(name))).toEqual([]);
+    expect(toolsAsked()).toContain("recommend");
+    expect(systemText()).toContain("say that home search needs an account and a plan");
+    expect(await refusal(one.app, session)).toEqual({
+      code: "HOMES_NOT_IN_PLAN",
+      message: "Home search needs an account and a plan.",
+    });
+  });
+
+  it("opens home search to one account by hand, with no billing and no legal record", async () => {
+    const [owner, other] = [await signIn(), await signIn()];
+    await pool.query("DELETE FROM public.legal_clearances WHERE opinion = 'test'");
+    try {
+      await pool.query(
+        "INSERT INTO public.entitlements (account_id, feature, source) VALUES ($1, 'homes', 'grant')",
+        [owner.id],
+      );
+      const session = await begin(owner);
+      for (let i = 0; i <= TURNS_A_DAY; i++) {
+        expect((await say(trial.app, session, owner)).statusCode).toBe(200);
+      }
+      expect(toolsAsked()).toEqual(expect.arrayContaining(HOME_TOOL_NAMES));
+      expect(systemText()).not.toContain("PLAN.");
+      for (const who of [other, undefined]) {
+        const theirs = await begin(who);
+        await say(trial.app, theirs, who);
+        expect(toolsAsked().filter((name) => HOME_TOOL_NAMES.includes(name))).toEqual([]);
+        expect(systemText()).toContain("home search isn’t open to everyone yet");
+        expect(systemText()).not.toContain("paid plan");
+        expect(await refusal(trial.app, theirs, who)).toMatchObject({
+          message: "Home search isn’t open to everyone yet.",
+        });
+      }
+    } finally {
+      await pool.query(
+        `INSERT INTO public.legal_clearances (feature, opinion, opinion_date)
+         VALUES ('billing', 'test', '2026-01-01')`,
+      );
+    }
+  });
+
+  it("tells an account its plan, its limits and what it has used", async () => {
+    const fay = await signIn();
+    await say(one.app, await begin(fay), fay);
+    const plan = async (app: FastifyInstance) =>
+      (await call(app, "GET", "/v1/me", fay)).json<{ plan: object }>().plan;
+    expect(await plan(one.app)).toEqual({
+      homeSearch: false,
+      uses: [
+        { kind: "turn", most: TURNS_A_DAY, per: "day", used: 1 },
+        { kind: "taste", most: 40, per: "day", used: 0 },
+        { kind: "check", most: 20, per: "hour", used: 0 },
+      ],
+    });
+    expect(await plan(unbilled.app)).toEqual({ homeSearch: true, uses: [] });
+  });
+
+  it("changes nothing while billing is off", async () => {
     const bob = await signIn();
     for (const [app, who] of [
-      [one.app, undefined],
+      [unbilled.app, undefined],
       [unbilled.app, bob],
     ] as const) {
       const session = await begin(who);
@@ -343,7 +412,7 @@ describe.skipIf(!isLocal)("what a plan gives", () => {
         )
       ).rows[0]!.yen;
     const before = await nameless();
-    await deleteAccount(pool, eve);
+    await deleteAccount(pool, eve, () => Promise.resolve());
     expect(await ledger(eve.id)).toEqual([]);
     expect((await nameless()) - before).toBeCloseTo(TURN_YEN, 4);
   });

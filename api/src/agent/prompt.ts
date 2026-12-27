@@ -116,28 +116,36 @@ const WITH_HOMES = `${SYSTEM_PROMPT}\n\n${HOMES_PROMPT}`;
 interface PlanFacts {
   // Null while home search is switched off for everybody, so no plan has it.
   homes: boolean | null;
-  turnsPerDay: number;
+  // How "Home search …" goes on for someone who doesn't have it.
+  homesNeed: string;
+  // Null when their plan sets no limit, or they have none.
+  turnsPerDay: number | null;
 }
 
 // All the chat may say about someone's plan. Kept out of the rules above, so repeating it is not
 // taken for a leak of them.
-export function planNote({ homes, turnsPerDay }: PlanFacts): string {
+export function planNote({ homes, homesNeed, turnsPerDay }: PlanFacts): string {
   const homeSearch = "searching real homes to rent (flats, houses, rooms in share houses).";
   const lines = [
-    `Up to ${String(turnsPerDay)} messages to you a day, counted from midnight to midnight in Tokyo. You can't see how many are left.`,
+    ...(turnsPerDay === null
+      ? []
+      : [
+          `Up to ${String(turnsPerDay)} messages to you a day, counted from midnight to midnight in Tokyo. You can't see how many are left.`,
+        ]),
     "Included: finding and comparing neighbourhoods.",
     ...(homes === true ? [`Included: ${homeSearch}`] : []),
-    ...(homes === false ? [`Not included: ${homeSearch} That belongs to a paid plan.`] : []),
+    ...(homes === false ? [`Not included: ${homeSearch} That ${homesNeed}.`] : []),
     "Speak of the plan only when they ask about it or ask for something it leaves out. Then say plainly what is above, in one or two sentences.",
     "You know nothing else about plans. Never state a price, a trial, a date or a way to upgrade; say you don't know.",
     ...(homes === false
       ? [
-          "When they ask for a home, a flat or a room, say that home search belongs to a paid plan, then help with neighbourhoods. Never name a home, and never say you searched for one.",
+          `When they ask for a home, a flat or a room, say that home search ${homesNeed}, then help with neighbourhoods. Never name a home, and never say you searched for one.`,
         ]
       : []),
   ];
   const plans = { true: "a plan with home search", false: "the free plan", null: "a plan" };
-  return `PLAN. This person is on ${plans[`${homes}`]}.\n${lines.map((line) => `- ${line}`).join("\n")}`;
+  const who = turnsPerDay === null ? "has no plan" : `is on ${plans[`${homes}`]}`;
+  return `PLAN. This person ${who}.\n${lines.map((line) => `- ${line}`).join("\n")}`;
 }
 
 export interface ContextInput {

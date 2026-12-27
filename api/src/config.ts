@@ -71,6 +71,36 @@ function* accountProblems(env: AccountSettings): Generator<[keyof AccountSetting
   }
 }
 
+interface BillingSettings {
+  ACCOUNTS_ENABLED: boolean;
+  BILLING_ENABLED: boolean;
+  HOMES_BY_GRANT: boolean;
+  STRIPE_SECRET_KEY?: string | undefined;
+  STRIPE_WEBHOOK_SECRET?: string | undefined;
+  STRIPE_PRICE_ID?: string | undefined;
+}
+
+// The three Stripe settings, and how each begins. A wrong one is named, never shown.
+const STRIPE_FORMS = {
+  STRIPE_SECRET_KEY: /^(sk|rk)_/,
+  STRIPE_WEBHOOK_SECRET: /^whsec_/,
+  STRIPE_PRICE_ID: /^price_/,
+} as const;
+const STRIPE_SETTINGS = Object.keys(STRIPE_FORMS) as (keyof typeof STRIPE_FORMS)[];
+
+function* billingProblems(env: BillingSettings): Generator<[keyof BillingSettings, string]> {
+  for (const flag of ["BILLING_ENABLED", "HOMES_BY_GRANT"] as const) {
+    if (env[flag] && !env.ACCOUNTS_ENABLED) yield [flag, "needs ACCOUNTS_ENABLED=1"];
+  }
+  if (!env.BILLING_ENABLED && STRIPE_SETTINGS.every((name) => env[name] === undefined)) return;
+  for (const name of STRIPE_SETTINGS) {
+    const form = STRIPE_FORMS[name];
+    if (!form.test(env[name] ?? "")) {
+      yield [name, `billing needs all three Stripe settings; this one matches ${String(form)}`];
+    }
+  }
+}
+
 const envSchema = z
   .object({
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
@@ -133,6 +163,10 @@ const envSchema = z
     INQUIRY_SEND_ENABLED: switchSchema("0"),
     REPLY_READING_ENABLED: switchSchema("0"),
     BILLING_ENABLED: switchSchema("0"),
+    STRIPE_SECRET_KEY: optionalText(),
+    STRIPE_WEBHOOK_SECRET: optionalText(),
+    STRIPE_PRICE_ID: optionalText(),
+    HOMES_BY_GRANT: switchSchema("0"),
   })
   .refine((env) => !(env.NODE_ENV === "production" && env.HOMES_SAMPLE), {
     path: ["HOMES_SAMPLE"],
@@ -148,8 +182,11 @@ const envSchema = z
       'must name explicit origins in production (e.g. "https://matchi.app") — "*" is development-only',
   })
   .superRefine((env, context) => {
-    if (!env.ACCOUNTS_ENABLED) return;
-    for (const [setting, message] of accountProblems(env)) {
+    const problems = [
+      ...billingProblems(env),
+      ...(env.ACCOUNTS_ENABLED ? accountProblems(env) : []),
+    ];
+    for (const [setting, message] of problems) {
       context.addIssue({ code: "custom", path: [setting], message });
     }
   });

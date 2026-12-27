@@ -558,6 +558,13 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
             SELECT $1::uuid, 'says-entitlement', 'grant' WHERE $2::uuid IS NOT NULL`,
       says: "says-entitlement",
     },
+    "public.subscriptions": {
+      sql: `INSERT INTO public.subscriptions (account_id, customer_id, subscription_id, state,
+              paid_until)
+            VALUES ($1, 'secret-customer-' || $2::text, 'secret-' || $2::text, 'ended',
+              '2032-03-04')`,
+      says: "2032-03-04",
+    },
     "public.mail_doors": {
       sql: `INSERT INTO public.mail_doors (token, account_id, until)
             VALUES ('secret-door-' || $2::text, $1, '2031-02-03')`,

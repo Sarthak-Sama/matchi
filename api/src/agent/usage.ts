@@ -123,6 +123,24 @@ const PERIOD_START = {
   hour: "now() - interval '1 hour'",
 };
 
+// $1 the account, $2 the kind, $3 the kind of a use still under way.
+const usedSql = (per: Limit["per"]): string =>
+  `SELECT coalesce(sum(units), 0)::int AS used FROM public.usage_ledger
+   WHERE account_id = $1::uuid AND at >= ${PERIOD_START[per]}
+     AND (kind = $2 OR (kind = $3
+       AND at > now() - ${String(HELD_SECONDS)} * interval '1 second'))`;
+
+export async function usedSoFar(
+  pool: DbPool,
+  accountId: string,
+  kind: LimitedUse,
+  per: Limit["per"],
+): Promise<number> {
+  const params = [accountId, kind, heldKind(kind)];
+  const [row] = await rowsOf<{ used: number }>(pool, usedSql(per), params);
+  return row?.used ?? 0;
+}
+
 // Null when the limit is reached. The account's row is locked first and the count is a statement of
 // its own, so it sees every use held or settled before it, whichever server did that.
 export async function reserveUse(
@@ -137,10 +155,7 @@ export async function reserveUse(
       db,
       `INSERT INTO public.usage_ledger (account_id, kind)
        SELECT $1::uuid, $3
-       WHERE (SELECT coalesce(sum(units), 0) FROM public.usage_ledger
-              WHERE account_id = $1::uuid AND at >= ${PERIOD_START[limit.per]}
-                AND (kind = $2 OR (kind = $3
-                  AND at > now() - ${String(HELD_SECONDS)} * interval '1 second'))) < $4::int
+       WHERE (${usedSql(limit.per)}) < $4::int
        RETURNING ledger_id::text AS id`,
       [accountId, kind, heldKind(kind), limit.most],
     );
