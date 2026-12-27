@@ -140,6 +140,8 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
   const tasteStream = normalStream(seed, SALT.taste, id);
 
   let likedOnAverage = taste ? 0 : EVEN;
+  let weightYen = 0;
+  let looksYen = 0;
   for (let i = 0; i < n; i++) {
     const row = i * PARAM_COUNT;
     const tasteWeight = theta[row + PARAM.taste]!;
@@ -149,7 +151,9 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
       const at = standing(taste, look, i);
       liked = likedShare(at, look.spread);
       likedDraw = normalCdf(at + look.spread * drawAt(tasteStream, i));
-      likedOnAverage += weights[i]! * liked;
+      likedOnAverage += liked / n;
+      weightYen += weights[i]! * tasteWeight;
+      looksYen += weights[i]! * tasteWeight * liked;
     }
     const known = homeValue(theta, row, plain);
     free[i] = known + tasteWeight * liked - expectedYen;
@@ -161,6 +165,13 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
     }
     for (const { odds, stream } of chances) if (drawAt(stream, i) < odds) value -= missYen;
     noisy[i] = value + condition(i) + travel(i);
+  }
+  // What someone likes and how much looks matter to them are drawn apart, so on average one tells
+  // nothing about the other. Taking out the chance link keeps a home's place from hanging on it.
+  const chanceYen = weightYen * likedOnAverage - looksYen;
+  for (let i = 0; i < n; i++) {
+    free[i] = free[i]! + chanceYen;
+    noisy[i] = noisy[i]! + chanceYen;
   }
   return { free, noisy, vector: vectorOf(scene, unit, likedOnAverage) };
 }

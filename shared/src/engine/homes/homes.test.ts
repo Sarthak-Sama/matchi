@@ -222,6 +222,99 @@ describe("evidence about homes", () => {
     expect(beliefOf(replay)).toEqual(beliefOf(live));
     expect(beliefOf(live)).not.toEqual(before);
   });
+
+  it("learns a taste from photos that outlives them, and asks when two picks disagree", () => {
+    const stock = stockOf(80, 3);
+    const rng = createRng(7);
+    // Every other house has been photographed; the first style number is how modern it looks.
+    stock.houses.forEach((house, h) => {
+      if (h % 2 === 1) return;
+      const z = [rng.normal(), rng.normal()];
+      Object.assign(house, { style: z, wordScores: [z[0]], stylePhotos: 4 });
+    });
+    const inventory = inventoryOf(stock, ["work"]);
+    const styleOf = new Map(stock.houses.map((house) => [house.houseId, house.style]));
+    const open = () => {
+      const engine = engineFor(alone);
+      engine.setTasteSpace(space);
+      return engine;
+    };
+    const rowsOf = (engine: ReturnType<typeof open>) =>
+      engine.homes(inventory).list({ sort: "best", only: [], from: 0, count: 80 }).rows;
+    const ranksOf = (engine: ReturnType<typeof open>) =>
+      new Map(rowsOf(engine).map(({ houseId, rank }) => [houseId, rank]));
+    const plain = ranksOf(open());
+    // How many places homes with a modern look gain over the others with photos, and how many homes
+    // without photos gain over all.
+    const gains = (engine: ReturnType<typeof open>) => {
+      const moved = [...ranksOf(engine)].map(([id, rank]) => ({
+        z: styleOf.get(id),
+        places: plain.get(id)! - rank,
+      }));
+      const mean = (of: typeof moved): number =>
+        of.reduce((sum, { places }) => sum + places, 0) / of.length;
+      const seen = moved.filter(({ z }) => z);
+      return {
+        modern:
+          mean(seen.filter(({ z }) => z![0]! > 0.5)) - mean(seen.filter(({ z }) => z![0]! < -0.5)),
+        unseen: mean(moved.filter(({ z }) => !z)),
+      };
+    };
+    const photo = (id: string, look: number) => ({ photo: id, z: [look, 0], words: [look] });
+    const tap = { strength: "normal", source: "tap" } as const;
+    const pick = (id: string, chosen: number, rejected: number[]): Evidence => ({
+      ...tap,
+      id,
+      type: "pick_style",
+      space: "test",
+      chosen: [photo(`${id}+`, chosen)],
+      rejected: rejected.map((look, i) => photo(`${id}-${String(i)}`, look)),
+    });
+    const grid = pick("e1", 1.5, [-1.5, -1, 0, -1.2]);
+    const pair = pick("e2", 1.5, [-1.5]);
+    const looksOf = (id: string) => open().homes(inventory).vector(id);
+    const byLook = [...plain.keys()]
+      .filter((id) => styleOf.get(id))
+      .sort((a, b) => styleOf.get(a)![0]! - styleOf.get(b)![0]!);
+    const turnedDown: Evidence = {
+      ...tap,
+      type: "reject_home",
+      home: looksOf(byLook[0]!),
+      set: [looksOf(byLook.at(-1)!)],
+      reason: "looks",
+    };
+    const word: Evidence = { ...tap, type: "style_word", word: "modern", sign: 1, space: "test" };
+    for (const item of [grid, pair, turnedDown, word]) {
+      const engine = open();
+      expect(engine.observe(item).ok).toBe(true);
+      const { modern, unseen } = gains(engine);
+      expect(modern, item.type).toBeGreaterThan(1);
+      expect(Math.abs(unseen), item.type).toBeLessThan(5);
+    }
+
+    const live = open();
+    const replay = open();
+    const empty: HomeInventory = { parts: [], now: NOW };
+    for (const item of [grid, pair, turnedDown]) {
+      expect(live.observe(item)).not.toHaveProperty("conflictsWith");
+      replay.homes(empty).recommend();
+      replay.observe(JSON.parse(JSON.stringify(item)));
+    }
+    expect(rowsOf(replay)).toEqual(rowsOf(live));
+
+    const against = live.observe(pick("e9", -1.5, [1.5]));
+    expect(against).toHaveProperty("conflictsWith");
+    const restored = engineFor(alone);
+    restored.restore(live.snapshot(), timesOf(alone));
+    restored.setTasteSpace(space);
+    for (const engine of [live, restored]) {
+      expect(engine.homes(inventory).recommend().nextQuestion).toMatchObject({
+        kind: "clarify_conflict",
+        itemId: "e9",
+      });
+      expect(engine.snapshot().evidence).toHaveLength(4);
+    }
+  });
 });
 
 // The filters again, straight from the request, so the ranking does not check itself.

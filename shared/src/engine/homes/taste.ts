@@ -3,11 +3,19 @@ import type { LoggedEvidence, TasteSpace, TasteView } from "../types.js";
 import { keySeed } from "../utility.js";
 import { SHARE_HOUSE, YES, type Catalog } from "./inventory.js";
 import { normalCdf } from "./noise.js";
+import {
+  choleskyOf,
+  columnsOf,
+  leaningOf,
+  learnDirection,
+  solveWith,
+  statedWords,
+  tapsIn,
+  type Column,
+  type Direction,
+} from "./taste-learn.js";
 import { factReader } from "./wishes.js";
 
-const STATED_PULL = 1.5;
-const PRIOR_SPREAD = 4;
-const STATED_LEASH = 0.25;
 const TASTE_SALT = 0x7a57e001;
 
 // How unsure one photo leaves us, as a share of how much homes differ.
@@ -16,11 +24,6 @@ const NO_PHOTO_SPREAD = 1;
 const HINTED_SPREAD = 0.8;
 const PROBABLY_MODERN_YEAR = 2013;
 
-export interface StatedWord {
-  word: string;
-  sign: 1 | -1;
-}
-
 // What a home looks like, as far as we know.
 export interface Look {
   z: Float32Array | null;
@@ -28,46 +31,18 @@ export interface Look {
   spread: number;
 }
 
-// The person's direction: its best guess and the lower triangle L of its covariance LLᵀ.
-interface Direction {
-  mean: Float64Array;
-  root: Float64Array;
-}
-
 export interface Taste {
   space: TasteSpace;
-  columns: { column: number; pull: number }[];
+  columns: Column[];
   direction: Direction;
   // One taste per particle, already divided by its own scale: weights over (z, stated words).
   draws: Float64Array;
+  // That scale: what turns a standing back into the units a choice between two photos is made in.
+  scales: Float64Array;
   width: number;
   particles: number;
   // The same for the average person, with the spread of what is not known about them.
   meanScale: number;
-}
-
-const byId = (a: LoggedEvidence, b: LoggedEvidence): number => {
-  if (a.id === b.id) return 0;
-  return a.id < b.id ? -1 : 1;
-};
-
-// Applied in id order, like all evidence. What was said last about a word stands.
-export function statedWords(log: readonly LoggedEvidence[]): StatedWord[] {
-  const stated = new Map<string, StatedWord>();
-  for (const item of [...log].sort(byId)) {
-    if (item.type !== "style_word") continue;
-    stated.delete(item.word);
-    stated.set(item.word, { word: item.word, sign: item.sign });
-  }
-  return [...stated.values()];
-}
-
-// Photo taps will move the mean and tighten the root; words only shorten the leash.
-function directionOf(dims: number, anyStated: boolean): Direction {
-  const variance = (PRIOR_SPREAD / dims) * (anyStated ? STATED_LEASH : 1);
-  const root = new Float64Array(dims * dims);
-  for (let k = 0; k < dims; k++) root[k * dims + k] = Math.sqrt(variance);
-  return { mean: new Float64Array(dims), root };
 }
 
 export function readTaste(
@@ -78,19 +53,21 @@ export function readTaste(
 ): Taste | null {
   if (!space) return null;
   const { dims } = space;
-  const columns = statedWords(log).flatMap(({ word, sign }) => {
-    const index = space.words.indexOf(word);
-    return index < 0 ? [] : [{ column: index, pull: STATED_PULL * sign }];
-  });
+  const columns = columnsOf(space, statedWords(log));
   const width = dims + columns.length;
-  const direction = directionOf(dims, columns.length > 0);
+  const direction = learnDirection(space, log);
   const covariance = covarianceOf(space, columns);
   const draws = new Float64Array(particles * width);
+  const scales = new Float64Array(particles);
   const a = new Float64Array(width);
   columns.forEach(({ pull }, c) => (a[dims + c] = pull));
   for (let i = 0; i < particles; i++) {
-    drawDirection(direction, dims, createRng(keySeed(seed, TASTE_SALT, String(i))), a);
+    // People come in pairs with opposite tastes, so what is not known favours no look.
+    const isOpposite = i % 2 === 1;
+    const rng = createRng(keySeed(seed, TASTE_SALT, String(isOpposite ? i - 1 : i)));
+    drawDirection(direction, dims, rng, isOpposite ? -1 : 1, a);
     const scale = Math.sqrt(quadratic(covariance, a));
+    scales[i] = scale;
     for (let k = 0; k < width; k++) draws[i * width + k] = scale > 0 ? a[k]! / scale : 0;
   }
   return {
@@ -98,6 +75,7 @@ export function readTaste(
     columns,
     direction,
     draws,
+    scales,
     width,
     particles,
     meanScale: expectedScale(covariance, direction, columns, dims),
@@ -108,9 +86,10 @@ function drawDirection(
   direction: Direction,
   dims: number,
   rng: ReturnType<typeof createRng>,
+  side: 1 | -1,
   a: Float64Array,
 ): void {
-  const e = Float64Array.from({ length: dims }, () => rng.normal());
+  const e = Float64Array.from({ length: dims }, () => side * rng.normal());
   for (let k = 0; k < dims; k++) {
     let value = direction.mean[k]!;
     for (let j = 0; j <= k; j++) value += direction.root[k * dims + j]! * e[j]!;
@@ -275,18 +254,16 @@ export function hasInsidePhoto(catalog: Catalog, room: number): boolean {
   return rooms.numbers.stylePhotos[room]! > 0 || houses.numbers.stylePhotos[roomHouse[room]!]! > 0;
 }
 
-const TAPS_TO_LEARN = 3;
+export const TAPS_TO_LEARN = 3;
 
 export function tasteView(taste: Taste | null, log: readonly LoggedEvidence[]): TasteView {
   const stated = statedWords(log);
   const picks = log.filter((item) => item.type === "pick_style");
-  const photos = picks.reduce((sum, pick) => sum + pick.chosen.length + pick.rejected.length, 0);
   return {
     stated,
-    // Words close to the learned direction. Nothing teaches a direction until photo taps count.
-    leaning: [],
-    photos,
-    learning: taste !== null && stated.length === 0 && picks.length < TAPS_TO_LEARN,
+    leaning: taste ? leaningOf(taste.space, taste.direction, stated) : [],
+    photos: picks.reduce((sum, pick) => sum + pick.chosen.length + pick.rejected.length, 0),
+    learning: taste !== null && stated.length === 0 && tapsIn(log) < TAPS_TO_LEARN,
   };
 }
 
@@ -313,16 +290,20 @@ export function teachWord(
   const centre = columnMeans(examples, dims);
   const rows = examples.map((row) => row.map((value, k) => value - centre[k]!));
   const share = labels.filter(Boolean).length / Math.max(1, count);
-  const gram = Array.from({ length: dims }, (_, r) =>
-    Array.from({ length: dims }, (_, c) => rows.reduce((sum, row) => sum + row[r]! * row[c]!, 0)),
-  );
+  const gram = Float64Array.from({ length: dims * dims }, (_, at) => {
+    const r = Math.floor(at / dims);
+    const c = at % dims;
+    return rows.reduce((sum, row) => sum + row[r]! * row[c]!, 0);
+  });
   const target = Array.from({ length: dims }, (_, k) =>
     rows.reduce((sum, row, i) => sum + row[k]! * (Number(labels[i]) - share), 0),
   );
-  const trace = gram.reduce((sum, row, k) => sum + row[k]!, 0);
+  let trace = 0;
+  for (let k = 0; k < dims; k++) trace += gram[k * dims + k]!;
   const penalty = (RIDGE_SHARE * trace) / Math.max(1, dims) || 1;
-  gram.forEach((row, k) => (row[k] = row[k]! + penalty));
-  const direction = solved(gram, target);
+  for (let k = 0; k < dims; k++) gram[k * dims + k] = gram[k * dims + k]! + penalty;
+  // A Gram matrix plus a positive penalty is positive definite.
+  const direction = [...solveWith(choleskyOf(gram, dims), target)];
   const scores = examples.map((row) => row.reduce((sum, x, k) => sum + x * direction[k]!, 0));
   const mean = scores.reduce((sum, score) => sum + score, 0) / Math.max(1, count);
   const variance = scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / Math.max(1, count);
@@ -334,32 +315,6 @@ const columnMeans = (rows: readonly (readonly number[])[], dims: number): number
     { length: dims },
     (_, k) => rows.reduce((sum, row) => sum + row[k]!, 0) / Math.max(1, rows.length),
   );
-
-// Cholesky: the matrix is a Gram matrix plus a positive penalty, so it is positive definite.
-function solved(matrix: readonly (readonly number[])[], target: readonly number[]): number[] {
-  const n = target.length;
-  const lower = Array.from({ length: n }, () => new Array<number>(n).fill(0));
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c <= r; c++) {
-      let sum = matrix[r]![c]!;
-      for (let k = 0; k < c; k++) sum -= lower[r]![k]! * lower[c]![k]!;
-      lower[r]![c] = r === c ? Math.sqrt(sum) : sum / lower[c]![c]!;
-    }
-  }
-  const half = new Array<number>(n).fill(0);
-  for (let r = 0; r < n; r++) {
-    let sum = target[r]!;
-    for (let k = 0; k < r; k++) sum -= lower[r]![k]! * half[k]!;
-    half[r] = sum / lower[r]![r]!;
-  }
-  const out = new Array<number>(n).fill(0);
-  for (let r = n - 1; r >= 0; r--) {
-    let sum = half[r]!;
-    for (let k = r + 1; k < n; k++) sum -= lower[k]![r]! * out[k]!;
-    out[r] = sum / lower[r]![r]!;
-  }
-  return out;
-}
 
 // How often a taught word puts a marked home above an unmarked one. Every pair is judged by a fit
 // that saw neither home. Null without at least two of each.

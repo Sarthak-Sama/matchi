@@ -110,6 +110,14 @@ function validateShape(evidence: Evidence, profile: Profile): EngineError | null
         evidence.kids === undefined && evidence.pets === undefined && evidence.car === undefined;
       return statesNothing ? invalid("household needs at least one of kids, pets, car") : null;
     }
+    case "pick_style": {
+      const shown = [...evidence.chosen, ...evidence.rejected];
+      if (new Set(shown.map(({ photo }) => photo)).size !== shown.length) {
+        return invalid("each photo can be chosen or rejected once");
+      }
+      const isEven = shown.every(({ z }) => z.length === shown[0]!.z.length);
+      return isEven ? null : invalid("photos must be described in the same style numbers");
+    }
     case "viewed_area":
       return evidence.source === "implicit"
         ? null
@@ -174,7 +182,8 @@ export function likelihood(
       return chooseHome(evidence, scope);
     case "reject_home":
       return rejectHome(evidence, scope);
-    // Taste is fitted from these in engine/homes; they say nothing about how much looks matter.
+    // engine/homes fits taste from these and finds their conflicts. They say nothing about how much
+    // looks matter.
     case "pick_style":
     case "style_word":
       return;
