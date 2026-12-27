@@ -134,3 +134,10 @@ export interface FeePrior {
   sigma: number;
   n: number;
 }
+
+// One wish no advert states, as a home's card may show it. The quote is from that home's advert.
+export interface WishNote {
+  wish: string;
+  answer: "yes" | "no" | "unclear";
+  quote: string | null;
+}
