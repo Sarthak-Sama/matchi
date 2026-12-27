@@ -1,5 +1,6 @@
 import type { Destination, HuntBrief } from "../contracts/hunt.js";
 import { DEFAULT_MAX_GAP_DAYS, type Party } from "../contracts/homes.js";
+import { haversineMeters } from "../domain/geo.js";
 import type { Profile } from "../engine/contract/profile.js";
 
 export interface StationPlace {
@@ -9,6 +10,8 @@ export interface StationPlace {
   wardCode: string | null;
   // Wards this close to the station, itself included, for "within a walk of" a named place.
   nearWards?: { wardCode: string; metres: number }[];
+  lat?: number;
+  lon?: number;
 }
 
 export interface WardChoice {
@@ -98,6 +101,26 @@ export const placeStationsOf = (
   Object.fromEntries(
     places.map(({ name }) => [name, stationsNamed(name, stations).map((s) => s.stationGroupId)]),
   );
+
+const RING_KM = [2, 4, 7] as const;
+
+// The stations a little further out than the named places, in growing rings.
+export function placeRingsOf(
+  places: readonly { name: string }[],
+  stations: readonly StationPlace[],
+): { km: number; stations: string[] }[] {
+  const middles = places.flatMap(({ name }) => stationsNamed(name, stations));
+  if (middles.length === 0) return [];
+  const metresTo = ({ lat, lon }: StationPlace): number =>
+    Math.min(
+      ...middles.map((at) => haversineMeters(at.lat ?? NaN, at.lon ?? NaN, lat ?? NaN, lon ?? NaN)),
+    );
+  const near = stations.map((s) => ({ id: s.stationGroupId, metres: metresTo(s) }));
+  return RING_KM.map((km) => ({
+    km,
+    stations: near.filter(({ metres }) => metres <= km * 1000).map(({ id }) => id),
+  }));
+}
 
 const worst = (reached: Reached): number => Math.max(0, ...Object.values(reached.minutesByPerson));
 

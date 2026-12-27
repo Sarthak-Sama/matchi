@@ -1,4 +1,5 @@
 import {
+  placeRingsOf,
   placeStationsOf,
   type AreaFeatures,
   type Engine,
@@ -236,6 +237,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
         ],
         now,
         placeStations: placeStationsOf(wanted, stations),
+        placeRings: placeRingsOf(wanted, stations),
       },
       until: Math.min(now + SAME_NOW_MS, stored.endsAt, ...pickEnds.map((endsAt) => endsAt + 1)),
     };

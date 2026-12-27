@@ -561,7 +561,13 @@ const LIMIT_WORDS: Record<HomeRelaxOption["limit"], string> = {
   deposit: "limit on the deposit",
   key_money: "limit on key money",
   layout: "layout",
+  place: "how far from the place they named",
   must: "a must",
+};
+
+const NEW_LIMIT: Partial<Record<HomeRelaxOption["limit"], string>> = {
+  commute_cap: "new_limit_minutes",
+  place: "within_km_of_it",
 };
 
 export function formatHomeRelax(
@@ -573,14 +579,13 @@ export function formatHomeRelax(
     .sort((a, b) => b.homesGained - a.homesGained)
     .map((option) => {
       const anchor = profile.anchors.find((a) => a.id === option.anchorId);
-      const isMinutes = option.limit === "commute_cap";
       return {
         change: LIMIT_WORDS[option.limit],
         ...(option.fact ? { no_longer_required: factLabel(option.fact) } : {}),
         ...(anchor ? { to: anchor.label } : {}),
         ...(option.newValue === null
           ? {}
-          : { [isMinutes ? "new_limit_minutes" : "new_limit_yen"]: option.newValue }),
+          : { [NEW_LIMIT[option.limit] ?? "new_limit_yen"]: option.newValue }),
         more_homes_count: option.homesGained,
         ...optionalFields(option.bestHouseId, (id) => ({
           best_of_them: { home_id: id, ...nameField(names, id) },
