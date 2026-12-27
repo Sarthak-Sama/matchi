@@ -29,8 +29,8 @@ export async function loadStationTimes(
   const rows = await rowsOf<{ to: string; from: string; minutes: number }>(
     db,
     `SELECT to_station_group_id AS "to", from_station_group_id AS "from", minutes
-     FROM public.station_travel_times
-     WHERE to_station_group_id = ANY($1::text[]) AND period = 'peak'`,
+     FROM public.station_peak_minutes
+     WHERE to_station_group_id = ANY($1::text[])`,
     [stationGroupIds],
   );
   const times: Record<string, Record<string, number>> = {};
@@ -48,7 +48,7 @@ export async function resolveDestinations(
     if (stationId === undefined && point === undefined) continue;
     const [station] = await rowsOf<{ id: string; nameJa: string }>(
       db,
-      `SELECT station_group_id AS id, name_ja AS "nameJa" FROM public.station_groups
+      `SELECT station_group_id AS id, name_ja AS "nameJa" FROM public.destination_stations
        WHERE station_group_id = $1 OR $1::text IS NULL
        ORDER BY point <-> ST_SetSRID(ST_MakePoint($2, $3), 4326) LIMIT 1`,
       [stationId ?? null, point?.lon ?? null, point?.lat ?? null],

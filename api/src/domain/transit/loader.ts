@@ -3,7 +3,7 @@ import { rowsOf } from "../../db.js";
 import { buildGraphs } from "@tokyo/shared";
 import type { RailEdgeRow, TransitGraphs } from "@tokyo/shared";
 
-const LOAD_RAIL_EDGES_SQL = `
+const edgesSql = (table: string, lines: string): string => `
   SELECT
     re.from_station_group_id AS "fromStationGroupId",
     re.to_station_group_id AS "toStationGroupId",
@@ -15,8 +15,21 @@ const LOAD_RAIL_EDGES_SQL = `
     re.peak_wait_minutes AS "peakWaitMinutes",
     re.offpeak_wait_minutes AS "offpeakWaitMinutes",
     re.confidence AS "confidence"
-  FROM public.rail_edges re
-  LEFT JOIN public.rail_lines rl ON rl.rail_line_id = re.rail_line_id
+  FROM ${table} re
+  LEFT JOIN ${lines} rl ON rl.rail_line_id = re.rail_line_id
+`;
+
+// A line that starts inside the wards keeps its name there, whichever side of the edge a train is on.
+const WIDER_LINES = `(
+    SELECT rail_line_id, name_en FROM public.rail_lines
+    UNION ALL
+    SELECT rail_line_id, name_en FROM public.wider_lines
+  )`;
+
+const LOAD_RAIL_EDGES_SQL = `
+  ${edgesSql("public.rail_edges", "public.rail_lines")}
+  UNION ALL
+  ${edgesSql("public.wider_rail_edges", WIDER_LINES)}
 `;
 
 export async function loadRailEdges(pool: DbPool): Promise<RailEdgeRow[]> {

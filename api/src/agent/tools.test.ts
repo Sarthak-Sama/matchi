@@ -317,7 +317,9 @@ describe("agent tools", () => {
   it("set_profile resolves a place by name and rejects a budget above the cap", async () => {
     const pool: DbPool = {
       query: vi.fn().mockResolvedValue({
-        rows: [{ id: "S9", nameEn: "Shinjuku", nameJa: "新宿", lat: 35.69, lon: 139.7 }],
+        rows: [
+          { id: "S9", nameEn: "Shinjuku", nameJa: "新宿", lat: 35.69, lon: 139.7, aliases: [] },
+        ],
       }),
     };
     const { context, engine } = ctx({ pool });

@@ -60,7 +60,7 @@ async function resolveDestinationSeeds(
 
   const [point] = await rowsOf<{ lat?: number; lon?: number }>(
     pool,
-    `SELECT ST_Y(point) AS lat, ST_X(point) AS lon FROM public.station_groups WHERE station_group_id = $1`,
+    `SELECT ST_Y(point) AS lat, ST_X(point) AS lon FROM public.destination_stations WHERE station_group_id = $1`,
     [destinationStationGroupId],
   );
   return {

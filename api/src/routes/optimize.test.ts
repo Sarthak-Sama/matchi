@@ -130,7 +130,7 @@ function fakeOptimizePool(
       if (text.includes("ST_DWithin")) {
         return Promise.resolve({ rows: accessStations });
       }
-      if (text.includes("FROM public.station_groups")) {
+      if (/FROM public\.(?:station_groups|destination_stations)/.test(text)) {
         return Promise.resolve({ rows: STATION_NAME_ROWS });
       }
       if (text.includes("FROM public.import_runs")) {

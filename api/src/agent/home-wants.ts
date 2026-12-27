@@ -9,7 +9,7 @@ import {
   turnsOthersAway,
 } from "@tokyo/shared";
 import type { Anchor, FactKey, HomeKind, HomeWants, Party, Profile, Wish } from "@tokyo/shared";
-import { resolveStops, stationBook } from "@tokyo/shared/server";
+import { destinationCalled, resolveStops, stationBook } from "@tokyo/shared/server";
 import type { Station, StationBook } from "@tokyo/shared/server";
 import { z } from "zod";
 
@@ -231,8 +231,11 @@ function mergeOpenWishes(current: readonly string[], input: HomeInput): string[]
 const stationCalled = (book: StationBook, name: string): Station | undefined =>
   resolveStops(book, [{ station: name, walkMinutes: null }], null)[0]?.station;
 
-export async function stationFor(ctx: ToolContext, name: string): Promise<Station | undefined> {
-  return stationCalled(await stationBook(homeDb(ctx.pool)), name);
+// A station people travel to, where Matchi has no homes.
+async function isOutsideTheWards(ctx: ToolContext, name: string): Promise<boolean> {
+  if (wardCalled(ctx, name)) return false;
+  const { is } = await destinationCalled(homeDb(ctx.pool), name);
+  return is === "around" || is === "past the edge";
 }
 
 const plainArea = (name: string): string =>
@@ -242,14 +245,21 @@ const plainArea = (name: string): string =>
     .trim()
     .replace(/(?:[\s-]*(?:ward|city|ku)|区)$/, "");
 
+function wardCalled(ctx: ToolContext, name: string): string | undefined {
+  const wanted = plainArea(name);
+  const isNamed = (known: string | null): boolean => known !== null && plainArea(known) === wanted;
+  const ward = ctx.features.areas.find((a) => isNamed(a.ward_name_en) || isNamed(a.ward_name_ja));
+  return ward && (ward.ward_name_en ?? ward.ward_name_ja ?? undefined);
+}
+
 // The name the ranking knows this ward or neighbourhood by.
 function areaCalled(ctx: ToolContext, name: string): string | undefined {
   const wanted = plainArea(name);
   if (wanted === "") return undefined;
   const { areas, aliases } = ctx.features;
   const isNamed = (known: string | null): boolean => known !== null && plainArea(known) === wanted;
-  const ward = areas.find((a) => isNamed(a.ward_name_en) || isNamed(a.ward_name_ja));
-  if (ward) return ward.ward_name_en ?? ward.ward_name_ja ?? undefined;
+  const ward = wardCalled(ctx, name);
+  if (ward !== undefined) return ward;
   const alias = (aliases ?? []).find((a) => a.aliasKey === aliasKey(name));
   const exact = areas.find((a) => isNamed(a.name_en) || isNamed(a.name_ja));
   const area = exact ?? (alias && areaById(ctx.features, alias.localityId));
@@ -284,7 +294,7 @@ const nameKey = (name: string): string => {
 };
 
 // Whether a stored name is plainly what the person called it: "Daikanyama" for "Daikanyamacho".
-export function isSameName(said: string, stored: string): boolean {
+function isSameName(said: string, stored: string): boolean {
   return nameKey(stored).startsWith(nameKey(plainArea(said)));
 }
 
@@ -310,15 +320,23 @@ async function findWhere(ctx: ToolContext, input: HomeInput): Promise<Where> {
   };
   // A name nothing matches stays, so the search can go on saying that it doesn't count.
   for (const { name, ...reach } of input.places ?? []) {
+    // Omiya to live near is the city, not the few streets of that name in Suginami.
     const found =
       placeAt(name, reach) ||
+      ((await isOutsideTheWards(ctx, name)) && where.places.push({ name, ...reach }) > 0) ||
       areaAt(name, areaCalled(ctx, name)) ||
       areaAt(name, areaStarting(ctx, name));
     if (!found) where.places.push({ name, ...reach });
   }
   for (const name of input.areas ?? []) {
+    const town = areaCalled(ctx, name);
+    if (town !== undefined && (await isOutsideTheWards(ctx, name))) {
+      where.areas.push(town);
+      where.takenAs.push({ said: name, used: `${town} inside the 23 wards, not the one outside` });
+      continue;
+    }
     const found =
-      areaAt(name, areaCalled(ctx, name)) ||
+      areaAt(name, town) ||
       placeAt(name, { maxWalk: DEFAULT_WALK_MINUTES }) ||
       areaAt(name, areaStarting(ctx, name));
     if (!found) where.places.push({ name, maxWalk: DEFAULT_WALK_MINUTES });
@@ -338,12 +356,24 @@ async function mergeWhere(ctx: ToolContext, kept: HomeWants, input: HomeInput): 
   };
 }
 
-// Names the person gave that match no station and no area, so they limit nothing.
-export async function placesNotFound(ctx: ToolContext, profile: Profile): Promise<string[]> {
+export interface UnusedPlaces {
+  notFound: string[];
+  // Known, but where Matchi has no homes.
+  outside: string[];
+}
+
+// Names the person gave that match no station and no area we cover, so they limit nothing.
+export async function unusedPlaces(ctx: ToolContext, profile: Profile): Promise<UnusedPlaces> {
+  const unused: UnusedPlaces = { notFound: [], outside: [] };
   const names = (profile.home?.places ?? []).map((place) => place.name);
-  if (names.length === 0) return [];
+  if (names.length === 0) return unused;
   const book = await stationBook(homeDb(ctx.pool));
-  return names.filter((name) => !stationCalled(book, name));
+  for (const name of names) {
+    if (stationCalled(book, name)) continue;
+    const isOutside = await isOutsideTheWards(ctx, name);
+    (isOutside ? unused.outside : unused.notFound).push(name);
+  }
+  return unused;
 }
 
 const japaneseNames = new WeakMap<StationBook, ReadonlyMap<string, string>>();

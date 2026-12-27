@@ -1,0 +1,449 @@
+{
+  "chains": {
+    "mlit-東日本旅客鉄道-東海道線": [
+      "蒲田 川崎 鶴見 新子安 東神奈川 横浜",
+      "西大井 武蔵小杉 新川崎 横浜 保土ヶ谷 東戸塚 戸塚"
+    ],
+    "mlit-東日本旅客鉄道-東北線": [
+      "赤羽 川口 西川口 蕨 南浦和 浦和 北浦和 与野 さいたま新都心 大宮 土呂 東大宮 蓮田 白岡",
+      "赤羽 北赤羽 浮間舟渡 戸田公園 戸田 北戸田 武蔵浦和 中浦和 南与野 与野本町 北与野 大宮"
+    ],
+    "mlit-東日本旅客鉄道-武蔵野線": [
+      "府中本町 北府中 西国分寺 新小平 新秋津 東所沢 新座 北朝霞 西浦和 武蔵浦和 南浦和 東浦和 東川口 南越谷 越谷レイクタウン 吉川 吉川美南 新三郷 三郷 南流山 新松戸 新八柱 東松戸 市川大野 船橋法典 西船橋"
+    ],
+    "mlit-東日本旅客鉄道-京葉線": [
+      "葛西臨海公園 舞浜 新浦安 市川塩浜 二俣新町 南船橋 新習志野 幕張豊砂 海浜幕張 検見川浜 稲毛海岸 千葉みなと 蘇我",
+      "市川塩浜 西船橋 南船橋"
+    ]
+  },
+  "services": [
+    {
+      "id": "chuo-rapid",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "中央線快速",
+      "nameEn": "JR Chuo Line (Rapid)",
+      "speed": "jr",
+      "stops": "東京 神田 御茶ノ水 四ツ谷 新宿 中野 高円寺 阿佐ヶ谷 荻窪 西荻窪 吉祥寺 三鷹 武蔵境 東小金井 武蔵小金井 国分寺 西国分寺 国立 立川 日野 豊田 八王子"
+    },
+    {
+      "id": "chuo-special-rapid",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "中央線中央特快",
+      "nameEn": "JR Chuo Line (Special Rapid)",
+      "speed": "jr",
+      "peakSpeed": "slow",
+      "stops": "東京 神田 御茶ノ水 四ツ谷 新宿 中野 三鷹 国分寺 立川 日野 豊田 八王子"
+    },
+    {
+      "id": "chuo-sobu-east",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "中央・総武線各駅停車",
+      "nameEn": "JR Chuo-Sobu Line",
+      "speed": "jr",
+      "stops": "新宿 代々木 千駄ヶ谷 信濃町 四ツ谷 市ヶ谷 飯田橋 水道橋 御茶ノ水 秋葉原 浅草橋 両国 錦糸町 亀戸 平井 新小岩 小岩 市川 本八幡 下総中山 西船橋 船橋 東船橋 津田沼 幕張本郷 幕張 新検見川 稲毛 西千葉 千葉"
+    },
+    {
+      "id": "tozai-chuo",
+      "operator": "東京地下鉄",
+      "nameJa": "東西線・中央線直通",
+      "nameEn": "Metro Tozai Line and JR Chuo Line",
+      "speed": "jr",
+      "stops": "大手町 竹橋 九段下 飯田橋 神楽坂 早稲田 高田馬場 落合 中野 高円寺 阿佐ヶ谷 荻窪 西荻窪 吉祥寺 三鷹"
+    },
+    {
+      "id": "sobu-rapid",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "横須賀・総武線快速",
+      "nameEn": "JR Sobu Line (Rapid)",
+      "speed": "express",
+      "stops": "品川 新橋 東京 新日本橋 馬喰町 錦糸町 新小岩 市川 船橋 津田沼 稲毛 千葉 都賀 四街道 物井"
+    },
+    {
+      "id": "yokosuka",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "横須賀線",
+      "nameEn": "JR Yokosuka Line",
+      "speed": "express",
+      "stops": "錦糸町 馬喰町 新日本橋 東京 新橋 品川 西大井 武蔵小杉 新川崎 横浜 保土ヶ谷 東戸塚 戸塚"
+    },
+    {
+      "id": "shonan-shinjuku-south",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "湘南新宿ライン",
+      "nameEn": "JR Shonan-Shinjuku Line",
+      "speed": "express",
+      "stops": "赤羽 池袋 新宿 渋谷 恵比寿 大崎 武蔵小杉 横浜 戸塚"
+    },
+    {
+      "id": "shonan-shinjuku-north",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "湘南新宿ライン",
+      "nameEn": "JR Shonan-Shinjuku Line",
+      "speed": "express",
+      "stops": "大崎 恵比寿 渋谷 新宿 池袋 赤羽 浦和 大宮 土呂 東大宮 蓮田 白岡"
+    },
+    {
+      "id": "sotetsu-jr",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "相鉄線直通",
+      "nameEn": "JR-Sotetsu through line",
+      "speed": "express",
+      "stops": "池袋 新宿 渋谷 恵比寿 大崎 西大井 武蔵小杉 羽沢横浜国大 西谷 二俣川"
+    },
+    {
+      "id": "saikyo",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "埼京線",
+      "nameEn": "JR Saikyo Line",
+      "speed": "jr",
+      "stops": "大崎 恵比寿 渋谷 新宿 池袋 板橋 十条 赤羽 北赤羽 浮間舟渡 戸田公園 戸田 北戸田 武蔵浦和 中浦和 南与野 与野本町 北与野 大宮"
+    },
+    {
+      "id": "saikyo-kawagoe",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "埼京線・川越線快速",
+      "nameEn": "JR Saikyo and Kawagoe Lines (Rapid)",
+      "speed": "jr",
+      "stops": "大崎 恵比寿 渋谷 新宿 池袋 板橋 十条 赤羽 戸田公園 武蔵浦和 与野本町 大宮 日進 西大宮 指扇 南古谷 川越"
+    },
+    {
+      "id": "tokaido",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "東海道線",
+      "nameEn": "JR Tokaido Line",
+      "speed": "express",
+      "stops": "赤羽 尾久 上野 東京 新橋 品川 川崎 横浜 戸塚"
+    },
+    {
+      "id": "utsunomiya",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "宇都宮線",
+      "nameEn": "JR Utsunomiya Line",
+      "speed": "express",
+      "stops": "品川 新橋 東京 上野 尾久 赤羽 浦和 さいたま新都心 大宮 土呂 東大宮 蓮田 白岡"
+    },
+    {
+      "id": "takasaki",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "高崎線",
+      "nameEn": "JR Takasaki Line",
+      "speed": "express",
+      "stops": "品川 新橋 東京 上野 尾久 赤羽 浦和 さいたま新都心 大宮 宮原 上尾 北上尾 桶川"
+    },
+    {
+      "id": "keihin-tohoku-south",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "京浜東北・根岸線",
+      "nameEn": "JR Keihin-Tohoku Line",
+      "speed": "jr",
+      "stops": "赤羽 東十条 王子 上中里 田端 西日暮里 日暮里 鶯谷 上野 御徒町 秋葉原 神田 東京 有楽町 新橋 浜松町 田町 高輪ゲートウェイ 品川 大井町 大森 蒲田 川崎 鶴見 新子安 東神奈川 横浜 桜木町 関内 石川町 山手 根岸 磯子 新杉田 洋光台 港南台 本郷台"
+    },
+    {
+      "id": "keihin-tohoku-north",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "京浜東北・根岸線",
+      "nameEn": "JR Keihin-Tohoku Line",
+      "speed": "jr",
+      "stops": "蒲田 大森 大井町 品川 高輪ゲートウェイ 田町 浜松町 新橋 有楽町 東京 神田 秋葉原 御徒町 上野 鶯谷 日暮里 西日暮里 田端 上中里 王子 東十条 赤羽 川口 西川口 蕨 南浦和 浦和 北浦和 与野 さいたま新都心 大宮"
+    },
+    {
+      "id": "joban-rapid",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "常磐線快速",
+      "nameEn": "JR Joban Line (Rapid)",
+      "speed": "express",
+      "stops": "品川 新橋 東京 上野 日暮里 三河島 南千住 北千住 松戸 柏 我孫子 天王台 取手"
+    },
+    {
+      "id": "chiyoda-joban",
+      "operator": "東京地下鉄",
+      "nameJa": "千代田線・常磐線直通",
+      "nameEn": "Metro Chiyoda Line and JR Joban Line",
+      "speed": "jr",
+      "stops": "代々木上原 代々木公園 明治神宮前 表参道 乃木坂 赤坂 国会議事堂前 霞ヶ関 日比谷 二重橋前 大手町 新御茶ノ水 湯島 根津 千駄木 西日暮里 町屋 北千住 綾瀬 亀有 金町 松戸 北松戸 馬橋 新松戸 北小金 南柏 柏 北柏 我孫子"
+    },
+    {
+      "id": "keiyo-rapid",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "京葉線快速",
+      "nameEn": "JR Keiyo Line (Rapid)",
+      "speed": "jr",
+      "stops": "東京 八丁堀 新木場 舞浜 新浦安 南船橋 海浜幕張 検見川浜 稲毛海岸 千葉みなと 蘇我"
+    },
+    {
+      "id": "keiyo-musashino",
+      "operator": "東日本旅客鉄道",
+      "nameJa": "京葉線・武蔵野線直通",
+      "nameEn": "JR Musashino Line",
+      "speed": "jr",
+      "stops": "東京 八丁堀 潮見 新木場 葛西臨海公園 舞浜 新浦安 市川塩浜 西船橋 船橋法典 市川大野 東松戸 新八柱 新松戸 南流山 三郷 新三郷 吉川美南 吉川 越谷レイクタウン 南越谷 東川口 東浦和 南浦和 武蔵浦和"
+    },
+    {
+      "id": "tozai-toyo-rapid",
+      "operator": "東京地下鉄",
+      "nameJa": "東西線快速・東葉高速線直通",
+      "nameEn": "Metro Tozai Line and Toyo Rapid Line",
+      "speed": "private",
+      "stops": "大手町 日本橋 茅場町 門前仲町 木場 東陽町 浦安 西船橋 東海神 飯山満 北習志野 船橋日大前 八千代緑が丘 八千代中央 村上 東葉勝田台"
+    },
+    {
+      "id": "toyoko-limited",
+      "operator": "東急電鉄",
+      "nameJa": "東横線特急",
+      "nameEn": "Tokyu Toyoko Line (Limited Express)",
+      "speed": "private",
+      "stops": "池袋 新宿三丁目 明治神宮前 渋谷 中目黒 自由が丘 武蔵小杉 菊名 横浜 みなとみらい 元町・中華街"
+    },
+    {
+      "id": "toyoko-express",
+      "operator": "東急電鉄",
+      "nameJa": "東横線急行",
+      "nameEn": "Tokyu Toyoko Line (Express)",
+      "speed": "private",
+      "stops": "池袋 新宿三丁目 明治神宮前 渋谷 中目黒 学芸大学 自由が丘 田園調布 多摩川 武蔵小杉 日吉 綱島 大倉山 菊名 横浜 みなとみらい 日本大通り 元町・中華街"
+    },
+    {
+      "id": "toyoko-shinyokohama",
+      "operator": "東急電鉄",
+      "nameJa": "東横線・新横浜線直通急行",
+      "nameEn": "Tokyu Shin-yokohama Line (Express)",
+      "speed": "private",
+      "stops": "新宿三丁目 明治神宮前 渋谷 中目黒 学芸大学 自由が丘 田園調布 多摩川 武蔵小杉 日吉 新綱島 新横浜 羽沢横浜国大 西谷 二俣川"
+    },
+    {
+      "id": "meguro",
+      "operator": "東急電鉄",
+      "nameJa": "目黒線",
+      "nameEn": "Tokyu Meguro Line",
+      "speed": "private",
+      "stops": "目黒 不動前 武蔵小山 西小山 洗足 大岡山 奥沢 田園調布 多摩川 新丸子 武蔵小杉 元住吉 日吉 新綱島 新横浜"
+    },
+    {
+      "id": "mita-meguro-express",
+      "operator": "東急電鉄",
+      "nameJa": "都営三田線・目黒線直通急行",
+      "nameEn": "Toei Mita Line and Tokyu Meguro Line (Express)",
+      "speed": "private",
+      "stops": "巣鴨 千石 白山 春日 水道橋 神保町 大手町 日比谷 内幸町 御成門 芝公園 三田 白金高輪 白金台 目黒 武蔵小山 大岡山 田園調布 多摩川 武蔵小杉 日吉 新綱島 新横浜"
+    },
+    {
+      "id": "namboku-meguro-express",
+      "operator": "東急電鉄",
+      "nameJa": "南北線・目黒線直通急行",
+      "nameEn": "Metro Namboku Line and Tokyu Meguro Line (Express)",
+      "speed": "private",
+      "stops": "駒込 本駒込 東大前 後楽園 飯田橋 市ヶ谷 四ツ谷 永田町 溜池山王 六本木一丁目 麻布十番 白金高輪 白金台 目黒 武蔵小山 大岡山 田園調布 多摩川 武蔵小杉 日吉 新綱島 新横浜"
+    },
+    {
+      "id": "oimachi-express",
+      "operator": "東急電鉄",
+      "nameJa": "大井町線急行",
+      "nameEn": "Tokyu Oimachi Line (Express)",
+      "speed": "private",
+      "stops": "大井町 旗の台 大岡山 自由が丘 二子玉川 溝の口"
+    },
+    {
+      "id": "hanzomon-denentoshi",
+      "operator": "東急電鉄",
+      "nameJa": "半蔵門線・田園都市線直通急行",
+      "nameEn": "Metro Hanzomon Line and Tokyu Den-en-toshi Line (Express)",
+      "speed": "private",
+      "peakSpeed": "slow",
+      "stops": "押上 錦糸町 住吉 清澄白河 水天宮前 三越前 大手町 神保町 九段下 半蔵門 永田町 青山一丁目 表参道 渋谷 三軒茶屋 二子玉川 溝の口 鷺沼 たまプラーザ あざみ野 青葉台 長津田 南町田グランベリーパーク 中央林間"
+    },
+    {
+      "id": "odakyu-rapid",
+      "operator": "小田急電鉄",
+      "nameJa": "小田原線快速急行",
+      "nameEn": "Odakyu Line (Rapid Express)",
+      "speed": "private",
+      "stops": "新宿 代々木上原 下北沢 登戸 新百合ヶ丘 町田 相模大野 中央林間 大和"
+    },
+    {
+      "id": "odakyu-express",
+      "operator": "小田急電鉄",
+      "nameJa": "小田原線急行",
+      "nameEn": "Odakyu Line (Express)",
+      "speed": "private",
+      "stops": "新宿 代々木上原 下北沢 経堂 成城学園前 登戸 向ヶ丘遊園 新百合ヶ丘 町田 相模大野"
+    },
+    {
+      "id": "odakyu-tama",
+      "operator": "小田急電鉄",
+      "nameJa": "多摩線急行",
+      "nameEn": "Odakyu Tama Line (Express)",
+      "speed": "private",
+      "stops": "新宿 代々木上原 下北沢 経堂 成城学園前 登戸 向ヶ丘遊園 新百合ヶ丘 栗平 小田急永山 小田急多摩センター 唐木田"
+    },
+    {
+      "id": "chiyoda-odakyu",
+      "operator": "小田急電鉄",
+      "nameJa": "千代田線・小田急線直通準急",
+      "nameEn": "Metro Chiyoda Line and Odakyu Line",
+      "speed": "private",
+      "stops": "北千住 町屋 西日暮里 千駄木 根津 湯島 新御茶ノ水 大手町 二重橋前 日比谷 霞ヶ関 国会議事堂前 赤坂 乃木坂 表参道 明治神宮前 代々木公園 代々木上原 下北沢 経堂 成城学園前 狛江 登戸 向ヶ丘遊園"
+    },
+    {
+      "id": "keio-special",
+      "operator": "京王電鉄",
+      "nameJa": "京王線特急",
+      "nameEn": "Keio Line (Special Express)",
+      "speed": "private",
+      "stops": "新宿 笹塚 明大前 千歳烏山 調布 府中 分倍河原 聖蹟桜ヶ丘 高幡不動 北野 京王八王子"
+    },
+    {
+      "id": "keio-sagamihara",
+      "operator": "京王電鉄",
+      "nameJa": "相模原線特急",
+      "nameEn": "Keio Sagamihara Line (Special Express)",
+      "speed": "private",
+      "peakSpeed": "slow",
+      "stops": "新宿 笹塚 明大前 千歳烏山 調布 京王稲田堤 京王永山 京王多摩センター 南大沢 橋本"
+    },
+    {
+      "id": "inokashira-express",
+      "operator": "京王電鉄",
+      "nameJa": "井の頭線急行",
+      "nameEn": "Keio Inokashira Line (Express)",
+      "speed": "private",
+      "peakSpeed": "slow",
+      "stops": "渋谷 下北沢 明大前 永福町 久我山 吉祥寺"
+    },
+    {
+      "id": "seibu-ikebukuro-express",
+      "operator": "西武鉄道",
+      "nameJa": "池袋線急行",
+      "nameEn": "Seibu Ikebukuro Line (Express)",
+      "speed": "private",
+      "stops": "池袋 石神井公園 ひばりヶ丘 所沢 西所沢 小手指 狭山ヶ丘 武蔵藤沢 稲荷山公園 入間市"
+    },
+    {
+      "id": "fukutoshin-seibu",
+      "operator": "西武鉄道",
+      "nameJa": "副都心線・池袋線直通快速",
+      "nameEn": "Metro Fukutoshin Line and Seibu Ikebukuro Line",
+      "speed": "private",
+      "stops": "渋谷 明治神宮前 北参道 新宿三丁目 東新宿 西早稲田 雑司が谷 池袋 要町 千川 小竹向原 練馬 石神井公園 ひばりヶ丘 東久留米 清瀬 秋津 所沢"
+    },
+    {
+      "id": "seibu-shinjuku-express",
+      "operator": "西武鉄道",
+      "nameJa": "新宿線急行",
+      "nameEn": "Seibu Shinjuku Line (Express)",
+      "speed": "private",
+      "stops": "西武新宿 高田馬場 鷺ノ宮 上石神井 田無 花小金井 小平 久米川 東村山 所沢 航空公園 新所沢 入曽 狭山市 新狭山 南大塚 本川越"
+    },
+    {
+      "id": "seibu-haijima-express",
+      "operator": "西武鉄道",
+      "nameJa": "拝島線急行",
+      "nameEn": "Seibu Haijima Line (Express)",
+      "speed": "private",
+      "stops": "西武新宿 高田馬場 鷺ノ宮 上石神井 田無 花小金井 小平 萩山 小川 東大和市 玉川上水 武蔵砂川 西武立川 拝島"
+    },
+    {
+      "id": "tojo-express",
+      "operator": "東武鉄道",
+      "nameJa": "東上線急行",
+      "nameEn": "Tobu Tojo Line (Express)",
+      "speed": "private",
+      "stops": "池袋 成増 和光市 朝霞 朝霞台 志木 ふじみ野 川越 川越市 霞ヶ関"
+    },
+    {
+      "id": "yurakucho-tojo",
+      "operator": "東武鉄道",
+      "nameJa": "有楽町線・東上線直通",
+      "nameEn": "Metro Yurakucho Line and Tobu Tojo Line",
+      "speed": "private",
+      "stops": "豊洲 月島 新富町 銀座一丁目 有楽町 桜田門 永田町 麹町 市ヶ谷 飯田橋 江戸川橋 護国寺 東池袋 池袋 要町 千川 小竹向原 氷川台 平和台 地下鉄赤塚 地下鉄成増 和光市 朝霞 朝霞台 志木 柳瀬川 みずほ台 鶴瀬 ふじみ野 上福岡 新河岸 川越"
+    },
+    {
+      "id": "fukutoshin-tojo",
+      "operator": "東武鉄道",
+      "nameJa": "副都心線・東上線直通",
+      "nameEn": "Metro Fukutoshin Line and Tobu Tojo Line",
+      "speed": "private",
+      "stops": "渋谷 明治神宮前 北参道 新宿三丁目 東新宿 西早稲田 雑司が谷 池袋 要町 千川 小竹向原 氷川台 平和台 地下鉄赤塚 地下鉄成増 和光市 朝霞 朝霞台 志木 柳瀬川 みずほ台 鶴瀬 ふじみ野 上福岡 新河岸 川越"
+    },
+    {
+      "id": "hanzomon-skytree",
+      "operator": "東武鉄道",
+      "nameJa": "半蔵門線・スカイツリーライン直通急行",
+      "nameEn": "Metro Hanzomon Line and Tobu Skytree Line (Express)",
+      "speed": "private",
+      "stops": "渋谷 表参道 青山一丁目 永田町 半蔵門 九段下 神保町 大手町 三越前 水天宮前 清澄白河 住吉 錦糸町 押上 曳舟 北千住 西新井 草加 新越谷 越谷 せんげん台 春日部 東武動物公園"
+    },
+    {
+      "id": "hibiya-skytree",
+      "operator": "東武鉄道",
+      "nameJa": "日比谷線・スカイツリーライン直通",
+      "nameEn": "Metro Hibiya Line and Tobu Skytree Line",
+      "speed": "private",
+      "stops": "中目黒 恵比寿 広尾 六本木 神谷町 虎ノ門ヒルズ 霞ヶ関 日比谷 銀座 東銀座 築地 八丁堀 茅場町 人形町 小伝馬町 秋葉原 仲御徒町 上野 入谷 三ノ輪 南千住 北千住 小菅 五反野 梅島 西新井 竹ノ塚 谷塚 草加 獨協大学前 新田 蒲生 新越谷 越谷 北越谷"
+    },
+    {
+      "id": "namboku-saitama",
+      "operator": "埼玉高速鉄道",
+      "nameJa": "南北線・埼玉高速鉄道線直通",
+      "nameEn": "Metro Namboku Line and Saitama Railway Line",
+      "speed": "private",
+      "stops": "目黒 白金台 白金高輪 麻布十番 六本木一丁目 溜池山王 永田町 四ツ谷 市ヶ谷 飯田橋 後楽園 東大前 本駒込 駒込 西ヶ原 王子 王子神谷 志茂 赤羽岩淵 川口元郷 南鳩ヶ谷 鳩ヶ谷 新井宿 戸塚安行 東川口 浦和美園"
+    },
+    {
+      "id": "keikyu-limited",
+      "operator": "京浜急行電鉄",
+      "nameJa": "本線快特・浅草線直通",
+      "nameEn": "Keikyu Main Line (Limited Express)",
+      "speed": "private",
+      "stops": "日本橋 東銀座 新橋 大門 三田 泉岳寺 品川 京急蒲田 京急川崎 横浜 上大岡 金沢文庫"
+    },
+    {
+      "id": "keikyu-express",
+      "operator": "京浜急行電鉄",
+      "nameJa": "本線特急",
+      "nameEn": "Keikyu Main Line (Express)",
+      "speed": "private",
+      "stops": "品川 青物横丁 平和島 京急蒲田 京急川崎 神奈川新町 横浜 上大岡 金沢文庫"
+    },
+    {
+      "id": "keisei-limited",
+      "operator": "京成電鉄",
+      "nameJa": "本線特急",
+      "nameEn": "Keisei Main Line (Limited Express)",
+      "speed": "private",
+      "stops": "京成上野 日暮里 青砥 京成高砂 京成八幡 京成船橋 京成津田沼 八千代台 勝田台"
+    },
+    {
+      "id": "keisei-asakusa",
+      "operator": "京成電鉄",
+      "nameJa": "浅草線・京成本線直通快速",
+      "nameEn": "Toei Asakusa Line and Keisei Main Line (Rapid)",
+      "speed": "private",
+      "stops": "三田 大門 新橋 東銀座 宝町 日本橋 人形町 東日本橋 浅草橋 蔵前 浅草 本所吾妻橋 押上 青砥 京成高砂 京成小岩 京成八幡 東中山 京成船橋 船橋競馬場 京成津田沼"
+    },
+    {
+      "id": "hokuso-asakusa",
+      "operator": "北総鉄道",
+      "nameJa": "浅草線・北総線直通",
+      "nameEn": "Toei Asakusa Line and Hokuso Line",
+      "speed": "private",
+      "stops": "三田 大門 新橋 東銀座 宝町 日本橋 人形町 東日本橋 浅草橋 蔵前 浅草 本所吾妻橋 押上 京成曳舟 八広 四ツ木 京成立石 青砥 京成高砂 新柴又 矢切 北国分 秋山 東松戸 松飛台 大町 新鎌ヶ谷 西白井 白井 小室 千葉ニュータウン中央"
+    },
+    {
+      "id": "yokohama-blue",
+      "operator": "横浜市",
+      "nameJa": "ブルーライン",
+      "nameEn": "Yokohama Blue Line",
+      "speed": "private",
+      "stops": "あざみ野 中川 センター北 センター南 仲町台 新羽 北新横浜 新横浜 岸根公園 片倉町 三ツ沢上町 三ツ沢下町 横浜 高島町 桜木町 関内 伊勢佐木長者町 阪東橋 吉野町 蒔田 弘明寺 上大岡 港南中央 上永谷 下永谷 舞岡 戸塚 踊場 中田 立場"
+    },
+    {
+      "id": "sotetsu-express",
+      "operator": "相模鉄道",
+      "nameJa": "本線特急",
+      "nameEn": "Sotetsu Line (Express)",
+      "speed": "private",
+      "stops": "横浜 二俣川 大和"
+    }
+  ]
+}

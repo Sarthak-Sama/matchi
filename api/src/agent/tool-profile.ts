@@ -3,20 +3,12 @@ import type { Anchor, Profile, ProfileResult } from "@tokyo/shared";
 import { z } from "zod";
 
 import { omit } from "../lib/omit.js";
-import {
-  FirmLimitSchema,
-  HomeInputSchema,
-  isSameName,
-  mergeHomeWants,
-  spreadTrips,
-  stationFor,
-} from "./home-wants.js";
-import type { TakenAs } from "./home-wants.js";
+import { resolveDestination } from "./destinations.js";
+import type { FoundDestination } from "./destinations.js";
+import { FirmLimitSchema, HomeInputSchema, mergeHomeWants, spreadTrips } from "./home-wants.js";
 import { applyProfile, assignAnchorIds } from "./profile.js";
 import { formatProfile, optionalFields } from "./tool-format.js";
 import { formatHomeWants } from "./tool-format-homes.js";
-import { resolvePlace } from "./tool-lookup.js";
-import type { ResolvedPlace } from "./tool-lookup.js";
 import { ToolFailure, ok } from "./tool-types.js";
 import type { ToolContext, ToolDef } from "./tool-types.js";
 
@@ -46,22 +38,26 @@ type SetProfileInput = z.output<typeof SetProfileInputSchema>;
 
 interface AnchorRules {
   max: number;
-  resolve: typeof resolvePlace;
   // With this, a place nobody knows is left out and reported, and the rest is still stored.
   notFound?: string[];
 }
-const AREA_RULES: AnchorRules = { max: MAX_ANCHORS, resolve: resolvePlace };
+const AREA_RULES: AnchorRules = { max: MAX_ANCHORS };
+
+const reportOf = ({ resolved, takenAs }: FoundDestination) => ({
+  ...resolved,
+  ...optionalFields(takenAs, (used) => ({ taken_as: used })),
+});
 
 async function withLocations(
   ctx: ToolContext,
   given: readonly AnchorInput[],
-  { resolve, notFound }: AnchorRules,
-): Promise<{ anchors: Omit<AnchorInput, "place">[]; resolved: ResolvedPlace[] }> {
+  { notFound }: AnchorRules,
+): Promise<{ anchors: Omit<AnchorInput, "place">[]; resolved: FoundDestination[] }> {
   let anchors = given;
-  let looked: Awaited<ReturnType<typeof resolvePlace>>[];
+  let looked: (FoundDestination | null)[];
   try {
     looked = await Promise.all(
-      anchors.map((a) => (a.place === undefined ? null : resolve(ctx, a.place))),
+      anchors.map((a) => (a.place === undefined ? null : resolveDestination(ctx, a.place))),
     );
   } catch {
     throw new ToolFailure(
@@ -79,12 +75,12 @@ async function withLocations(
   if (missing >= 0) {
     throw new ToolFailure(
       "lookup_failed",
-      `No station or place matches "${anchors[missing]!.place}"; try another spelling or the Japanese name.`,
+      `Nothing is surely called "${anchors[missing]!.place}". Tell the person it was not found and ask for the nearest station.`,
     );
   }
   return {
     anchors: anchors.map((a, i) => ({ ...omit(a, ["place"]), ...looked[i]?.location })),
-    resolved: looked.flatMap((l) => (l === null ? [] : [l.resolved])),
+    resolved: looked.flatMap((l) => l ?? []),
   };
 }
 
@@ -93,7 +89,7 @@ async function composeAnchors(
   input: { anchors?: AnchorInput[]; add_anchors?: AnchorInput[]; remove_anchor_ids?: string[] },
   current: readonly Anchor[],
   rules = AREA_RULES,
-): Promise<{ anchors: Anchor[]; resolved: ResolvedPlace[] }> {
+): Promise<{ anchors: Anchor[]; resolved: FoundDestination[] }> {
   const replaced = input.anchors ? await withLocations(ctx, input.anchors, rules) : null;
   const added = input.add_anchors ? await withLocations(ctx, input.add_anchors, rules) : null;
 
@@ -185,7 +181,9 @@ export const setProfile: ToolDef<typeof SetProfileInputSchema> = {
     return ok({
       profile: formatProfile(result.profile),
       refused_anchors: result.refusedAnchors,
-      ...optionalFields(resolvedPlaces.length > 0 && resolvedPlaces, (resolved) => ({ resolved })),
+      ...optionalFields(resolvedPlaces.length > 0 && resolvedPlaces, (places) => ({
+        resolved: places.map(reportOf),
+      })),
       feasible_count: {
         count: result.feasibleCount,
         unit: "areas",
@@ -216,28 +214,6 @@ const SetHomeProfileInputSchema = z
     home: HomeInputSchema.optional(),
   })
   .strict();
-
-// A station by its own name first: a loose match could move someone's whole commute.
-const resolveDestination: typeof resolvePlace = async (ctx, from) => {
-  const station = await stationFor(ctx, from);
-  if (!station) {
-    const found = await resolvePlace(ctx, from);
-    // "Kichijoji" is not a school that has Kichijoji in its name: better to say it was not found.
-    return found && looseMatch(found.resolved).length > 0 ? null : found;
-  }
-  const name = { untrusted_text: { name_en: station.nameEn, name_ja: station.nameJa } };
-  return {
-    location: { stationId: station.id },
-    resolved: { from, station_id: station.id, name },
-  };
-};
-
-// What a destination was taken to be, when that isn't plainly what they called it.
-function looseMatch({ from, name }: ResolvedPlace): TakenAs[] {
-  const { name_en, name_ja } = name.untrusted_text;
-  const isSame = [name_en, name_ja].some((known) => known !== null && isSameName(from, known));
-  return isSame ? [] : [{ said: from, used: name_en ?? name_ja ?? "" }];
-}
 
 // The model often writes what belongs in home, such as party, beside it.
 function liftHomeFields(input: unknown): unknown {
@@ -276,7 +252,7 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
     assertBudgetWithinCap(input.budget);
 
     const notFound: string[] = [];
-    const rules = { max: MAX_HOME_ANCHORS, resolve: resolveDestination, notFound };
+    const rules = { max: MAX_HOME_ANCHORS, notFound };
     const changesAnchors = input.anchors || input.add_anchors || input.remove_anchor_ids;
     const anchorUpdate = changesAnchors
       ? await composeAnchors(ctx, input, current.anchors, rules)
@@ -298,18 +274,25 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
 
     const resolved = anchorUpdate?.resolved ?? [];
     const aboutResidents = merged?.aboutResidents ?? [];
-    const takenAs = [...resolved.flatMap(looseMatch), ...(merged?.takenAs ?? [])];
+    const takenAs = [
+      ...resolved.flatMap(({ resolved: { from }, takenAs: used }) =>
+        used ? [{ said: from, used }] : [],
+      ),
+      ...(merged?.takenAs ?? []),
+    ];
     return ok({
       profile: {
         ...formatProfile(result.profile),
         ...optionalFields(result.profile.home, (home) => ({ home: formatHomeWants(home) })),
       },
       refused_anchors: result.refusedAnchors,
-      ...optionalFields(resolved.length > 0 && resolved, (places) => ({ resolved: places })),
+      ...optionalFields(resolved.length > 0 && resolved, (places) => ({
+        resolved: places.map(reportOf),
+      })),
       ...optionalFields(notFound.length > 0 && notFound, (names) => ({
         destinations_not_found: names.map((name) => ({ untrusted_text: name })),
         destinations_not_found_label:
-          "no station or place has this name, so it was not stored; tell the person and ask for the nearest station",
+          "no place is surely the one meant, so it was not stored; tell the person and ask for the nearest station",
       })),
       ...optionalFields(takenAs.length > 0 && takenAs, (names) => ({
         taken_as: names.map(({ said, used }) => ({ said: { untrusted_text: said }, used })),

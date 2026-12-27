@@ -34,13 +34,21 @@ const STATIONS_SQL = `
     ST_X(sg.point) AS lon,
     COALESCE(lines.rows, '[]'::jsonb) AS lines,
     ${similarityScoreSql(STATION_GROUP_MATCH_COLUMNS, "$1")} AS score
-  FROM public.station_groups sg
+  FROM public.destination_stations sg
   LEFT JOIN LATERAL (
     SELECT jsonb_agg(DISTINCT jsonb_build_object(
       'railLineId', rl.rail_line_id, 'nameEn', rl.name_en, 'nameJa', rl.name_ja
     )) AS rows
-    FROM public.rail_edges re
-    JOIN public.rail_lines rl ON rl.rail_line_id = re.rail_line_id
+    FROM (
+      SELECT from_station_group_id, to_station_group_id, rail_line_id FROM public.rail_edges
+      UNION ALL
+      SELECT from_station_group_id, to_station_group_id, rail_line_id FROM public.wider_rail_edges
+    ) re
+    JOIN (
+      SELECT rail_line_id, name_en, name_ja FROM public.rail_lines
+      UNION ALL
+      SELECT rail_line_id, name_en, name_ja FROM public.wider_lines
+    ) rl ON rl.rail_line_id = re.rail_line_id
     WHERE re.from_station_group_id = sg.station_group_id OR re.to_station_group_id = sg.station_group_id
   ) lines ON true
   WHERE ${textMatchSql(STATION_GROUP_MATCH_COLUMNS, "$1")}
@@ -73,7 +81,7 @@ export function registerStationsRoute(app: FastifyInstance, deps: AppDeps): void
       nameEn: row.nameEn,
       nameJa: row.nameJa,
       aliases: row.aliases,
-      lines: row.lines.map(railLineDisplayName).sort(),
+      lines: [...new Set(row.lines.map(railLineDisplayName))].sort(),
       lat: row.lat,
       lon: row.lon,
     }));

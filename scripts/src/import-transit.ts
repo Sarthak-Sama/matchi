@@ -51,7 +51,7 @@ export interface ImportTransitArgs {
   readonly sourceDate?: Date;
 }
 
-async function fetchCandidateGroups(client: PoolClient): Promise<CandidateStationGroup[]> {
+export async function fetchCandidateGroups(client: PoolClient): Promise<CandidateStationGroup[]> {
   const { rows } = await client.query<{
     station_group_id: string;
     name_ja: string;
@@ -203,7 +203,12 @@ function feedWarnings(feed: string, plan: GtfsPlan, unmatched: UnmatchedStops): 
   return warnings;
 }
 
-async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedPlan> {
+// wider: stations outside the wards to match as well (import:wider-rail).
+export async function planGtfsFeed(
+  client: PoolClient,
+  gtfsPath: string,
+  wider: readonly CandidateStationGroup[] = [],
+): Promise<FeedPlan> {
   const feed = feedName(gtfsPath);
   const resolved = await resolveGtfsSource(gtfsPath);
   try {
@@ -213,12 +218,13 @@ async function planGtfsFeed(client: PoolClient, gtfsPath: string): Promise<FeedP
       new Set(weekdayTrips.map((trip) => trip.tripId)),
     );
 
-    const [candidateGroups, existingRefs, railLines] = await Promise.all([
+    const [inWards, existingRefs, railLines] = await Promise.all([
       fetchCandidateGroups(client),
       fetchExistingGtfsRefs(client, feed),
       fetchRailLineCandidates(client),
     ]);
 
+    const candidateGroups = [...inWards, ...wider];
     const plan = buildGtfsPlan({
       stops,
       routes,
