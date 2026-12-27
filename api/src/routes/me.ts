@@ -178,14 +178,20 @@ async function exportOf(
   accountId: string,
 ): Promise<Record<string, unknown>> {
   const { memories } = await getRuntime();
-  const [[account], conversations, remembered] = await Promise.all([
+  const [[account], [alerts = null], conversations, remembered] = await Promise.all([
     rowsOf<object>(pool, ACCOUNT_EXPORT_SQL, [accountId]),
+    rowsOf<object>(
+      pool,
+      `SELECT email, updated_at AS "updatedAt" FROM public.alert_preferences WHERE account_id = $1`,
+      [accountId],
+    ),
     rowsOf<object>(pool, CONVERSATION_EXPORT_SQL, [accountId]),
     memories?.list(accountId) ?? [],
   ]);
   return {
     exportedAt: new Date().toISOString(),
     account,
+    alerts,
     whatMatchiRemembers: remembered,
     conversations,
   };
