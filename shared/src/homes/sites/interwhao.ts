@@ -127,7 +127,7 @@ function houseOf(page: PageTree): House | null {
   };
 }
 
-// "空室", "入居中", or "3/1以降空室予定".
+// "空室", "入居中", "満室", or "3/1以降空室予定".
 function stateOf(text: string, now: Date): Pick<ReadRoom, "status" | "availableFrom"> {
   const today = tokyoDay(now);
   if (text.includes("空室予定")) {
@@ -135,7 +135,7 @@ function stateOf(text: string, now: Date): Pick<ReadRoom, "status" | "availableF
     return { status: day && day <= today ? "open" : "soon", availableFrom: day };
   }
   if (text === "空室") return { status: "open", availableFrom: today };
-  return { status: text === "入居中" ? "full" : null, availableFrom: null };
+  return { status: ["入居中", "満室"].includes(text) ? "full" : null, availableFrom: null };
 }
 
 interface Cells {
@@ -149,7 +149,9 @@ function roomOf(house: House, cells: Cells, url: string, now: Date): ReadRoom | 
   const [number, pictures, rent, common, entry] = cells.money;
   const [area, state, note] = cells.room;
   const label = textOf(number);
-  const rentYen = yenIn(textOf(rent));
+  // Some rents are typed without 円.
+  const said = textOf(rent);
+  const rentYen = yenIn(/^[\d,]+$/.test(said) ? `${said}円` : said);
   if (!label || !rentYen) return null;
   const at = now.toISOString();
   const size = normalize(textOf(area));
