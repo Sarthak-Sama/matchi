@@ -21,6 +21,7 @@ export function NothingFitsNotice({
       <p className="font-serif text-xl">Nothing fits every limit yet.</p>
       <RelaxList
         options={rec.relax ?? []}
+        anchors={profile?.anchors}
         disabled={disabled}
         onApply={(option) => {
           if (profile) onSaveProfile(applyRelax(profile, option));

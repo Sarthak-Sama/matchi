@@ -1,18 +1,46 @@
 "use client";
+import type { Wish } from "@tokyo/shared";
 import { groupEvidence } from "../lib/derive";
 import { describeEvidence, type NameOf } from "../lib/evidence";
 import { yen } from "../lib/format";
+import { wishLabel } from "../lib/homes";
 import type { LoggedEvidence, Profile, Strength } from "../lib/types";
 import { linkBtn } from "./ui";
 const STRENGTHS: Strength[] = ["weak", "normal", "strong"];
 
-function briefFacts(profile: Profile | undefined) {
+const STRENGTH_NOTE = { must: "", want: " (nice to have)", want_a_lot: " (wanted a lot)" } as const;
+
+function wishFact(wish: Wish): string {
+  return wish.strength === "avoid"
+    ? `Not: ${wishLabel(wish).toLowerCase()}`
+    : wishLabel(wish) + STRENGTH_NOTE[wish.strength];
+}
+
+function homeFacts(home: NonNullable<Profile["home"]>): (string | null)[] {
+  const people = home.party?.people ?? 1;
+  // A layout says how many bedrooms by itself.
+  const wishes = (home.wishes ?? []).filter((w) => !(home.layouts && w.fact === "bedrooms"));
   return [
-    profile?.anchors[0]?.label,
-    profile?.commuteCap ? `≤ ${profile.commuteCap.value} min` : null,
-    profile?.budget ? yen(profile.budget.value) : null,
-    profile?.layout,
-  ].filter(Boolean);
+    ...(home.places ?? []).map((place) => `Near ${place.name}`),
+    ...(home.areas ?? []),
+    home.layouts?.join(" or ") ?? null,
+    people > 1 ? `${people} people` : null,
+    home.stayMonths ? `${home.stayMonths} months` : null,
+    ...wishes.map(wishFact),
+  ];
+}
+
+function briefFacts(profile: Profile | undefined): string[] {
+  if (!profile) return [];
+  const { anchors, commuteCap, budget, home, layout } = profile;
+  const facts = [
+    ...anchors.map(({ label, cap }) => (cap ? `${label} ≤ ${cap.value} min` : label)),
+    commuteCap ? `≤ ${commuteCap.value} min` : null,
+    budget ? yen(budget.value) : null,
+    ...(home ? homeFacts(home) : []),
+    home?.layouts ? null : layout,
+  ];
+  return facts.filter((fact): fact is string => Boolean(fact));
 }
 
 function StrengthPicker({
@@ -125,7 +153,7 @@ export function YourBrief({
             {fact}
           </span>
         ))}
-        {!profile?.layout && (
+        {!profile?.layout && !profile?.home?.layouts && (
           <button
             className="min-h-11 border border-dashed border-line-strong px-2"
             onClick={onDetails}

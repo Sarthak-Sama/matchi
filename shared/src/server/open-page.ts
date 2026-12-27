@@ -298,7 +298,11 @@ const REFUSALS = new Set([401, 403, 407, 429]);
 
 function refusalIn(got: Got, body: string): string | null {
   if (REFUSALS.has(got.status)) return `The site answered ${got.status}`;
-  return humanCheck(got.headers, body);
+  const found = humanCheck(got.headers, body);
+  if (!found) return null;
+  // Enough to tell a real check from an odd page of the site's own, without keeping the page.
+  const { length } = textOf(pageTreeFromHtml(body));
+  return `${found} ("${pageHead(body).title.slice(0, 80)}", ${length} characters of text)`;
 }
 
 async function fetchRobots(visit: Visit, source: SourceRow, origin: string): Promise<RobotsState> {
