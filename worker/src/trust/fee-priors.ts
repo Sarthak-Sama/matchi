@@ -98,6 +98,36 @@ const weighed = (shape: Shape, weight: number): Weighed => ({
   sizeWeight: weight,
 });
 
+const siteShape = (own: Shape, rooms: number, kind: Shape): Shape =>
+  blended([
+    weighed(kind, 1),
+    {
+      ...own,
+      weight: rooms / SITE_ROOMS,
+      sizeWeight: (rooms * (1 - own.pZero)) / SITE_ROOMS,
+    },
+  ]);
+
+// Whether half of a site's rooms foretell the fees of the other half better than its kind does.
+// Where one site has several customs, such as no deposit or two months, they may not.
+function foretells(stated: readonly StatedFee[], guess: Guess, kind: Shape): boolean {
+  const halves = [0, 1].map((half) => stated.filter((_, i) => i % 2 === half));
+  const missBy = (shape: Shape, fees: readonly StatedFee[]): number => {
+    const usual = (1 - shape.pZero) * Math.exp(shape.logMedian + shape.sigma ** 2 / 2);
+    return fees.reduce(
+      (sum, { yen, rentYen }) =>
+        sum + Math.abs(yen - usual * (guess.medianYen === null ? rentYen : 1)),
+      0,
+    );
+  };
+  const own = halves.reduce(
+    (sum, half, i) =>
+      sum + missBy(siteShape(statedShape(half, guess), half.length, kind), halves[1 - i]!),
+    0,
+  );
+  return own < missBy(kind, stated);
+}
+
 export function learnFee(
   key: Key,
   guess: Guess,
@@ -119,14 +149,11 @@ export function learnFee(
     ofKind: isLearned ? priorFrom(key, guess, kind, stated.length) : null,
     ofSites: sites
       .filter(({ rooms }) => rooms >= MIN_SITE_ROOMS)
-      .map(({ sourceId, rooms, shape }) => {
-        const own = {
-          ...shape,
-          weight: rooms / SITE_ROOMS,
-          sizeWeight: (rooms * (1 - shape.pZero)) / SITE_ROOMS,
-        };
-        return { sourceId, ...priorFrom(key, guess, blended([weighed(kind, 1), own]), rooms) };
-      }),
+      .filter(({ sourceId }) => foretells(bySite.get(sourceId)!, guess, kind))
+      .map(({ sourceId, rooms, shape }) => ({
+        ...priorFrom(key, guess, siteShape(shape, rooms, kind), rooms),
+        sourceId,
+      })),
   };
 }
 
@@ -142,7 +169,8 @@ const STATED_SQL = `
   FROM public.rooms r JOIN public.houses h USING (house_id)
   JOIN public.listing_sources s USING (source_id), jsonb_each(r.fees) f
   WHERE s.enabled AND s.kind <> 'sample' AND r.rent_yen > 0 AND r.twin_of IS NULL
-    AND f.value->>'state' IN ('known', 'zero')`;
+    AND f.value->>'state' IN ('known', 'zero')
+  ORDER BY r.room_id`;
 
 const COLUMNS = `"homeType" text, fee text, "pZero" real, "medianYen" int,
   "medianRentMonths" real, sigma real, n int`;
