@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 
 import { defineJob } from "../queue.js";
+import { rateCondition } from "../understand/condition.js";
 import { readHomePhotos, type PhotosRead } from "../understand/house-style.js";
 
 /** Where the house is, then what its photos show. Reads only what is still missing. */
@@ -20,6 +21,10 @@ export async function understandHouse(
     db,
     rows.map((row) => row.id),
     options,
+  );
+  await rateCondition(
+    db,
+    rows.map((row) => row.id),
   );
   // The place and the photos' fingerprints can both show that two adverts are one home.
   await tieTwins(db, [houseId]);
