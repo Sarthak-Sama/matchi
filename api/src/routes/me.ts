@@ -123,7 +123,12 @@ const ACCOUNT_EXPORT_SQL = `
       `created_at AS "createdAt", until`,
       "public.mail_doors WHERE account_id = u.id",
       "created_at",
-    )} AS "mailDoors"
+    )} AS "mailDoors",
+    ${listed(
+      `state, site, homes, message, received_at AS "receivedAt"`,
+      "public.mail_door_mails WHERE account_id = u.id",
+      "received_at",
+    )} AS "mailDoorMails"
   FROM auth.users u WHERE u.id = $1`;
 
 const CONVERSATION_EXPORT_SQL = `

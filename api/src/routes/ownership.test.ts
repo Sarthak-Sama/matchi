@@ -579,6 +579,11 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
             VALUES ('secret-door-' || $2::text, $1, '2031-02-03')`,
       says: "2031-02-03",
     },
+    "public.mail_door_mails": {
+      sql: `INSERT INTO public.mail_door_mails (mail_id, account_id, token, message)
+            VALUES ('m', $1, 'secret-door-' || $2::text, '{"text":"says-door-mail"}')`,
+      says: "says-door-mail",
+    },
     "public.member_homes": {
       sql: `INSERT INTO public.member_homes (member_home_id, session_id, via, seen_at, home)
             SELECT gen_random_uuid(), $2::uuid, 'paste', now(), '{"told":"says-added"}'
