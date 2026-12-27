@@ -50,6 +50,7 @@ Only the hosts seen on home pages are known. **Which host serves listing photos 
 | `d7r2f1uovvuak.cloudfront.net`                       | Tokyo Sharehouse      | 200, no rules         |
 | `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`) | Tokyo Sharehouse      | 403 (AccessDenied)    |
 | `www.chintai.net`                                    | CHINTAI               | Same file as the site |
+| `img.chintai.net`, `thumbnail.chintai.net`           | CHINTAI, listings     | 403                   |
 | `cf.r-store.jp`                                      | R-Store               | 200, `Allow: /`       |
 
 An object store often answers 403 when a file simply does not exist. On Dec 27, 2026 the owner agreed to read that answer as RFC 9309 does, as no rules, for hosts that only hold pictures. A picture that is itself refused still stops the reader.
@@ -279,6 +280,15 @@ No sentence names automated reading or commercial use.
 
 Plan table: "call unauthorised copying infringement; I found no ban on automated reading". The second half agrees. The first half **understates**: the sentence covers any use, not only copying.
 
+**Reader: live (kept 24 hours), built Dec 27, 2026, for the owner's own testing only.** 8 pages were opened, the last refused.
+
+- Page signals: `index,follow`; no `noimageindex` or `max-image-preview` on the list, house and room-list pages read.
+- Room photos come from `s3-ap-northeast-1.amazonaws.com` (`/tsh-resource/`), whose `robots.txt` answers 403, so none are kept or shown.
+- Area lists show houses with a rent range, free ones first, then opening soon, then full. Rooms are read from each house's own page, which shows **at most three** free rooms.
+- Filters: only the area is used. Their other filters were not tried, so none is sent.
+- **Refused once:** a room-list page (`/house/room/{id}/empty/`) with few free rooms was taken for a login page, which paused the site for 24 hours. Every page carries a hidden login box, and such a page is short, so this is probably our check and not their refusal. The reader does not ask for those addresses.
+- Not read: who lives in a house, and guarantee fees stated as a share of rent.
+
 ## CHINTAI
 
 **Verdict: `rights_reserved`. Owner's own testing only.**
@@ -302,11 +312,19 @@ No sentence on automated reading, linking or commercial use.
 
 - `/list/area/tokyo/{ward}/?…` and `/detail/bk/{id}/`: allowed.
 - `/api/` is not closed by `robots.txt`; the plan does not open it.
-- Photo host: only `www.chintai.net` seen; listing photos unverified.
+- Photo hosts: `img.chintai.net` and `thumbnail.chintai.net` (seen on listing pages Dec 27).
 
 Page signals: the site policy page is `noindex, follow`; the home page is `index, follow`.
 
 Plan table: same understatement as Tokyo Sharehouse.
+
+**Reader: live (kept 24 hours), built Dec 27, 2026, for the owner's own testing only.** 46 pages were opened.
+
+- Page signals: list pages are `noindex`, room pages `index, follow`; no `noimageindex` or `max-image-preview`.
+- Photos come from `img.chintai.net` and `thumbnail.chintai.net`, whose `robots.txt` answers 403, so none are kept or shown.
+- Filters: wards, rent (monthly fee included), layout, size, age, walk and tick boxes were echoed back as ticked by the site. The rent menu jumps from ¥250,000 to ¥300,000. A list card can show a station farther than the walk asked for.
+- One flat is advertised by several shops and is read once, on the best terms. Buildings with no name are common.
+- Not read: rooms behind "残りN件", and agency fees stated as a share of rent.
 
 ## R-Store
 
