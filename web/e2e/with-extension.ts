@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { test as base } from "@playwright/test";
+import { test as base, type Page } from "@playwright/test";
 
 const BUILD = path.resolve(import.meta.dirname, "../../extension/build.mjs");
 
@@ -67,3 +67,23 @@ export const test = base.extend<object, { extension: string }>({
     await context.close();
   },
 });
+
+interface DomNode {
+  nodeName: string;
+  nodeValue: string;
+  children?: DomNode[];
+  shadowRoots?: DomNode[];
+}
+
+const wordsOf = ({ nodeName, nodeValue, children = [], shadowRoots = [] }: DomNode): string[] =>
+  nodeName === "STYLE" ? [] : [nodeValue, ...[...shadowRoots, ...children].flatMap(wordsOf)];
+
+// The page's words in order, with the extension's labels. Their shadow roots are closed to locators.
+export async function textWithLabels(page: Page): Promise<string> {
+  const devtools = await page.context().newCDPSession(page);
+  const { root } = await devtools.send("DOM.getDocument", { depth: -1, pierce: true });
+  await devtools.detach();
+  return wordsOf(root as DomNode)
+    .join(" ")
+    .replace(/\s+/g, " ");
+}

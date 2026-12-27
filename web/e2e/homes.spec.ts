@@ -19,7 +19,7 @@ import {
   type WatchesView,
 } from "@tokyo/shared";
 
-import { CLOSED_PAGE, CLOSED_SEARCH, CLOSED_SITE, test } from "./with-extension";
+import { CLOSED_PAGE, CLOSED_SEARCH, CLOSED_SITE, test, textWithLabels } from "./with-extension";
 
 const API = "http://api.e2e.invalid";
 const PHOTOS = "https://photos.e2e.invalid";
@@ -639,11 +639,12 @@ test("a home search, from the first answer to a home worth asking about", async 
     const opened = context.waitForEvent("page");
     await pane.getByRole("link", { name: "Open Closed Site" }).click();
     const site = await opened;
-    await expect(site.getByText("Matchi read 3 homes from this page.")).toBeVisible();
-    const home = (name: string) => site.getByRole("listitem").filter({ hasText: name });
-    await expect(home("見本ハイツ 101")).toContainText("Matchi: #4 for you");
-    await expect(home("見本ハイツ 205")).toContainText("Matchi: #6 for you");
-    await expect(site.getByText(/^Matchi: #/)).toHaveCount(2);
+    const words = () => textWithLabels(site);
+    await expect.poll(words).toContain("Matchi read 3 homes from this page.");
+    const shown = await words();
+    expect(shown).toContain("見本ハイツ 101 Matchi: #4 for you");
+    expect(shown).toContain("見本ハイツ 205 Matchi: #6 for you");
+    expect(shown.match(/Matchi: #/g)).toHaveLength(2);
     await site.close();
     await expect(rows.first()).toContainText("Nakano flat 1");
     await expect(pane.getByRole("region", { name: "Where I looked" })).toContainText(
