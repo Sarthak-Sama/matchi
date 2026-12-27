@@ -78,9 +78,10 @@ function English({ settings }: { settings: BillingSettings }) {
           </Row>
           <Row name="Answers you agree to share">
             <p>
-              Only if you tick “Help improve recommendations”: your limits, answers and pick,
-              without your quotes, place names or chat. Until you untick it or delete the
-              conversation or account.
+              Only if you tick “Help improve recommendations”: your limits, answers and pick, the
+              stations you travel to, the homes you were shown with their figures, and which you
+              liked, turned down or took. Never your quotes, chat or pictures. Until you untick it
+              or delete the conversation or account.
             </p>
           </Row>
           <Row name="Searches of listing sites">
@@ -264,7 +265,7 @@ function Japanese({ settings }: { settings: BillingSettings }) {
           <Row name="提供に同意した回答">
             <p>
               「Help improve
-              recommendations」に印を付けた場合だけ、条件、回答、選んだ街を保存します。発言の引用、場所の名前、チャットは含みません。印を外すか、会話またはアカウントを削除するまで保存します。
+              recommendations」に印を付けた場合だけ、条件、回答、選んだ街、通う駅、表示した物件とその数値、気に入った物件、断った物件、契約した物件を保存します。発言の引用、チャット、画像は含みません。印を外すか、会話またはアカウントを削除するまで保存します。
             </p>
           </Row>
           <Row name="掲載サイトの検索">

@@ -8,8 +8,9 @@ interface FactDef {
   group: FactGroup;
   label: string;
   kind: FactKind;
-  // An advert that says nothing usually means no.
-  silenceMeansNo: boolean;
+  // An advert that says nothing usually means no. For some facts only a flat's does: one let with
+  // furniture says so, while a share house takes it for granted.
+  silenceMeansNo: boolean | "in_flats";
   yes: readonly string[];
   no: readonly string[];
 }
@@ -25,6 +26,8 @@ const allowed = (label: string, yes: readonly string[], no: readonly string[]): 
   ...stated("allowed", label, yes, no),
   silenceMeansNo: true,
 });
+
+const saidOfFlats = (def: FactDef): FactDef => ({ ...def, silenceMeansNo: "in_flats" });
 
 const amount = (label: string): FactDef => ({
   group: "size",
@@ -112,17 +115,17 @@ const FACT_DEFS = {
     ["室内洗濯機置場", "室内洗濯機置き場", "室内洗濯置", "洗濯機置場室内", "indoor washer"],
     ["室外洗濯機置場", "室外洗濯置"],
   ),
-  furnished: stated(
-    "room",
-    "Furnished",
-    ["家具付", "家具家電付", "家具・家電付", "家具備付", "furnished"],
-    ["unfurnished"],
+  furnished: saidOfFlats(
+    stated(
+      "room",
+      "Furnished",
+      ["家具付", "家具家電付", "家具・家電付", "家具備付", "furnished"],
+      ["unfurnished"],
+    ),
   ),
-  appliances: stated("room", "Appliances included", [
-    "家電付",
-    "家具・家電付",
-    "appliances included",
-  ]),
+  appliances: saidOfFlats(
+    stated("room", "Appliances included", ["家電付", "家具・家電付", "appliances included"]),
+  ),
   renovated: stated("room", "Renovated", ["リノベーション", "リフォーム済", "renovated"]),
   designer: stated("room", "Designer building", ["デザイナーズ", "designer"]),
   free_internet: stated("room", "Free internet", [
@@ -341,11 +344,13 @@ const FACT_DEFS = {
     ["定期借家", "定期建物賃貸借", "fixed-term", "fixed term"],
     ["普通借家"],
   ),
-  monthly_ok: stated(
-    "contract",
-    "Monthly stays",
-    ["マンスリー可", "マンスリー相談", "monthly stays"],
-    ["マンスリー不可"],
+  monthly_ok: saidOfFlats(
+    stated(
+      "contract",
+      "Monthly stays",
+      ["マンスリー可", "マンスリー相談", "monthly stays"],
+      ["マンスリー不可"],
+    ),
   ),
   online_viewing: stated("contract", "Online viewing", [
     "オンライン内見",
@@ -451,3 +456,8 @@ export const WishSchema = z.object({
   max: z.number().optional(),
 });
 export type Wish = z.infer<typeof WishSchema>;
+
+export function silenceIsNo(fact: FactKey, isShareHouse: boolean): boolean {
+  const { silenceMeansNo } = FACTS[fact];
+  return silenceMeansNo === "in_flats" ? !isShareHouse : silenceMeansNo;
+}

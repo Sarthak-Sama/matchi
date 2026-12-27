@@ -1,5 +1,19 @@
-import { DERIVED_FACTS, FACTS, type FactKey, type Wish } from "../../contracts/facts.js";
-import { NO, NOT_STATED, YES, YES_NO_COUNT, factColumn, type Catalog } from "./inventory.js";
+import {
+  DERIVED_FACTS,
+  FACTS,
+  silenceIsNo,
+  type FactKey,
+  type Wish,
+} from "../../contracts/facts.js";
+import {
+  NO,
+  NOT_STATED,
+  SHARE_HOUSE,
+  YES,
+  YES_NO_COUNT,
+  factColumn,
+  type Catalog,
+} from "./inventory.js";
 
 const UNSTATED = 0.4;
 const UNSTATED_USUALLY_NO = 0.1;
@@ -18,6 +32,8 @@ type Read = (house: number, room: number) => number;
 interface Asked {
   wish: Wish;
   read: Read;
+  // Whether an advert for this house that says nothing usually means no.
+  silenceIsNo: (house: number) => boolean;
 }
 export interface Wishes {
   all: Asked[];
@@ -81,8 +97,17 @@ export function factReader(catalog: Catalog, fact: FactKey): Read {
   };
 }
 
+export function askedOf(catalog: Catalog, wish: Wish): Asked {
+  const { kind } = catalog.houses.numbers;
+  return {
+    wish,
+    read: factReader(catalog, wish.fact),
+    silenceIsNo: (house) => silenceIsNo(wish.fact, kind[house] === SHARE_HOUSE),
+  };
+}
+
 export function readWishes(catalog: Catalog, wishes: readonly Wish[]): Wishes {
-  const all = wishes.map((wish) => ({ wish, read: factReader(catalog, wish.fact) }));
+  const all = wishes.map((wish) => askedOf(catalog, wish));
   return {
     all,
     musts: all.filter(({ wish }) => wish.strength === "must"),
@@ -116,16 +141,19 @@ function numberFit(wish: Wish, value: number, thisYear: number): Fit {
   return { p, met: within };
 }
 
-function statedFit(wish: Wish, value: number): Fit {
+function statedFit(value: number, isSilenceNo: boolean): Fit {
   if (value === YES) return { p: 1, met: true };
   if (value === NO) return { p: 0, met: false };
-  return { p: FACTS[wish.fact].silenceMeansNo ? UNSTATED_USUALLY_NO : UNSTATED, met: null };
+  return { p: isSilenceNo ? UNSTATED_USUALLY_NO : UNSTATED, met: null };
 }
 
-export function fitOf({ wish, read }: Asked, house: number, room: number, thisYear: number): Fit {
+export function fitOf(asked: Asked, house: number, room: number, thisYear: number): Fit {
+  const { wish, read } = asked;
   const value = read(house, room);
   const fit =
-    FACTS[wish.fact].kind === "number" ? numberFit(wish, value, thisYear) : statedFit(wish, value);
+    FACTS[wish.fact].kind === "number"
+      ? numberFit(wish, value, thisYear)
+      : statedFit(value, asked.silenceIsNo(house));
   if (wish.strength !== "avoid") return fit;
   return { p: 1 - fit.p, met: fit.met === null ? null : !fit.met };
 }

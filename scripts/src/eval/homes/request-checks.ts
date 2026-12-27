@@ -5,6 +5,7 @@
 // itself. Where the plan leaves room, a room is "either" and no check depends on it.
 import {
   FACTS,
+  silenceIsNo,
   withDerivedFacts,
   FEE_KEYS,
   assumedStayMonths,
@@ -233,7 +234,7 @@ function wishVerdict(house: HouseRecord, room: RoomRecord, wish: Wish): Verdict 
     if (typeof value !== "number" || !Number.isFinite(value)) return "either";
     return must(value >= (wish.min ?? -Infinity) && value <= (wish.max ?? Infinity));
   }
-  if (value === undefined) return must(!FACTS[wish.fact].silenceMeansNo);
+  if (value === undefined) return must(!silenceIsNo(wish.fact, house.homeType === "share_house"));
   return must(value === true);
 }
 

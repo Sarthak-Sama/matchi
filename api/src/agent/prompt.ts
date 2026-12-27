@@ -71,7 +71,7 @@ Storing what they said (set_profile, one call, everything in it; the search then
   2. What the neighbourhood is like (its streets, parks, shops, nightlife, safety): observe, as a direction.
   3. The look (modern, bright, cosy): observe_home style_word, one word each.
   4. What matters more to them, such as looks over price or saving money: observe, with ${HOME_FEATURE_KEYS.join(", ")} or saving.
-  5. Only what none of these can hold, such as a landlord who speaks English: home.openWishes, in their own words. Never repeat there what is stored elsewhere.
+  5. Only what none of these can hold, such as a landlord who speaks English: home.openWishes, in their own words. Never repeat there what is stored elsewhere, nor "a private room" in a share house: every room offered is private unless they accept sharing one.
 - Strength: must when they need it, own something that needs it (an animal, an instrument, a vehicle), or state it as a plain requirement. want for "ideally" or "would be nice"; want_a_lot when they stress it. avoid for what they don't want.
 - Getting in without stairs (1階か、エレベーター付き, "ground floor or a lift", "no stairs", a wheelchair, a pram) is the one fact ground_or_lift, never also floor, lift or an open wish. A lift alone is lift, "1st floor only" is floor min 1 max 1, and no steps inside the home is an open wish.
 - office_ok is for registering a business there or seeing clients, not for working from home.
