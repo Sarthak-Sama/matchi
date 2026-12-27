@@ -12,6 +12,7 @@ import { createAgentRuntimeGetter } from "./agent/agent-runtime.js";
 import { createMemories } from "./agent/memories.js";
 import { createModelClientFromEnv } from "./agent/model-client.js";
 import { useAccounts } from "./auth/current-account.js";
+import { createStripe, stripeSettings } from "./billing/stripe.js";
 import { RATE_LIMIT_WINDOW } from "./config.js";
 import type { Config } from "./config.js";
 import { warnIfPoolTooLarge } from "./db.js";
@@ -27,6 +28,7 @@ import { registerAgentHomesRoute } from "./routes/agent-homes.js";
 import { registerAgentOutcomeRoute } from "./routes/agent-outcome.js";
 import { registerAgentRetentionRoute } from "./routes/agent-retention.js";
 import { registerAgentEventsRoute } from "./routes/agent-events.js";
+import { registerBillingRoute } from "./routes/billing.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerMeRoute } from "./routes/me.js";
@@ -96,8 +98,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
   }
 
-  if (deps.config.ACCOUNTS_ENABLED && deps.config.BILLING_ENABLED) {
-    usePlans(app, deps.pool, deps.config);
+  if (deps.config.ACCOUNTS_ENABLED) usePlans(app, deps.pool, deps.config);
+
+  // Also while billing is off, so that those who already pay can cancel.
+  const settings = stripeSettings(deps.config);
+  if (settings !== null) {
+    void app.register(async (instance) => {
+      const stripe = await createStripe(settings.secretKey);
+      app.decorate("stripe", stripe);
+      registerBillingRoute(instance, { pool: deps.pool, stripe, settings, config: deps.config });
+    });
   }
 
   void app.register((instance, _opts, done) => {
@@ -152,7 +162,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     registerAgentEventsRoute(instance, { pool: deps.pool });
     if (memories) {
-      registerMeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+      registerMeRoute(instance, {
+        getRuntime: getAgentRuntime,
+        pool: deps.pool,
+        homesEnabled: deps.config.HOMES_ENABLED,
+      });
       registerMemoriesRoute(instance, { pool: deps.pool, memories });
       registerTasteRoute(instance, { pool: deps.pool });
     }

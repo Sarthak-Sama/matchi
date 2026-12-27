@@ -1,5 +1,5 @@
-// What the person asking may use. Billing will later write rows to public.entitlements; until then
-// one can be granted by hand. Everything here is decided from the database, never from the page.
+// What the person asking may use. A subscription writes a row to public.entitlements, and one can be
+// granted by hand. Everything here is decided from the database, never from the page.
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
@@ -15,12 +15,15 @@ export type PlanLimits = Record<LimitedUse, Limit>;
 
 export interface Plan {
   homes: boolean;
+  // How "Home search …" goes on for someone who doesn't have it.
+  homesNeed: string;
   // Null when nothing is limited by a plan: plans are off, or nobody is signed in.
   limits: PlanLimits | null;
 }
 
 interface Plans {
-  planFor(accountId: string): Promise<Plan>;
+  // Null: somebody signed out.
+  planFor(accountId: string | null): Promise<Plan>;
 }
 
 declare module "fastify" {
@@ -29,22 +32,26 @@ declare module "fastify" {
   }
 }
 
-const EVERYTHING: Plan = { homes: true, limits: null };
+const EVERYTHING: Plan = { homes: true, homesNeed: "is included", limits: null };
 
-// Plans need the flag, which decides whether usePlans is called, and a legal record.
 const PLAN_SQL = `
-  SELECT EXISTS (SELECT 1 FROM public.legal_clearances WHERE feature = 'billing') AS "plansOn",
+  SELECT EXISTS (SELECT 1 FROM public.legal_clearances WHERE feature = 'billing') AS "isCleared",
     EXISTS (SELECT 1 FROM public.entitlements WHERE account_id = $1::uuid AND feature = 'homes'
       AND (until IS NULL OR until > now())) AS homes`;
 
-type LimitSettings = Pick<
+type PlanSettings = Pick<
   Config,
-  "ACCOUNT_TURNS_PER_DAY" | "ACCOUNT_TASTE_PER_DAY" | "ACCOUNT_CHECKS_PER_HOUR"
+  | "ACCOUNT_TURNS_PER_DAY"
+  | "ACCOUNT_TASTE_PER_DAY"
+  | "ACCOUNT_CHECKS_PER_HOUR"
+  | "BILLING_ENABLED"
+  | "HOMES_BY_GRANT"
 >;
 
-// Without this call, which is how it stays while accounts or billing are off, everybody may use
-// everything that is switched on.
-export function usePlans(app: FastifyInstance, pool: DbPool, settings: LimitSettings): void {
+// While accounts are off, or both switches are, everybody may use everything that is switched on.
+export function usePlans(app: FastifyInstance, pool: DbPool, settings: PlanSettings): void {
+  const { BILLING_ENABLED: billing, HOMES_BY_GRANT: byGrant } = settings;
+  if (!billing && !byGrant) return;
   const limits: PlanLimits = {
     turn: { most: settings.ACCOUNT_TURNS_PER_DAY, per: "day" },
     taste: { most: settings.ACCOUNT_TASTE_PER_DAY, per: "day" },
@@ -52,8 +59,19 @@ export function usePlans(app: FastifyInstance, pool: DbPool, settings: LimitSett
   };
   app.decorate("plans", {
     async planFor(accountId) {
-      const [row] = await rowsOf<{ plansOn: boolean; homes: boolean }>(pool, PLAN_SQL, [accountId]);
-      return row?.plansOn ? { homes: row.homes, limits } : EVERYTHING;
+      const [row] = await rowsOf<{ isCleared: boolean; homes: boolean }>(pool, PLAN_SQL, [
+        accountId,
+      ]);
+      const homes = row?.homes ?? false;
+      // Plans need the flag and a legal record.
+      if (billing && row?.isCleared) {
+        return accountId === null
+          ? { homes, homesNeed: "needs an account and a plan", limits: null }
+          : { homes, homesNeed: "belongs to a paid plan", limits };
+      }
+      return byGrant
+        ? { homes, homesNeed: "isn’t open to everyone yet", limits: null }
+        : EVERYTHING;
     },
   });
 }
@@ -63,9 +81,7 @@ const asked = new WeakMap<FastifyRequest, Promise<Plan>>();
 async function findPlan(request: FastifyRequest): Promise<Plan> {
   const { plans } = request.server;
   if (plans === undefined) return EVERYTHING;
-  const account = await currentAccount(request);
-  // Someone who has not signed in keeps what they always had.
-  return account === null ? EVERYTHING : plans.planFor(account.id);
+  return plans.planFor((await currentAccount(request))?.id ?? null);
 }
 
 // Read once a request, so one answer never mixes two plans.
@@ -96,7 +112,7 @@ export async function homesFor(
   const [{ homes }, plan] = await Promise.all([getRuntime(), planOf(request)]);
   if (!homes) throw new ApiError(403, "HOMES_DISABLED", "Home search is turned off.");
   if (!plan.homes) {
-    throw new ApiError(403, "HOMES_NOT_IN_PLAN", "Home search is part of a paid plan.");
+    throw new ApiError(403, "HOMES_NOT_IN_PLAN", `Home search ${plan.homesNeed}.`);
   }
   return homes;
 }

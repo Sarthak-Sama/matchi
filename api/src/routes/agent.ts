@@ -282,11 +282,12 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
       ...createTurnSaver(request, runtime, session, sse, clientAbort),
       held,
       planNote:
-        plan.limits === null
+        plan.limits === null && (plan.homes || !homesEnabled)
           ? undefined
           : planNote({
               homes: homesEnabled ? plan.homes : null,
-              turnsPerDay: plan.limits.turn.most,
+              homesNeed: plan.homesNeed,
+              turnsPerDay: plan.limits?.turn.most ?? null,
             }),
     });
     return reply;

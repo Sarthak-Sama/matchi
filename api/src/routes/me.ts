@@ -1,20 +1,24 @@
 import { Readable } from "node:stream";
 
-import type { ConversationsView, MeView } from "@tokyo/shared";
-import type { FastifyInstance } from "fastify";
+import type { ConversationsView, MeView, PlanView, SubscriptionView } from "@tokyo/shared";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
 import { requireSession, sessionNotFound } from "../agent/session-guard.js";
 import { claimSession, deleteAccount } from "../agent/session-store-pg.js";
 import { shortTitle, titleOf } from "../agent/session.js";
+import { usedSoFar, type LimitedUse } from "../agent/usage.js";
 import { requireAccount } from "../auth/current-account.js";
+import { endSubscription } from "../billing/stripe.js";
 import { rowsOf, type DbPool } from "../db.js";
+import { planOf } from "../homes/entitlements.js";
 import { IdParamsSchema, keepMemories } from "./lib/direct-session.js";
 import { parseOrThrow } from "./lib/validation.js";
 
 export interface MeDeps {
   getRuntime: () => Promise<AgentRuntime>;
   pool: DbPool;
+  homesEnabled: boolean;
 }
 
 const HEAVY_RATE_LIMIT = { max: 10, timeWindow: "1 minute" };
@@ -22,6 +26,10 @@ const HEAVY_RATE_LIMIT = { max: 10, timeWindow: "1 minute" };
 const ENTITLEMENTS_SQL = `
   SELECT feature, source, until FROM public.entitlements
   WHERE account_id = $1 AND (until IS NULL OR until > now()) ORDER BY feature, source`;
+
+const SUBSCRIPTION_SQL = `
+  SELECT state, paid_until AS "paidUntil" FROM public.subscriptions
+  WHERE account_id = $1 AND state IS NOT NULL`;
 
 const CONVERSATIONS_SQL = `
   SELECT id, title, created_at AS "createdAt", updated_at AS "updatedAt",
@@ -35,6 +43,20 @@ interface ConversationRow {
   createdAt: Date;
   updatedAt: Date;
   places: string[];
+}
+
+async function planView(
+  { pool, homesEnabled }: MeDeps,
+  request: FastifyRequest,
+  accountId: string,
+): Promise<PlanView> {
+  const { homes, limits } = await planOf(request);
+  const kinds = Object.keys(limits ?? {}) as LimitedUse[];
+  const uses = kinds.map(async (kind) => {
+    const { most, per } = limits![kind];
+    return { kind, most, per, used: await usedSoFar(pool, accountId, kind, per) };
+  });
+  return { homeSearch: homesEnabled && homes, uses: await Promise.all(uses) };
 }
 
 // Someone who only filled in the form has said nothing to take a title from.
@@ -60,7 +82,7 @@ const listed = (columns: string, from: string, order: string): string =>
 
 // Columns are named one by one, so a new one is left out until someone decides it is no secret.
 // Left out on purpose: session, sign-in and mail-door tokens, passkey keys, the addresses of
-// browsers that get alerts, and numbers Matchi worked out for itself.
+// browsers that get alerts, Stripe's ids, and numbers Matchi worked out for itself.
 const ACCOUNT_EXPORT_SQL = `
   SELECT u.email, u.name, u.email_verified AS "emailVerified", u.image, u.created_at AS "createdAt",
     ${listed(
@@ -84,6 +106,11 @@ const ACCOUNT_EXPORT_SQL = `
       "public.entitlements WHERE account_id = u.id",
       "created_at",
     )} AS entitlements,
+    ${listed(
+      `state, paid_until AS "paidUntil", created_at AS "createdAt"`,
+      "public.subscriptions WHERE account_id = u.id",
+      "created_at",
+    )} AS subscriptions,
     ${listed("kind, units, tokens, yen, at", "public.usage_ledger WHERE account_id = u.id", "at")}
       AS usage,
     ${listed(
@@ -169,8 +196,12 @@ export function registerMeRoute(app: FastifyInstance, deps: MeDeps): void {
 
   app.get("/v1/me", async (request): Promise<MeView> => {
     const { id, email, name } = await requireAccount(request);
-    const entitlements = await rowsOf<MeView["entitlements"][number]>(pool, ENTITLEMENTS_SQL, [id]);
-    return { email, name, entitlements };
+    const [entitlements, [subscription = null], plan] = await Promise.all([
+      rowsOf<MeView["entitlements"][number]>(pool, ENTITLEMENTS_SQL, [id]),
+      rowsOf<SubscriptionView>(pool, SUBSCRIPTION_SQL, [id]),
+      planView(deps, request, id),
+    ]);
+    return { email, name, entitlements, plan, subscription };
   });
 
   app.get("/v1/me/sessions", async (request): Promise<ConversationsView> => {
@@ -189,7 +220,10 @@ export function registerMeRoute(app: FastifyInstance, deps: MeDeps): void {
   });
 
   app.delete("/v1/me", { config: { rateLimit: HEAVY_RATE_LIMIT } }, async (request, reply) => {
-    await deleteAccount(pool, await requireAccount(request));
+    const account = await requireAccount(request);
+    await deleteAccount(pool, account, (db) =>
+      endSubscription(db, app.stripe, account.id, request.log),
+    );
     return reply.status(204).send();
   });
 

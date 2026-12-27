@@ -158,6 +158,8 @@ export async function deleteSessionData(
 export async function deleteAccount(
   pool: DbPool,
   account: { id: string; email: string },
+  // Ends what the account pays for. When it throws, nothing is deleted.
+  endPayments: (db: Db) => Promise<void>,
 ): Promise<void> {
   await inTransaction(homeDb(pool), async (db) => {
     // Locked first, so nothing more can be filed under the account meanwhile.
@@ -178,6 +180,8 @@ export async function deleteAccount(
       [account.id, account.email],
     );
     await rollUpUse(db, account.id);
+    // Late, because it can't be undone.
+    await endPayments(db);
     // Everything else refers to this row and goes with it.
     await db.query("DELETE FROM auth.users WHERE id = $1", [account.id]);
   });
