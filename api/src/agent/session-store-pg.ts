@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { SESSION_TTL_DAYS, SessionStateSchema } from "@tokyo/shared";
+import { SESSION_TTL_DAYS, SessionStateSchema, WATCH_KEEP_DAYS } from "@tokyo/shared";
 import type {
   AnchorTimes,
   ComputeAnchorTimes,
@@ -128,12 +128,23 @@ export async function deleteSessionData(pool: DbPool, id: string): Promise<"dele
   return row?.busy === true ? "busy" : "deleted";
 }
 
+// A conversation with a watch is kept far longer than others, so when it goes, its events and shared
+// answers go too. Those of other conversations outlive them (0020, 0038). A visit moves updated_at,
+// so the row is checked again if one lands while this waits.
 export async function deleteExpiredSessions(pool: DbPool): Promise<number> {
   const [row] = await rowsOf<{ deleted: number }>(
     pool,
-    `WITH d AS (DELETE FROM public.agent_sessions WHERE updated_at < now() - make_interval(days => $1::int) RETURNING 1)
+    `WITH d AS (
+       DELETE FROM public.agent_sessions s
+       WHERE s.updated_at < now() - make_interval(days => $1::int)
+         AND (s.updated_at < now() - make_interval(days => $2::int)
+              OR NOT EXISTS (SELECT 1 FROM public.watches w WHERE w.session_id = s.id))
+       RETURNING s.id),
+     watched AS (SELECT DISTINCT d.id FROM d JOIN public.watches w ON w.session_id = d.id),
+     o AS (DELETE FROM public.session_outcomes WHERE session_id IN (SELECT id FROM watched)),
+     e AS (DELETE FROM public.agent_events WHERE session_id IN (SELECT id FROM watched))
      SELECT count(*)::int AS deleted FROM d`,
-    [SESSION_TTL_DAYS],
+    [SESSION_TTL_DAYS, WATCH_KEEP_DAYS],
   );
   return row?.deleted ?? 0;
 }

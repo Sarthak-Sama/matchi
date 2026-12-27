@@ -12,6 +12,7 @@ import { HomeList, REORDER } from "./HomeList";
 import { HomesMap } from "./HomesMap";
 import { LeftOut, NothingFits, OrderChanged } from "./HomesNotice";
 import { WaitingList } from "./WaitingList";
+import { Watching, WhatCameUp } from "./Watching";
 import { WhereILooked } from "./WhereILooked";
 
 const NO_EVIDENCE: LoggedEvidence[] = [];
@@ -205,6 +206,7 @@ export function HomesPane({
         {news}
       </p>
       <OfflineNote homes={homes} />
+      <WhatCameUp now={now} />
       <StyleWords homes={homes} evidence={context.evidence} disabled={disabled} actions={actions} />
       {orderChanged && <OrderChanged disabled={disabled} onUpdate={() => void updateOrder()} />}
       {nothing && <NothingFits homes={homes} onAsk={onAsk} onDetails={onDetails} />}
@@ -293,6 +295,7 @@ export function HomesPane({
       />
       {!nothing && <LeftOut homes={homes} profile={view.profile} onAsk={onAsk} />}
       <WaitingList waiting={homes.recommendation.waiting} cards={list.cards} />
+      <Watching now={now} />
       <WhereILooked
         sessionId={sessionId}
         searched={JSON.stringify(view.profile)}

@@ -3,6 +3,7 @@ import { ExternalLinkIcon } from "../../../components/icons";
 import { JaText } from "../../../components/JaText";
 import { yen } from "../../lib/format";
 import { placeLine } from "../../lib/homes";
+import { WatchButton } from "./WatchButton";
 
 const WHY_WAIT: Record<HomeWaiting["reason"], string> = {
   full: "It’s full now.",
@@ -39,6 +40,7 @@ function WaitingHome({ home, card }: { home: HomeWaiting; card: HomeCard }) {
         <ExternalLinkIcon className="size-3" />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
+      <WatchButton houseId={home.houseId} name={card.name} />
     </li>
   );
 }

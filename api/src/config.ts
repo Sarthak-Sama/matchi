@@ -52,6 +52,7 @@ const envSchema = z
     CARD_PHOTOS: z.enum(["off", "owner", "preview"]).default("off"),
     ACCOUNTS_ENABLED: switchSchema("0"),
     ALERTS_ENABLED: switchSchema("0"),
+    VAPID_PUBLIC_KEY: z.string().optional(),
     MAIL_DOOR_ENABLED: switchSchema("0"),
     INQUIRY_SEND_ENABLED: switchSchema("0"),
     REPLY_READING_ENABLED: switchSchema("0"),

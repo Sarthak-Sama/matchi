@@ -37,8 +37,10 @@ export const metadata: Metadata = {
     title: "Matchi · Tokyo neighborhood finder",
     description: "Compare Tokyo neighborhoods by rent, commute and everyday life.",
   },
+  manifest: "/manifest.webmanifest",
   icons: {
     icon: "/favicon.ico",
+    apple: "/icon-192.png",
   },
 };
 
