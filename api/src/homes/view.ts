@@ -6,6 +6,7 @@ import {
   type Engine,
   type HomeCard,
   type HomeInventory,
+  type HomeNearMiss,
   type HomeRanked,
   type HomeRecommendation,
   type HomeSession,
@@ -117,7 +118,11 @@ function sitesOf(stored: StoredHomes, mine: HandedOver | null): number {
 }
 
 // The home a row, a question or a waiting line speaks about, with the room where one is named.
-function refsIn(answer: HomeRecommendation, rows: readonly HomeRanked[]): CardRef[] {
+function refsIn(
+  answer: HomeRecommendation,
+  rows: readonly HomeRanked[],
+  nearMisses: readonly HomeNearMiss[],
+): CardRef[] {
   const refs = new Map<string, string | null>();
   for (const row of [...answer.shortlist, ...rows]) refs.set(row.houseId, row.roomId);
   const question = answer.nextQuestion;
@@ -129,6 +134,11 @@ function refsIn(answer: HomeRecommendation, rows: readonly HomeRanked[]): CardRe
   if (question?.kind === "style_pair") others.push(question.a.houseId, question.b.houseId);
   for (const houseId of others) {
     if (houseId !== null && !refs.has(houseId)) refs.set(houseId, null);
+  }
+  for (const { best } of nearMisses) {
+    best.houseIds.forEach((houseId, i) => {
+      if (!refs.has(houseId)) refs.set(houseId, best.roomIds[i]!);
+    });
   }
   return [...refs].map(([houseId, roomId]) => ({ houseId, roomId }));
 }
@@ -326,8 +336,9 @@ export function createHomesService(deps: HomesDeps): HomesService {
     const view = async (): Promise<HomesView> => {
       const answer = ranking.recommend();
       const rows = firstRows(answer);
+      const nearMisses = ranking.nearMisses();
       const [cards, lines, stillReading] = await Promise.all([
-        cardsFor(refsIn(answer, rows)),
+        cardsFor(refsIn(answer, rows, nearMisses)),
         lookedNow(),
         config.LIVE_LOOK_ENABLED && !sample ? sitesBeingRead(pool, briefFromProfile(profile)) : [],
       ]);
@@ -346,6 +357,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
         cursor: stored.asOf,
         sample,
         ...(widenedKm === null ? {} : { widenedKm }),
+        nearMisses: nearMisses.filter(({ best }) => best.houseIds.every((id) => cards[id])),
       };
     };
 

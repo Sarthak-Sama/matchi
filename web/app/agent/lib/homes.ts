@@ -6,6 +6,7 @@ import {
   type FeeKey,
   type HomeCard,
   type HomeCardPatch,
+  type HomeChange,
   type HomeExclusion,
   type HomeRanked,
   type HomeSort,
@@ -482,6 +483,58 @@ export function biggestExclusions(
     .sort((a, b) => b[1] - a[1])
     .slice(0, count)
     .map(([why, homes]) => ({ why: EXCLUSION_WORDS[why], homes }));
+}
+
+// Near misses
+
+const placesNamed = (profile: Profile | undefined): string =>
+  (profile?.home?.places ?? []).map(({ name }) => name).join(" or ") || "the places you named";
+
+// What would have to change, as the page says it and as the person would ask for it.
+export function changeWords(
+  change: HomeChange,
+  profile: Profile | undefined,
+): { what: string; ask: string } {
+  const { limit, from, newValue } = change;
+  const value = newValue ?? 0;
+  const more = value - (from ?? 0);
+  const party = profile?.home?.party;
+  const each = party && party.people > 1 && party.moneyIs === "each" ? " each" : "";
+  const to = profile?.anchors.find(({ id }) => id === change.anchorId)?.label ?? "there";
+  switch (limit) {
+    case "budget":
+      return {
+        what: `${yen(more)} more a month${each}`,
+        ask: `I can pay up to ${yen(value)} a month${each}.`,
+      };
+    case "move_in_budget":
+      return {
+        what: `${yen(more)} more to move in${each}`,
+        ask: `I can pay up to ${yen(value)}${each} to move in.`,
+      };
+    case "commute_cap":
+      return {
+        what: `${plural(more, "more minute")} to ${to}`,
+        ask: `I can travel up to ${value} minutes to ${to}.`,
+      };
+    case "place":
+      return newValue === null
+        ? { what: "looking outside the places you named", ask: "Look outside the places I named." }
+        : {
+            what: `looking up to ${newValue} km from ${placesNamed(profile)}`,
+            ask: `Look up to ${newValue} km from ${placesNamed(profile)}.`,
+          };
+    case "deposit":
+      return { what: "paying a larger deposit", ask: "I don’t mind how much the deposit is." };
+    case "key_money":
+      return { what: "paying more key money", ask: "I don’t mind how much the key money is." };
+    case "layout":
+      return { what: "taking another layout", ask: "Any layout is fine." };
+    case "must": {
+      const label = change.fact ? lowerFirst(FACTS[change.fact].label) : "one must";
+      return { what: `doing without “${label}”`, ask: `I can do without “${label}”.` };
+    }
+  }
 }
 
 export function silentFacts(silent: Partial<Record<FactKey, number>>) {

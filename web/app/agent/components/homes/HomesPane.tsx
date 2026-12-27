@@ -11,7 +11,7 @@ import { LookStatus } from "./Doors";
 import { HomeCard, type HomeContext } from "./HomeCard";
 import { HomeList, REORDER } from "./HomeList";
 import { HomesMap } from "./HomesMap";
-import { LeftOut, NothingFits, OrderChanged } from "./HomesNotice";
+import { LeftOut, NearMisses, NothingFits, OrderChanged } from "./HomesNotice";
 import { WaitingList } from "./WaitingList";
 import { Watching, WhatCameUp } from "./Watching";
 import { WhereILooked } from "./WhereILooked";
@@ -290,6 +290,7 @@ export function HomesPane({
           {plural(homes.coverage.sites, "site")}.
         </p>
       )}
+      <NearMisses homes={homes} profile={view.profile} onAsk={onAsk} />
       <HomeList
         list={list}
         hasPicks={picks.length > 0}

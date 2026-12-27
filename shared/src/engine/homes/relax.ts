@@ -430,6 +430,7 @@ function describe(
     isBetter,
     best: {
       houseId: houseIdAt(scene, best.positions[0]!),
+      houseIds: best.positions.map((p) => houseIdAt(scene, p)),
       roomIds: rooms.map((room) => catalog.roomIds[room]!),
       stays: rooms.map((room) => stayOfRoom(scene, room)),
       minutesByAnchor: minutesByAnchor(search, catalog.roomHouse[rooms[0]!]!),

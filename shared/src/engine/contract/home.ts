@@ -249,6 +249,8 @@ export interface HomeNearMiss {
   isBetter: boolean;
   best: {
     houseId: string;
+    // Where each room is advertised: two flats of one building can be on two pages.
+    houseIds: string[];
     roomIds: string[];
     // One for each contract; the amounts are what one payer pays.
     stays: StayCost[];

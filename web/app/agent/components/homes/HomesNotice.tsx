@@ -1,7 +1,17 @@
-import type { HomesView } from "@tokyo/shared";
-import { biggestExclusions, plural, silentFacts } from "../../lib/homes";
+import type { HomeCard, HomeNearMiss, HomesView } from "@tokyo/shared";
+import { ExternalLinkIcon } from "../../../components/icons";
+import { JaText } from "../../../components/JaText";
+import {
+  biggestExclusions,
+  changeWords,
+  moneyLines,
+  placeLine,
+  plural,
+  silentFacts,
+} from "../../lib/homes";
 import type { Profile } from "../../lib/types";
 import { btn, linkBtn } from "../ui";
+import { Commutes } from "./HomeCard";
 
 const FEW_HOMES = 10;
 const ASK_WHAT_OPENS = "What one change would open up more homes?";
@@ -14,6 +24,142 @@ function AskWhatOpens({ onAsk }: { onAsk: Ask }) {
     <button className={btn} onClick={() => onAsk(ASK_WHAT_OPENS)}>
       Ask what one change would open
     </button>
+  );
+}
+
+const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+function CostLine({ stay, label }: { stay: HomeNearMiss["best"]["stays"][number]; label: string }) {
+  const money = moneyLines(stay);
+  return (
+    <span className="tnum block">
+      {label}
+      <b className="font-semibold">{money.monthly}</b> a month
+      {money.monthlyGap && ` (${money.monthlyGap})`},{" "}
+      {money.moveIn ? `${money.moveIn} to move in` : "move-in cost not stated"}
+      {money.moveIn && money.moveInUnknown > 0 && ` (${money.moveInGap} not stated)`}
+    </span>
+  );
+}
+
+function Advert({ card, label }: { card: HomeCard; label: string }) {
+  return (
+    <a
+      href={card.sourceUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex min-h-11 items-center gap-1 font-semibold text-moss underline decoration-line-strong underline-offset-[3px]"
+    >
+      {label}
+      <ExternalLinkIcon className="size-3" />
+      <span className="sr-only">(opens in a new tab)</span>
+    </a>
+  );
+}
+
+const NUMBER_WORDS = ["", "One", "Two", "Three", "Four"];
+
+function NearMiss({
+  miss,
+  cards,
+  profile,
+  onAsk,
+}: {
+  miss: HomeNearMiss;
+  cards: Record<string, HomeCard>;
+  profile: Profile | undefined;
+  onAsk: Ask;
+}) {
+  const { kind, changes, homesGained, isBetter, best } = miss;
+  const card = cards[best.houseId];
+  if (!card) return null;
+  const words = changes.map((change) => changeWords(change, profile));
+  const isFlatsEach = kind === "flats_each";
+  const contracts = best.stays.length;
+  const count = NUMBER_WORDS[contracts] ?? String(contracts);
+  const adverts = [...new Set(best.houseIds)].flatMap((id) => cards[id] ?? []);
+  return (
+    <li className="py-4 text-[13.5px] leading-relaxed">
+      <h4 className="tnum text-base font-semibold">
+        {isFlatsEach
+          ? `${count} separate flats in one building`
+          : `${upperFirst(words.map(({ what }) => what).join(" and "))} would open ${plural(homesGained, "home")}`}
+      </h4>
+      {isFlatsEach && (
+        <p className="text-ink-muted">
+          Not one shared flat. Each of you rents your own, so that’s {count.toLowerCase()} contracts
+          and nobody has to allow friends to share. {plural(homesGained, "building")}{" "}
+          {homesGained === 1 ? "has" : "have"} this.
+        </p>
+      )}
+      {changes.length > 1 && <p className="text-ink-muted">Neither change is enough alone.</p>}
+      <p className="mt-2">
+        {homesGained > 1 ? "The best of them: " : ""}
+        <b className="font-semibold">
+          <JaText text={card.name} />
+        </b>
+        <span className="block text-ink-muted">
+          <JaText text={placeLine(card)} />
+        </span>
+        {best.stays.map((stay, i) => (
+          <CostLine
+            key={best.roomIds[i]}
+            stay={stay}
+            label={contracts > 1 ? `${isFlatsEach ? "Flat" : "Room"} ${i + 1}: ` : ""}
+          />
+        ))}
+        <Commutes minutes={best.minutesByAnchor} anchors={profile?.anchors ?? []} />
+      </p>
+      {isBetter && <p>I think it would suit you better than my first pick.</p>}
+      {best.gate !== null && <p>Ask if it’s still free. Nobody has confirmed it today.</p>}
+      <div className="mt-1 flex flex-wrap items-center gap-x-4">
+        {!isFlatsEach && onAsk && (
+          <button className={btn} onClick={() => onAsk(words.map(({ ask }) => ask).join(" "))}>
+            Search with {changes.length > 1 ? "these changes" : "this change"}
+          </button>
+        )}
+        {adverts.map((advert, i) => (
+          <Advert
+            key={advert.houseId}
+            card={advert}
+            label={
+              adverts.length > 1
+                ? `Flat ${i + 1} on ${advert.sourceName}`
+                : `Open on ${advert.sourceName}`
+            }
+          />
+        ))}
+      </div>
+    </li>
+  );
+}
+
+export function NearMisses({
+  homes,
+  profile,
+  onAsk,
+}: {
+  homes: HomesView;
+  profile: Profile | undefined;
+  onAsk: Ask;
+}) {
+  const misses = homes.nearMisses ?? [];
+  if (misses.length === 0) return null;
+  return (
+    <section aria-label="Just outside what you asked for" className="mt-8">
+      <h3 className="text-xl font-semibold tracking-tight">Just outside what you asked for</h3>
+      <ul className="mt-2 divide-y divide-line border-y border-line">
+        {misses.map((miss) => (
+          <NearMiss
+            key={miss.kind + miss.changes.map(({ limit, fact }) => `${limit}${fact ?? ""}`).join()}
+            miss={miss}
+            cards={homes.cards}
+            profile={profile}
+            onAsk={onAsk}
+          />
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -38,13 +184,18 @@ export function NothingFits({
         </button>
       </div>
     );
-  const left = biggestExclusions(homes.recommendation.excluded);
+  const { excluded } = homes.recommendation;
+  const left = biggestExclusions({ ...excluded, home_type: 0, closed: 0 });
+  const ofKind = homes.coverage.homes - excluded.home_type;
   return (
     <div className="mt-5 border-y border-line py-5">
       <p className="font-serif text-2xl">No home fits every limit.</p>
       <p className="mt-2 text-sm text-ink-muted">
         I compared {plural(homes.coverage.homes, "home")} from{" "}
-        {plural(homes.coverage.sites, "site")}. Most were left out for these reasons:
+        {plural(homes.coverage.sites, "site")}.
+        {excluded.home_type > 0 &&
+          ` ${ofKind.toLocaleString("en-US")} ${ofKind === 1 ? "is" : "are"} the kind you asked for.`}
+        {left.length > 0 && " Most of those were left out for these reasons:"}
       </p>
       <dl className="tnum mt-3 divide-y divide-line border-y border-line text-sm">
         {left.map(({ why, homes: count }) => (
@@ -55,7 +206,7 @@ export function NothingFits({
         ))}
       </dl>
       <div className="mt-4 flex flex-wrap gap-2">
-        <AskWhatOpens onAsk={onAsk} />
+        {!homes.nearMisses?.length && <AskWhatOpens onAsk={onAsk} />}
         <button className={btn} onClick={onDetails}>
           Edit details
         </button>
@@ -97,7 +248,7 @@ export function LeftOut({
       {few && (
         <div className="space-y-2">
           <p>Only {plural(total, "home")} fit.</p>
-          <AskWhatOpens onAsk={onAsk} />
+          {!homes.nearMisses?.length && <AskWhatOpens onAsk={onAsk} />}
         </div>
       )}
       {notes.map(({ key, text, action, ask }) => (
