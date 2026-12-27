@@ -131,6 +131,9 @@ importers:
       parse5:
         specifier: 8.1.1
         version: 8.1.1
+      web-bot-auth:
+        specifier: 0.3.0
+        version: 0.3.0
       zod:
         specifier: ^4.4.3
         version: 4.4.3
@@ -1931,6 +1934,9 @@ packages:
     resolution: {integrity: sha512-Qgpiaws3Sm30Av8Eah6sjMCZZwjlBu+E68rhpCWBshY1lb09HtLwj5GviX0OyQIn+ulUS0iX0AxN5n3tLZzz1w==}
     engines: {node: '>=18.0.0'}
 
+  http-message-sig@0.4.0:
+    resolution: {integrity: sha512-CdhCl1YuGrimqAfhNUJsLhO/F0SOru70JOwITAk0PM5WEvuVOuLL61OC1WypMpZIyylNsP7vEJDKbmXeG/i/dQ==}
+
   http_ece@1.2.1:
     resolution: {integrity: sha512-+tzLoMYgXvicu60sVFoswTiu6BiQ6EX3DORRJQ3W2dNpNWCyZ3tcmRFZZ3jgVyw8ziWUCeUARKCkYDY6JgFx+w==}
     engines: {node: '>=16'}
@@ -2039,6 +2045,9 @@ packages:
     resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
     engines: {node: '>=6'}
     hasBin: true
+
+  jsonwebkey-thumbprint@0.2.0:
+    resolution: {integrity: sha512-ZJ5/4zXtDmgep9xtCVZiw9X5dy2sPvkvkbm3Z48/Yor+m7huY0+hTBBY97vnyF+Frk3dxuUC1cNCfbYgWirYhA==}
 
   jwa@2.0.2:
     resolution: {integrity: sha512-mDU7wIfQ2BLa8FpQfK96Kj+yzTGklqQSVMv8lE4xxffUPtPU/IDPIAgvl+x8alQ0+/mqKmQYaQOHSB7WQO3HMg==}
@@ -2652,6 +2661,10 @@ packages:
       '@types/node':
         optional: true
 
+  structured-headers@2.1.1:
+    resolution: {integrity: sha512-Ub9mpW7mtzUC7yM7Vrl+CwvHvXa4WhKWROUM9YKmkOsI55dMSg2rhiA7Q5vwRixQk1ndQ2m8YiM6YhO+GJn9LQ==}
+    engines: {node: '>=18', npm: '>=6'}
+
   styled-jsx@5.1.6:
     resolution: {integrity: sha512-qSVyDTeMotdvQYoHWLNGwRFJHC+i+ZvdBRYosOFgC+Wg1vx4frN2/RG/NA7SYqqvKNLf39P2LSRA2pu6n0XYZA==}
     engines: {node: '>= 12.0.0'}
@@ -2829,6 +2842,9 @@ packages:
         optional: true
       jsdom:
         optional: true
+
+  web-bot-auth@0.3.0:
+    resolution: {integrity: sha512-LaCrcb/N8sIcqCf+kmMMyNImCjn7j1wX8RH5lhDXReCGPdpjw00MK2L1+EfeL6Kqq0mc3XmF3pj94oJpVVXvlQ==}
 
   web-push@4.0.0:
     resolution: {integrity: sha512-iKzGK/q3k+kjoPK+fkbs8ymYvEqu5RJNAypEskW+UAYsC44upqb0f+T8QSYW4naowl9bzjlHRe8CI0NFCBzZeQ==}
@@ -4372,6 +4388,10 @@ snapshots:
 
   helmet@8.3.0: {}
 
+  http-message-sig@0.4.0:
+    dependencies:
+      structured-headers: 2.1.1
+
   http_ece@1.2.1: {}
 
   https-proxy-agent@9.1.0:
@@ -4449,6 +4469,8 @@ snapshots:
   json-stable-stringify-without-jsonify@1.0.1: {}
 
   json5@2.2.3: {}
+
+  jsonwebkey-thumbprint@0.2.0: {}
 
   jwa@2.0.2:
     dependencies:
@@ -5023,6 +5045,8 @@ snapshots:
     optionalDependencies:
       '@types/node': 22.20.1
 
+  structured-headers@2.1.1: {}
+
   styled-jsx@5.1.6(react@19.2.8):
     dependencies:
       client-only: 0.0.1
@@ -5136,6 +5160,12 @@ snapshots:
       '@types/node': 22.20.1
     transitivePeerDependencies:
       - msw
+
+  web-bot-auth@0.3.0:
+    dependencies:
+      http-message-sig: 0.4.0
+      jsonwebkey-thumbprint: 0.2.0
+      structured-headers: 2.1.1
 
   web-push@4.0.0:
     dependencies:
