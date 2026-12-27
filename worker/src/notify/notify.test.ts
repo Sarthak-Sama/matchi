@@ -428,6 +428,11 @@ describe.skipIf(!isLocal)("telling an account by email", () => {
       cookieName: "test",
       accountFor: () => Promise.resolve({ id: signedIn, email: "", name: "" }),
     });
+    // The app itself leaves these out while accounts are off, as they are in its test settings.
+    const { registerNotificationsRoute } = await apiModule<{
+      registerNotificationsRoute(app: App, deps: object): void;
+    }>("routes/notifications");
+    registerNotificationsRoute(app, { pool });
     const mine = { cookie: "test=1", origin: "http://localhost:3000" };
     const wants = async (id: string): Promise<boolean> => {
       signedIn = id;

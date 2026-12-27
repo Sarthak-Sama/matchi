@@ -10,6 +10,7 @@ import type {
 
 import type { AgentSession } from "../agent/session.js";
 import type { CardRef } from "./cards.js";
+import type { MemberHome } from "./member-homes.js";
 
 export interface HomesPage {
   rows: HomeRanked[];
@@ -43,6 +44,9 @@ export interface OpenHomes {
 export interface HomesService {
   // Starts loading the inventory before the first question needs it.
   warm(): void;
+  // Homes people kept, whatever a ranking says of them now. `found` holds the ones they handed over.
+  // The caller decides whose they are.
+  saved(refs: readonly CardRef[], found: readonly MemberHome[]): Promise<HomeCard[]>;
   // Never opens a website: it ranks what is stored.
   open(session: AgentSession): Promise<OpenHomes>;
 }

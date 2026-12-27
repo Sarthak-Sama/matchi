@@ -1,6 +1,7 @@
 // The only code that opens someone else's site.
 import { SITES } from "../homes/sites/index.js";
 import { forbidsImages, pageHead, pageTreeFromHtml } from "./from-html.js";
+import { AGENT, AGENT_VERSION, identityHeaders } from "./identity.js";
 import { parseRobots, robotsAllow, type RobotsRules } from "./robots.js";
 import type { PageTree } from "../contracts/hunt.js";
 
@@ -53,8 +54,7 @@ interface SourceRow {
   max_pages_a_day: number;
 }
 
-const AGENT = "MatchiBot";
-const USER_AGENT = `${AGENT}/0.1 (+personal testing; no contact address configured)`;
+const USER_AGENT = `${AGENT}/${AGENT_VERSION} (+personal testing; no contact address configured)`;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_GAP_MS = 3000;
 const PHOTO_GAP_MS = 1000;
@@ -199,11 +199,18 @@ async function readCapped(response: Response, maxBytes: number): Promise<Uint8Ar
 }
 
 async function get(visit: Visit, url: URL, accept: string, maxBytes: number): Promise<Got | null> {
+  // Outside the try: a key that is set and cannot be used must be heard of.
+  const identity = await identityHeaders(url, visit.now());
   try {
     const response = await visit.fetch(url, {
       redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { "user-agent": USER_AGENT, accept, "accept-language": "ja,en;q=0.5" },
+      headers: {
+        "user-agent": USER_AGENT,
+        accept,
+        "accept-language": "ja,en;q=0.5",
+        ...identity,
+      },
     });
     const { status, headers } = response;
     if (status >= 300 && status < 400) {

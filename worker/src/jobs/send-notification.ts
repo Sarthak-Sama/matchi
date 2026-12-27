@@ -18,7 +18,8 @@ const TAKE = `
     AND NOT EXISTS (SELECT 1 FROM public.agent_sessions s WHERE s.id = n.session_id
       AND s.account_id IS NOT NULL AND NOT ${planAllows("s.account_id", "$2")})
   RETURNING n.session_id AS "sessionId", n.notification_id::text AS id, n.name,
-    n.monthly_yen AS "monthlyYen"`;
+    n.monthly_yen AS "monthlyYen",
+    (SELECT r.house_id::text FROM public.rooms r WHERE r.room_id = n.room_id) AS "houseId"`;
 
 const setState = (db: Pool, id: string, from: string, to: string): Promise<unknown> =>
   db.query("UPDATE public.notifications SET state = $3 WHERE notification_id = $1 AND state = $2", [
@@ -50,7 +51,7 @@ export async function sendNews(
   const keys = pushKeys();
   // Switched off since it was recorded.
   if (!keys) return void (await setState(db, id, "pending", "page"));
-  const { rows } = await db.query<Opened & { sessionId: string }>(TAKE, [id, plansOn()]);
+  const { rows } = await db.query<Opened>(TAKE, [id, plansOn()]);
   const news = rows[0];
   // Already taken, or no longer news: the watch ended, the room went, or a day passed.
   if (!news) return void (await setState(db, id, "pending", "page"));

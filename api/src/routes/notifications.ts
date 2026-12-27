@@ -57,7 +57,7 @@ const logSerializers = {
     `${request.method} ${UNSUBSCRIBE_PATH}/… from ${request.ip}`,
 };
 
-function registerUnsubscribe(app: FastifyInstance, pool: DbPool): void {
+export function registerUnsubscribe(app: FastifyInstance, pool: DbPool): void {
   void app.register(
     (instance, _opts, done) => {
       // A mail program posts a form. What it says doesn't matter: the address says who.
@@ -113,6 +113,4 @@ export function registerNotificationsRoute(app: FastifyInstance, deps: Notificat
     await setEmail(pool, id, email);
     return { email };
   });
-
-  registerUnsubscribe(app, pool);
 }

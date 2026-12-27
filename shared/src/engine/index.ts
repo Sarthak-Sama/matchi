@@ -8,6 +8,7 @@ import { buildAreaContext, hasTimes, profileLayoutSqm } from "./features.js";
 import { withAnchors } from "./firm-limits.js";
 import { SAVING_MEAN_CHEAP, savingMeanSaid } from "./home-priors.js";
 import { createHomeSession } from "./homes/index.js";
+import { tasteSurprise } from "./homes/taste-learn.js";
 import { samplePrior } from "./prior.js";
 import { attachNoisy, missingFacts, recommend } from "./recommend.js";
 import { rejuvenate } from "./rejuvenate.js";
@@ -47,6 +48,11 @@ const LEGACY_ANSWER_TYPES: ReadonlySet<Evidence["type"]> = new Set([
   "reject_area",
   "time_tradeoff",
 ]);
+
+const saysLooks = (item: Evidence | undefined): boolean =>
+  item?.type === "pick_style" ||
+  item?.type === "style_word" ||
+  (item?.type === "reject_home" && item.reason === "looks");
 
 interface Model {
   ctx: AreaContext;
@@ -189,6 +195,8 @@ class EngineSession implements Engine {
 
   setTasteSpace(space: TasteSpace | null): void {
     this.tasteSpace = space;
+    // A restored session learns only now whether its last word on looks went against the others.
+    if (saysLooks(this.log.at(-1))) this.conflict = this.deriveConflict();
     delete this.derived.homes;
   }
 
@@ -366,11 +374,17 @@ class EngineSession implements Engine {
   }
 
   private surpriseOf(model: Built, item: LoggedEvidence, others: readonly LoggedEvidence[]) {
+    const ofLooks = tasteSurprise(this.tasteSpace, item, others);
+    if (item.type === "pick_style" || item.type === "style_word") {
+      return ofLooks ?? { p: 1, surprising: false };
+    }
     const before =
       others.length === this.log.length
         ? model.replayed
         : replay(model.prior, others, model.likelihood);
-    return checkSurprise(item, others, before, model.prior, model.likelihood);
+    const usual = checkSurprise(item, others, before, model.prior, model.likelihood);
+    const isAboutLooks = usual.conflictsWith === undefined && ofLooks?.conflictsWith !== undefined;
+    return isAboutLooks ? { ...ofLooks, p: usual.p } : usual;
   }
 
   private deriveConflict(): Conflict | null {

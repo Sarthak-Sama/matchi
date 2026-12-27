@@ -5,22 +5,31 @@ export interface Message {
   body: string;
   // A second message with the same tag takes the first one's place on the screen.
   tag: string;
+  // Where a tap leads, on Matchi's own site.
+  path: string;
 }
 
 export interface Opened {
   id: string;
   name: string | null;
   monthlyYen: number | null;
+  sessionId: string;
+  houseId: string;
 }
+
+// The conversation, open at the message to ask about this home.
+export const askPath = ({ sessionId, houseId }: { sessionId: string; houseId: string }): string =>
+  `/agent?s=${sessionId}&ask=${houseId}`;
 
 // These words show on a locked screen, so they hold the home's name and price and nothing about the
 // person or what they asked for.
-export function openedMessage({ id, name, monthlyYen }: Opened): Message {
+export function openedMessage({ id, name, monthlyYen, ...where }: Opened): Message {
   const price = monthlyYen === null ? "" : `¥${monthlyYen.toLocaleString("en-US")} a month. `;
   return {
     title: name === null ? "A home has come up" : `A room has come up at ${name}`,
     body: `${price}Open Matchi to see it.`,
     tag: `matchi-${id}`,
+    path: askPath(where),
   };
 }
 

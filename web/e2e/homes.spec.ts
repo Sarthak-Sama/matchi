@@ -270,6 +270,14 @@ function detailOf(world: World, houseId: string): HomeDetail {
     ],
     history: [{ at: "2026-12-20T03:00:00.000Z", status: "open", rentYen: 58_000 }],
     planUrl: null,
+    terms: { availableFrom: null, minMonths: null, maxMonths: null, termMonths: null },
+    inquiry: {
+      ja: "次の物件についてお問い合わせいたします。",
+      en: "I am writing about this home.",
+      questions: ["Is it still available?"],
+      leftOut: [],
+    },
+    checklist: ["No photo I’ve seen shows the kitchen. Look there first."],
   };
 }
 

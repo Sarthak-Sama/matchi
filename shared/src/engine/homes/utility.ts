@@ -37,6 +37,7 @@ export function vectorFrom(scene: Scene, room: number, row: UnitRow, liked: numb
     shared_space: scene.shared[house]!,
     wishes: row.wishes,
   };
+  const look = scene.lookOf(room);
   return {
     v: 1,
     house: catalog.houseIds[house]!,
@@ -48,6 +49,14 @@ export function vectorFrom(scene: Scene, room: number, row: UnitRow, liked: numb
     hours: travel.hours[house]!,
     overCapHours: travel.overCap[house]!,
     sat: [...areaSat, ...HOME_FEATURE_KEYS.map((key) => homeSat[key])],
+    ...(look?.z &&
+      look.words && {
+        look: {
+          space: scene.search.space!.spaceId,
+          z: Array.from(look.z),
+          words: Array.from(look.words),
+        },
+      }),
   };
 }
 

@@ -35,11 +35,12 @@ import { registerHealthRoute } from "./routes/health.js";
 import { registerInboundEmailRoute, registerMailDoorRoute } from "./routes/inbound-email.js";
 import { registerMeRoute } from "./routes/me.js";
 import { registerNeighborhoodRoute } from "./routes/neighborhoods.js";
-import { registerNotificationsRoute } from "./routes/notifications.js";
+import { registerNotificationsRoute, registerUnsubscribe } from "./routes/notifications.js";
 import { registerLocalityRoute } from "./routes/localities.js";
 import { registerMemoriesRoute } from "./routes/memories.js";
 import { registerOptimizeRoute } from "./routes/optimize.js";
 import { registerPlacesRoute } from "./routes/places.js";
+import { registerMySavedRoute, registerSavedRoute } from "./routes/saved.js";
 import { registerStationsRoute } from "./routes/stations.js";
 import { registerTasteRoute } from "./routes/taste.js";
 import { registerWatchesRoute } from "./routes/watches.js";
@@ -162,6 +163,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       pool: deps.pool,
       config: deps.config,
     });
+    registerSavedRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentOutcomeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentRetentionRoute(instance, { pool: deps.pool, cronSecret: deps.config.CRON_SECRET });
     registerAgentRoute(instance, {
@@ -175,13 +177,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     registerAgentEventsRoute(instance, { pool: deps.pool });
     // Always: the unsubscribe link in an email already sent has to keep working.
-    registerNotificationsRoute(instance, { pool: deps.pool });
+    registerUnsubscribe(instance, deps.pool);
     if (memories) {
+      registerNotificationsRoute(instance, { pool: deps.pool });
       registerMeRoute(instance, {
         getRuntime: getAgentRuntime,
         pool: deps.pool,
         homesEnabled: deps.config.HOMES_ENABLED,
       });
+      registerMySavedRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
       registerMemoriesRoute(instance, { pool: deps.pool, memories });
       registerTasteRoute(instance, { pool: deps.pool });
     }
