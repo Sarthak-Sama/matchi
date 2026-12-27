@@ -10,13 +10,22 @@ export interface Conflict {
 const MIN_CONFLICT_GAIN = 0.1;
 const NO_LAPSE_FLOOR = 0;
 
+// Someone may ask about several homes. Two of those answers only clash when one was picked over the other.
+function wouldAskAboutBoth(a: LoggedEvidence, b: LoggedEvidence): boolean {
+  if (a.type !== "choose_home" || b.type !== "choose_home") return false;
+  const beat = (won: typeof a, lost: typeof a): boolean =>
+    won.over.some(({ house }) => house === lost.chosen.house);
+  return !beat(a, b) && !beat(b, a);
+}
+
 export function worthAsking(
   item: LoggedEvidence,
   others: readonly LoggedEvidence[],
   conflictsWith: string,
 ): boolean {
   const other = others.find((candidate) => candidate.id === conflictsWith);
-  return item.strength !== "weak" && other !== undefined && other.strength !== "weak";
+  if (item.strength === "weak" || other === undefined || other.strength === "weak") return false;
+  return !wouldAskAboutBoth(item, other);
 }
 
 export function checkSurprise(

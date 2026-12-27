@@ -186,9 +186,9 @@ function Tiles({
 }) {
   return (
     <div className={`grid gap-2 ${columns}`}>
-      {options.map(({ label, detail, onClick }) => (
+      {options.map(({ label, detail, onClick }, i) => (
         <button
-          key={label}
+          key={i}
           className={`${answerTile} flex-col text-center`}
           disabled={disabled}
           onClick={onClick}
@@ -437,7 +437,11 @@ function ConflictQuestion({
 }) {
   const said = (id: string) => {
     const item = view.evidence.find((e) => e.id === id);
-    return item ? (item.quote ?? describeEvidence(item, makeNameOf([]))) : id;
+    if (!item) return id;
+    const home = item.type === "choose_home" ? item.chosen : null;
+    const name = home && view.homes?.cards[home.house]?.name;
+    if (name) return `Would ask about ${name}`;
+    return item.quote ?? describeEvidence(item, makeNameOf([]));
   };
   return (
     <>
@@ -446,10 +450,11 @@ function ConflictQuestion({
         disabled={answers.disabled}
         columns=""
         options={[
-          [q.itemId, q.conflictsWith],
-          [q.conflictsWith, q.itemId],
-        ].map(([keep, drop]) => ({
+          [q.conflictsWith, q.itemId, "What you said first"],
+          [q.itemId, q.conflictsWith, "What you said last"],
+        ].map(([keep, drop, detail]) => ({
           label: `Keep “${said(keep!)}”`,
+          detail,
           onClick: () => answers.onResolveConflict(keep!, drop!),
         }))}
       />

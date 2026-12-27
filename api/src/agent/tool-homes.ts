@@ -295,12 +295,21 @@ export async function currentStyleSpace(pool: DbPool): Promise<StyleSpace | null
   return space ?? null;
 }
 
+export const likedHomes = (engine: Engine): Set<string> =>
+  new Set(
+    engine
+      .snapshot()
+      .evidence.flatMap((item) => (item.type === "choose_home" ? [item.chosen.house] : [])),
+  );
+
 // Evidence about homes carries their numbers. They come from here, never from a model or a browser.
 export function evidenceFromAnswer(
   answer: HomeAnswer,
   ranking: HomeSession,
   space: StyleSpace | null,
   source: "text" | "tap",
+  // Homes they would ask about too. Liking one more says nothing against those.
+  liked: ReadonlySet<string> = new Set(),
 ): Evidence {
   const base = { source, strength: "normal" as const };
   if (answer.kind === "style_word") {
@@ -316,11 +325,13 @@ export function evidenceFromAnswer(
     };
   }
   const picks = ranking.recommend().shortlist.map((home) => home.houseId);
-  const others = (answer.over ?? picks).filter((id) => id !== answer.home_id);
+  const isFree = (id: string): boolean =>
+    id !== answer.home_id && (answer.kind !== "choose" || !liked.has(id));
+  const others = answer.over?.filter((id) => id !== answer.home_id) ?? picks.filter(isFree);
   if (others.length === 0) {
     const [next] = ranking
-      .list({ sort: "best", only: [], from: 0, count: 2 })
-      .rows.filter((row) => row.houseId !== answer.home_id);
+      .list({ sort: "best", only: [], from: 0, count: liked.size + 2 })
+      .rows.filter((row) => isFree(row.houseId));
     if (next) others.push(next.houseId);
   }
   if (others.length === 0) {
@@ -374,7 +385,11 @@ export const observeHome: ToolDef<typeof ObserveHomeInputSchema> = {
     const hasWords = items.some((item) => item.kind === "style_word");
     const space = hasWords ? await currentStyleSpace(ctx.pool) : null;
     // Read every home before the first answer changes the ranking.
-    const evidence = items.map((item) => evidenceFromAnswer(item, homes.ranking, space, "text"));
+    const liked = likedHomes(engine);
+    for (const item of items) if (item.kind === "choose") liked.add(item.home_id);
+    const evidence = items.map((item) =>
+      evidenceFromAnswer(item, homes.ranking, space, "text", liked),
+    );
     const results = evidence.map((item) => {
       const result = sayHome(engine, item);
       if (!result.ok) return { stored: false, type: item.type, error: result.error };
