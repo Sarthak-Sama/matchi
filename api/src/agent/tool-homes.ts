@@ -80,7 +80,10 @@ async function alsoFit(ctx: ToolContext, homes: OpenHomes, view: HomesView) {
 }
 
 // An offer they have heard once is not made again in words. The page still shows it.
-function notYetSaid(view: HomesView, turns: ToolContext["session"]["turns"]): HomeNearMiss[] {
+export function notYetSaid(
+  view: Pick<HomesView, "nearMisses" | "recommendation" | "cards">,
+  turns: ToolContext["session"]["turns"],
+): HomeNearMiss[] {
   const { nearMisses = [], recommendation, cards } = view;
   if (recommendation.total === 0) return nearMisses;
   const names = namesOf(cards);

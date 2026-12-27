@@ -187,6 +187,45 @@ describe("two limits that only open something together", () => {
   });
 });
 
+describe("a small step when plenty fits", () => {
+  const profile: Profile = {
+    anchors: [],
+    budget: { value: 60_000, firm: true },
+    enoughMultipliers: {},
+    home: { types: [], wishes: [] },
+  };
+  const plenty = Array.from({ length: 12 }, (_, i) => `fits${String(i)}`);
+  const withOneOver = (over: Partial<RoomRecord>) =>
+    sessionOf(
+      profile,
+      [...plenty, "over"].map((id) => houseOf(id)),
+      [...plenty.map((id) => roomOf(`r-${id}`, id)), roomOf("r-over", "over", over)],
+    );
+  const roomy = { sizeSqm: 60, ownBath: true, ownToilet: true, ownKitchen: true };
+
+  it("is offered once when it opens a clearly better home, which stays out of the list", () => {
+    const session = withOneOver({ ...roomy, rentYen: 62_000 });
+    const { shortlist, total } = session.recommend();
+    expect(total).toBe(12);
+    expect(shortlist.map(({ houseId }) => houseId)).not.toContain("over");
+    const misses = session.nearMisses();
+    expect(misses).toHaveLength(1);
+    expect(misses[0]).toMatchObject({
+      isBetter: true,
+      changes: [{ limit: "budget", from: 60_000, newValue: 63_000 }],
+      best: { houseId: "over" },
+    });
+  });
+
+  it.each([
+    ["no better than what fits", { rentYen: 62_000 }],
+    ["a big step away", { ...roomy, rentYen: 72_000 }],
+    ["not confirmed as free", { ...roomy, rentYen: 62_000, status: "unknown", checkResult: null }],
+  ] as const)("is not offered for a home that is %s", (_, over) => {
+    expect(withOneOver(over).nearMisses()).toEqual([]);
+  });
+});
+
 describe("a flat each in one building", () => {
   const friends: Profile = {
     anchors: [],

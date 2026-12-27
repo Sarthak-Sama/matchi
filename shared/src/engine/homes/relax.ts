@@ -463,7 +463,7 @@ export function nearMissesOf(ranking: Ranking, top: Place | undefined): HomeNear
   if (flats && (isFew || isBetter(flats.offer))) {
     found.push(describe(flats.scene, "flats_each", flats.offer, isBetter(flats.offer)));
   }
-  return found;
+  return found.sort((a, b) => Number(b.isBetter) - Number(a.isBetter));
 }
 
 function smallChanges(ranking: Ranking, limits: readonly Limit[], nothingFits: boolean): Offer[] {

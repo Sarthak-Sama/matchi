@@ -110,7 +110,7 @@ function NearMiss({
         ))}
         <Commutes minutes={best.minutesByAnchor} anchors={profile?.anchors ?? []} />
       </p>
-      {isBetter && <p>I think it would suit you better than my first pick.</p>}
+      {isBetter && <p>I think it would suit you better than the homes that fit.</p>}
       {best.gate !== null && <p>Ask if it’s still free. Nobody has confirmed it today.</p>}
       <div className="mt-1 flex flex-wrap items-center gap-x-4">
         {!isFlatsEach && onAsk && (

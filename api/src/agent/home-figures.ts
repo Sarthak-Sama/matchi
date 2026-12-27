@@ -29,7 +29,10 @@ export interface HomeFigure {
 const NUMBER = String.raw`\d[\d,]*(?:\.\d+)?`;
 const NUM = `(${NUMBER})`;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH = `(${MONTHS.join("|")})[a-z]*\\.?`;
+// Whole names only: "2 separate flats" is not a day in September.
+const MONTH_NAMES =
+  "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+const MONTH = `\\b(${MONTH_NAMES})\\b\\.?`;
 const SMALL_BARE = 10;
 
 const parse = (digits: string): number => Number(digits.replace(/,/g, ""));

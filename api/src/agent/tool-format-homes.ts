@@ -655,13 +655,26 @@ export function formatHomeRelax(
     }));
 }
 
+// One card can't give the size or the floor of two flats, or tell them apart by name.
+function describeBuilding(card: HomeCard, ctx: HomeContext): Record<string, unknown> {
+  const { name, nameJa } = card;
+  const names = { name_en: tidyName(name), name_ja: nameJa === null ? null : tidyName(nameJa) };
+  return {
+    ...describeCard(card, ctx),
+    name: { untrusted_text: names },
+    layout: undefined,
+    size_sqm: undefined,
+    size: undefined,
+    floor: undefined,
+  };
+}
+
 export function formatNearMiss(
   { kind, changes, homesGained, isBetter, best }: HomeNearMiss,
   cards: Readonly<Record<string, HomeCard>>,
   ctx: HomeContext,
 ): Record<string, unknown> {
   const card = cards[best.houseId]!;
-  const home = describeCard(card, ctx);
   const caution = gateWords(best);
   const isFlatsEach = kind === "flats_each";
   const costs = best.stays.map((stay) => ({
@@ -681,10 +694,7 @@ export function formatNearMiss(
       : { ...formatChanges(changes, ctx.profile), more_homes_count: homesGained }),
     ...(isBetter ? { best_of_them_suits_them_clearly_better_than_the_top_pick: true } : {}),
     best_of_them: {
-      // One card can't give the size or the floor of two flats.
-      ...(isFlatsEach
-        ? { ...home, layout: undefined, size_sqm: undefined, floor: undefined }
-        : home),
+      ...(isFlatsEach ? describeBuilding(card, ctx) : describeCard(card, ctx)),
       ...(costs.length === 1
         ? costs[0]
         : { each_person_has_their_own_contract: costs, amounts_are: "for one person each" }),
