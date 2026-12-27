@@ -80,7 +80,9 @@ function search(brief: HuntBrief, fromYen: number | null, toYen: number | null) 
   const parts = [cities.length ? `city=${cities.join(",")}` : `pref=${TOKYO}`];
   if (fromYen !== null) parts.push(`min=${fromYen}`);
   if (toYen !== null) parts.push(`max=${toYen}`);
-  if (layouts.length) parts.push(`layout=${layouts.join(",")}`);
+  // The site has one code for the three smallest layouts and ignores their own names.
+  const codes = layouts.map((name) => (/^1(?:R|K|DK)$/.test(name) ? "1R1K" : name));
+  if (codes.length) parts.push(`layout=${[...new Set(codes)].join(",")}`);
   if (size !== undefined) parts.push(`sqmMin=${Math.floor(size)}`);
   if (walk !== undefined) parts.push(`walk=${walk}`);
   if (features.size) parts.push(`rentalFeature=${[...features].join(",")}`);

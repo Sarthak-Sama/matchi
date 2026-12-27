@@ -102,6 +102,13 @@ function roomAt(building: Building, rentYen: number, sizeSqm: number | null): Re
   };
 }
 
+// Some buildings write floor 0 or 1 for every room, so a floor the room's number denies is dropped.
+function floorFor(label: string, stated: string): number | null {
+  const floor = floorOf(stated) || null;
+  const byNumber = /^(\d{1,2})\d{2}$/.exec(label)?.[1];
+  return byNumber !== undefined && Number(byNumber) !== floor ? null : floor;
+}
+
 function readBuilding(page: PageTree, url: string, now: Date): Fixed {
   const building = buildingOf(page, normalize(said(page, "property-title")), url);
   if (!building) return nothing();
@@ -122,8 +129,7 @@ function readBuilding(page: PageTree, url: string, now: Date): Fixed {
       ...roomAt(building, rentYen, sizeOf(size)),
       ...state,
       label,
-      // Some buildings write floor 0 for every room.
-      floor: floorOf(floor) || null,
+      floor: floorFor(label, floor),
       url: new URL(row.href, HOST).href,
     };
     found.rooms.push(room);
@@ -158,7 +164,7 @@ function readRoom(page: PageTree, url: string, now: Date): Fixed {
   if (!building || !rentYen || !state) return nothing();
   const stats = statsOf(page);
   const sizeSqm = sizeOf(stats.get("専有面積") ?? "");
-  const floor = floorOf((stats.get("階数") ?? "").replace("F", "")) || null;
+  const floor = floorFor(label, (stats.get("階数") ?? "").replace("F", ""));
   const builtYear = Number(/^(\d{4})年/.exec(stats.get("築年月") ?? "")?.[1]) || null;
   const room: ReadRoom = {
     ...roomAt(building, rentYen, sizeSqm),
