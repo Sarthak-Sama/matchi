@@ -16,11 +16,17 @@ const AGE_OR_FAMILY =
 // "Room for a baby's bed" is about the person's own household.
 const THEIR_OWN = /\b(my|our|space for|room for)\b/;
 
+// How many people share a house is its size, not who they are.
+const HOW_MANY: readonly RegExp[] = [
+  /\b(\d+\+?|dozens|hundreds|lots|loads|few|fewer|many|number|amount)( or (more|fewer))?( of)?( other)? (people|residents?|tenants?|housemates?|flatmates?|room-?mates?)( (who )?(live|living|in)( (there|in|the|it|one|same|house|building))*)?\b/g,
+  /(住人|住民|入居者|同居人)(の?(人)?数|が?(少|多)な?[いくめ]?)/g,
+];
+
 const plain = (text: string): string =>
   text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 
 export function isAboutResidents(wish: string): boolean {
-  const words = plain(wish);
+  const words = HOW_MANY.reduce((text, size) => text.replace(size, " "), plain(wish));
   return (
     ABOUT_RESIDENTS.some((pattern) => pattern.test(words)) ||
     (AGE_OR_FAMILY.test(words) && !THEIR_OWN.test(words))
