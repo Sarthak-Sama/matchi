@@ -2,11 +2,11 @@
 import { SkipLink } from "../../components/SkipLink";
 import { Brand } from "../../components/Masthead";
 import { useEffect, useRef, useState } from "react";
-import { SESSION_TTL_DAYS } from "@tokyo/shared";
+import { SESSION_TTL_DAYS, WATCH_KEEP_DAYS } from "@tokyo/shared";
 import { Glyph } from "./JourneyArt";
 import { linkBtn } from "./ui";
 
-const RETENTION_NOTE = `Chats are kept for ${SESSION_TTL_DAYS} days after your last message, then deleted.`;
+const RETENTION_NOTE = `Chats are kept for ${SESSION_TTL_DAYS} days after your last message, or up to ${WATCH_KEEP_DAYS} days while I watch for homes, then deleted.`;
 /** The delete step carries a sentence to read, so it stays open longer than the start-over step. */
 const CONFIRM_MS = { restart: 4000, delete: 10_000 };
 

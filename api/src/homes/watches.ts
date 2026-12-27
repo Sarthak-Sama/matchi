@@ -107,11 +107,10 @@ export async function watchHouse(
   const isThere = await change(pool, sessionId, async (db) => {
     const { rows } = await db.query(
       `SELECT h.source_id, h.source_key, h.url,
-         CASE WHEN h.expires_at IS NULL THEN coalesce(nullif(h.name_en, ''), nullif(h.name_ja, ''))
-           END AS name
+         coalesce(nullif(h.name_en, ''), nullif(h.name_ja, '')) AS name
        FROM public.houses h JOIN public.listing_sources s USING (source_id)
-       WHERE h.house_id = $1 AND s.enabled AND (s.kind = 'sample') = $2
-         AND (h.expires_at IS NULL OR h.expires_at > now())`,
+       WHERE h.house_id = $1 AND s.enabled AND s.door = 'stored'
+         AND (s.kind = 'sample') = $2`,
       [houseId, config.HOMES_SAMPLE],
     );
     const house = rows[0] as

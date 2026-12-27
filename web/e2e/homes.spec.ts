@@ -75,6 +75,7 @@ function homeCard(i: number): HomeCard {
     confirmed: { by: "Example Rooms", kind: "owner", how: "owner_page", at: minutesAgo(20 + i) },
     status: "open",
     checking: false,
+    isCrawled: true,
     looks: [{ word: "modern", photoIds: [`p${i + 1}`] }],
     hasInsidePhoto: true,
     facts: { aircon: true, women_only: false, foreigners_ok: true },

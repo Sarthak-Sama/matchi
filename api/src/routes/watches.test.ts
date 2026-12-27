@@ -15,7 +15,8 @@ const isLocal = /@(localhost|127\.0\.0\.1)(:\d+)?\//.test(url);
 describe.skipIf(!isLocal)("who may see and change a watch", () => {
   const pool = new Pool({ connectionString: url, max: 4 });
   const sourceId = `watches-${randomUUID().slice(0, 8)}`;
-  const [mine, theirs] = [randomUUID(), randomUUID()];
+  const mine: string = randomUUID();
+  const theirs: string = randomUUID();
   const app = Fastify();
   let houseId = "";
 

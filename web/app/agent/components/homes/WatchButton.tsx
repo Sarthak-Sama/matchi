@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useContext, type ReactNode } from "react";
+import type { HomeCard } from "@tokyo/shared";
 
 import { ALERT_LINES } from "../../lib/alerts";
 import { useWatches, type Watches } from "../../lib/useWatches";
@@ -34,9 +35,10 @@ export function WatchResult({ target, done }: { target: string; done: string }) 
 }
 
 /** Watches one house for a room. Shows nothing for a home Matchi can't look at again itself. */
-export function WatchButton({ houseId, name }: { houseId: string; name: string }) {
+export function WatchButton({ card }: { card: HomeCard }) {
+  const { houseId, name } = card;
   const watches = useWatchesContext();
-  if (!watches?.view || !/^\d+$/.test(houseId)) return null;
+  if (!watches?.view || !card.isCrawled) return null;
   const isWatched = watches.view.houses.some((house) => house.houseId === houseId);
   return (
     <div>

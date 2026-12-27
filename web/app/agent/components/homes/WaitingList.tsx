@@ -40,7 +40,7 @@ function WaitingHome({ home, card }: { home: HomeWaiting; card: HomeCard }) {
         <ExternalLinkIcon className="size-3" />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
-      <WatchButton houseId={home.houseId} name={card.name} />
+      <WatchButton card={card} />
     </li>
   );
 }
