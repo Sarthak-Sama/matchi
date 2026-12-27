@@ -9,8 +9,8 @@ type Guess = readonly [pZero: number, size: { yen: number } | { months: number }
 const SHARE_HOUSE: Record<FeeKey, Guess> = {
   // Nearly every operator charges a monthly house fee.
   common: [0.05, { yen: 13_000 }, 0.3],
-  // Often inside the house fee; otherwise a flat monthly sum.
-  utilities: [0.45, { yen: 11_000 }, 0.3],
+  // Usually inside the house fee, which operators charge flat; otherwise a flat monthly sum.
+  utilities: [0.85, { yen: 11_000 }, 0.3],
   // A small fixed deposit is common; many advertise none.
   deposit: [0.3, { yen: 30_000 }, 0.35],
   // Share houses almost never ask key money.

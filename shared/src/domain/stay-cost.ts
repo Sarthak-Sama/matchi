@@ -149,7 +149,7 @@ const rent = (pZero: number, months: number, sigma = 0.3): Guess => [pZero, NaN,
 const FALLBACK: Readonly<Record<"share_house" | "flat", Readonly<Record<FeeKey, Guess>>>> = {
   share_house: {
     common: yen(0.05, 12_000),
-    utilities: yen(0.6, 8_000),
+    utilities: yen(0.85, 11_000),
     deposit: yen(0.4, 30_000),
     key_money: yen(0.95, 30_000),
     agency: yen(0.9, 30_000),
