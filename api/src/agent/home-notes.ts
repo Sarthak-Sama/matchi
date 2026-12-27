@@ -110,7 +110,7 @@ function inEnglish(said: Said): (string | null)[] {
       : `Costs assume you stay ${plural(assumedMonths, "month")}. Tell me if it's different.`,
     `I compared ${plural(said.homes, "home")} from ${plural(said.sites, "site")}${said.isSample ? ", all invented samples" : ""}.` +
       (closed.length > 0
-        ? ` I can't open ${listed(closed, " or ")} myself; the links under "Where I looked" have your filters set.`
+        ? ` I can't open ${listed(closed, " or ")} myself. The links under "Where I looked" open them for you to search.`
         : ""),
     said.stillReading.length > 0
       ? `While this page is open I also read ${listed(said.stillReading, " and ")}, and offer you the homes I find.`
@@ -141,7 +141,7 @@ function inJapanese(said: Said): (string | null)[] {
       : `費用は${String(assumedMonths)}か月住む前提です。違う場合は教えてください。`,
     `${String(said.sites)}サイトの${said.homes.toLocaleString("en-US")}件を比べました${said.isSample ? "（すべて架空のサンプルです）" : ""}。` +
       (closed.length > 0
-        ? `${closed.join("、")}は私からは開けません。「Where I looked」に条件入りのリンクがあります。`
+        ? `${closed.join("、")}は私からは開けません。「Where I looked」のリンクから開いて検索できます。`
         : ""),
     said.stillReading.length > 0
       ? `このページを開いている間は${said.stillReading.join("、")}も読み、見つかった部屋をお知らせします。`

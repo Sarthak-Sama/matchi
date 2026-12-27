@@ -71,11 +71,12 @@ function whyBadRoom(room: ReadRoom, isShareHouse: boolean): string | null {
     return "the rent is not a likely rent";
   const common = knownYen(room, "common");
   const utilities = knownYen(room, "utilities");
-  if (common + utilities >= rentYen * MAX_FEE_SHARE)
-    return "the monthly fee is too large for the rent";
   if (statedTotalYen !== null) {
     const sums = [rentYen + common, rentYen + common + utilities];
     if (!sums.includes(statedTotalYen)) return "rent and fee don't add up to the stated total";
+  } else if (common + utilities >= rentYen * MAX_FEE_SHARE) {
+    // A share house's fee can hold the bills too, so a total that adds up is proof enough.
+    return "the monthly fee is too large for the rent";
   }
   const once = Math.max(knownYen(room, "deposit"), knownYen(room, "key_money"));
   if (once > rentYen * MAX_ONCE_RENTS) return "a deposit too large for the rent";
@@ -116,7 +117,7 @@ function placeOf(doc: Doc, row: Row): Block | null {
   let found: Block | null = null;
   const holds = (block: Block): boolean => {
     const text = doc.text.slice(block.start, block.end);
-    return allWritten(row, text) && (!label || plain(text).includes(plain(label)));
+    return allWritten(row, text) && (!label || tight(text).includes(tight(label)));
   };
   const waiting = holds(doc.root) ? [doc.root] : [];
   while (waiting.length) {
