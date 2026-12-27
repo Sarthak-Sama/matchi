@@ -1,3 +1,4 @@
+import type { HomeShift } from "./priors.js";
 import { createRng } from "./rng.js";
 import {
   DISCOUNT_INDEX,
@@ -26,9 +27,13 @@ export const HOME_WEIGHT_SHARE: Readonly<Record<HomeFeatureKey, number>> = {
   shared_space: 0.06,
   wishes: 0.12,
 };
-const HOME_WEIGHT_SIGMA = 0.9;
-const HARDLY_MATTERS_PROB = 0.15;
-const HARDLY_MATTERS_SHARE = 0.05;
+export const HOME_WEIGHT_SIGMA = 0.9;
+export const HARDLY_MATTERS_PROB = 0.15;
+export const HARDLY_MATTERS_SHARE = 0.05;
+
+// What a home weight usually is, in yen a month: hand-set, moved by what choices have taught.
+export const usualHomeWeight = (key: HomeFeatureKey, scale: number, shift?: HomeShift): number =>
+  scale * HOME_WEIGHT_SHARE[key] * Math.exp(shift?.[key] ?? 0);
 
 // Renters pay about the rent they planned (at home, 2023), so money left under it counts little.
 export const SAVING_MEAN = 0.15;
@@ -86,6 +91,7 @@ export function fillHomePrior(
   scale: number,
   seed: number,
   savingMean = SAVING_MEAN,
+  shift?: HomeShift,
 ): void {
   const weights = createRng((seed ^ WEIGHT_SALT) >>> 0);
   const saving = createRng((seed ^ SAVING_SALT) >>> 0);
@@ -98,7 +104,7 @@ export function fillHomePrior(
       const z = weights.normal();
       const spike = weights.next() < HARDLY_MATTERS_PROB ? HARDLY_MATTERS_SHARE : 1;
       theta[row + HOME_OFFSET + j] =
-        scale * HOME_WEIGHT_SHARE[key] * spike * Math.exp(HOME_WEIGHT_SIGMA * z);
+        usualHomeWeight(key, scale, shift) * spike * Math.exp(HOME_WEIGHT_SIGMA * z);
     });
     theta[row + SAVING_INDEX] = drawSaving(saving, savingMu);
     theta[row + DISCOUNT_INDEX] = discount.lognormal(discountMu, DISCOUNT_SIGMA);
@@ -135,7 +141,7 @@ export function logHomePriorDensity(belief: Belief, i: number): number {
   HOME_FEATURE_KEYS.forEach((key, j) => {
     logPrior += logSpikedWeight(
       belief.theta[row + HOME_OFFSET + j]!,
-      belief.scale * HOME_WEIGHT_SHARE[key],
+      usualHomeWeight(key, belief.scale, belief.priors?.homeShift),
     );
   });
   return logPrior;
