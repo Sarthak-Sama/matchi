@@ -31,12 +31,13 @@ const roomsView = (address: string): string => {
   return `${HOST}${url.pathname.replace(/\/?$/, "/")}?viewer=rooms`;
 };
 
-// A floor for women, or room for two somewhere in the house, says nothing about any one room.
+// A floor for one sex, or room for two somewhere in the house, says nothing about any one room.
 function houseFacts(tags: readonly string[]): FactValues {
-  const general = tags.filter((tag) => !/女性|2名/.test(tag));
+  const general = tags.filter((tag) => !/女性|男性|2名/.test(tag));
   return {
     ...factsIn(general.join("\n")),
     ...(tags.includes("女性専用物件") ? { women_only: true } : {}),
+    ...(tags.includes("男性専用物件") ? { men_only: true } : {}),
   };
 }
 
@@ -97,6 +98,7 @@ function roomFacts(details: Map<string, string>, equipment: string): FactValues 
   return {
     ...factsIn(equipment),
     ...(entry ? { women_only: entry.startsWith("女性") } : {}),
+    ...(entry?.startsWith("男性") ? { men_only: true } : {}),
     ...(two ? { two_people_ok: two === "OK" } : {}),
   };
 }

@@ -463,7 +463,7 @@ Reader (Dec 27, 2026): works. Stored door.
 
 - One list of 22 houses, then each house's rooms view, which lists only free and coming rooms. A full crawl is 23 pages.
 - 28 rooms, none dropped, a repeat changed nothing. All 28 compared: one field was wrong (two-person entry "please ask" kept as no, 4 rooms), and is fixed.
-- Not read: the address (on another view), utilities and the handling fee. There is no fact for a men-only room, so one reads only as not women-only.
+- Not read: the address (on another view), utilities and the handling fee. A room for men is read from its entry line (性別) or the 男性専用物件 tag.
 - Page signals: `max-image-preview:large`. Photos are on `aprilmoon.tokyo`, which `robots.txt` allows.
 
 ## Modern Living Tokyo

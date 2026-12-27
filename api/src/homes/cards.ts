@@ -1,5 +1,6 @@
 import {
   UNKNOWN_FEES,
+  withDerivedFacts,
   type AreaFeatures,
   type FactValues,
   type Fees,
@@ -283,7 +284,8 @@ function cardOf(row: CardRow, places: Places, cardPhotos: CardPhotos, now: numbe
   const station = stop ? places.stations.get(stop.stationGroupId) : undefined;
   const area = row.localityId === null ? undefined : places.areas.get(row.localityId);
   const furnished = row.furnished === null ? {} : { furnished: row.furnished };
-  const facts: FactValues = { ...row.houseFacts, ...row.roomFacts, ...furnished };
+  const stated: FactValues = { ...row.houseFacts, ...row.roomFacts, ...furnished };
+  const facts = withDerivedFacts(stated, row.floor);
   const operator = operatorOf(row);
   return {
     houseId: row.houseId,

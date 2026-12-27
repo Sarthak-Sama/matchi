@@ -1,4 +1,4 @@
-import { FACTS, type FactKey, type Wish } from "../../contracts/facts.js";
+import { DERIVED_FACTS, FACTS, type FactKey, type Wish } from "../../contracts/facts.js";
 import { NO, NOT_STATED, YES, YES_NO_COUNT, factColumn, type Catalog } from "./inventory.js";
 
 const UNSTATED = 0.4;
@@ -6,7 +6,7 @@ const UNSTATED_USUALLY_NO = 0.1;
 const NEAR_MISS_SHARE = 0.25;
 const FULL_LIST = 4;
 // Saying "avoid" about one of these means the person could not move in.
-const SHUTS_OUT: ReadonlySet<FactKey> = new Set(["women_only", "japanese_needed"]);
+const SHUTS_OUT: ReadonlySet<FactKey> = new Set(["women_only", "men_only", "japanese_needed"]);
 
 export interface Fit {
   // How sure we are that the wish is met, after "avoid" is turned round.
@@ -48,17 +48,36 @@ function numberReader(catalog: Catalog, fact: FactKey): Read {
   }
 }
 
-// Yes, no or not stated for a yes-or-no fact, else its number. The room's own word wins.
-export function factReader(catalog: Catalog, fact: FactKey): Read {
-  if (FACTS[fact].kind === "number") return numberReader(catalog, fact);
+// What the advert itself says. The room's own word wins.
+function statedReader(catalog: Catalog, fact: FactKey): Read {
   const column = factColumn(fact);
-  const { yearRenovated } = catalog.houses.numbers;
   const ofRoom = catalog.rooms.facts;
   const ofHouse = catalog.houses.facts;
+  return (h, r) => ofRoom[r * YES_NO_COUNT + column]! || ofHouse[h * YES_NO_COUNT + column]!;
+}
+
+const asStated = (value: boolean | undefined): number => {
+  if (value === undefined) return NOT_STATED;
+  return value ? YES : NO;
+};
+
+// Yes, no or not stated for a yes-or-no fact, else its number.
+export function factReader(catalog: Catalog, fact: FactKey): Read {
+  if (FACTS[fact].kind === "number") return numberReader(catalog, fact);
+  const stated = statedReader(catalog, fact);
+  if (fact === "renovated") {
+    const { yearRenovated } = catalog.houses.numbers;
+    return (h, r) => stated(h, r) || (yearRenovated[h]! > 0 ? YES : NOT_STATED);
+  }
+  const derive = DERIVED_FACTS[fact];
+  if (!derive) return stated;
+  const { floor } = catalog.rooms.numbers;
   return (h, r) => {
-    const stated = ofRoom[r * YES_NO_COUNT + column]! || ofHouse[h * YES_NO_COUNT + column]!;
-    if (stated !== NOT_STATED || fact !== "renovated") return stated;
-    return yearRenovated[h]! > 0 ? YES : NOT_STATED;
+    const read = (other: FactKey): boolean | undefined => {
+      const value = statedReader(catalog, other)(h, r);
+      return value === NOT_STATED ? undefined : value === YES;
+    };
+    return asStated(derive(read, floor[r]!));
   };
 }
 

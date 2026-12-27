@@ -407,6 +407,10 @@ const ASK_WORDS: Record<string, { en: string; ja: string }> = {
     ja: "それぞれの寝室に、ほかの寝室を通らずに入れますか。",
   },
   deposit: { en: "How much is the deposit?", ja: "敷金はいくらですか。" },
+  ground_or_lift: {
+    en: "Is it on the ground floor, or is there a lift?",
+    ja: "お部屋は1階ですか。2階以上の場合、エレベーターはありますか。",
+  },
   size_sqm: { en: "How big is it in m²?", ja: "専有面積を教えてください。" },
   bedrooms: { en: "How many bedrooms does it have?", ja: "寝室はいくつありますか。" },
   floor: { en: "Which floor is it on?", ja: "何階のお部屋ですか。" },

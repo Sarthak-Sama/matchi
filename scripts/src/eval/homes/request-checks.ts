@@ -5,6 +5,7 @@
 // itself. Where the plan leaves room, a room is "either" and no check depends on it.
 import {
   FACTS,
+  withDerivedFacts,
   FEE_KEYS,
   assumedStayMonths,
   buildCatalog,
@@ -209,7 +210,7 @@ function commuteVerdict(world: World, search: Search, house: HouseRecord): Verdi
 }
 
 function factOf(house: HouseRecord, room: RoomRecord, wish: Wish): boolean | number | undefined {
-  const stated = room.facts[wish.fact] ?? house.facts[wish.fact];
+  const stated = withDerivedFacts({ ...house.facts, ...room.facts }, room.floor)[wish.fact];
   if (stated !== undefined) return stated;
   const columns: Partial<Record<Wish["fact"], boolean | number | null>> = {
     size_sqm: room.sizeSqm,
@@ -291,7 +292,8 @@ function shareRoomFits(search: Search, house: HouseRecord, room: RoomRecord): Ve
 // Rules about who may move in that the request itself answers.
 function ruleVerdict(search: Search, house: HouseRecord, room: RoomRecord): Verdict {
   const stated = { ...house.facts, ...room.facts };
-  const asked = search.profile.home?.wishes?.some((w) => w.fact === "women_only");
+  const isUnasked = (rule: "women_only" | "men_only"): boolean =>
+    stated[rule] === true && !search.profile.home?.wishes?.some((w) => w.fact === rule);
   if (search.friends && stated.friends_may_share === false) return "fail";
   const isAllowed = search.friends && stated.friends_may_share === true;
   if (search.people > 1 && house.homeType !== "share_house" && !isAllowed) {
@@ -299,7 +301,7 @@ function ruleVerdict(search: Search, house: HouseRecord, room: RoomRecord): Verd
     // Whether a parent and child count as a couple is for the owner to say.
     if (!search.friends && stated.couples_ok === false) return "either";
   }
-  return stated.women_only === true && !asked ? "either" : "pass";
+  return isUnasked("women_only") || isUnasked("men_only") ? "either" : "pass";
 }
 
 export function roomVerdict(
