@@ -101,6 +101,27 @@ function* billingProblems(env: BillingSettings): Generator<[keyof BillingSetting
   }
 }
 
+interface MailDoorSettings {
+  ACCOUNTS_ENABLED: boolean;
+  HOMES_ENABLED: boolean;
+  MAIL_DOOR_ENABLED: boolean;
+  MAIL_DOOR_DOMAIN?: string | undefined;
+  RESEND_WEBHOOK_SECRET?: string | undefined;
+}
+
+function* mailDoorProblems(env: MailDoorSettings): Generator<[keyof MailDoorSettings, string]> {
+  if (!env.MAIL_DOOR_ENABLED) return;
+  for (const flag of ["ACCOUNTS_ENABLED", "HOMES_ENABLED"] as const) {
+    if (!env[flag]) yield ["MAIL_DOOR_ENABLED", `needs ${flag}=1`];
+  }
+  if (!/^([a-z0-9-]+\.)+[a-z0-9-]+$/.test(env.MAIL_DOOR_DOMAIN ?? "")) {
+    yield ["MAIL_DOOR_DOMAIN", "the mail door needs the bare domain, in small letters"];
+  }
+  if (!/^whsec_[A-Za-z0-9+/]{32,}=*$/.test(env.RESEND_WEBHOOK_SECRET ?? "")) {
+    yield ["RESEND_WEBHOOK_SECRET", "the mail door needs the webhook's signing secret, whsec_…"];
+  }
+}
+
 const envSchema = z
   .object({
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
@@ -160,6 +181,8 @@ const envSchema = z
     ALERTS_ENABLED: switchSchema("0"),
     VAPID_PUBLIC_KEY: z.string().optional(),
     MAIL_DOOR_ENABLED: switchSchema("0"),
+    MAIL_DOOR_DOMAIN: optionalText(),
+    RESEND_WEBHOOK_SECRET: optionalText(),
     INQUIRY_SEND_ENABLED: switchSchema("0"),
     REPLY_READING_ENABLED: switchSchema("0"),
     BILLING_ENABLED: switchSchema("0"),
@@ -184,6 +207,7 @@ const envSchema = z
   .superRefine((env, context) => {
     const problems = [
       ...billingProblems(env),
+      ...mailDoorProblems(env),
       ...(env.ACCOUNTS_ENABLED ? accountProblems(env) : []),
     ];
     for (const [setting, message] of problems) {

@@ -20,6 +20,7 @@ import type { DbPool, ReadPool } from "./db.js";
 import { registerErrorHandler } from "./error-handler.js";
 import { ApiError } from "./errors.js";
 import { usePlans } from "./homes/entitlements.js";
+import { noteMail, type ArrivedMail } from "./homes/mail-door.js";
 import { createHomesService } from "./homes/view.js";
 import { registerAgentRoute } from "./routes/agent.js";
 import { registerAgentAreaProfileRoute } from "./routes/agent-area-profile.js";
@@ -31,6 +32,7 @@ import { registerAgentEventsRoute } from "./routes/agent-events.js";
 import { registerBillingRoute } from "./routes/billing.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
+import { registerInboundEmailRoute, registerMailDoorRoute } from "./routes/inbound-email.js";
 import { registerMeRoute } from "./routes/me.js";
 import { registerNeighborhoodRoute } from "./routes/neighborhoods.js";
 import { registerNotificationsRoute } from "./routes/notifications.js";
@@ -108,6 +110,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const stripe = await createStripe(settings.secretKey);
       app.decorate("stripe", stripe);
       registerBillingRoute(instance, { pool: deps.pool, stripe, settings, config: deps.config });
+    });
+  }
+
+  const { MAIL_DOOR_DOMAIN: domain, RESEND_WEBHOOK_SECRET: secret } = deps.config;
+  if (deps.config.MAIL_DOOR_ENABLED && domain !== undefined && secret !== undefined) {
+    void app.register((instance, _opts, done) => {
+      const take = (mail: ArrivedMail): Promise<void> => noteMail(deps.pool, domain, mail);
+      registerInboundEmailRoute(instance, { secret, take });
+      registerMailDoorRoute(instance, { pool: deps.pool, domain });
+      done();
     });
   }
 

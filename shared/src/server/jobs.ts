@@ -106,6 +106,17 @@ export const liveLookJob: JobSpec<z.infer<typeof LiveLookPayload>> = {
   retries: 2,
 };
 
+// Which mail, and whose. Its words stay with the mail service until the worker reads them.
+const AlertMailPayload = z.object({ v: z.literal(1), mailId: z.string(), accountId: z.uuid() });
+
+export const readAlertMailJob: JobSpec<z.infer<typeof AlertMailPayload>> = {
+  name: "read_alert_mail",
+  payload: AlertMailPayload,
+  key: ({ mailId, accountId }) => `mail:${mailId}:${accountId}`,
+  queue: () => "read_alert_mail",
+  retries: 5,
+};
+
 /** The running worker holds this Postgres lock, and loses it when it dies. */
 export const WORKER_LOCK = "matchi-worker";
 
