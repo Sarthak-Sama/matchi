@@ -149,6 +149,17 @@ export async function forgetAllMemories(): Promise<void> {
   forgetBriefs();
 }
 
+export interface EmailAlerts {
+  email: boolean;
+  // Whether this Matchi sends any email alerts at all.
+  isSending: boolean;
+}
+
+export const emailAlerts = (): Promise<EmailAlerts> => getJson<EmailAlerts>("/v1/me/alerts");
+
+export const setEmailAlerts = (email: boolean): Promise<EmailAlerts> =>
+  requestJson<EmailAlerts>("PUT", "/v1/me/alerts", { email });
+
 export async function downloadExport(): Promise<void> {
   const data = await requestJson<unknown>(
     "GET",

@@ -432,7 +432,7 @@ describe.skipIf(!isLocal)("telling an account by email", () => {
     const { registerNotificationsRoute } = await apiModule<{
       registerNotificationsRoute(app: App, deps: object): void;
     }>("routes/notifications");
-    registerNotificationsRoute(app, { pool });
+    registerNotificationsRoute(app, { pool, isSending: true });
     const mine = { cookie: "test=1", origin: "http://localhost:3000" };
     const wants = async (id: string): Promise<boolean> => {
       signedIn = id;

@@ -9,6 +9,7 @@ import { parseOrThrow } from "./lib/validation.js";
 
 export interface NotificationsDeps {
   pool: DbPool;
+  isSending: boolean;
 }
 
 const UNSUBSCRIBE_PATH = "/v1/email-alerts/unsubscribe";
@@ -95,7 +96,7 @@ export function registerUnsubscribe(app: FastifyInstance, pool: DbPool): void {
 }
 
 export function registerNotificationsRoute(app: FastifyInstance, deps: NotificationsDeps): void {
-  const { pool } = deps;
+  const { pool, isSending } = deps;
 
   app.get("/v1/me/alerts", async (request) => {
     const { id } = await requireAccount(request);
@@ -104,13 +105,13 @@ export function registerNotificationsRoute(app: FastifyInstance, deps: Notificat
       "SELECT email FROM public.alert_preferences WHERE account_id = $1",
       [id],
     );
-    return { email: row?.email ?? false };
+    return { email: row?.email ?? false, isSending };
   });
 
   app.put("/v1/me/alerts", async (request) => {
     const { id } = await requireAccount(request);
     const { email } = parseOrThrow(PreferencesSchema, request.body);
     await setEmail(pool, id, email);
-    return { email };
+    return { email, isSending };
   });
 }

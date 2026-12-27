@@ -167,7 +167,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     // Always: the unsubscribe link in an email already sent has to keep working.
     registerUnsubscribe(instance, deps.pool);
     if (memories) {
-      registerNotificationsRoute(instance, { pool: deps.pool });
+      registerNotificationsRoute(instance, {
+        pool: deps.pool,
+        isSending: deps.config.ALERTS_ENABLED,
+      });
       registerMeRoute(instance, {
         getRuntime: getAgentRuntime,
         pool: deps.pool,
