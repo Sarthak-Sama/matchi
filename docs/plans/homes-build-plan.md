@@ -79,7 +79,7 @@ Homes are priced for the person's real length of stay, with each person's commut
 | D21 | **Find every advert for the same home, and show the best terms** | At least 7 of 15 R-Store flats were also on CHINTAI, two of them cheaper. Of 21 flats advertised more than once on CHINTAI, 5 had different terms: one was ¥10,000 a month cheaper, another asked ¥147,000 less key money (_real_). It also turns a flat pasted from a closed site into one Matchi can check | Merging duplicates and keeping whichever came first | Fewer than one flat in ten has a second advert |
 | D22 | **Show every home that fits, ranked. The first three get the full reasons** | Before signing, renters asked about 4.9 homes on average, and 60% asked about four or more ([RSC 2026](https://www.rsc-web.jp/webkanri/kanri/wp-content/uploads/2026/10/3215fb7f54713696ae0099656ea32852.pdf), 62 renters). Our first three include one of a person's own five favourites 35–57% of the time, the first twenty 86–93% (_simulated_) | Three homes only. A long list in no useful order | People never look past the first three |
 | D23 | **One request shape and one list of facts for everybody.** The owner's own request is one test among many | The last draft could fully express four of twelve invented requests. It had no way to say "separate bath", "second floor or higher", "with a lift" or "near Shimokitazawa, I work from home" | A new field each time somebody wants something new | More than one stated wish in ten matches no fact |
-| D24 | **The starting assumptions must make an invented crowd rent like real people** | The last draft counted a yen saved as a yen gained, so its crowd paid 66% of their budget. Real renters under 30 paid 99–106% of what they had planned ([at home 2023](https://athome-inc.jp/wp-content/themes/news/pdf/under30-202311/under30-202311.pdf), 2,013 people). For almost everyone, it would have put the cheapest, oldest flats on top. Section 3.1 | Tuning to one person's verdicts | A newer survey says otherwise |
+| D24 | **The starting assumptions must make an invented crowd rent like real people** | The last draft counted a yen saved as a yen gained, so its crowd paid 66% of their budget. Real renters under 30 paid 99–106% of what they had planned ([at home 2023](https://athome-inc.jp/wp-content/themes/news/pdf/under30-202311/under30-202311.pdf), 2,013 people). For almost everyone, it would have put the cheapest, oldest flats on top. Measured again on real homes on Dec 27, 2026: the first shipped numbers still had the crowd pay 72%, now 82%. Section 3.1 | Tuning to one person's verdicts | A newer survey says otherwise |
 | D25 | **Photos decide style. Building age fills in only where an advert has no photo of the inside** | Photos 96%, age 92%. For buildings from 2000 to 2012, age was close to a coin toss (62%) and photos got 86%. Of 87 flats, 68 had a labelled photo of the inside. On closed sites, photos read off the person's screen scored 96% too (_real_) | Judging most homes by their year, as the last draft did | The owner's marks disagree with the photo score |
 | D26 | **A small browser extension replaces copy and paste** | Pasting is a chore. An extension can read the page a person has just opened, and show Matchi's rank there, beside the site's own photos (_real_, on a saved page) | A bookmark button: one more click on every page. An extension that opens pages by itself: that is a hidden scraper using the person's name | Fewer than one computer user in four installs it |
 | D27 | **Card photos come straight from the listing's site. Matchi never keeps a copy.** On the owner's own Mac from the start. For everyone else, the site's own preview picture once a lawyer agrees, and full photos with permission | On all nine sites I tried, pictures load inside another page. Five publish a preview picture for each home, the one you see when a link is shared (_real_). Copyright Act article 47-5 lets search services show small previews under conditions ([guidance](https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/h30_hokaisei/pdf/r1406693_17.pdf)) | No photos until permission arrives. Copying photos to our server | The lawyer says no, or a site asks us to stop |
@@ -789,15 +789,16 @@ U_ih = + ρ_i · max(0, B − M_h)            money left under the budget
 | Symbol | Definition |
 | --- | --- |
 | `M_h` | rent + common fee + flat utilities, where known, **at the price for a stay of `D` months** (`rent_terms`). A room that cannot be rented for `D` months is left out, and the reason is counted |
-| `D` | stay in months; 12 until stated, and the card says it is assumed |
+| `D` | stay in months, one for the whole search. Until stated: 24 for a flat, a house or no stated kind, because flats are usually let for two years ([Japan Property Management Association](https://kurashitokanri.jpm.jp/posts/rental-long-term-pros-cons-duration)); 12 when only share houses are wanted. The card says it is assumed |
 | `N_h` | `(M_h · max(0, D_min − D) + S_h + R_h · floor((D−1)/T_h)) / D` |
-| `ρ_i` | what a yen saved below the budget is worth: lognormal, mean 0.3, spread 0.5, at most 1.5. "As cheap as possible" moves the mean to 1.2 |
+| `ρ_i` | what a yen saved below the budget is worth: lognormal, mean 0.15, spread 0.5, at most 1.5. What the person says moves the mean: 0.3 when saving matters, 0.45 a lot, 0.8 above all, 1.2 "as cheap as possible", 0.08 when it hardly matters (_guesses_). It moves the mean, not the evidence, because so few renters care that a plain statement would be taken for a slip |
 | `E_h` | the rent its size, building year, walk and commute would explain, fitted on this search's homes of the same kind once there are 50, else 3.6 |
 | `δ_i` | lognormal, mean 0.5, spread 0.5. A home that is cheap for its facts usually has a reason. Once photos of the inside have been read, 0.2 (_guess_) |
 | `w_h` | `Σ s_k p_k / max(4, Σ s_k)` over the wants: `s_k` is 1, or 2 for "a lot"; `p_k` is below |
 | `S_h` | known money that does not come back: key money, agency, guarantor, contract, cleaning. For a flat without furniture, add ¥90,000 per home and ¥40,000 per person for beds, a fridge, a washing machine and lights (_guess_; shown as Matchi's estimate, and the person can change it) |
 | `R_h`, `T_h` | renewal fee and contract length |
-| `r_h` | `sat(max(0, m² per person − 5), 12)` |
+| `r_h` | `sat(max(0, m² per person − 5), 35)`: nine tenths at 40 m², the government's target for one person in a city |
+| `c_h` | from photos where there are any of the inside; else `max(0.34, 0.66 − 0.0075 · age)`, 0.5 if the year is unknown, fitted on 60 real flats that have both |
 | `o_h` | 0.5 own bath + 0.3 own toilet + 0.2 own kitchen |
 | `g_h` | share houses only: average of `sat(facility count, 5)` and `clamp(1 − residents per shower / 15)` |
 | `sat(x, k)` | the engine's `saturate`: `1 − 10^(−x/k)` |
@@ -810,18 +811,20 @@ The **deposit is not in `N_h`**. It counts towards cash needed at move-in, which
 
 **How sure a wish is met (`p_k`).** 1 if the advert states it, 0 if it says no. If it says nothing: 0.4 for equipment and conditions, 0.1 where silence usually means no (_guesses_, then learned from homes advertised twice: how often one advert states what the other leaves out). A number that misses its limit falls from 1 to 0 over the next 25%, so 34 m² is nearly 35. An "avoid" counts `1 − p_k`. One want met is worth about 3% of the budget. A must nobody mentions costs `0.25 · B · (1 − p_k)` in the noisy draws.
 
-**People rent near their budget, not at the bottom of the market.** The last draft had `ρ = 1`: every yen saved was worth a yen. I let invented people choose among the real flats Able had for ten of the twelve requests, and compared them with a survey.
+**People rent near their budget, not at the bottom of the market.** The last draft had `ρ = 1`: every yen saved was worth a yen. The check is `pnpm eval:homes --crowd --real`: invented people, drawn from the starting assumptions, choose among the real homes stored for the twelve requests and for fresh ones. Measured on real homes on Dec 27, 2026, on one copy of 5,723 houses and 9,218 rooms, for the 37 requests with ten or more homes that fit and a stay of a year or more, or none stated:
 
-| | Rent paid ÷ budget | In a building up to 10 years old |
-| --- | --- | --- |
-| The last draft | 66% | 9% |
-| **Now** | **87–89%** | **36%** |
-| A home picked at random from what fits | 87% | 27% |
-| Surveyed renters under 30 ([at home 2023](https://athome-inc.jp/wp-content/themes/news/pdf/under30-202311/under30-202311.pdf), 2,013 people, all Japan) | 99–106% of the rent they had planned | About half |
+| | Rent paid ÷ budget | In a building up to 10 years old | m² each |
+| --- | --- | --- | --- |
+| The first shipped numbers (`ρ` 0.3, size 24%, condition 13%, 12 months) | 72% | 34% | 17 |
+| The numbers here, still 12 months | 81% | 55% | 21 |
+| **Now** (24 months) | **82%** | **54%** | **22** |
+| Our first twenty, now | 88% | 51% | 20 |
+| A home picked at random from what fits | 79% | 34% | 19 |
+| Surveyed renters under 30 ([at home 2023](https://athome-inc.jp/wp-content/themes/news/pdf/under30-202311/under30-202311.pdf), 2,013 people, all Japan) | 99–106% of the rent they had planned | About half | |
 
-So price alone no longer lifts a home, and quality decides. It cannot reach 100%, because homes over the budget are filtered out. This is fitted to a crowd, never to one person; someone who prefers saving shows it with a word or a tap, and `ρ` moves.
+So price alone no longer lifts a home, and quality decides. The check still fails: it asks for 85–97%, and with stays under a year included the crowd pays 80%. It cannot reach 100%, because homes over the budget are filtered out. This is fitted to a crowd, never to one person; someone who prefers saving shows it with a word or a tap, and `ρ` moves.
 
-**New preference priors.** Lognormal, median as a share of budget: room size 24% and condition 13%, both set by the check above; taste 12%, own facilities 10%, shared space 6%, wishes 12%, which are guesses on the same scale. Spread 0.9, with the engine's usual 15% chance that a feature hardly matters. Test: repeat the home simulation with each halved and doubled; if top-3 regret moves by more than 10%, ask an importance question earlier for that term.
+**New preference priors.** Lognormal, median as a share of budget: room size 36% and condition 45%, both from what the market charges for size and age and from the check above, measured on real homes on Dec 27, 2026 (condition looks large because real homes differ in only a third of its scale); taste 12%, own facilities 10%, shared space 6%, wishes 12%, which are guesses on the same scale. Spread 0.9, with the engine's usual 15% chance that a feature hardly matters. Test: repeat the home simulation with each halved and doubled; if top-3 regret moves by more than 10%, ask an importance question earlier for that term.
 
 They use their own random stream and do **not** depend on affluence or appetite. In `rejuvenate`, they move only when the log contains home evidence, from a separate stream, with their prior density summed separately. Existing neighbourhood sessions therefore stay **bit-for-bit identical**, which Wave 0 must show.
 

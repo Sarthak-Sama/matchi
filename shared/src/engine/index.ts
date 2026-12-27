@@ -6,7 +6,7 @@ import { bindLikelihood, memoizeLikelihood, validateEvidence } from "./evidence.
 import { explainCompare, explainWhyNot } from "./explain.js";
 import { buildAreaContext, hasTimes, profileLayoutSqm } from "./features.js";
 import { withAnchors } from "./firm-limits.js";
-import { SAVING_MEAN_CHEAP } from "./home-priors.js";
+import { SAVING_MEAN_CHEAP, savingMeanSaid } from "./home-priors.js";
 import { createHomeSession } from "./homes/index.js";
 import { samplePrior } from "./prior.js";
 import { attachNoisy, missingFacts, recommend } from "./recommend.js";
@@ -303,7 +303,7 @@ class EngineSession implements Engine {
       n: DEFAULTS.samples,
       layoutSqm: profileLayoutSqm(this.profile, this.params),
       fitted: this.params.fittedPriors,
-      savingMean: this.profile.home?.asCheapAsPossible ? SAVING_MEAN_CHEAP : undefined,
+      savingMean: this.savingMean(),
     });
     const util = noiseFreeUtilities(prior, ctx, this.profile);
     const memo = memoizeLikelihood(bindLikelihood(util, ctx, this.profile));
@@ -318,7 +318,16 @@ class EngineSession implements Engine {
     return this.model;
   }
 
+  // "As cheap as possible" is the most one can say.
+  private savingMean(): number | undefined {
+    return this.profile.home?.asCheapAsPossible ? SAVING_MEAN_CHEAP : savingMeanSaid(this.log);
+  }
+
   private replayLog(built: Built): void {
+    if (built.prior.savingMean !== this.savingMean()) {
+      this.rebuild();
+      return;
+    }
     this.model = { ...built, ...this.posterior(built) };
   }
 

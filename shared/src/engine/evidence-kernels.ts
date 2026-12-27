@@ -24,7 +24,6 @@ const NO_PREFERENCE_SHARE = 0.005;
 const HOUSEHOLD_KIDS_OTHER = 0.25;
 const FAMILY = ARCHETYPES.indexOf("family");
 const TRADEOFF_WIDTH_SHARE = 0.25;
-const AMENITY_SATURATION_SHARE = 0.5;
 
 type Item<T extends EvidenceType> = Extract<Evidence, { type: T }>;
 
@@ -163,12 +162,11 @@ export function noPreference(evidence: Item<"no_preference">, scope: KernelScope
 
 export function amenityTradeoff(evidence: Item<"amenity_tradeoff">, scope: KernelScope): void {
   const { belief, out } = scope;
-  const { param, yenPerUnit } = weightScale(evidence.feature);
+  const { param, yenPerUnit, plenty } = weightScale(evidence.feature);
   const unit = yenPerUnit(belief.scale);
   const sign = evidence.accept ? 1 : -1;
   for (let i = 0; i < belief.n; i++) {
-    const worth =
-      AMENITY_SATURATION_SHARE * belief.theta[i * PARAM_COUNT + param]! * unit - evidence.yen;
+    const worth = plenty * belief.theta[i * PARAM_COUNT + param]! * unit - evidence.yen;
     out[i] = sigmoid((sign * worth) / (TRADEOFF_WIDTH_SHARE * evidence.yen));
   }
 }
@@ -209,8 +207,9 @@ export function compareImportance(evidence: Item<"compare_importance">, scope: K
   const { belief, tau, out } = scope;
   const more = weightScale(evidence.more);
   const less = weightScale(evidence.less);
-  const moreUnit = more.yenPerUnit(belief.scale);
-  const lessUnit = less.yenPerUnit(belief.scale);
+  // Each against its own usual size: some weights are large only because homes differ little in them.
+  const moreUnit = more.yenPerUnit(belief.scale) / more.size;
+  const lessUnit = less.yenPerUnit(belief.scale) / less.size;
   for (let i = 0; i < belief.n; i++) {
     const row = i * PARAM_COUNT;
     const gap =

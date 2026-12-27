@@ -3,7 +3,14 @@
 // What can be checked about an answer without a person. The filters here are
 // written again, simply, from the plan: the ranking's own code must not check
 // itself. Where the plan leaves room, a room is "either" and no check depends on it.
-import { FACTS, FEE_KEYS, buildCatalog, buildGraphs, createEngine } from "@tokyo/shared";
+import {
+  FACTS,
+  FEE_KEYS,
+  assumedStayMonths,
+  buildCatalog,
+  buildGraphs,
+  createEngine,
+} from "@tokyo/shared";
 import type {
   AnchorTimes,
   AreaFeatures,
@@ -74,7 +81,7 @@ function searchOf(profile: Profile): Search {
   const people = party?.people ?? 1;
   return {
     profile,
-    months: profile.home?.stayMonths ?? 12,
+    months: profile.home?.stayMonths ?? assumedStayMonths(profile.home?.types ?? []),
     people,
     friends: people > 1 && party?.ownDoors === true,
   };

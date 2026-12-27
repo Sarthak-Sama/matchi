@@ -8,16 +8,16 @@
     "unseenShare": 0.05,
     "reactions": 4
   },
-  "regretYen": 10298.943893297432,
-  "ece": 0.09133034290434923,
+  "regretYen": 6432.2810437835615,
+  "ece": 0.03203577003185731,
   "others": {
-    "no taste": 11001.315894054063,
-    "best 15 areas, then homes": 23204.034556072496,
-    "filters, then cheapest": 20959.470245213277
+    "no taste": 7412.716901590928,
+    "best 15 areas, then homes": 36883.12039752807,
+    "filters, then cheapest": 72169.26651999532
   },
   "recordedAt": {
-    "gitSha": "87763fbb5aae901731b4ae0ebe0e2b8a0b5e6a73",
-    "timestamp": "2026-12-27T03:52:06.348Z"
+    "gitSha": "8f89cfdd2f39e66c8b531e200705b13b1ff74a18",
+    "timestamp": "2026-12-27T09:20:58.141Z"
   },
   "gate": {
     "regretFactor": 1.1,
