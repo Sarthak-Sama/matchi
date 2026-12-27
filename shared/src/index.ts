@@ -34,9 +34,9 @@ export {
 export { homeValue } from "./engine/home-kernels.js";
 export { AFFLUENCE_SIGMA, APPETITE_SIGMA, C_T_SIGMA, samplePrior } from "./engine/prior.js";
 export {
-  homeOffsetUnder,
   homeProposal,
   homeSessionPosterior,
+  moveProposal,
   proposalStats,
   sessionPosterior,
   simulateExactSession,
@@ -47,6 +47,7 @@ export type {
   HomeChoice,
   HomeFitSession,
   HomeProposal,
+  MovedProposal,
   ProposalStats,
   SessionPosterior,
 } from "./engine/fit.js";

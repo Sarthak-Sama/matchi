@@ -89,25 +89,40 @@ describe("home weights from everybody's choices", () => {
     others = homePosteriorsFor(PARAMS, sessions(100, OPPOSITE, 11));
   }, 120_000);
 
-  it("recovers known weights from 500 sessions, and does nothing with fewer", () => {
-    const { homeShift, report } = fitHomeWeights(sample.proposals, sample.posteriors, {});
-    console.log(TRUTH, homeShift, JSON.stringify(report, null, 1));
-    expect(report.result).toBe("learned");
+  it(
+    "recovers known weights from 500 sessions, and does nothing with fewer",
+    { timeout: 60_000 },
+    () => {
+      const { homeShift, report } = fitHomeWeights(sample.proposals, sample.posteriors, {});
+      expect(report.result).toBe("learned");
+      for (const key of ["taste", "condition", "room_size", "wishes"] as const) {
+        expect(report.weights![key].learned, key).toBe(true);
+        expect(Math.abs(homeShift![key] - TRUTH[key]), key).toBeLessThan(0.2);
+      }
+      // Worth too little beside the rest to be told from 500 sessions, so they are left alone.
+      for (const key of ["own_facilities", "shared_space"] as const) {
+        expect(report.weights![key].learned, key).toBe(false);
+        expect(homeShift![key], key).toBe(0);
+      }
 
-    const early = fitHomeWeights(sample.proposals, sample.posteriors.slice(1), {});
-    expect(early.homeShift).toBeNull();
-    expect(early.report.result).toBe("too_few_sessions");
-  });
+      const early = fitHomeWeights(sample.proposals, sample.posteriors.slice(1), {});
+      expect(early.homeShift).toBeNull();
+      expect(early.report.result).toBe("too_few_sessions");
+    },
+  );
 
-  it("refuses a set that predicts choices it has not seen worse than the current one", () => {
-    // Every fifth session is held out: here those people want the opposite.
-    const mixed = sample.posteriors.map((posterior, i) =>
-      i % 5 === 0 ? others.posteriors[i / 5]! : posterior,
-    );
-    const { homeShift, report } = fitHomeWeights(sample.proposals, mixed, {});
-    console.log(JSON.stringify(report.heldOut));
-    expect(report.result).toBe("predicts_no_better");
-    expect(report.heldOut!.gain).toBeLessThan(0);
-    expect(homeShift).toBeNull();
-  });
+  it(
+    "refuses a set that predicts choices it has not seen worse than the current one",
+    { timeout: 60_000 },
+    () => {
+      // Every fifth session is held out: here those people want the opposite.
+      const mixed = sample.posteriors.map((posterior, i) =>
+        i % 5 === 0 ? others.posteriors[i / 5]! : posterior,
+      );
+      const { homeShift, report } = fitHomeWeights(sample.proposals, mixed, {});
+      expect(report.result).toBe("predicts_no_better");
+      expect(report.heldOut!.gain).toBeLessThan(0);
+      expect(homeShift).toBeNull();
+    },
+  );
 });

@@ -267,16 +267,34 @@ const HARDLY_LOG = Math.log(HARDLY_MATTERS_SHARE);
 
 const bump = (distance: number): number => Math.exp((-distance * distance) / (2 * VARIANCE));
 
-// For a weight this far from the usual one: how likely it is, up to a constant, among people whose
-// usual weight is moved by `shift`, and where its centre then most likely is.
-export function homeOffsetUnder(
-  offset: number,
-  shift: number,
-): { density: number; centre: number } {
-  const matters = (1 - HARDLY_MATTERS_PROB) * bump(offset - shift);
-  const hardly = HARDLY_MATTERS_PROB * bump(offset - HARDLY_LOG - shift);
-  const density = matters + hardly;
-  return { density, centre: offset - (hardly / density) * HARDLY_LOG };
+export interface MovedProposal {
+  // How much likelier each sampled person is once the usual weights have moved.
+  density: Float64Array;
+  // Where the centre of each of their weights then most likely is: n rows, a column a weight.
+  centre: Float64Array;
+}
+
+export function moveProposal(
+  { n, offsets }: HomeProposal,
+  shift: readonly number[],
+): MovedProposal {
+  const width = shift.length;
+  // Read once: these loops run hundreds of millions of times.
+  const hardlyProb = HARDLY_MATTERS_PROB;
+  const matterProb = 1 - hardlyProb;
+  const density = new Float64Array(n).fill(1);
+  const centre = new Float64Array(n * width);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < width; j++) {
+      const offset = offsets[i * width + j]!;
+      const matters = matterProb * bump(offset - shift[j]!);
+      const hardly = hardlyProb * bump(offset - HARDLY_LOG - shift[j]!);
+      const before = matterProb * bump(offset) + hardlyProb * bump(offset - HARDLY_LOG);
+      density[i]! *= (matters + hardly) / before;
+      centre[i * width + j] = offset - (hardly / (matters + hardly)) * HARDLY_LOG;
+    }
+  }
+  return { density, centre };
 }
 
 function perBudget(home: HomeVector, budget: number): HomeVector {
@@ -317,15 +335,18 @@ function chooseFromScreen(
       numbers[row + HOME_OFFSET + j] = home.sat[FEATURE_KEYS.length + j]!;
     });
   });
+  const [width, timeCost, capFactor] = [PARAM_COUNT, C_T_INDEX, GAMMA_INDEX];
+  const once = Float64Array.from(homes, (home) => home.onceYen);
+  const overCap = Float64Array.from(homes, (home) => home.overCapHours);
   const values = new Float64Array(homes.length);
   for (let i = 0; i < n; i++) {
-    const person = i * PARAM_COUNT;
-    const capCost = theta[person + C_T_INDEX]! * theta[person + GAMMA_INDEX]!;
+    const person = i * width;
+    const capCost = theta[person + timeCost]! * theta[person + capFactor]!;
     let max = -Infinity;
     for (let h = 0; h < values.length; h++) {
-      const row = h * PARAM_COUNT;
-      let value = -homes[h]!.onceYen - capCost * homes[h]!.overCapHours;
-      for (let p = 0; p < PARAM_COUNT; p++) value += theta[person + p]! * numbers[row + p]!;
+      const row = h * width;
+      let value = -once[h]! - capCost * overCap[h]!;
+      for (let p = 0; p < width; p++) value += theta[person + p]! * numbers[row + p]!;
       values[h] = value;
       if (value > max) max = value;
     }

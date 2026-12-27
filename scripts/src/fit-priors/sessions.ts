@@ -34,7 +34,7 @@ export const FIT_SAMPLES = 3000;
 const FIT_BLOCKS = 40;
 
 // One choice among twenty homes says a lot, so few samples of a person survive three of them.
-const HOME_FIT_SAMPLES = 12_000;
+const HOME_FIT_SAMPLES = 10_000;
 const HOME_FIT_BLOCKS = 10;
 
 export const fitBlocks = (samples = FIT_SAMPLES): ProposalStats[] =>

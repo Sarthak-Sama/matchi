@@ -9,7 +9,7 @@ import {
   LAYOUT_CLASSES,
   MAX_LOG_SHIFT,
   MIN_ARCHETYPE_PROB,
-  homeOffsetUnder,
+  moveProposal,
 } from "@tokyo/shared";
 import type {
   FittedPriors,
@@ -17,6 +17,7 @@ import type {
   HomeProposal,
   HomeShift,
   LayoutClass,
+  MovedProposal,
   ProposalStats,
   SessionPosterior,
 } from "@tokyo/shared";
@@ -345,13 +346,13 @@ const HOME_MIN_ESS = 5;
 // A few choices tell little about one person, so even ten of these would pull the average of 500
 // people well back towards the current set.
 const HOME_PSEUDO_COUNT = 1;
-// Of the log of a typical value: known to within about 40%, better than a hand-set guess. A weight
-// held still pushes its share onto the ones that come with it, so this is not stricter.
-const HOME_MAX_STANDARD_ERROR = 0.35;
+// Of the log of a typical value: about 11% either way. In simulated sessions, weights known less
+// well than this came out wrong by more than their error said, so they stay as they are.
+const HOME_MAX_STANDARD_ERROR = 0.11;
 const HELD_OUT_EVERY = 5;
 const HOME_MAX_ITERATIONS = 100;
 // Far below what 500 sessions can tell apart.
-const HOME_TOLERANCE = 3e-4;
+const HOME_TOLERANCE = 1e-3;
 
 export interface HomePosterior {
   weights: Float32Array;
@@ -377,27 +378,7 @@ export interface HomeFitReport {
   heldOut?: { sessions: number; gain: number; standardError: number };
 }
 
-interface ShiftedBlock {
-  density: Float64Array;
-  centre: Float64Array;
-}
-
-// Each sample under the shifted weights: how much likelier it became, and where it puts each centre.
-function shiftBlock({ n, offsets }: HomeProposal, shift: readonly number[]): ShiftedBlock {
-  const density = new Float64Array(n).fill(1);
-  const centre = new Float64Array(n * HOME_WEIGHTS);
-  for (let i = 0; i < n; i++) {
-    for (let j = 0; j < HOME_WEIGHTS; j++) {
-      const at = i * HOME_WEIGHTS + j;
-      const moved = homeOffsetUnder(offsets[at]!, shift[j]!);
-      density[i]! *= moved.density / homeOffsetUnder(offsets[at]!, 0).density;
-      centre[at] = moved.centre;
-    }
-  }
-  return { density, centre };
-}
-
-function expectedCentres(session: HomePosterior, block: ShiftedBlock): number[] {
+function expectedCentres(session: HomePosterior, block: MovedProposal): number[] {
   const sums = new Array<number>(HOME_WEIGHTS).fill(0);
   let total = 0;
   for (let i = 0; i < session.weights.length; i++) {
@@ -413,7 +394,7 @@ function centresOf(
   proposals: readonly HomeProposal[],
   shift: readonly number[],
 ): number[][] {
-  const blocks = proposals.map((proposal) => shiftBlock(proposal, shift));
+  const blocks = proposals.map((proposal) => moveProposal(proposal, shift));
   return sessions.map((session) => expectedCentres(session, blocks[session.block]!));
 }
 
@@ -488,7 +469,7 @@ function heldOutGain(
   proposals: readonly HomeProposal[],
   shift: readonly number[],
 ): { sessions: number; gain: number; standardError: number } {
-  const blocks = proposals.map((proposal) => shiftBlock(proposal, shift));
+  const blocks = proposals.map((proposal) => moveProposal(proposal, shift));
   const gains = sessions.map(({ weights, block }) => {
     const { density } = blocks[block]!;
     return Math.log(weights.reduce((sum, weight, i) => sum + weight * density[i]!, 0));
@@ -507,17 +488,18 @@ export function fitHomeWeights(
   posteriors: readonly HomePosterior[],
   { minSessions = DEFAULT_FIT_OPTIONS.minSessions, base = HAND_SET_PRIORS }: Partial<FitOptions>,
 ): { homeShift: HomeShift | null; report: HomeFitReport } {
-  const usable = posteriors.filter((posterior) => posterior.ess >= HOME_MIN_ESS);
+  const isUsable = (posterior: HomePosterior): boolean => posterior.ess >= HOME_MIN_ESS;
   const report = {
     sessions: posteriors.length,
     needed: minSessions,
-    skippedLowEss: posteriors.length - usable.length,
+    skippedLowEss: posteriors.filter((posterior) => !isUsable(posterior)).length,
   };
   if (posteriors.length < minSessions) {
     return { homeShift: null, report: { result: "too_few_sessions", ...report } };
   }
-  const training = usable.filter((_, i) => i % HELD_OUT_EVERY !== 0);
-  const heldOut = usable.filter((_, i) => i % HELD_OUT_EVERY === 0);
+  // Who is held out is settled before anyone is left out, so it never depends on the fit.
+  const training = posteriors.filter((one, i) => i % HELD_OUT_EVERY !== 0 && isUsable(one));
+  const heldOut = posteriors.filter((one, i) => i % HELD_OUT_EVERY === 0 && isUsable(one));
   const currentShift = base.homeShift ?? NO_SHIFT;
   const current = HOME_FEATURE_KEYS.map((key) => currentShift[key]);
 

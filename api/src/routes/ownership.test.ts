@@ -136,6 +136,7 @@ const SOMEBODYS: Record<string, (t: Target) => Ask> = {
   "POST /v1/agent/session/:id/why-not": at("/why-not", { localityId: "a" }),
   "POST /v1/agent/session/:id/compare": at("/compare", { a: "a", b: "b" }),
   "POST /v1/agent/session/:id/relax": at("/relax"),
+  "GET /v1/agent/session/:id/outcome": at("/outcome"),
   "PUT /v1/agent/session/:id/outcome": at("/outcome", { consent: false }),
   "POST /v1/agent/session/:id/homes/evidence": at("/homes/evidence", {
     kind: "choose",
