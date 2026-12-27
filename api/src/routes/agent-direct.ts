@@ -56,7 +56,7 @@ function registerSessionRoutes(
     const session =
       fromId === undefined
         ? await startSession(runtime, viewer, request.log)
-        : await forkSession(runtime.sessions, fromId, viewer);
+        : await forkSession(deps.pool, runtime.sessions, fromId, viewer);
     return { sessionId: session.id, view: await viewOf(session, runtime, request.log) };
   });
 

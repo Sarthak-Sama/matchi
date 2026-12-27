@@ -20,5 +20,5 @@ export * from "./check-wishes.js";
 export * from "./watches.js";
 export { pageKey } from "./home-drafts.js";
 export { inTransaction } from "./transaction.js";
-export { loadBlocks } from "./blocked-homes.js";
+export { BLOCK_LOCK, loadBlocks } from "./blocked-homes.js";
 export * from "./take-down.js";

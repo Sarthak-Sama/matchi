@@ -14,12 +14,14 @@ import {
   type RoomRecord,
   type StationAccess,
 } from "@tokyo/shared";
-import { countOperators, loadBlocks } from "@tokyo/shared/server";
+import { BLOCK_LOCK, countOperators, loadBlocks } from "@tokyo/shared/server";
 import { z } from "zod";
 
 import { homeDb, rowsOf, type DbPool } from "../db.js";
 
 const MAX_ROOMS = 200;
+// In one conversation. The oldest go first.
+const MAX_KEPT = 1000;
 const PICK_HOURS = 24;
 const SQM_PER_TATAMI = 1.62;
 const DEFAULT_WALK_MINUTES = 10;
@@ -308,6 +310,7 @@ function parseRooms(raw: readonly unknown[]): { rooms: ReadRoom[]; rejected: Add
   return { rooms, rejected };
 }
 
+// Call it inside a transaction: the lock, held to its end, keeps a take-down from passing it by.
 export async function addHomes(db: DbPool, sessionId: string, input: unknown): Promise<Added> {
   const added = AddedSchema.parse(input);
   const site = added.sourceUrl === null ? null : siteFor(added.sourceUrl);
@@ -321,6 +324,7 @@ export async function addHomes(db: DbPool, sessionId: string, input: unknown): P
   };
   const parsed = parseRooms(added.rooms);
   const checked = checkRooms(parsed.rooms);
+  await db.query(`SELECT pg_advisory_xact_lock_shared(${BLOCK_LOCK})`);
   const blocks = await loadBlocks(homeDb(db));
   const listed = checked.rooms.filter(
     (room) => !blocks.hasHandedOver(page.site, page.sourceUrl, room),
@@ -346,8 +350,17 @@ export async function addHomes(db: DbPool, sessionId: string, input: unknown): P
       const { house, room } = rows.get(id)!.home;
       return isNew && house.homeType === "share_house" ? (room.advertiser ?? []) : [];
     });
-    // Only for a listing site: the address of any other page could say who shared it.
-    if (site) await countOperators(homeDb(db), { site: site.id, kind: "member" }, operators);
+    await rowsOf(
+      db,
+      `DELETE FROM public.member_homes WHERE member_home_id IN (
+         SELECT member_home_id FROM public.member_homes WHERE session_id = $1::uuid
+         ORDER BY updated_at DESC, member_home_id OFFSET $2)`,
+      [sessionId, MAX_KEPT],
+    );
+    // Only for a listing site: the address of any other page could say who shared it. What someone
+    // pasted proves nothing about a site.
+    if (site && page.via !== "paste")
+      await countOperators(homeDb(db), { site: site.id, kind: "member" }, operators);
   }
   return {
     added: [...rows.keys()].map((id) => `m:${id}`),

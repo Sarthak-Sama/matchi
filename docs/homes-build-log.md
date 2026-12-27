@@ -132,3 +132,8 @@ The ten briefs ran twice on real homes as a rehearsal; nobody has judged them ye
 1. **Three saved pages** (SUUMO, HOME'S, GaijinPot): open your real search, save as "Web page, HTML only" into `data/private/pages/`, and paste the three addresses into `data/private/pages/addresses.txt`. The builder may not open these sites.
 
 The nine other briefs were written by the builder at the owner's request on Dec 27, 2026. They are invented people, so the Wave 1 gate is weaker than the plan meant: the owner judges for them, and no stranger has. A real person's brief can replace any of them.
+
+## Finishing
+
+- **Read-only review (Dec 28):** no blockers; all four confirmed findings fixed. An address can report at most ten homes gone a day (one report hides a home from everyone until its page is read). A conversation keeps at most 1,000 handed-over homes. A share link no longer carries wishes remembered from other conversations (test). A home saved during a take-down can't slip past it. Also: 30 screenshots a day per address, and pasted pages no longer count towards which site to read next. Not reviewed: prompt injection through listings, ranking by who lives in a house, the site readers, migrations at production size.
+- **The ten briefs were asked on Dec 28 at 05:00** on real homes, three picks each; the owner's verdicts are open. They showed that one unknown style word made the reply claim that no style word counts. It now names the words it can't use. Only "modern" and "dated" can be read from photos until words have labels.

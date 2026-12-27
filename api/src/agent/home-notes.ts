@@ -23,7 +23,7 @@ interface Notes {
   outside: string[];
   takenAs: { said: string; used: string }[];
   aboutResidents: string[];
-  unreadWords: boolean;
+  unreadWords: string[];
 }
 
 const strings = (value: unknown): string[] =>
@@ -40,7 +40,7 @@ function notesIn(toolResults: readonly unknown[]): Notes {
     outside: [],
     takenAs: [],
     aboutResidents: [],
-    unreadWords: false,
+    unreadWords: [],
   };
   for (const result of toolResults) {
     if (!isRecord(result)) continue;
@@ -56,7 +56,11 @@ function notesIn(toolResults: readonly unknown[]): Notes {
       if (said && typeof item.used === "string") notes.takenAs.push({ said, used: item.used });
     }
     const items: unknown[] = Array.isArray(result["items"]) ? result["items"] : [];
-    if (items.some((item) => isRecord(item) && "effect" in item)) notes.unreadWords = true;
+    for (const item of items) {
+      if (isRecord(item) && "unread_word" in item) {
+        notes.unreadWords.push(...strings([item["unread_word"]]));
+      }
+    }
   }
   return notes;
 }
@@ -71,7 +75,7 @@ interface Said {
   outside: readonly string[];
   takenAs: Notes["takenAs"];
   aboutResidents: readonly string[];
-  unreadWords: boolean;
+  unreadWords: string[];
   openWishes: readonly string[];
   assumedMonths: number | null;
   widened: { km: number; places: string[] } | null;
@@ -113,8 +117,11 @@ function inEnglish(said: Said): (string | null)[] {
     openWishes.length > 0
       ? `Adverts don't say: ${openWishes.map((wish) => `"${wish}"`).join(", ")}. I've kept ${openWishes.length === 1 ? "it" : "them"} to ask about.`
       : null,
-    said.unreadWords
-      ? "I can't sort homes by look yet, so your style words don't change the order."
+    said.unreadWords.length > 0
+      ? `I can't sort homes by ${listed(
+          said.unreadWords.map((word) => `"${word}"`),
+          " or ",
+        )} yet. Under "What I think you like" you can pick photos of rooms you like, and I'll go by those.`
       : null,
     assumedMonths === null
       ? null
@@ -150,7 +157,9 @@ function inJapanese(said: Said): (string | null)[] {
     openWishes.length > 0
       ? `広告に書かれていないご希望：${quoted(openWishes)}。問い合わせで確認できるように残してあります。`
       : null,
-    said.unreadWords ? "まだ部屋の雰囲気では並べ替えられないので、順位には影響しません。" : null,
+    said.unreadWords.length > 0
+      ? `${quoted(said.unreadWords)}では、まだ部屋を並べ替えられません。「What I think you like」で好きな部屋の写真を選ぶと、それをもとに並べ替えます。`
+      : null,
     assumedMonths === null
       ? null
       : `費用は${String(assumedMonths)}か月住む前提です。違う場合は教えてください。`,
@@ -188,7 +197,7 @@ export function withHomeNotes(
     outside: [...new Set(notes.outside)],
     takenAs: notes.takenAs,
     aboutResidents: [...new Set(notes.aboutResidents)],
-    unreadWords: notes.unreadWords,
+    unreadWords: [...new Set(notes.unreadWords)],
     openWishes: (profile.home?.openWishes ?? []).map(tidyName),
     assumedMonths: top?.stay.monthsAssumed ? top.stay.months : null,
     widened: homes.widenedKm

@@ -400,7 +400,11 @@ export const observeHome: ToolDef<typeof ObserveHomeInputSchema> = {
         type: item.type,
         surprising: result.surprising,
         ...(isUnread && {
-          effect: "kept, but homes can't be sorted by this word yet; tell the person",
+          unread_word: { untrusted_text: item.word },
+          effect:
+            "Kept, but homes can't be sorted by this word yet; the page tells the person. If they mean the same " +
+            "as, or the opposite of, a word that can be sorted by, record that one too.",
+          words_it_can_sort_by: space?.words ?? [],
         }),
       };
     });

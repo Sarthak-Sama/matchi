@@ -15,6 +15,7 @@ import {
 } from "../../agent/session-guard.js";
 import { buildSessionView } from "../../agent/state-view.js";
 import { withoutRememberedWords } from "../../agent/memories.js";
+import { rowsOf, type DbPool } from "../../db.js";
 import { ApiError } from "../../errors.js";
 import { runtimeFor } from "../../homes/entitlements.js";
 import { parseOrThrow } from "./validation.js";
@@ -123,6 +124,7 @@ export async function startSession(
 // The copy behind a share link. It belongs to nobody, so whoever gets the link can open it. What the
 // owner said in other conversations still counts there, but not in their words.
 export async function forkSession(
+  pool: DbPool,
   sessions: SessionStore,
   fromId: string,
   viewer: Viewer,
@@ -130,8 +132,24 @@ export async function forkSession(
   const source = await requireSession(sessions, fromId, viewer);
   const fork = await sessions.create();
   const snapshot = source.engine.snapshot();
+  const recalled = await rowsOf<{ text: string }>(
+    pool,
+    `SELECT substr(item_key, length('profile:openWish:') + 1) AS text
+     FROM public.memory_recalls WHERE session_id = $1 AND starts_with(item_key, 'profile:openWish:')`,
+    [fromId],
+  );
+  const { home } = snapshot.profile;
+  const wordsHere = home?.openWishes?.filter((wish) => !recalled.some(({ text }) => text === wish));
+  const profile = {
+    ...snapshot.profile,
+    ...(home && { home: { ...home, openWishes: wordsHere } }),
+  };
   fork.engine.restore(
-    { ...snapshot, evidence: withoutRememberedWords(snapshot.evidence as LoggedEvidence[]) },
+    {
+      ...snapshot,
+      profile,
+      evidence: withoutRememberedWords(snapshot.evidence as LoggedEvidence[]),
+    },
     source.anchorTimes,
   );
   fork.seed = source.seed;

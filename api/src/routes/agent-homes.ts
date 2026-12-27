@@ -10,6 +10,7 @@ import type {
   ScreenshotReading,
   StylePicture,
 } from "@tokyo/shared";
+import { inTransaction } from "@tokyo/shared/server";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
@@ -45,7 +46,7 @@ import {
   type Picture,
   type PictureLimits,
 } from "../homes/read-listing.js";
-import { reportHome } from "../homes/report.js";
+import { GONE_REPORTS_A_DAY, reportHome } from "../homes/report.js";
 import type { HomesPage, OpenHomes } from "../homes/service.js";
 import { homeUpdates } from "../homes/updates.js";
 import { IdParamsSchema, createDirectSessions, viewOf } from "./lib/direct-session.js";
@@ -192,6 +193,9 @@ const PhotosBodySchema = z
   .strict();
 // A screenshot as base64, with room for the words around it.
 const SCREENSHOT_BODY_BYTES = Math.ceil(SCREENSHOT_LIMITS.bytes / 3) * 4 + 1000;
+
+const tooManyPictures = (): ApiError =>
+  new ApiError(429, "RATE_LIMITED", "That's a lot of pictures. Try again later.");
 
 const homeNotFound = (): ApiError =>
   new ApiError(404, "HOME_NOT_FOUND", "This conversation has no such home.");
@@ -372,12 +376,24 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     return updates ?? reply.status(204).send();
   });
 
+  // One report hides a home from everyone until its page is read again, so an address has only a few.
+  const reportLimit = app.createRateLimit({
+    max: GONE_REPORTS_A_DAY,
+    timeWindow: "1 day",
+    keyGenerator: (request) => `gone:${request.ip}`,
+  });
   app.post(`${path}/:houseId/report`, async (request): Promise<{ view: AgentStateView }> => {
     const { houseId } = parseOrThrow(HouseParamsSchema, request.params);
     const { what, roomId } = parseOrThrow(ReportBodySchema, request.body);
     const { session, runtime, open } = await opened(request);
     const [card] = await (await open()).shown([{ houseId, roomId }]);
     if (!card || card.sample) throw homeNotFound();
+    if (what === "gone") {
+      const used = await reportLimit(request);
+      if (!used.isAllowed && used.isExceeded) {
+        throw new ApiError(429, "RATE_LIMITED", "That's a lot of reports for one day. Thank you.");
+      }
+    }
     await reportHome(pool, session.id, { houseId, roomId: card.roomId, what });
     return { view: await viewOf(session, runtime, request.log) };
   });
@@ -396,7 +412,9 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
       throw new ApiError(403, "HOMES_DOOR_DISABLED", "Adding homes this way is turned off.");
     }
     return sessions.mutate(request, id, async (session) => {
-      const { added, leftOut } = await addHomes(pool, session.id, body);
+      const { added, leftOut } = await inTransaction(homeDb(pool), (tx) =>
+        addHomes(tx, session.id, body),
+      );
       session.engine.setMode("homes");
       const { ranking } = await homes.open(session);
       const ranks = await ranksOf(pool, session, ranking, added, body);
@@ -415,11 +433,17 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     return async (request: FastifyRequest): Promise<void> => {
       const used = await check(request);
       if (!used.isAllowed && used.isExceeded) {
-        throw new ApiError(429, "RATE_LIMITED", "That's a lot of pictures. Try again later.");
+        throw tooManyPictures();
       }
     };
   };
   const screenshotLimit = limitFor(10, "1 hour");
+  // Opening more conversations gives nobody more of the day's budget for reading pictures.
+  const screenshotsFrom = app.createRateLimit({
+    max: 30,
+    timeWindow: "1 day",
+    keyGenerator: (request) => `screenshot:${request.ip}`,
+  });
   const photosLimit = limitFor(40, "1 minute");
 
   app.post(
@@ -431,6 +455,8 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
         throw new ApiError(403, "HOMES_DOOR_DISABLED", "Adding homes this way is turned off.");
       }
       await screenshotLimit(request);
+      const used = await screenshotsFrom(request);
+      if (!used.isAllowed && used.isExceeded) throw tooManyPictures();
       const { image } = parseOrThrow(ScreenshotBodySchema, request.body);
       const [picture] = picturesFrom([image], SCREENSHOT_LIMITS);
       const accountId = await viewerOf(request);

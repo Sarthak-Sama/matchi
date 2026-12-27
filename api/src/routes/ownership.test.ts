@@ -533,6 +533,25 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
     expect((await ask("GET /v1/agent/session/:id", target)).statusCode).toBe(200);
   });
 
+  it("leaves what was said in other conversations out of a share link", async () => {
+    const from = await begin(ann);
+    const [there, here] = ["quiet because of my night shifts", "a landlord who speaks English"];
+    await pool.query(
+      `UPDATE public.agent_sessions SET version = version + 1,
+         state = jsonb_set(state, '{profile,home}', $2::jsonb)
+       WHERE id = $1`,
+      [from, JSON.stringify({ types: [], openWishes: [there, here] })],
+    );
+    await pool.query(
+      `INSERT INTO public.memory_recalls (session_id, item_key, memory_id, item)
+       VALUES ($1, $2, gen_random_uuid(), '{}')`,
+      [from, `profile:openWish:${there}`],
+    );
+    const made = await call("POST", { url: "/v1/agent/session", payload: { fromId: from } }, ann);
+    expect(made.body).toContain(here);
+    expect(made.body).not.toContain(there);
+  });
+
   it("cleans up only conversations that belong to nobody", async () => {
     const [owned, unowned, watched, oldWatched] = [
       await begin(ann),

@@ -2,6 +2,8 @@ import { checkRoomJob, enqueue, isWorkerRunning } from "@tokyo/shared/server";
 
 import { homeDb, rowsOf, type DbPool } from "../db.js";
 
+export const GONE_REPORTS_A_DAY = 10;
+
 export type Reported = "there" | "gone" | "price";
 
 const RESULTS: Record<Reported, string> = { there: "open", gone: "closed", price: "price" };
@@ -42,10 +44,13 @@ export async function reportHome(
   );
   if (what === "there") return;
   if (what === "gone") {
+    // Past a few a day, one conversation's word only asks for a check.
     await rowsOf(
       db,
-      `UPDATE public.rooms SET reported_gone_at = now(), updated_at = now() WHERE room_id = $1`,
-      [roomId],
+      `UPDATE public.rooms SET reported_gone_at = now(), updated_at = now()
+       WHERE room_id = $1 AND (SELECT count(*) FROM public.availability_checks
+         WHERE session_id = $2::uuid AND result = 'closed' AND at > now() - interval '1 day') <= $3`,
+      [roomId, sessionId, GONE_REPORTS_A_DAY],
     );
   }
   if (await isWorkerRunning(homeDb(db))) await enqueue(homeDb(db), checkRoomJob, { v: 1, roomId });
