@@ -7,10 +7,11 @@ import { createRng } from "../rng.js";
 import { SYNTHETIC_PARAMS, syntheticAreas, syntheticTimes } from "../synthetic-fixtures.js";
 import type { Belief, Evidence, HomeInventory, Profile, TasteSpace } from "../types.js";
 import { Scorer } from "./candidates.js";
-import { buildCatalog } from "./inventory.js";
+import { buildCatalog, type Catalog } from "./inventory.js";
 import { rankHomes } from "./recommend.js";
 import { openSearch, screen, type HomeSearchInput } from "./screen.js";
 import { houseOfUnit } from "./utility.js";
+import { factReader } from "./wishes.js";
 
 const NOW = Date.parse("2026-12-26T06:00:00Z");
 const DAY = 86_400_000;
@@ -194,6 +195,32 @@ const space: TasteSpace = {
   words: ["modern"],
   covariance: [1, 0, 0.5, 0, 1, 0.2, 0.5, 0.2, 1],
 };
+
+it("works out ground floor or lift from the floor and the lift", () => {
+  const { houses, rooms } = stockOf(1, 1);
+  const cases = [
+    [1, false],
+    [3, true],
+    [3, false],
+    [-1, false],
+    [3, undefined],
+  ] as const;
+  const catalog = buildCatalog({
+    houses,
+    rooms: cases.map(([floor, lift], i) => ({
+      ...rooms[0]!,
+      roomId: `c${String(i)}`,
+      floor,
+      facts: lift === undefined ? {} : { lift },
+    })),
+    sources: [source],
+    feePriors: [],
+    localityIds: areas.map((area) => area.locality_id),
+  }) as Catalog;
+  const read = factReader(catalog, "ground_or_lift");
+  // 1 is yes, 2 is no, 0 is not stated.
+  expect(cases.map((_, room) => read(0, room))).toEqual([1, 1, 2, 0, 0]);
+});
 
 describe("evidence about homes", () => {
   it("outlives the homes it was about", () => {

@@ -35,6 +35,7 @@ const NEEDED = ["号室", "部屋状況", "入居可能日", "賃料"];
 const OUTSIDE_TOKYO =
   /OsakaMetro|大阪|堺筋|御堂筋|谷町|四つ橋|千日前|今里筋|長堀|阪堺|阪急|阪神|南海|近鉄|京阪|札幌|東豊|北\d+条|福岡|西鉄|七隈|箱崎|鹿児島本線|筑肥/i;
 const WOMEN_ONLY = /女性(?:専用|限定)(?!フロア|部屋|エリア|階)/;
+const MEN_ONLY = /男性(?:専用|限定)(?!フロア|部屋|エリア|階)/;
 
 type Words = Map<ReadRoom | HouseCard, string>;
 type Fixed = ReadResult & { words?: Words };
@@ -101,8 +102,10 @@ function houseFacts(page: PageTree, stops: StationStop[]): FactValues {
   const shared = tableOf(sectionNamed(page, "共有施設") ?? page);
   const facts: FactValues = factsIn([rules, ...shared.values()].join("\n"));
   delete facts.women_only;
+  delete facts.men_only;
   if (WOMEN_ONLY.test(rules)) facts.women_only = true;
   if (/男性(?:専用|限定)/.test(rules)) facts.women_only = false;
+  if (MEN_ONLY.test(rules)) facts.men_only = true;
   if (/無料/.test(shared.get("インターネット") ?? "")) facts.free_internet = true;
   return { ...facts, ...known({ walk_minutes: walkOf(stops) }) };
 }

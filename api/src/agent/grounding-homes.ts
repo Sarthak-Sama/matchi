@@ -112,7 +112,7 @@ function collect(results: readonly unknown[]): Source {
         facts.push({ unit: "layout", value: node, field: key });
         facts.push({ unit: "count", value: Number.parseInt(node, 10), field: "bedrooms" });
       }
-      const read = homeFigures(withDigits(node.normalize("NFKC")));
+      const read = homeFigures(readable(node.normalize("NFKC")));
       for (const { unit, value } of read) facts.push({ unit, value, field: key });
     } else if (Array.isArray(node)) {
       if (seen.has(node)) return;
@@ -464,11 +464,30 @@ const FACT_WORDS = FACT_KEYS.filter((key) => FACTS[key].kind === "boolean")
     label: factLabel(key),
     pattern: new RegExp(`\\b${escaped(factLabel(key))}\\b`, "i"),
   }));
+// "Ground floor or a lift" is one claim: it says neither that the room is on floor 1 nor that
+// there is a lift. It is swapped for a mark with no floor or lift in its words.
+const GROUND_OR_LIFT = new RegExp(
+  [
+    String.raw`\b(?:ground|first|1st)[ -]floor,? or (?:(?:a|an|has|with) )*(?:lift|elevator)\b`,
+    String.raw`\b(?:lift|elevator),? or (?:(?:on|the) )*(?:ground|first|1st)[ -]floor\b`,
+    String.raw`(?:1|一)階(?:のお?部屋)?(?:か|、?または|、?もしくは|、?あるいは)[、,]?エレベーター?ー?(?:付き?|あり|有り?)?`,
+  ].join("|"),
+  "gi",
+);
+const GROUND_MARK = "⟨stairfree⟩";
+const readable = (text: string): string => withDigits(text.replace(GROUND_OR_LIFT, GROUND_MARK));
+
 const NEGATED = /\b(?:no|not|without|lacks?|isn['’]?t|aren['’]?t|n['’]t)\s+(?:\w+\s+){0,2}$/i;
 
 // Yes or no for each fact the words claim.
-function factsClaimed(text: string): Map<string, boolean> {
+function factsClaimed(said: string): Map<string, boolean> {
   const claimed = new Map<string, boolean>();
+  const [before, ...after] = said.split(GROUND_MARK);
+  if (after.length > 0) {
+    const isDenied = NEGATED.test(before!) || /^(?:では|じゃ)(?:ない|ありません)/.test(after[0]!);
+    claimed.set(factLabel("ground_or_lift"), !isDenied);
+  }
+  const text = [before, ...after].join(" ");
   for (const [key, value] of Object.entries(factsIn(text)) as [FactKey, boolean][]) {
     if (key !== "move_in_now") claimed.set(factLabel(key), value);
   }
@@ -524,7 +543,7 @@ class HomeChecker {
       columns = [];
       for (const sentence of line.split(/(?<=[.!?][*"'”’)]*)\s+|(?<=[。！？])/)) {
         const raws = sentence.split(
-          /(?<=[,;:]\s)|(?<=[、；：])|\s(?=(?:while|whereas|but|and|though|versus|vs\.?)\s)|\s[–—]\s/,
+          /(?<=[,;:]\s)(?!or (?:an? )?(?:lift|elevator))|(?<=[、；：])(?<!(?:階か|または|もしくは|あるいは)、)|\s(?=(?:while|whereas|but|and|though|versus|vs\.?)\s)|\s[–—]\s/,
         );
         let isUnsure = false;
         raws.forEach((raw, i) => {
@@ -549,7 +568,7 @@ class HomeChecker {
   }
 
   private piece(raw: string, scope: Scope | null): Piece {
-    const { rest, mentions } = takeNames(withDigits(raw), this.patterns);
+    const { rest, mentions } = takeNames(readable(raw), this.patterns);
     return { raw: raw.trim(), text: rest, mentions, scope };
   }
 

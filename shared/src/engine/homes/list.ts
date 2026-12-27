@@ -84,8 +84,10 @@ function asksFor(scene: Scene, place: Place, unknown: readonly FeeKey[]): HomeRa
   for (const must of wishes.musts) {
     if (fitOf(must, house, room, search.thisYear).met === null) asks.add(must.wish.fact);
   }
-  const saidWomenOnly = wishes.all.some(({ wish }) => wish.fact === "women_only");
-  if (read("women_only") === YES && !saidWomenOnly) asks.add("women_only");
+  for (const rule of ["women_only", "men_only"] as const) {
+    const isSaid = wishes.all.some(({ wish }) => wish.fact === rule);
+    if (read(rule) === YES && !isSaid) asks.add(rule);
+  }
   return [...asks];
 }
 
