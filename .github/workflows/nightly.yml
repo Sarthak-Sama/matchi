@@ -20,6 +20,10 @@ jobs:
       # The personas script only talks to the staging API over HTTP; the model key lives there.
       - if: env.AGENT_BASE_URL != ''
         run: pnpm eval:personas --repeat 5
+      # Invented people looking for a home, at most ¥30 a night: it stops before the person who could
+      # pass that. Skipped with a warning while the server has no model key or home search is off.
+      - if: "!cancelled() && env.AGENT_BASE_URL != ''"
+        run: pnpm eval:personas --homes --repeat 1 --max-yen 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
