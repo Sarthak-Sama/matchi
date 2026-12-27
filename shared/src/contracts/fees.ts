@@ -25,6 +25,10 @@ export const FeeSchema = z.discriminatedUnion("state", [
     yen: z.number().int().positive(),
     from: FeeOriginSchema,
     at: IsoSchema,
+    // Set when the listing and a flyer disagree: the lower figure and who says it. `yen` is the higher.
+    other: z
+      .object({ yen: z.number().int().nonnegative(), from: FeeOriginSchema, at: IsoSchema })
+      .optional(),
   }),
   z.object({ state: z.literal("zero"), from: FeeOriginSchema, at: IsoSchema }),
   z.object({ state: z.literal("unknown") }),
