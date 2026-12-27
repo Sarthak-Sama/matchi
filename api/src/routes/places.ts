@@ -40,7 +40,7 @@ const PLACES_SQL = `
       ST_X(sg.point) AS lon,
       0 AS destination_priority,
       ${similarityScoreSql(STATION_GROUP_MATCH_COLUMNS, "$1")} AS score
-    FROM public.station_groups sg
+    FROM public.destination_stations sg
     WHERE ${textMatchSql(STATION_GROUP_MATCH_COLUMNS, "$1")}
 
     UNION ALL

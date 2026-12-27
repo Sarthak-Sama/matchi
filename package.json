@@ -27,6 +27,7 @@
     "import:osm": "tsx --env-file-if-exists=.env scripts/src/import-osm.ts",
     "walk:download": "tsx --env-file-if-exists=.env scripts/src/walk-network/download.ts",
     "import:transit": "tsx --env-file-if-exists=.env scripts/src/import-transit.ts",
+    "import:wider-rail": "tsx --env-file-if-exists=.env scripts/src/import-wider-rail.ts",
     "stage:mlit": "tsx --env-file-if-exists=.env scripts/src/stage-mlit.ts",
     "data:prepare": "tsx --env-file-if-exists=.env scripts/src/data-prepare.ts",
     "data:refresh": "tsx --env-file-if-exists=.env scripts/src/data-refresh.ts",

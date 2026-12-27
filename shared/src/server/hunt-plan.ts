@@ -20,11 +20,12 @@ import {
 } from "./live-look.js";
 import { DAY_MS, type Db } from "./open-page.js";
 import {
-  resolveStops,
+  destinationCalled,
   stationBook,
   stationPlaces,
   type Station,
   type StationBook,
+  widerBook,
 } from "./stations.js";
 
 const DestinationSchema = z.object({
@@ -71,21 +72,27 @@ export interface HuntPlan {
 
 const MAX_WALK_TO_STATION_M = 1500;
 
-function stationOf(book: StationBook, to: Destination): Station | null {
-  if (to.stationGroupId) return book.byId.get(to.stationGroupId) ?? null;
+async function stationOf(db: Db, to: Destination): Promise<Station | null> {
+  const [inside, around] = await Promise.all([stationBook(db), widerBook(db)]);
+  const outer = [...around.byId.values()].filter((s) => s.isReached);
+  if (to.stationGroupId) {
+    const id = to.stationGroupId;
+    return inside.byId.get(id) ?? outer.find((s) => s.id === id) ?? null;
+  }
   if (to.point) {
     const { lat, lon } = to.point;
     const away = (s: Station) => haversineMeters(lat, lon, s.lat, s.lon);
-    const nearest = [...book.byId.values()].sort((a, b) => away(a) - away(b))[0];
+    const [nearest] = [...inside.byId.values(), ...outer].sort((a, b) => away(a) - away(b));
     return nearest && away(nearest) <= MAX_WALK_TO_STATION_M ? nearest : null;
   }
-  return resolveStops(book, [{ station: to.label, walkMinutes: null }], null)[0]?.station ?? null;
+  const named = await destinationCalled(db, to.label);
+  return "station" in named ? named.station : null;
 }
 
 async function minutesTo(db: Db, stationId: string): Promise<MinutesFrom> {
   const { rows } = await db.query(
-    `SELECT from_station_group_id AS id, minutes FROM public.station_travel_times
-     WHERE to_station_group_id = $1 AND period = 'peak'`,
+    `SELECT from_station_group_id AS id, minutes FROM public.station_peak_minutes
+     WHERE to_station_group_id = $1`,
     [stationId],
   );
   const times = (rows as { id: string; minutes: number }[]).map((r) => [r.id, r.minutes]);
@@ -99,7 +106,7 @@ export async function planHunt(
   likedWards: readonly string[] = [],
 ): Promise<HuntPlan> {
   const book = await stationBook(db);
-  const stations = asked.anchors.map(({ to }) => stationOf(book, to));
+  const stations = await Promise.all(asked.anchors.map(({ to }) => stationOf(db, to)));
   const minutes = await Promise.all(stations.map((s) => (s ? minutesTo(db, s.id) : null)));
   const anchors = asked.anchors.map((anchor, i) => {
     const station = stations[i];

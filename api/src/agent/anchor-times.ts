@@ -46,15 +46,18 @@ const SAMPLES_OF_LOCALITIES_SQL = `${SAMPLES_SELECT} WHERE ls.locality_id = ANY(
 
 const STATION_POINT_SQL = `
   SELECT ST_Y(point) AS lat, ST_X(point) AS lon
-  FROM public.station_groups WHERE station_group_id = $1
+  FROM public.destination_stations WHERE station_group_id = $1
 `;
 
-const MAX_DISTANCE_OUTSIDE_WARDS_M = 3000;
+const MAX_DISTANCE_OUTSIDE_M = 3000;
 
-const OUTSIDE_WARDS_SQL = `
+const OUTSIDE_COVERAGE_SQL = `
   SELECT NOT EXISTS (
     SELECT 1 FROM public.wards
     WHERE ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, $3)
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.destination_stations
+    WHERE ST_DWithin(point::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, $3)
   ) AS outside
 `;
 
@@ -101,11 +104,14 @@ export function routedCommutes(
 type ResolvedAnchor = { ok: true; key: string; destination: Destination };
 type Resolved = ResolvedAnchor | { ok: false; refused: RefusedAnchor };
 
-async function isOutsideWards(pool: DbPool, point: { lat: number; lon: number }): Promise<boolean> {
-  const rows = await rowsOf<{ outside: boolean }>(pool, OUTSIDE_WARDS_SQL, [
+async function isOutsideCoverage(
+  pool: DbPool,
+  point: { lat: number; lon: number },
+): Promise<boolean> {
+  const rows = await rowsOf<{ outside: boolean }>(pool, OUTSIDE_COVERAGE_SQL, [
     point.lon,
     point.lat,
-    MAX_DISTANCE_OUTSIDE_WARDS_M,
+    MAX_DISTANCE_OUTSIDE_M,
   ]);
   return rows[0]?.outside === true;
 }
@@ -227,10 +233,10 @@ export function createComputeAnchorTimes(deps: AnchorTimesDeps): ComputeAnchorTi
     const resolved = await resolveAnchor(deps.pool, anchor);
     if (!resolved.ok) return resolved.refused;
     const point = resolved.destination.point;
-    if (point !== null && (await isOutsideWards(deps.pool, point))) {
+    if (point !== null && (await isOutsideCoverage(deps.pool, point))) {
       return outsideCoverage(
         anchor,
-        `This anchor is more than ${String(MAX_DISTANCE_OUTSIDE_WARDS_M / 1000)} km outside the 23 wards, which is all the data covers.`,
+        `This anchor is more than ${String(MAX_DISTANCE_OUTSIDE_M / 1000)} km from the 23 wards and from every station the data covers, about 40 km around Tokyo Station.`,
       );
     }
     const minutes = await minutesToAreas(anchor, resolved, areas, areaCache);
