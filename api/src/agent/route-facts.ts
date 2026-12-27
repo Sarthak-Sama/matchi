@@ -33,6 +33,8 @@ const LINES_SQL = `
   SELECT rl.rail_line_id AS id, rl.operator AS "operatorJa", rl.name_ja AS "lineJa", max(lc.peak_rate_pct) AS "peakPercent"
   FROM public.rail_lines rl LEFT JOIN public.line_crowding lc ON lc.rail_line_id = rl.rail_line_id
   GROUP BY rl.rail_line_id, rl.operator, rl.name_ja
+  UNION ALL
+  SELECT rail_line_id, operator, name_ja, NULL FROM public.wider_lines
 `;
 
 async function loadLines(pool: DbPool): Promise<Map<string, RouteLine>> {

@@ -1,8 +1,9 @@
 import { aliasKey } from "@tokyo/shared";
-import type { Anchor, AreaFeatures } from "@tokyo/shared";
+import type { AreaFeatures } from "@tokyo/shared";
+import { destinationCalled } from "@tokyo/shared/server";
 import { z } from "zod";
 
-import { rowsOf } from "../db.js";
+import { homeDb, rowsOf } from "../db.js";
 import {
   escapeLikeWildcards,
   similarityScoreSql,
@@ -25,8 +26,9 @@ const LOOKUP_STATIONS_SQL = `
     sg.name_en AS "nameEn",
     sg.name_ja AS "nameJa",
     ST_Y(sg.point) AS lat,
-    ST_X(sg.point) AS lon
-  FROM public.station_groups sg
+    ST_X(sg.point) AS lon,
+    NOT sg.in_wards AS "isOutside"
+  FROM public.destination_stations sg
   WHERE ${textMatchSql(STATION_GROUP_MATCH_COLUMNS, "$1")}
   ORDER BY ${similarityScoreSql(STATION_GROUP_MATCH_COLUMNS, "$1")} DESC, sg.name_en ASC
   LIMIT $2
@@ -55,18 +57,18 @@ const POI_MATCH_COLUMNS = {
   arrays: ["p.aliases"],
 } as const;
 const LOOKUP_PLACES_SQL = `
-  SELECT kind, id, "nameEn", "nameJa", category, lat, lon
+  SELECT kind, id, "nameEn", "nameJa", category, lat, lon, "isOutside"
   FROM (
     SELECT 'station' AS kind, sg.station_group_id AS id, sg.name_en AS "nameEn", sg.name_ja AS "nameJa",
       NULL::text AS category, ST_Y(sg.point) AS lat, ST_X(sg.point) AS lon, 0 AS destination_priority,
-      ${similarityScoreSql(STATION_GROUP_MATCH_COLUMNS, "$1")} AS score
-    FROM public.station_groups sg
+      ${similarityScoreSql(STATION_GROUP_MATCH_COLUMNS, "$1")} AS score, NOT sg.in_wards AS "isOutside"
+    FROM public.destination_stations sg
     WHERE ${textMatchSql(STATION_GROUP_MATCH_COLUMNS, "$1")}
     UNION ALL
     SELECT 'poi' AS kind, 'poi:' || p.id AS id, p.name_en AS "nameEn", p.name AS "nameJa",
       p.category AS category, ST_Y(p.point) AS lat, ST_X(p.point) AS lon,
       CASE WHEN p.category = 'landmark' THEN 0 ELSE 1 END AS destination_priority,
-      ${similarityScoreSql(POI_MATCH_COLUMNS, "$1")} AS score
+      ${similarityScoreSql(POI_MATCH_COLUMNS, "$1")} AS score, false
     FROM public.pois p
     WHERE COALESCE(p.name_en, p.name) IS NOT NULL AND ${textMatchSql(POI_MATCH_COLUMNS, "$1")}
   ) matches
@@ -82,6 +84,7 @@ interface LookupRow {
   category?: string | null;
   lat: number;
   lon: number;
+  isOutside?: boolean;
 }
 
 const point = (lat: number, lon: number) => ({
@@ -100,32 +103,6 @@ function areasByAlias(ctx: ToolContext, query: string): FoundArea[] {
     if (area !== undefined) found.set(row.localityId, { area, via: { alias: row.alias } });
   }
   return [...found.values()].slice(0, LOOKUP_LIMIT);
-}
-
-export interface ResolvedPlace {
-  from: string;
-  station_id?: string;
-  place_id?: string;
-  name: { untrusted_text: { name_en: string | null; name_ja: string | null } };
-}
-
-export async function resolvePlace(
-  ctx: ToolContext,
-  from: string,
-): Promise<{ location: Pick<Anchor, "stationId" | "point">; resolved: ResolvedPlace } | null> {
-  const like = escapeLikeWildcards(from);
-  let rows = await rowsOf<LookupRow>(ctx.pool, LOOKUP_STATIONS_SQL, [like, 1]);
-  if (rows.length === 0) rows = await rowsOf<LookupRow>(ctx.pool, LOOKUP_PLACES_SQL, [like, 1]);
-  const row = rows[0];
-  if (row === undefined) return null;
-  const name = { untrusted_text: { name_en: row.nameEn, name_ja: row.nameJa } };
-  if (row.kind === "poi") {
-    return {
-      location: { point: { lat: row.lat, lon: row.lon } },
-      resolved: { from, place_id: row.id, name },
-    };
-  }
-  return { location: { stationId: row.id }, resolved: { from, station_id: row.id, name } };
 }
 
 interface FoundArea {
@@ -160,9 +137,18 @@ async function findAreas(ctx: ToolContext, query: string): Promise<FoundArea[] |
 
 const LOOKUP_FAILED = "The search could not be run; try again or use another kind.";
 
+const NOT_FOR_LIVING =
+  "outside the 23 wards: a place to travel to, but Matchi has no homes or areas there";
+
+const isAroundTheWards = async (ctx: ToolContext, query: string): Promise<boolean> =>
+  (await destinationCalled(homeDb(ctx.pool), query)).is === "around";
+
 async function lookupAreas(ctx: ToolContext, query: string): Promise<ToolResult> {
   const found = await findAreas(ctx, query);
   if (found === null) return fail("lookup_failed", LOOKUP_FAILED);
+  if (found.length === 0 && (await isAroundTheWards(ctx, query))) {
+    return ok({ kind: "area", matches: [], note: NOT_FOR_LIVING });
+  }
   const facts = await areaTransitFacts(
     ctx.pool,
     found.map(({ area }) => area.locality_id),
@@ -200,6 +186,7 @@ async function lookupPlaces(
         untrusted_text: { name_en: r.nameEn, name_ja: r.nameJa, category: r.category ?? null },
       },
       point: point(r.lat, r.lon),
+      ...(r.isOutside ? { note: NOT_FOR_LIVING } : {}),
     }));
     return ok({ kind, matches });
   } catch {

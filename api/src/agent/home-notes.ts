@@ -20,6 +20,7 @@ const listed = (words: readonly string[], and: string): string =>
 interface Notes {
   searched: boolean;
   notFound: string[];
+  outside: string[];
   takenAs: { said: string; used: string }[];
   aboutResidents: string[];
   unreadWords: boolean;
@@ -36,6 +37,7 @@ function notesIn(toolResults: readonly unknown[]): Notes {
   const notes: Notes = {
     searched: false,
     notFound: [],
+    outside: [],
     takenAs: [],
     aboutResidents: [],
     unreadWords: false,
@@ -47,6 +49,7 @@ function notesIn(toolResults: readonly unknown[]): Notes {
       ...strings(result["places_not_found"]),
       ...strings(result["destinations_not_found"]),
     );
+    notes.outside.push(...strings(result["places_outside_the_wards"]));
     notes.aboutResidents.push(...strings(result["about_residents"]));
     for (const item of Array.isArray(result["taken_as"]) ? result["taken_as"] : []) {
       const [said] = strings([item.said]);
@@ -65,6 +68,7 @@ function closedSites({ coverage }: HomesView): string[] {
 
 interface Said {
   notFound: readonly string[];
+  outside: readonly string[];
   takenAs: Notes["takenAs"];
   aboutResidents: readonly string[];
   unreadWords: boolean;
@@ -79,7 +83,8 @@ interface Said {
 }
 
 function inEnglish(said: Said): (string | null)[] {
-  const { notFound, takenAs, widened, aboutResidents, openWishes, assumedMonths, closed } = said;
+  const { notFound, outside, takenAs, widened, aboutResidents, openWishes } = said;
+  const { assumedMonths, closed } = said;
   const plural = (count: number, word: string): string =>
     `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
   return [
@@ -88,6 +93,12 @@ function inEnglish(said: Said): (string | null)[] {
           notFound.map((name) => `"${name}"`),
           " or ",
         )}, so it isn't part of this search. Which station is nearest?`
+      : null,
+    outside.length > 0
+      ? `I only cover homes in Tokyo's 23 wards. ${listed(
+          outside.map((name) => `"${name}"`),
+          " and ",
+        )} ${outside.length === 1 ? "is" : "are"} outside them, so I searched inside.`
       : null,
     ...takenAs.map(({ said: name, used }) => `I took "${name}" to mean ${used}.`),
     widened === null
@@ -119,11 +130,15 @@ function inEnglish(said: Said): (string | null)[] {
 }
 
 function inJapanese(said: Said): (string | null)[] {
-  const { notFound, takenAs, widened, aboutResidents, openWishes, assumedMonths, closed } = said;
+  const { notFound, outside, takenAs, widened, aboutResidents, openWishes } = said;
+  const { assumedMonths, closed } = said;
   const quoted = (words: readonly string[]): string => words.map((word) => `「${word}」`).join("");
   return [
     notFound.length > 0
       ? `${quoted(notFound)}が見つからなかったので、この検索には入っていません。最寄り駅を教えてください。`
+      : null,
+    outside.length > 0
+      ? `ご紹介できるのは東京23区内の家だけです。${quoted(outside)}は区外なので、23区内で探しました。`
       : null,
     ...takenAs.map(({ said: name, used }) => `「${name}」は${used}のことだと考えました。`),
     widened === null
@@ -170,6 +185,7 @@ export function withHomeNotes(
   const [top] = homes.recommendation.shortlist;
   const said: Said = {
     notFound: [...new Set(notes.notFound)],
+    outside: [...new Set(notes.outside)],
     takenAs: notes.takenAs,
     aboutResidents: [...new Set(notes.aboutResidents)],
     unreadWords: notes.unreadWords,

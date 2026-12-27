@@ -491,8 +491,8 @@ function contextOf(view: HomesView, profile: Profile, places: PlaceNames): HomeC
 }
 
 // The nearest station can be another one, so the walk they asked for is said here.
-function whereAsked(profile: Profile, notFound: readonly string[], widenedKm?: number) {
-  const places = (profile.home?.places ?? []).filter(({ name }) => !notFound.includes(name));
+function whereAsked(profile: Profile, unused: readonly string[], widenedKm?: number) {
+  const places = (profile.home?.places ?? []).filter(({ name }) => !unused.includes(name));
   if (places.length === 0 || profile.home?.areas?.length) return null;
   return places.map(({ name, maxWalk, withinKm }) => ({
     station: { untrusted_text: name },
@@ -508,7 +508,12 @@ function whereAsked(profile: Profile, notFound: readonly string[], widenedKm?: n
 export function formatSearch(
   view: HomesView,
   profile: Profile,
-  extra: { notFound: readonly string[]; relax: readonly HomeRelaxOption[]; places?: PlaceNames },
+  extra: {
+    notFound: readonly string[];
+    outside?: readonly string[];
+    relax: readonly HomeRelaxOption[];
+    places?: PlaceNames;
+  },
 ): Record<string, unknown> {
   const { recommendation: rec, cards, coverage } = view;
   const ctx = contextOf(view, profile, extra.places ?? new Map());
@@ -531,9 +536,12 @@ export function formatSearch(
     picks: rec.shortlist.map((row) => formatHome(row, cards[row.houseId]!, ctx)),
     left_out: leftOut(rec.excluded),
     left_out_label: "the reason that left out the most homes comes first",
-    ...optionalFields(whereAsked(profile, extra.notFound, view.widenedKm), (places) => ({
-      every_home_is_near_one_of: places,
-    })),
+    ...optionalFields(
+      whereAsked(profile, [...extra.notFound, ...(extra.outside ?? [])], view.widenedKm),
+      (places) => ({
+        every_home_is_near_one_of: places,
+      }),
+    ),
     ...optionalFields(silent.length > 0 && silent, (facts) => ({
       adverts_silent_on_a_must: facts.map(([fact, count]) => ({
         homes_count: count,
@@ -558,6 +566,11 @@ export function formatSearch(
     ...optionalFields(extra.notFound.length > 0 && extra.notFound, (names) => ({
       places_not_found: names.map((name) => ({ untrusted_text: name })),
       places_not_found_label: "no station or area has this name, so it limits nothing",
+    })),
+    ...optionalFields((extra.outside ?? []).length > 0 && extra.outside, (names) => ({
+      places_outside_the_wards: names.map((name) => ({ untrusted_text: name })),
+      places_outside_the_wards_label:
+        "Matchi has no homes there, so it limits nothing; they can still travel to it",
     })),
     next_question: question && {
       kind: question.kind,

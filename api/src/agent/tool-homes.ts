@@ -5,7 +5,7 @@ import { z } from "zod";
 import { rowsOf } from "../db.js";
 import type { DbPool } from "../db.js";
 import type { OpenHomes } from "../homes/service.js";
-import { placeNames, placesNotFound } from "./home-wants.js";
+import { placeNames, unusedPlaces } from "./home-wants.js";
 import { relax } from "./tool-engine.js";
 import {
   formatHome,
@@ -89,8 +89,8 @@ export const searchHomes: ToolDef<typeof SearchHomesInputSchema> = {
     const profile = profileOf(ctx);
     const isFew = view.recommendation.total < FEW_HOMES;
     const relaxed = isFew ? homes.ranking.relax() : [];
-    const [notFound, places] = await Promise.all([placesNotFound(ctx, profile), placeNames(ctx)]);
-    const search = formatSearch(view, profile, { notFound, relax: relaxed, places });
+    const [unused, places] = await Promise.all([unusedPlaces(ctx, profile), placeNames(ctx)]);
+    const search = formatSearch(view, profile, { ...unused, relax: relaxed, places });
     return ok({ ...search, ...(await alsoFit(ctx, homes, view)) });
   },
 };

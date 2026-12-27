@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 
 import { inChunks } from "../lib/chunks.js";
 
-const TRANSFER_WALK_RADIUS_M = 700;
+export const TRANSFER_WALK_RADIUS_M = 700;
 const TRANSFER_INSERT_CHUNK = 500;
 
 export interface TransferEdgePair {
@@ -12,7 +12,7 @@ export interface TransferEdgePair {
   readonly walkMinutes: number;
 }
 
-function walkMinutes(distanceM: number): number {
+export function walkMinutes(distanceM: number): number {
   return Math.ceil((distanceM * WALK_DETOUR_FACTOR) / WALK_SPEED_M_PER_MIN);
 }
 

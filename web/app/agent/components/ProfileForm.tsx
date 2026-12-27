@@ -15,12 +15,12 @@ import { btnPrimary, linkBtn } from "./ui";
 
 const REFUSAL_WHY: Record<ProfileResult["refusedAnchors"][number]["reason"], string> = {
   outside_coverage:
-    "It is outside Tokyo’s 23 wards, the area we cover, or no area can reach it by rail or on foot.",
+    "It is too far from Tokyo for our train data, or no area can reach it by rail or on foot.",
   no_station_within_1500m: "There is no station within 1.5 km of it in our data.",
   unknown_station: "We don’t know that station.",
   no_times: "We couldn’t work out travel times to it.",
 };
-const REFUSAL_ACTION = "Try a station or address inside Tokyo’s 23 wards.";
+const REFUSAL_ACTION = "Try the nearest station, up to about 40 km from Tokyo Station.";
 
 const MISSING_LABELS: Record<string, string> = {
   anchor: "where you need to be",

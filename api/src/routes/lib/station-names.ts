@@ -23,11 +23,16 @@ export async function loadNameLookups(pool: DbPool): Promise<NameLookups> {
   const [stationRows, lineRows] = await Promise.all([
     rowsOf<StationNameRow>(
       pool,
-      `SELECT station_group_id AS "stationGroupId", name_en AS "nameEn", name_ja AS "nameJa" FROM public.station_groups`,
+      `SELECT station_group_id AS "stationGroupId", name_en AS "nameEn", name_ja AS "nameJa" FROM public.station_groups
+       UNION ALL
+       SELECT station_group_id, name_en, name_ja FROM public.wider_stations
+       WHERE peak_minutes <> '{}'`,
     ),
     rowsOf<RailLineRow>(
       pool,
-      `SELECT rail_line_id AS "railLineId", name_en AS "nameEn", name_ja AS "nameJa" FROM public.rail_lines`,
+      `SELECT rail_line_id AS "railLineId", name_en AS "nameEn", name_ja AS "nameJa" FROM public.rail_lines
+       UNION ALL
+       SELECT rail_line_id, name_en, name_ja FROM public.wider_lines`,
     ),
   ]);
 

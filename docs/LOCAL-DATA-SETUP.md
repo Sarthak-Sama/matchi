@@ -79,6 +79,13 @@ pnpm import:transit \
   --gtfs data/raw/gtfs/TWR-Train-GTFS.zip \
   --gtfs data/raw/gtfs/MIR-Train-GTFS.zip
 
+# Stations around the 23 wards, as destinations only. Same feeds, after every import:transit.
+pnpm import:wider-rail \
+  --gtfs data/raw/gtfs/TokyoMetro-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/Toei-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/TWR-Train-GTFS.zip \
+  --gtfs data/raw/gtfs/MIR-Train-GTFS.zip
+
 pnpm derive
 pnpm fetch:last-train --odpt-only   # writes data/last-trains-odpt.csv
 pnpm import:last-train              # reads data/last-trains.csv and every data/last-trains-*.csv

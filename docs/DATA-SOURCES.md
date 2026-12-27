@@ -18,6 +18,32 @@ them before trusting any output.**
 | `pnpm import:transit`    | ODPT GTFS timetables (Tokyo Metro, Toei, Rinkai, Tsukuba Express); MLIT topology estimates for JR and private lines                                                                             | `scripts/src/import-transit.ts`                                        |
 | `pnpm import:localities` | [e-Stat 2020 町丁・字等 boundaries](https://www.e-stat.go.jp/gis/statmap-search?aggregateUnitForBoundary=A&datum=2000&page=1&serveyId=A002005212020&toukeiCode=00200521&toukeiYear=2020&type=2) | `scripts/src/import-localities.ts`                                     |
 
+## Around the wards
+
+Homes stay inside the 23 wards, but people travel to Yokohama, Omiya or Kichijoji.
+`pnpm import:wider-rail` adds the stations and trains within 40 km of Tokyo Station to tables of
+their own (`wider_stations`, `wider_lines`, `wider_rail_edges`), so nothing that picks where to live
+can choose them. Run it again after every `import:mlit` or `import:transit`.
+
+- **Stations and lines:** MLIT N02 (国土数値情報 鉄道データ), the same file as inside the wards, before
+  `stage:mlit` cuts it: `data/staged/n02-stations.geojson`. Credit 国土交通省 国土数値情報.
+- **English names:** OpenStreetMap, © OpenStreetMap contributors, ODbL, in
+  `data/wider-station-names.csv`, from the Overpass query
+  `nwr["railway"="station"]["name"](around:115000,35.6812,139.7671);`. Five names were added by
+  hand. Stations past 40 km are kept by name only, so 鎌倉 is known to be out of reach and is not
+  taken for the town of that name in Katsushika.
+- **Fast and through trains:** `data/wider-rail.json`, 53 stopping patterns written by hand from
+  public knowledge of the lines. Only the order of the stops is stated, never a time. None connects
+  two stations inside the wards, so times there change only where a route really passes outside.
+- **Times:** ODPT GTFS where a feed reaches outside; otherwise distance, a speed for each kind of
+  train and a fixed cost for each stop (`PACE` in `scripts/src/import-wider-rail/network.ts`).
+
+Checked on 2026-12-27 against the fastest ordinary route of a public route planner, arriving at
+08:30 on a weekday. On the journeys the speeds were fitted to, the mean error is 2.0 minutes. On 20
+others, never used for fitting, it is 3.0 minutes, and the worst is 新橋–松戸, 11.5 minutes too fast.
+Hon-Kawagoe comes out 11 minutes too slow from Shinjuku. The model has no crowding, no paid
+express trains and no waiting for a particular departure.
+
 ## The three assumptions most worth checking first
 
 These were flagged in review as the ones that would do the most damage if wrong.
@@ -54,6 +80,7 @@ pnpm import:localities data/localities.geojson
 pnpm import:rent
 pnpm import:osm
 pnpm import:transit --gtfs <dir-or-zip> [--gtfs <more>]   # or --from-topology, not both
+pnpm import:wider-rail --gtfs <same as above>   # destinations around the wards
 pnpm derive                        # rebuild catchments, metrics, rent estimates
 ```
 
