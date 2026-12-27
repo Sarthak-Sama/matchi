@@ -214,7 +214,7 @@ export interface HomeComparison {
   pABeatsB: number;
 }
 
-export interface HomeRelaxOption {
+export interface HomeChange {
   limit:
     | "budget"
     | "move_in_budget"
@@ -226,9 +226,35 @@ export interface HomeRelaxOption {
     | "must";
   fact: FactKey | null;
   anchorId: string | null;
+  // The limit they gave, and the one that would open more. Null when it would have to go.
+  from: number | null;
   newValue: number | null;
+}
+
+export interface HomeRelaxOption {
+  // One change, or the two that only work together.
+  changes: HomeChange[];
   homesGained: number;
   bestHouseId: string | null;
+}
+
+// A home that is not what they asked for, with what would have to change. It is never a pick.
+export interface HomeNearMiss {
+  // flats_each: friends each rent a flat of their own in one building, on a contract each.
+  kind: "change" | "flats_each";
+  changes: HomeChange[];
+  // Homes, or for flats_each the buildings where it works.
+  homesGained: number;
+  // The best of them suits them clearly better than today's top pick.
+  isBetter: boolean;
+  best: {
+    houseId: string;
+    roomIds: string[];
+    // One for each contract; the amounts are what one payer pays.
+    stays: StayCost[];
+    minutesByAnchor: Record<string, number | null>;
+    gate: HomeGate | null;
+  };
 }
 
 export interface HomeSession {
@@ -240,6 +266,8 @@ export interface HomeSession {
   whyNot(houseId: string): HomeWhyNot;
   compare(a: string, b: string): HomeComparison;
   relax(): HomeRelaxOption[];
+  // What is worth telling them without being asked.
+  nearMisses(): HomeNearMiss[];
   vector(houseId: string): HomeVector;
 }
 
@@ -337,4 +365,5 @@ export interface HomesView {
   sample: boolean;
   // Nothing fits by the named places themselves, so these homes are within this far of them.
   widenedKm?: number;
+  nearMisses?: HomeNearMiss[];
 }

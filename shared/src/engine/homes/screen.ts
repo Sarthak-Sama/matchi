@@ -54,8 +54,9 @@ const ROUNDING_YEN = 1;
 // Checked in this order; the first one a home fails is the reason given for leaving it out.
 export const REASONS = [
   "closed",
-  "no_price",
+  // Before the rest, so that every other count is within the kind of home they asked for.
   "home_type",
+  "no_price",
   "place",
   "not_enough_rooms",
   "walk_through",
