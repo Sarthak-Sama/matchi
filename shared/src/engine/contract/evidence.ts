@@ -108,6 +108,10 @@ const viewedArea = z.object({
 });
 
 const yen = z.number().finite();
+const styleNumbers = {
+  z: z.array(z.number().finite()).min(1).max(64),
+  words: z.array(z.number().finite()).max(100),
+};
 // The numbers a home had when the person judged it, so replay never needs the listing.
 export const HomeVectorSchema = z.object({
   v: z.literal(1),
@@ -121,13 +125,14 @@ export const HomeVectorSchema = z.object({
   overCapHours: z.number().finite().nonnegative(),
   // The area features, then the home features, in the order of their keys.
   sat: z.array(z.number().finite()).length(FEATURE_KEYS.length + HOME_FEATURE_KEYS.length),
+  // What its photos looked like. Missing when no photo of the inside was read.
+  look: z.object({ space: z.string().min(1), ...styleNumbers }).optional(),
 });
 export type HomeVector = z.infer<typeof HomeVectorSchema>;
 
 export const StyleRefSchema = z.object({
   photo: z.string().min(1),
-  z: z.array(z.number().finite()).min(1).max(64),
-  words: z.array(z.number().finite()).max(100),
+  ...styleNumbers,
 });
 export type StyleRef = z.infer<typeof StyleRefSchema>;
 

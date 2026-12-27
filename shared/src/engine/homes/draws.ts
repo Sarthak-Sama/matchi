@@ -24,6 +24,9 @@ const EVEN = 0.5;
 export interface UnitDraws {
   free: Float64Array;
   noisy: Float64Array;
+  // How much of its average is luck. What someone likes and how much looks matter to them are drawn
+  // apart, so any link between the two is chance, and no home should gain a place by it.
+  chanceYen: number;
   // With the look at the average of how much the particles like it.
   vector: HomeVector;
 }
@@ -140,6 +143,8 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
   const tasteStream = normalStream(seed, SALT.taste, id);
 
   let likedOnAverage = taste ? 0 : EVEN;
+  let weightYen = 0;
+  let looksYen = 0;
   for (let i = 0; i < n; i++) {
     const row = i * PARAM_COUNT;
     const tasteWeight = theta[row + PARAM.taste]!;
@@ -149,7 +154,9 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
       const at = standing(taste, look, i);
       liked = likedShare(at, look.spread);
       likedDraw = normalCdf(at + look.spread * drawAt(tasteStream, i));
-      likedOnAverage += weights[i]! * liked;
+      likedOnAverage += liked / n;
+      weightYen += weights[i]! * tasteWeight;
+      looksYen += weights[i]! * tasteWeight * liked;
     }
     const known = homeValue(theta, row, plain);
     free[i] = known + tasteWeight * liked - expectedYen;
@@ -162,5 +169,6 @@ export function drawUnit(scene: Scene, unit: number): UnitDraws {
     for (const { odds, stream } of chances) if (drawAt(stream, i) < odds) value -= missYen;
     noisy[i] = value + condition(i) + travel(i);
   }
-  return { free, noisy, vector: vectorOf(scene, unit, likedOnAverage) };
+  const chanceYen = looksYen - weightYen * likedOnAverage;
+  return { free, noisy, chanceYen, vector: vectorOf(scene, unit, likedOnAverage) };
 }

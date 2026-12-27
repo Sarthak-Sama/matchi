@@ -1,5 +1,6 @@
 import { FACTS, FACT_KEYS, type FactKey } from "../../contracts/facts.js";
 import { DEFAULTS } from "../defaults.js";
+import { itemEpsilon } from "../belief.js";
 import { timeTradeoffProbe, valueAfterAnswer } from "../questions.js";
 import {
   LAMBDA_B_INDEX,
@@ -11,16 +12,19 @@ import {
 import { bestExpectedUtility, expectedUtility } from "../utility.js";
 import { SHARE_HOUSE, YES } from "./inventory.js";
 import {
+  PICKS,
   houseIdOf,
   isRiskLow,
   pickableColumns,
   roomOfPlace,
+  shortlistOf,
   vectorOfPlace,
   type Place,
   type Ranking,
 } from "./recommend.js";
 import { newPricer, priceRoom } from "./screen.js";
-import { likedShare, standing, statedWords } from "./taste.js";
+import { statedWords, tapsIn } from "./taste-learn.js";
+import { TAPS_TO_LEARN, averageLikedShare, readTaste, standing, type Look } from "./taste.js";
 import { MISS_SHARE, PARAM } from "./units.js";
 import { factReader, fitOf } from "./wishes.js";
 
@@ -33,9 +37,10 @@ const TAP = { strength: "normal", source: "tap" } as const;
 // few such needs among some eighty facts.
 const NEEDS_IT = 0.05;
 const STAYS = [3, 6, 12, 24] as const;
-const PEOPLE_FOR_WORDS = 256;
-// Words tell us part of what a person likes, not all of it.
-const WORDS_TELL = 0.5;
+// With photos read for fewer of the first homes than this, knowing their taste would mostly move the
+// few that have them.
+const FIRST_SHOWN = 20;
+const PHOTOS_NEEDED = 5;
 
 interface Valued {
   question: HomeQuestion;
@@ -81,7 +86,9 @@ function pairQuestions(pool: Pool): Valued[] {
     if (item.type !== "choose_home") continue;
     for (const other of item.over) asked.add(pairKey(item.chosen.house, other.house));
   }
-  const top = pool.places.slice(0, PAIR_POOL);
+  // The picks too: they may differ in the very thing worth asking about.
+  const picks = shortlistOf(ranking, PICKS);
+  const top = pool.places.filter((place, at) => at < PAIR_POOL || picks.includes(place));
   const questions: Valued[] = [];
   top.forEach((first, at) => {
     for (const second of top.slice(at + 1)) {
@@ -183,31 +190,103 @@ function stayQuestion(pool: Pool): Valued[] {
   return [{ question: { kind: "home_fact", missing: "stay_months" }, evoiYen: lost }];
 }
 
-// What it would be worth to know this person's taste, before they have said a word about it.
+const lookOf = ({ ranking }: Pool, place: Place): Look => ranking.scene.units.look[place.unit]!;
+
+function areLooksKnown({ ranking }: Pool): boolean {
+  const { order, scene } = ranking;
+  if (!scene.taste) return false;
+  const shown = order.slice(0, FIRST_SHOWN);
+  return shown.filter(({ unit }) => scene.units.look[unit]?.z).length >= PHOTOS_NEEDED;
+}
+
+const isTasteKnown = (log: Ranking["scene"]["search"]["log"]): boolean =>
+  statedWords(log).length > 0 || tapsIn(log) >= TAPS_TO_LEARN;
+
+// What a word would change: the best home after each word they might say, against the best home
+// chosen without hearing it.
 function wordsQuestion(pool: Pool): Valued[] {
-  const { ranking, places, expected, nowYen } = pool;
-  const { scene, person } = ranking;
-  const { taste, units, search } = scene;
-  const hasPicks = search.log.some((item) => item.type === "pick_style");
-  if (!taste || hasPicks || statedWords(search.log).length > 0) return [];
-  const weight = person.theta[PARAM.taste]!;
-  const people = Math.min(PEOPLE_FOR_WORDS, search.belief.n);
-  const liked = places.map(({ unit }) => {
-    const look = units.look[unit]!;
-    const each = Float64Array.from({ length: people }, (_, i) =>
-      likedShare(standing(taste, look, i), look.spread),
-    );
-    const mean = each.reduce((sum, value) => sum + value, 0) / people;
-    return each.map((value) => value - mean);
-  });
-  let informed = 0;
-  for (let i = 0; i < people; i++) {
-    let best = -Infinity;
-    places.forEach((_, at) => (best = Math.max(best, expected[at]! + weight * liked[at]![i]!)));
-    informed += best / people;
-  }
-  const evoiYen = WORDS_TELL * Math.max(0, informed - nowYen);
+  const { places, expected, ranking } = pool;
+  const { search } = ranking.scene;
+  const { space, log, seed } = search;
+  if (!space || isTasteKnown(log) || !areLooksKnown(pool)) return [];
+  const weight = ranking.person.theta[PARAM.taste]!;
+  const liked = places.map((place) => averageLikedShare(ranking.scene.taste!, lookOf(pool, place)));
+  const answers = space.words.flatMap((word) =>
+    ([1, -1] as const).map((sign) => {
+      const said = {
+        ...TAP,
+        id: "",
+        type: "style_word",
+        word,
+        sign,
+        space: space.spaceId,
+      } as const;
+      const taste = readTaste(space, [...log, said], seed, 0)!;
+      return places.map(
+        (place, at) =>
+          expected[at]! + weight * (averageLikedShare(taste, lookOf(pool, place)) - liked[at]!),
+      );
+    }),
+  );
+  if (answers.length === 0) return [];
+  const unheard = places.map((_, at) => average(answers.map((values) => values[at]!)));
+  const heard = average(answers.map((values) => Math.max(...values)));
+  const evoiYen = Math.max(0, heard - Math.max(...unheard));
   return [{ question: { kind: "home_fact", missing: "style_words" }, evoiYen }];
+}
+
+const average = (values: readonly number[]): number =>
+  values.reduce((sum, value) => sum + value, 0) / values.length;
+
+const isSameLook = (a: ArrayLike<number>, b: ArrayLike<number>): boolean =>
+  a.length === b.length && Array.from(a).every((value, k) => value === b[k]);
+
+// Two homes near the top, to choose between by their photos alone.
+function stylePairQuestions(pool: Pool): Valued[] {
+  const { ranking } = pool;
+  const { log } = ranking.scene.search;
+  if (!isTasteKnown(log) || !areLooksKnown(pool)) return [];
+  const seen = pool.places.filter((place) => lookOf(pool, place).z).slice(0, PAIR_POOL);
+  const isAsked = (a: Look, b: Look): boolean =>
+    log.some((item) => {
+      if (item.type !== "pick_style") return false;
+      const shown = [...item.chosen, ...item.rejected];
+      return [a, b].every((look) => shown.some(({ z }) => isSameLook(z, look.z!)));
+    });
+  return seen.flatMap((first, at) =>
+    seen.slice(at + 1).flatMap((second): Valued[] => {
+      const [a, b] = [lookOf(pool, first), lookOf(pool, second)];
+      if (isAsked(a, b)) return [];
+      const evoiYen = valueOfPhotos(pool, a, b);
+      const photoOf = (place: Place) => ({ photoId: null, houseId: houseIdOf(ranking, place) });
+      return [
+        {
+          question: { kind: "style_pair", a: photoOf(first), b: photoOf(second), evoiYen },
+          evoiYen,
+        },
+      ];
+    }),
+  );
+}
+
+function valueOfPhotos({ ranking, columns, nowYen }: Pool, a: Look, b: Look): number {
+  const { belief } = ranking.scene.search;
+  const taste = ranking.scene.taste!;
+  const lapse = itemEpsilon(TAP);
+  const takesFirst = Float64Array.from({ length: belief.n }, (_, i) => {
+    const gap = taste.scales[i]! * (standing(taste, a, i) - standing(taste, b, i));
+    return 1 / (1 + Math.exp(-gap));
+  });
+  let total = 0;
+  let after = 0;
+  for (const chance of [takesFirst, takesFirst.map((p) => 1 - p)]) {
+    const weights = chance.map((p, i) => belief.weights[i]! * ((1 - lapse) * p + lapse));
+    const odds = weights.reduce((sum, weight) => sum + weight, 0);
+    const posterior = weights.map((weight) => weight / odds);
+    after += odds * bestExpectedUtility(ranking.free, posterior, columns);
+    total += odds;
+  }
+  return Math.max(0, after / total - nowYen);
 }
 
 const ABOUT_HOMES: ReadonlySet<Evidence["type"]> = new Set([
@@ -263,6 +342,7 @@ export function askOrStopHomes(
     ...narrowQuestion(pool),
     ...stayQuestion(pool),
     ...wordsQuestion(pool),
+    ...stylePairQuestions(pool),
   ];
   const best = questions.reduce<Valued | null>(
     (top, next) => (top && top.evoiYen >= next.evoiYen ? top : next),

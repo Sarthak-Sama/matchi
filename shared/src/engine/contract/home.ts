@@ -158,7 +158,8 @@ export interface TasteView {
 }
 
 export interface PhotoOf {
-  photoId: string;
+  // Null: whichever photo shows the home best. The engine knows how a home looks, not its photos.
+  photoId: string | null;
   houseId: string | null;
 }
 
