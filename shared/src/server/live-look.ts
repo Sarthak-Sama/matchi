@@ -3,6 +3,7 @@ import type { RoomStatus } from "../contracts/homes.js";
 import { read as readPage } from "../homes/reader/index.js";
 import { SITES } from "../homes/sites/index.js";
 import { pageHead, pageTreeFromHtml } from "./from-html.js";
+import { placeHouses } from "./geocode.js";
 import { pageKey } from "./home-drafts.js";
 import {
   DAY_MS,
@@ -208,6 +209,7 @@ export async function liveLook(
       now: opened.at,
       page: options.page,
     });
+    await placeHouses(db, saved.houseIds);
     await tieTwins(db, saved.houseIds);
     result.pagesRead++;
     result.rooms += saved.roomIds.length;
@@ -352,6 +354,7 @@ async function saveOwnPage(
       ...(room ? { roomKey: home.room_key } : {}),
     },
   });
+  await placeHouses(db, saved.houseIds);
   await tieTwins(db, saved.houseIds);
   return room || saved.roomIds.includes(home.room_id) ? null : "not_found_on_page";
 }

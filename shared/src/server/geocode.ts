@@ -1,8 +1,10 @@
 // Turns a home's written address into a point and one of our localities, offline, from the points
 // loaded by `pnpm import:address-points` (出典: 街区レベル位置参照情報・大字・町丁目位置参照情報
 // 国土交通省). No address ever leaves the machine.
-import { haversineMeters, type StationAccess } from "@tokyo/shared";
-import { stationBook, type Db, type Station } from "@tokyo/shared/server";
+import type { StationAccess } from "../contracts/homes.js";
+import { haversineMeters } from "../domain/geo.js";
+import type { Db } from "./open-page.js";
+import { stationBook, type Station } from "./stations.js";
 
 export type PointPrecision = "block" | "town" | "station";
 
