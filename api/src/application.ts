@@ -35,6 +35,7 @@ import { registerLocalityRoute } from "./routes/localities.js";
 import { registerMemoriesRoute } from "./routes/memories.js";
 import { registerOptimizeRoute } from "./routes/optimize.js";
 import { registerPlacesRoute } from "./routes/places.js";
+import { registerMySavedRoute, registerSavedRoute } from "./routes/saved.js";
 import { registerStationsRoute } from "./routes/stations.js";
 import { registerTasteRoute } from "./routes/taste.js";
 import { registerWatchesRoute } from "./routes/watches.js";
@@ -139,6 +140,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       pool: deps.pool,
       config: deps.config,
     });
+    registerSavedRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentOutcomeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     registerAgentRetentionRoute(instance, { pool: deps.pool, cronSecret: deps.config.CRON_SECRET });
     registerAgentRoute(instance, {
@@ -153,6 +155,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerAgentEventsRoute(instance, { pool: deps.pool });
     if (memories) {
       registerMeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+      registerMySavedRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
       registerMemoriesRoute(instance, { pool: deps.pool, memories });
       registerTasteRoute(instance, { pool: deps.pool });
     }

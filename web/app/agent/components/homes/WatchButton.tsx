@@ -12,7 +12,7 @@ export function WatchesProvider({
   sessionId,
   children,
 }: {
-  sessionId: string;
+  sessionId: string | null;
   children: ReactNode;
 }) {
   return <WatchesContext value={useWatches(sessionId)}>{children}</WatchesContext>;

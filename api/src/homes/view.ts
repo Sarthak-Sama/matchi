@@ -31,6 +31,7 @@ import {
 } from "./cards.js";
 import { createCommutes } from "./commute.js";
 import { handedOver, memberSourceId, type HandedOver } from "./handed-over.js";
+import { checklistFor, inquiryFor } from "./inquiry-draft.js";
 import { InventoryStore, type StoredHomes } from "./inventory-store.js";
 import { sitesBeingRead } from "./look.js";
 import { listMemberHomes, type MemberHome } from "./member-homes.js";
@@ -52,6 +53,7 @@ const FIRST_PAGE = 20;
 // How long a ranking may go on using one idea of "now".
 const SAME_NOW_MS = 10 * 60_000;
 const COVERAGE_MS = 30_000;
+const STORED_ID = /^\d+$/;
 
 type Looked = HomesCoverage["looked"];
 
@@ -354,11 +356,13 @@ export function createHomesService(deps: HomesDeps): HomesService {
       if (!card) return null;
       const home = mine?.homes.get(houseId);
       const parts = home ? handedOverDetail(home) : await storedDetail(cardsDeps, card);
+      const ranked = rankedHome(ranking, houseId);
+      const known = { card, ranked, ...parts };
       return {
-        card,
-        ranked: rankedHome(ranking, houseId),
+        ...known,
         minutesByAnchor: minutesAt(inventory, profile, houseId),
-        ...parts,
+        inquiry: inquiryFor(known, profile),
+        checklist: checklistFor(known, profile),
       };
     };
 
@@ -381,6 +385,28 @@ export function createHomesService(deps: HomesDeps): HomesService {
           Promise.all([store.current(areas), stationBook(homeDb(pool)), currentSpace()]),
         );
       loads.catch(warn("homes.warm_failed"));
+    },
+
+    async saved(refs, found) {
+      const areas = await deps.areas();
+      const [stored, book] = await Promise.all([store.current(areas), stationBook(homeDb(pool))]);
+      const where = places(areas, book);
+      const wanted = new Set(refs.map((ref) => ref.houseId));
+      const own = found.filter((home) => wanted.has(home.house.houseId));
+      const [cards, mine] = await Promise.all([
+        storedCards(
+          cardsDeps,
+          refs.filter(({ houseId }) => STORED_ID.test(houseId)),
+          where,
+        ),
+        own.length > 0
+          ? handedOver({ pool, sample }, own, book, areas, stored.feePriors)
+          : { homes: new Map<string, MemberHome>(), sources: new Map() },
+      ]);
+      const added = [...mine.homes.values()].map((home) =>
+        handedOverCard(home, mine.sources.get(home.house.sourceId)!, where, config.CARD_PHOTOS),
+      );
+      return [...cards, ...added];
     },
 
     async open(session) {

@@ -1,9 +1,10 @@
 import { FACTS, type FactKey, type Wish } from "../contracts/facts.js";
+import type { FeeKey } from "../contracts/fees.js";
 import type { HomeKind } from "../contracts/homes.js";
 import type { HuntBrief } from "../contracts/hunt.js";
 import { askableWishes } from "../domain/resident-wishes.js";
 
-const FACT_JA: Readonly<Record<FactKey, string>> = {
+export const FACT_JA: Readonly<Record<FactKey, string>> = {
   separate_bath_toilet: "バス・トイレ別",
   washstand: "独立洗面台",
   reheating_bath: "追い焚き機能",
@@ -71,6 +72,18 @@ const FACT_JA: Readonly<Record<FactKey, string>> = {
   walk_minutes: "駅徒歩",
 };
 
+export const FEE_JA: Readonly<Record<FeeKey, string>> = {
+  common: "管理費・共益費",
+  utilities: "光熱費",
+  deposit: "敷金",
+  key_money: "礼金",
+  agency: "仲介手数料",
+  guarantor: "保証会社の費用",
+  cleaning: "清掃費",
+  contract: "契約事務手数料",
+  renewal: "更新料",
+};
+
 // How a number is written after its label: "専有面積25㎡".
 const AMOUNT: Partial<Record<FactKey, { ja: (n: number) => string; en: (n: number) => string }>> = {
   size_sqm: { ja: (n) => `${n}㎡`, en: (n) => `${n} m²` },
@@ -88,7 +101,7 @@ const KIND = {
   house: { ja: "一戸建て", en: "a house" },
 } satisfies Record<HomeKind, { ja: string; en: string }>;
 
-interface Line {
+export interface Line {
   ja: string;
   en: string;
 }
@@ -189,7 +202,7 @@ function placeLine({ places }: HuntBrief): Line[] {
 const MONTHS =
   "January February March April May June July August September October November December";
 
-function moveInLine({ moveInBy }: HuntBrief): Line[] {
+export function moveInLine({ moveInBy }: Pick<HuntBrief, "moveInBy">): Line[] {
   const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(moveInBy ?? "") ?? [];
   if (year === undefined) return [];
   const [m, d] = [Number(month), Number(day)];
@@ -201,7 +214,7 @@ function moveInLine({ moveInBy }: HuntBrief): Line[] {
   ];
 }
 
-function stayLine({ stayMonths }: HuntBrief): Line[] {
+export function stayLine({ stayMonths }: Pick<HuntBrief, "stayMonths">): Line[] {
   if (stayMonths === null) return [];
   if (stayMonths % 12 === 0) {
     const years = stayMonths / 12;

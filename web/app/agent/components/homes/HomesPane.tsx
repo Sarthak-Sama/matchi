@@ -1,8 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import type { HomeCard as Card, HomeRanked, HomesView } from "@tokyo/shared";
 import { clockTime, filterableWishes, plural } from "../../lib/homes";
+import { scrollInPane } from "../../lib/scroll";
 import type { AgentStateView, LoggedEvidence } from "../../lib/types";
 import { useHomeList, useHomeOrderNews, type HomeActions } from "../../lib/useHomes";
 import { useMediaQuery } from "../../lib/useMediaQuery";
@@ -130,18 +132,6 @@ function StyleWords({
   );
 }
 
-// scrollIntoView would also shift the clipped page shell around the pane, so move only its scroller.
-function scrollInPane(target: HTMLElement, behavior: ScrollBehavior) {
-  let scroller = target.parentElement;
-  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
-    scroller = scroller.parentElement;
-  if (!scroller) return;
-  const dock = scroller.querySelector<HTMLElement>(".homes-map-dock");
-  const covered = dock && getComputedStyle(dock).position === "sticky" ? dock.offsetHeight : 0;
-  const distance = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  scroller.scrollBy({ top: distance - covered - 8, behavior });
-}
-
 export function HomesPane({
   view,
   homes,
@@ -151,6 +141,7 @@ export function HomesPane({
   actions,
   onOpen,
   onAsk,
+  onOpenToAsk,
   onDetails,
 }: {
   view: AgentStateView;
@@ -161,6 +152,7 @@ export function HomesPane({
   actions: HomeActions;
   onOpen: (home: HomeRanked, card: Card) => void;
   onAsk: ((text: string) => void) | null;
+  onOpenToAsk: (houseId: string) => void;
   onDetails: () => void;
 }) {
   const reduced = useReducedMotion();
@@ -209,7 +201,7 @@ export function HomesPane({
         {news}
       </p>
       <OfflineNote homes={homes} />
-      <WhatCameUp now={now} />
+      <WhatCameUp now={now} onOpenToAsk={onOpenToAsk} />
       <StyleWords homes={homes} evidence={context.evidence} disabled={disabled} actions={actions} />
       <LookStatus look={look} fitting={fitting} onReadMore={readMore} />
       {orderChanged && (
@@ -303,6 +295,14 @@ export function HomesPane({
       {!nothing && <LeftOut homes={homes} profile={view.profile} onAsk={onAsk} />}
       <WaitingList waiting={homes.recommendation.waiting} cards={list.cards} />
       <Watching now={now} />
+      <p className="text-sm">
+        <Link
+          href="/saved"
+          className="inline-flex min-h-11 items-center font-semibold text-moss underline decoration-line-strong underline-offset-[3px]"
+        >
+          Your saved homes
+        </Link>
+      </p>
       <WhereILooked
         sessionId={sessionId}
         searched={JSON.stringify(view.profile)}

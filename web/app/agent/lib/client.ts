@@ -9,6 +9,7 @@ import type {
   LookView,
   ReadRoom,
   RejectReason,
+  SavedHomesView,
   ScreenshotReading,
 } from "@tokyo/shared";
 import { apiBaseUrl, credentialsFor, requestJson } from "../../../lib/api";
@@ -157,6 +158,13 @@ export const homesApi = {
       AGENT_ERROR_MESSAGES,
       SCREENSHOT_TIMEOUT_MS,
     ),
+};
+
+export const savedApi = {
+  ofConversation: (id: string) => send<SavedHomesView>("GET", `${homesPath(id)}/saved`),
+  ofAccount: () => send<SavedHomesView>("GET", "/v1/me/saved"),
+  stopWatch: (id: string, watchId: string) =>
+    send<unknown>("DELETE", `${homesPath(id)}/watches/by-id/${encodeURIComponent(watchId)}`),
 };
 
 interface EvidenceResponse extends ViewResponse {

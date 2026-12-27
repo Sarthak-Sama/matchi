@@ -12,7 +12,16 @@ import { useWatchesContext, WatchResult } from "./WatchButton";
 
 const UNNAMED = "A home you asked me to watch for";
 
-function NewsLine({ item, now }: { item: WatchNews; now: number }) {
+function NewsLine({
+  item,
+  now,
+  onOpenToAsk,
+}: {
+  item: WatchNews;
+  now: number;
+  onOpenToAsk: (houseId: string) => void;
+}) {
+  const { houseId, name } = item;
   return (
     <li className="py-2 text-[13.5px] leading-relaxed">
       <span className="font-semibold">
@@ -33,12 +42,28 @@ function NewsLine({ item, now }: { item: WatchNews; now: number }) {
         <ExternalLinkIcon className="size-3" />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
+      {houseId && item.stillOpen !== false && (
+        <button
+          type="button"
+          className="ml-3 min-h-11 font-semibold text-moss underline decoration-line-strong underline-offset-[3px]"
+          aria-label={`Message to send about ${name ?? "this home"}`}
+          onClick={() => onOpenToAsk(houseId)}
+        >
+          Message to send
+        </button>
+      )}
     </li>
   );
 }
 
 /** What came up while the person was away. Goes at the top of the homes. */
-export function WhatCameUp({ now }: { now: number }) {
+export function WhatCameUp({
+  now,
+  onOpenToAsk,
+}: {
+  now: number;
+  onOpenToAsk: (houseId: string) => void;
+}) {
   const news = useWatchesContext()?.view?.news ?? [];
   if (news.length === 0) return null;
   return (
@@ -46,7 +71,7 @@ export function WhatCameUp({ now }: { now: number }) {
       <h3 className="text-sm font-semibold">Came up while I was watching</h3>
       <ul className="divide-y divide-line">
         {news.map((item) => (
-          <NewsLine key={item.id} item={item} now={now} />
+          <NewsLine key={item.id} item={item} now={now} onOpenToAsk={onOpenToAsk} />
         ))}
       </ul>
     </section>

@@ -242,23 +242,23 @@ export function commutes(
 
 // Money
 
-const FEE_NAMES: Record<FeeKey, { en: string; ja: string }> = {
-  common: { en: "Common fee", ja: "管理費・共益費" },
-  utilities: { en: "Utilities", ja: "光熱費" },
-  deposit: { en: "Deposit", ja: "敷金" },
-  key_money: { en: "Key money", ja: "礼金" },
-  agency: { en: "Agency fee", ja: "仲介手数料" },
-  guarantor: { en: "Guarantor company", ja: "保証会社の費用" },
-  cleaning: { en: "Cleaning fee", ja: "清掃費" },
-  contract: { en: "Contract fee", ja: "契約事務手数料" },
-  renewal: { en: "Renewal fee", ja: "更新料" },
+const FEE_NAMES: Record<FeeKey, string> = {
+  common: "Common fee",
+  utilities: "Utilities",
+  deposit: "Deposit",
+  key_money: "Key money",
+  agency: "Agency fee",
+  guarantor: "Guarantor company",
+  cleaning: "Cleaning fee",
+  contract: "Contract fee",
+  renewal: "Renewal fee",
 };
 
 export function costName(item: StayCostLine["item"]): string {
   if (item === "rent") return "Rent";
   if (item === "furniture") return "Furniture";
   if (item === "early_exit") return "Leaving early";
-  return FEE_NAMES[item].en;
+  return FEE_NAMES[item];
 }
 
 export function feeAmount(fee: Fee | undefined): string {
@@ -269,7 +269,7 @@ export function feeAmount(fee: Fee | undefined): string {
 const MONTHLY_FEES: readonly FeeKey[] = ["common", "utilities"];
 
 function unknownNames(keys: readonly FeeKey[]): string {
-  return joinWords(keys.map((key) => lowerFirst(FEE_NAMES[key].en)));
+  return joinWords(keys.map((key) => lowerFirst(FEE_NAMES[key])));
 }
 
 export interface MoneyLines {
@@ -416,63 +416,6 @@ export function filterableWishes(profile: Profile | undefined): Wish[] {
   return (profile?.home?.wishes ?? []).filter((wish) => wish.strength !== "avoid");
 }
 
-// Asking
-
-const ASK_WORDS: Record<string, { en: string; ja: string }> = {
-  availability: { en: "Is it still free?", ja: "まだ空いていますか。" },
-  friends_may_share: {
-    en: "May friends share it?",
-    ja: "友人同士での入居（ルームシェア）は可能ですか。",
-  },
-  own_doors: {
-    en: "Can you reach each bedroom without crossing another?",
-    ja: "それぞれの寝室に、ほかの寝室を通らずに入れますか。",
-  },
-  deposit: { en: "How much is the deposit?", ja: "敷金はいくらですか。" },
-  ground_or_lift: {
-    en: "Is it on the ground floor, or is there a lift?",
-    ja: "お部屋は1階ですか。2階以上の場合、エレベーターはありますか。",
-  },
-  size_sqm: { en: "How big is it in m²?", ja: "専有面積を教えてください。" },
-  bedrooms: { en: "How many bedrooms does it have?", ja: "寝室はいくつありますか。" },
-  floor: { en: "Which floor is it on?", ja: "何階のお部屋ですか。" },
-  built_year: { en: "When was it built?", ja: "築年を教えてください。" },
-  walk_minutes: { en: "How far is the station on foot?", ja: "駅から徒歩何分ですか。" },
-  min_age: { en: "Is there a youngest age?", ja: "入居の年齢制限（下限）はありますか。" },
-  max_age: { en: "Is there an oldest age?", ja: "入居の年齢制限（上限）はありますか。" },
-};
-
-function askWords(ask: HomeRanked["asks"][number]): { en: string; ja: string } {
-  const known = ASK_WORDS[ask];
-  if (known) return known;
-  const { label, yes } = FACTS[ask as FactKey];
-  return { en: `${label}?`, ja: `「${yes[0]}」に当てはまりますか。` };
-}
-
-export function questionFor(home: HomeRanked, card: HomeCard): { en: string; ja: string } {
-  const asks = [...new Set<HomeRanked["asks"][number]>(["availability", ...home.asks])];
-  const unknown = home.stay.unknown.filter(
-    (key) => !(key === "deposit" && asks.includes("deposit")),
-  );
-  const lines = asks.map(askWords);
-  if (unknown.length > 0)
-    lines.push({
-      en: `How much are these: ${unknownNames(unknown)}?`,
-      ja: `次の費用を教えてください：${unknown.map((key) => FEE_NAMES[key].ja).join("、")}。`,
-    });
-  if (!card.hasInsidePhoto)
-    lines.push({
-      en: "Could you send photos of the inside?",
-      ja: "室内の写真を送っていただけますか。",
-    });
-  const list = (language: "en" | "ja") =>
-    lines.map((line) => `${language === "ja" ? "・" : "- "}${line[language]}`).join("\n");
-  return {
-    en: `Hello. I have some questions about ${card.name}.\n${list("en")}\n${card.sourceUrl}\nThank you.`,
-    ja: `お世話になっております。「${card.nameJa ?? card.name}」について質問があります。\n${list("ja")}\n${card.sourceUrl}\nよろしくお願いいたします。`,
-  };
-}
-
 // What was left out
 
 const EXCLUSION_WORDS: Record<HomeExclusion, string> = {
@@ -544,4 +487,4 @@ export function isHomeEvidence(item: LoggedEvidence): boolean {
   return ["choose_home", "reject_home", "pick_style", "style_word"].includes(item.type);
 }
 
-export const ALL_FEES = FEE_KEYS.map((key) => ({ key, name: FEE_NAMES[key].en }));
+export const ALL_FEES = FEE_KEYS.map((key) => ({ key, name: FEE_NAMES[key] }));

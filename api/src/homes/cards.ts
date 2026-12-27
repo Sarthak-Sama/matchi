@@ -8,6 +8,7 @@ import {
   type HomeConfirmed,
   type HomeDetail,
   type HomeKind,
+  type HomeTerms,
   type HouseRecord,
   type Look,
   type PhotoDisplay,
@@ -365,10 +366,26 @@ export function handedOverCard(
   return { ...card, screenPhotos: Math.max(house.stylePhotos, room.stylePhotos) };
 }
 
-export type DetailParts = Pick<HomeDetail, "fees" | "photos" | "rooms" | "history" | "planUrl">;
+export type DetailParts = Pick<
+  HomeDetail,
+  "fees" | "photos" | "rooms" | "history" | "planUrl" | "terms"
+>;
 
 const opensOn = (availableFrom: string | null, now: number): string | null =>
   availableFrom !== null && Date.parse(availableFrom) > now ? availableFrom : null;
+
+const termsOf = ({ availableFrom, minMonths, maxMonths, termMonths }: HomeTerms): HomeTerms => ({
+  availableFrom,
+  minMonths,
+  maxMonths,
+  termMonths,
+});
+const NO_TERMS: HomeTerms = {
+  availableFrom: null,
+  minMonths: null,
+  maxMonths: null,
+  termMonths: null,
+};
 
 export const handedOverDetail = ({ room }: MemberHome): DetailParts => ({
   fees: { ...UNKNOWN_FEES, ...room.fees },
@@ -386,6 +403,7 @@ export const handedOverDetail = ({ room }: MemberHome): DetailParts => ({
         ],
   history: [],
   planUrl: null,
+  terms: termsOf(room),
 });
 
 interface PhotoRow {
@@ -398,10 +416,11 @@ interface PhotoRow {
 export async function storedDetail(deps: CardsDeps, card: HomeCard): Promise<DetailParts> {
   const ids = [card.houseId, card.roomId];
   const [rooms, photos, history] = await Promise.all([
-    rowsOf<HomeDetail["rooms"][number] & { fees: Fees; status: string }>(
+    rowsOf<HomeDetail["rooms"][number] & HomeTerms & { fees: Fees; status: string }>(
       deps.pool,
       `SELECT r.room_id::text AS "roomId", r.label, r.rent_yen AS "rentYen", r.fees, r.status,
-         r.available_from::text AS "opensOn"
+         r.available_from::text AS "opensOn", r.available_from::text AS "availableFrom",
+         r.min_months AS "minMonths", r.max_months AS "maxMonths", r.term_months AS "termMonths"
        FROM public.rooms r JOIN public.houses h USING (house_id)
        JOIN public.listing_sources s USING (source_id)
        WHERE r.house_id = $1 AND ${ROOM_KEPT} AND (r.room_id = $2 OR (r.status = 'open'
@@ -448,5 +467,6 @@ export async function storedDetail(deps: CardsDeps, card: HomeCard): Promise<Det
     history: history.map(({ at, status, rentYen }) => ({ at: at.toISOString(), status, rentYen })),
     // A link to the site's own file, which is not loaded into the page.
     planUrl: plan && card.photoDisplay !== "none" ? plan.url : null,
+    terms: own ? termsOf(own) : NO_TERMS,
   };
 }

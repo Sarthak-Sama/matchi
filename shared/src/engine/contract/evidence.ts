@@ -148,6 +148,8 @@ const homeMembers = [
     type: z.literal("choose_home"),
     chosen: HomeVectorSchema,
     over: z.array(HomeVectorSchema).min(1).max(5),
+    // When, so a saved home can say what changed since. Nothing ranks by it.
+    at: z.iso.datetime().optional(),
   }),
   z.object({
     ...evidenceBase,

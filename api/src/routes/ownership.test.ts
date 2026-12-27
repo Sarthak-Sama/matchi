@@ -157,6 +157,7 @@ const SOMEBODYS: Record<string, (t: Target) => Ask> = {
     crops: ["x"],
   }),
   "GET /v1/agent/session/:id/homes/:houseId": at("/homes/1"),
+  "GET /v1/agent/session/:id/homes/saved": at("/homes/saved"),
   "GET /v1/agent/session/:id/homes/watches": at("/homes/watches"),
   "PUT /v1/agent/session/:id/homes/watches/:houseId": at("/homes/watches/top3"),
   "DELETE /v1/agent/session/:id/homes/watches/:houseId": at("/homes/watches/top3"),
