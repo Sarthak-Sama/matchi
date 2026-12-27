@@ -1,4 +1,3 @@
-import { DEFAULTS } from "../defaults.js";
 import type { Evidence, HomeGate, HomeVector, UtilityMatrix } from "../types.js";
 import { expectedUtility, utilityMatrix } from "../utility.js";
 import { Scorer, bestUnits, pickCandidates, type Candidate } from "./candidates.js";
@@ -280,8 +279,12 @@ export function learnableRisk(ranking: Ranking, picks: readonly Place[]): number
   return risk;
 }
 
+// Under this share of the budget one more question saves less than 300 yen a month: measured by
+// pnpm eval:homes:stop, which switches it off.
+export const HOMES_STOP = { riskShare: 0.015 };
+
 export const isRiskLow = (ranking: Ranking, riskYen: number): boolean =>
-  riskYen < DEFAULTS.stopRiskShare * ranking.scene.search.belief.scale;
+  riskYen < HOMES_STOP.riskShare * ranking.scene.search.belief.scale;
 
 export const houseIdOf = (ranking: Ranking, place: Place): string => {
   const { scene } = ranking;
