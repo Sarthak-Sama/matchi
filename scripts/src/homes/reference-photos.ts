@@ -63,10 +63,9 @@ async function measure(worker: WorkerModules, space: Space, picture: string): Pr
   };
 }
 
-async function main(): Promise<void> {
-  requireDatabaseUrl("pnpm homes:reference-photos");
+export async function measureReferencePhotos(pool: Pool): Promise<string> {
   const worker = await workerModules();
-  const space = await withPool((pool) => worker.loadStyleSpace(pool));
+  const space = await worker.loadStyleSpace(pool);
   if (!space) throw new Error("There is no style space yet. The worker makes one from homes.");
 
   const manifest = JSON.parse(await readFile(MANIFEST, "utf8")) as Manifest;
@@ -79,7 +78,12 @@ async function main(): Promise<void> {
     ]);
   }
   await writeFile(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`Measured ${manifest.photos.length} photos in ${space.id}`);
+  return `Measured ${manifest.photos.length} reference photos in ${space.id}`;
+}
+
+async function main(): Promise<void> {
+  requireDatabaseUrl("pnpm homes:reference-photos");
+  console.log(await withPool(measureReferencePhotos));
 }
 
 runIfMain(import.meta.url, main);

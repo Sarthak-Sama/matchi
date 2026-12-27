@@ -8,6 +8,7 @@ import { dirname } from "node:path";
 import * as shared from "@tokyo/shared";
 import type { Pool } from "pg";
 
+import { measureReferencePhotos } from "../../homes/reference-photos.js";
 import { parseFlagValue, runIfMain } from "../../lib/cli.js";
 import { assertLocalDatabaseUrl, withPool } from "../../lib/db.js";
 import { evalPath, repoPath } from "../repo.js";
@@ -410,6 +411,8 @@ async function scoreMarks(pool: Pool, file: string, standIn: boolean): Promise<s
     : null;
   if (!standIn && (taught || space.words.includes("character"))) {
     await worker.useStyleSpace(pool, worker.withTaughtWord(space, "character", taught));
+    // They are shown only with numbers in the space in use.
+    lines.push(await measureReferencePhotos(pool));
   }
   lines.push(
     passed

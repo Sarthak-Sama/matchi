@@ -432,6 +432,8 @@ function answer(world: World, route: Route) {
   if (call === "POST /v1/agent/session") return json({ sessionId: SESSION_ID, view: EMPTY_VIEW });
   if (call === `GET /v1/agent/session/${SESSION_ID}`)
     return json({ turns: [], view: viewOf(world) });
+  if (call === `GET /v1/agent/session/${SESSION_ID}/outcome`)
+    return json({ stored: false, tookOneOf: null });
   if (call === "POST /v1/agent/turn")
     return route.fulfill({
       headers: { ...CORS, "content-type": "text/event-stream" },

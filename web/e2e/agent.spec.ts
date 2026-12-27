@@ -187,6 +187,8 @@ async function handle(route: Route) {
   if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
   if (request.method() === "GET" && pathname === `/v1/agent/session/${SESSION_ID}`)
     return route.fulfill({ json: { turns: [], view: EMPTY_VIEW }, headers: CORS });
+  if (request.method() === "GET" && pathname === `/v1/agent/session/${SESSION_ID}/outcome`)
+    return route.fulfill({ json: { stored: false, tookOneOf: null }, headers: CORS });
   if (request.method() === "POST" && pathname === "/v1/agent/session")
     return route.fulfill({ json: { sessionId: SESSION_ID, view: EMPTY_VIEW }, headers: CORS });
   if (request.method() === "POST" && pathname === "/v1/agent/turn")
