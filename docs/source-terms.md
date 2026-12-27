@@ -31,6 +31,8 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | Tulip               | `rights_reserved` | **Not read further.** Forbids reposting its photos. Checked Dec 27                   |
 | SHARE PARK          | `rights_reserved` | **Not read further.** A listing site whose terms forbid copying. Checked Dec 27      |
 | SHARE HOUSE 180°    | `no_ban_found`    | No reader: room tables need scripts. Checked Dec 27                                  |
+| Kizunaya            | `no_ban_found`    | No reader: its listed rent is the two-year price. Checked Dec 27                     |
+| Rose House          | `no_ban_found`    | No reader: its pages give no address. Checked Dec 27                                 |
 | Borderless House    | not checked       | **Never opened.** `robots.txt` could not be reached. Dec 27                          |
 
 How the verdicts were chosen:
@@ -748,3 +750,25 @@ A house page states the address, stations, monthly fee, utilities and size range
 ## Borderless House
 
 **Not checked (Dec 27, 2026).** `robots.txt` could not be reached: the connection failed twice on `www.borderless-house.jp` and once on `borderless-house.jp`, though both names resolve. No page was opened.
+
+## Kizunaya
+
+**Verdict: `no_ban_found`. No reader was built.**
+
+Pages read (Dec 27, 2026): `robots.txt`, the home, company, sitemap, privacy and house list pages, and two house pages. No terms page was found. `robots.txt` closes only `/wp-admin/`. The footer says:
+
+> © KIZUNAYA,Inc.
+
+A house page gives everything a reader needs: the address, stations, each free room's size and rent, the monthly fee, the contract fee and the cleaning fee. But it says:
+
+> サイト表記家賃価格は2年割適用金額となります
+
+The listed rent is what someone staying two years pays. A shorter stay pays ¥6,000 a month more, or ¥3,000 more from six months. A reader can state only one rent, and each figure must be written on the page, so it would show every shorter stay as cheaper than it is. It needs rent by length of stay.
+
+## Rose House
+
+**Verdict: `no_ban_found`. No reader was built.**
+
+Pages read (Dec 27, 2026): `robots.txt` (it closes `/app/` and `/j/` and asks for 5 seconds between pages), the home, guide, house list and two house pages. No terms page was found. The privacy page is under a closed path and was not opened.
+
+The house pages give no address, saying 防犯上、地図は掲載いたしません, and no rent. Free rooms are named only on the home page, without a ward, so they cannot be placed.
