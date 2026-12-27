@@ -11,7 +11,7 @@ import type {
   RejectReason,
   ScreenshotReading,
 } from "@tokyo/shared";
-import { apiBaseUrl, requestJson } from "../../../lib/api";
+import { apiBaseUrl, credentialsFor, requestJson } from "../../../lib/api";
 import { SseParser } from "./sse";
 import type { AddedRank } from "./useExtension";
 import type {
@@ -28,6 +28,7 @@ import type {
   WhyNot,
 } from "./types";
 
+const TURN_PATH = "/v1/agent/turn";
 const STREAM_INACTIVITY_MS = 45_000;
 // A model reads the picture, and is asked twice when its first answer doesn't fit.
 const SCREENSHOT_TIMEOUT_MS = 100_000;
@@ -333,10 +334,11 @@ export async function* streamTurn(
   try {
     let response: Response;
     try {
-      response = await fetch(`${apiBaseUrl()}/v1/agent/turn`, {
+      response = await fetch(`${apiBaseUrl()}${TURN_PATH}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({ sessionId, message, turnId }),
+        credentials: credentialsFor(TURN_PATH),
         signal: guard.signal,
       });
     } catch {

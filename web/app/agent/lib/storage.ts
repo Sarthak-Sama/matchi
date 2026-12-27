@@ -1,6 +1,7 @@
 import type { LoggedEvidence, Profile } from "./types";
 
 const SESSION_KEY = "matchi.agent.session";
+const BEGUN_KEY = "matchi.agent.begun";
 const BRIEF_KEY = "matchi.agent.brief";
 export const HIDDEN_KEY = "matchi.agent.hidden";
 export const PINNED_KEY = "matchi.agent.pinned";
@@ -46,6 +47,22 @@ export function rememberSession(id: string): void {
   window.history.replaceState(window.history.state, "", url);
 }
 
+// The conversation this browser began, which signing in puts in the account. One opened from
+// somebody's link is never marked: taking it would shut out everyone else who has the link.
+export function markBegun(id: string): void {
+  tryStorage(() => localStorage.setItem(BEGUN_KEY, id), undefined);
+}
+
+export function begunSessionId(): string | null {
+  return tryStorage(() => localStorage.getItem(BEGUN_KEY), null);
+}
+
+export function unmarkBegun(id: string): void {
+  if (begunSessionId() === id) {
+    tryStorage(() => localStorage.removeItem(BEGUN_KEY), undefined);
+  }
+}
+
 export function readSessionList<T>(key: string, sessionId: string): T[] {
   const list = readJson<T[]>(`${key}.${sessionId}`, []);
   return Array.isArray(list) ? list : [];
@@ -71,8 +88,24 @@ export function forgetSession(sessionId: string): void {
   tryStorage(() => {
     for (const key of [BRIEF_KEY, HIDDEN_KEY, PINNED_KEY])
       localStorage.removeItem(`${key}.${sessionId}`);
-    if (localStorage.getItem(SESSION_KEY) === sessionId) localStorage.removeItem(SESSION_KEY);
+    for (const key of [SESSION_KEY, BEGUN_KEY])
+      if (localStorage.getItem(key) === sessionId) localStorage.removeItem(key);
   }, undefined);
+}
+
+function removeWhere(storage: Storage, isGone: (key: string) => boolean): void {
+  for (const key of Object.keys(storage)) if (isGone(key)) storage.removeItem(key);
+}
+
+// They hold the person's own words, so a forgotten one must not come back from here.
+export function forgetBriefs(): void {
+  tryStorage(() => removeWhere(localStorage, (key) => key.startsWith(BRIEF_KEY)), undefined);
+}
+
+export function forgetEverything(): void {
+  const isOurs = (key: string): boolean => key.startsWith("matchi");
+  tryStorage(() => removeWhere(localStorage, isOurs), undefined);
+  tryStorage(() => removeWhere(sessionStorage, isOurs), undefined);
 }
 
 export function readFlag(key: string): boolean {

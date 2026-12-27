@@ -6,20 +6,32 @@ export function apiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? DEFAULT_API_BASE_URL;
 }
 
-interface ApiErrorBody {
-  readonly error: {
-    readonly code: string;
-    readonly message: string;
-    readonly details?: unknown;
-  };
+// The server writes this on the page, so it is known before the first request.
+export const accountsOn = (): boolean =>
+  typeof document !== "undefined" && document.documentElement.dataset.accounts === "on";
+
+// Only what can belong to somebody. With accounts off the API refuses requests with cookies.
+const PRIVATE_PATHS = /^\/v1\/(auth|me|agent(?!\/areas\/))(\/|\?|$)/;
+
+export const credentialsFor = (path: string): RequestCredentials | undefined =>
+  accountsOn() && PRIVATE_PATHS.test(path) ? "include" : undefined;
+
+interface ErrorDetails {
+  readonly code: string;
+  readonly message: string;
+  readonly details?: unknown;
 }
 
-function isApiErrorBody(value: unknown): value is ApiErrorBody {
-  if (typeof value !== "object" || value === null || !("error" in value)) return false;
-  const err = (value as { error: unknown }).error;
-  if (typeof err !== "object" || err === null) return false;
-  const { code, message } = err as { code?: unknown; message?: unknown };
-  return typeof code === "string" && typeof message === "string";
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+// The sign-in library puts code and message at the top, and leaves out the code for its rate limit.
+function errorIn(value: unknown, status: number): ErrorDetails | null {
+  if (!isObject(value)) return null;
+  const { code, message, details } = isObject(value.error) ? value.error : value;
+  if (typeof message !== "string") return null;
+  if (typeof code === "string") return { code, message, details };
+  return status === 429 ? { code: "RATE_LIMITED", message } : null;
 }
 
 export class ApiClientError extends Error {
@@ -57,6 +69,7 @@ export async function requestJson<T>(
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: credentialsFor(path),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
@@ -74,9 +87,8 @@ export async function requestJson<T>(
   }
 
   if (!response.ok) {
-    if (isApiErrorBody(parsed)) {
-      throw new ApiClientError(parsed.error.code, parsed.error.message, parsed.error.details);
-    }
+    const error = errorIn(parsed, response.status);
+    if (error) throw new ApiClientError(error.code, error.message, error.details);
     throw new ApiClientError("UNKNOWN_ERROR", `Request failed with status ${response.status}`);
   }
 
