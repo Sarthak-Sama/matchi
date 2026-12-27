@@ -6,6 +6,9 @@ import type {
   HomeSession,
   HomeSort,
   HomesView,
+  StylePicture,
+  StyleRef,
+  TasteSpace,
 } from "@tokyo/shared";
 
 import type { AgentSession } from "../agent/session.js";
@@ -39,6 +42,12 @@ export interface OpenHomes {
   order(): string[];
   // Null when the home is not one this conversation can see.
   detail(houseId: string): Promise<HomeDetail | null>;
+  // Up to twelve pictures of rooms that look as different as can be, the same ones each time for one
+  // conversation. Empty when there are too few to choose between.
+  styleGrid(): Promise<StylePicture[]>;
+  // The numbers behind pictures named by id, in the same order. Throws an ApiError for a picture
+  // that is not there, or not one this conversation may be shown.
+  styleRefs(ids: readonly string[]): Promise<{ space: string; refs: StyleRef[] }>;
 }
 
 export interface HomesService {
@@ -47,6 +56,8 @@ export interface HomesService {
   // Homes people kept, whatever a ranking says of them now. `found` holds the ones they handed over.
   // The caller decides whose they are.
   saved(refs: readonly CardRef[], found: readonly MemberHome[]): Promise<HomeCard[]>;
+  // What pictures are measured in. Null while taste is switched off or no space was made yet.
+  tasteSpace(): Promise<TasteSpace | null>;
   // Never opens a website: it ranks what is stored.
   open(session: AgentSession): Promise<OpenHomes>;
 }

@@ -1,11 +1,14 @@
 import { FactKeySchema, RejectReasonSchema } from "@tokyo/shared";
 import type {
+  Engine,
   Evidence,
   HomeChange,
   HomeFilter,
   HomeNearMiss,
   HomeSession,
   HomesView,
+  LoggedEvidence,
+  ObserveResult,
 } from "@tokyo/shared";
 import { z } from "zod";
 
@@ -118,7 +121,12 @@ export const searchHomes: ToolDef<typeof SearchHomesInputSchema> = {
     const profile = profileOf(ctx);
     const nearMisses = notYetSaid(view, ctx.session.turns);
     const [unused, places] = await Promise.all([unusedPlaces(ctx, profile), placeNames(ctx)]);
-    const search = formatSearch(view, profile, { ...unused, nearMisses, places });
+    const search = formatSearch(view, profile, {
+      ...unused,
+      nearMisses,
+      places,
+      evidence: ctx.session.engine.snapshot().evidence as LoggedEvidence[],
+    });
     return ok({ ...search, ...(await alsoFit(ctx, homes, view)) });
   },
 };
@@ -297,7 +305,15 @@ export function evidenceFromAnswer(
   const base = { source, strength: "normal" as const };
   if (answer.kind === "style_word") {
     const word = answer.word.toLowerCase();
-    return { ...base, type: "style_word", word, sign: answer.sign, space: space?.id ?? "none" };
+    const quote = answer.sign === 1 ? word : `not ${word}`;
+    return {
+      ...base,
+      type: "style_word",
+      word,
+      sign: answer.sign,
+      quote,
+      space: space?.id ?? "none",
+    };
   }
   const picks = ranking.recommend().shortlist.map((home) => home.houseId);
   const others = (answer.over ?? picks).filter((id) => id !== answer.home_id);
@@ -325,6 +341,22 @@ export function evidenceFromAnswer(
   };
 }
 
+// False when they had not said it.
+export function takeBackWord(engine: Engine, word: string): boolean {
+  const said = engine
+    .snapshot()
+    .evidence.filter((item) => item.type === "style_word" && item.word === word.toLowerCase());
+  for (const { id } of said) engine.removeEvidence(id!);
+  return said.length > 0;
+}
+
+// What they said of the same word before is replaced: a new item may get the id of one long
+// removed, and items count in the order of their ids.
+export function sayHome(engine: Engine, item: Evidence): ObserveResult {
+  if (item.type === "style_word") takeBackWord(engine, item.word);
+  return engine.observe(item);
+}
+
 const ObserveHomeInputSchema = z
   .object({ items: z.array(HomeAnswerSchema).min(1).max(10) })
   .strict();
@@ -344,7 +376,7 @@ export const observeHome: ToolDef<typeof ObserveHomeInputSchema> = {
     // Read every home before the first answer changes the ranking.
     const evidence = items.map((item) => evidenceFromAnswer(item, homes.ranking, space, "text"));
     const results = evidence.map((item) => {
-      const result = engine.observe(item);
+      const result = sayHome(engine, item);
       if (!result.ok) return { stored: false, type: item.type, error: result.error };
       const isUnread = item.type === "style_word" && !space?.words.includes(item.word);
       return {
