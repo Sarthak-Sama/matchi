@@ -215,6 +215,7 @@ export function briefFromProfile(
     party,
     budgetYen: forEveryone(profile.budget),
     kinds: home?.types ?? [],
+    ...(home?.layouts ? { layouts: home.layouts } : {}),
     stayMonths: home?.stayMonths ?? null,
     moveInBy: home?.moveInBy ?? null,
     moveInYen: forEveryone(home?.moveInBudget),

@@ -87,6 +87,7 @@ const LEFT_OUT_WORDS: Record<HomeExclusion, string> = {
   commute_cap: "too far to travel",
   not_enough_rooms: "too few free rooms or bedrooms",
   walk_through: "one bedroom leads through another",
+  layout: "another layout",
   too_small: "too small",
   no_price: "no price stated",
   closed: "no longer free",
@@ -559,6 +560,7 @@ const LIMIT_WORDS: Record<HomeRelaxOption["limit"], string> = {
   commute_cap: "travel time",
   deposit: "limit on the deposit",
   key_money: "limit on key money",
+  layout: "layout",
   must: "a must",
 };
 

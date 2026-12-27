@@ -95,20 +95,13 @@ export const today = (now = Date.now()): string =>
   new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
 const thisYear = (): number => Number(today().slice(0, 4));
 
-// Layouts. The ranking knows bedrooms and size, not layout names, so a name becomes those.
+// Layouts. The home search takes them by name; the area search has its own few.
 
 interface Layout {
   name: string;
   bedrooms: number;
   hasDining: boolean;
 }
-
-// The least floor space a one-bedroom home with a dining kitchen or living room comes in.
-const LEAST_SQM: Record<string, number> = { "1DK": 25, "1LDK": 30 };
-const isDerivedSize = (wish: Wish): boolean =>
-  wish.fact === "size_sqm" &&
-  wish.max === undefined &&
-  Object.values(LEAST_SQM).includes(wish.min ?? 0);
 
 function readLayout(text: string): Layout | null {
   const tidy = text
@@ -132,6 +125,7 @@ function areaLayoutId({ name, bedrooms, hasDining }: Layout): string {
 }
 
 interface LayoutWants {
+  names: string[];
   layout: string | undefined;
   wishes: Wish[];
   fewestBedrooms: number;
@@ -155,11 +149,7 @@ function wantsFromLayouts(names: readonly string[], ctx: ToolContext): LayoutWan
   const wishes: Wish[] = [
     { fact: "bedrooms", strength: "must", ...(isOneBedroom ? { max: 1 } : { min: fewest }) },
   ];
-  const leastSqm = Math.min(...layouts.map((l) => LEAST_SQM[l.name] ?? 0));
-  if (isOneBedroom && leastSqm > 0) {
-    wishes.push({ fact: "size_sqm", strength: "must", min: leastSqm });
-  }
-  return { layout: largest, wishes, fewestBedrooms: fewest };
+  return { layout: largest, names: layouts.map((l) => l.name), wishes, fewestBedrooms: fewest };
 }
 
 // Wishes
@@ -186,8 +176,6 @@ function mergeWishes(
   const byFact = new Map(current.map((wish) => [wish.fact, wish]));
   if (fromLayouts || input.clear?.includes("layouts")) {
     byFact.delete("bedrooms");
-    const size = byFact.get("size_sqm");
-    if (size && isDerivedSize(size)) byFact.delete("size_sqm");
   }
   for (const wish of fromLayouts ?? []) {
     if (!byFact.has(wish.fact)) byFact.set(wish.fact, wish);
@@ -444,8 +432,7 @@ export async function mergeHomeWants(
   }
   const cleared = input.clear ?? [];
   const current: HomeWants = profile.home ?? { types: [] };
-  const wiped = cleared.filter((field) => field !== "layouts");
-  const kept: HomeWants = { types: [], ...omit(current, wiped) };
+  const kept: HomeWants = { types: [], ...omit(current, cleared) };
   const layouts = input.layouts ? wantsFromLayouts(input.layouts, ctx) : null;
   const party = mergeParty(kept.party, input.party, layouts?.fewestBedrooms ?? 0);
   const { places, areas, takenAs } = await mergeWhere(ctx, kept, input);
@@ -456,6 +443,7 @@ export async function mergeHomeWants(
     ...kept,
     ...stated(input),
     types: input.types ?? usualTypes,
+    ...(layouts ? { layouts: layouts.names } : {}),
     places,
     areas,
     wishes: mergeWishes(current.wishes ?? [], input, layouts?.wishes ?? null),

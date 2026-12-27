@@ -53,6 +53,7 @@ export const HOME_EXCLUSIONS = [
   "commute_cap",
   "not_enough_rooms",
   "walk_through",
+  "layout",
   "too_small",
   "no_price",
   "closed",
@@ -205,7 +206,7 @@ export interface HomeComparison {
 }
 
 export interface HomeRelaxOption {
-  limit: "budget" | "move_in_budget" | "commute_cap" | "deposit" | "key_money" | "must";
+  limit: "budget" | "move_in_budget" | "commute_cap" | "deposit" | "key_money" | "layout" | "must";
   fact: FactKey | null;
   anchorId: string | null;
   newValue: number | null;

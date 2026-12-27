@@ -33,6 +33,7 @@ function profileFromBrief(brief: HuntBrief): Profile {
     budget: budgetYen === null ? undefined : { value: budgetYen / shares, firm: true },
     home: {
       types: brief.kinds,
+      layouts: brief.layouts,
       stayMonths: brief.stayMonths ?? undefined,
       moveInBy: brief.moveInBy ?? undefined,
       places: brief.places,

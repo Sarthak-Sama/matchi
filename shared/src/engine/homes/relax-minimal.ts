@@ -112,6 +112,7 @@ export function relaxHomes(ranking: Ranking): HomeRelaxOption[] {
   money("move_in_budget", "cash", profile.home?.moveInBudget);
   offer("deposit", null, (p) => onlyFails(p, BIT.deposit));
   offer("key_money", null, (p) => onlyFails(p, BIT.key_money));
+  offer("layout", null, (p) => onlyFails(p, BIT.layout));
 
   const caps = anchorCaps(profile);
   profile.anchors.forEach((anchor, relaxed) => {

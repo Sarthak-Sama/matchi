@@ -46,6 +46,7 @@ export const HuntBriefSchema: z.ZodType<HuntBrief> = z.object({
   party: PartySchema,
   budgetYen: z.number().positive().nullable(),
   kinds: z.array(HomeKindSchema),
+  layouts: z.array(z.string()).optional(),
   stayMonths: z.number().int().positive().nullable(),
   moveInBy: z.string().nullable(),
   moveInYen: z.number().positive().nullish(),

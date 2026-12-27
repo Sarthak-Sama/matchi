@@ -17,6 +17,8 @@ export interface HuntBrief {
   // A month, for everyone together.
   budgetYen: number | null;
   kinds: HomeKind[];
+  // Such as 1LDK. A flat must be one of these or roomier.
+  layouts?: string[];
   stayMonths: number | null;
   moveInBy: string | null;
   // Most to pay to move in, for everyone together.

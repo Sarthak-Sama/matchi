@@ -33,6 +33,8 @@ export type Anchor = z.infer<typeof AnchorSchema>;
 
 export const HomeWantsSchema = z.object({
   types: z.array(HomeKindSchema).default([]),
+  // As written in adverts, such as 1LDK. A flat must be one of these or roomier.
+  layouts: z.array(z.string()).max(8).optional(),
   stayMonths: z.number().int().min(1).max(120).optional(),
   moveInBudget: LimitSchema.optional(),
   moveInBy: z

@@ -169,6 +169,7 @@ function wantedBy(profile: Profile, message: string): Fact[] {
   add("minutes", profile.commuteCap?.value, "travel");
   for (const anchor of profile.anchors) add("minutes", anchor.cap?.value, "travel");
   add("layout", profile.layout, "layout");
+  for (const layout of home?.layouts ?? []) add("layout", layout, "layout");
   add("yen", home?.moveInBudget?.value, "move_in");
   add("yen", home?.maxDeposit?.value, "deposit");
   add("yen", home?.maxKeyMoney?.value, "key money");
@@ -387,6 +388,7 @@ const AT_LEAST =
   /\b(?:at least|or more|or larger|or higher|minimum|over|above|more than)\b|以上|超/i;
 const ASKED =
   /\byou (?:asked|wanted|said|gave|set|need)|\byour (?:¥|\d)|希望|条件|ご指定|おっしゃ/i;
+const CONTRAST = /\bnot (?:an?|the|your)\b|\brather than\b|\binstead of\b|ではな|ではあり/i;
 const LIMIT_FIELDS: Partial<Record<HomeUnit, RegExp>> = {
   yen: /^monthly_yen$|^monthly_together_yen$|^move_in_cash_yen$/,
   minutes: /^minutes$|^station_walk_minutes$/,
@@ -415,7 +417,8 @@ function isTheirLimit(
   if (isUpper || AT_LEAST.test(piece.text)) {
     return about.every((known) => holdsFor(figure, known, isUpper));
   }
-  if (figure.unit === "count" || figure.unit === "layout") return about.length === 0;
+  if (figure.unit === "layout") return about.length === 0 || CONTRAST.test(piece.text);
+  if (figure.unit === "count") return about.length === 0;
   return ASKED.test(piece.text);
 }
 

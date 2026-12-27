@@ -8,6 +8,7 @@ import type {
   Site,
   StationStop,
 } from "../../contracts/hunt.js";
+import { meetsLayout } from "../../domain/layout.js";
 import { normalize } from "../reader/fields.js";
 import { children, select, textOf, textsOf } from "./find-in-page.js";
 
@@ -50,8 +51,11 @@ const CODES: Partial<Record<FactKey, string>> = {
   free_rent: "FREE_RENT",
 };
 
+const FILTERS = ["1R", "1K", "1DK", "1LDK", "2K", "2DK", "2LDK", "3K", "3DK", "3LDK"];
+
 // Two people take one bedroom or more; friends take a bedroom each. It has no filter past 3LDK.
-function layoutsFor({ party }: HuntBrief): string[] {
+function layoutsFor({ party, layouts }: HuntBrief): string[] {
+  if (layouts) return FILTERS.filter((name) => meetsLayout(name, layouts));
   const own = party.ownDoors === true && party.people > 1;
   const bedrooms = own ? (party.bedrooms ?? party.people) : (party.bedrooms ?? 1);
   if (bedrooms > 3) return [];

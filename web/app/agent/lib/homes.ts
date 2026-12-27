@@ -447,6 +447,7 @@ const EXCLUSION_WORDS: Record<HomeExclusion, string> = {
   commute_cap: "too long a commute",
   not_enough_rooms: "not enough free rooms",
   walk_through: "one bedroom leads through another",
+  layout: "not the layout you asked for",
   too_small: "too small for everyone",
   no_price: "no price stated",
   closed: "no longer free",

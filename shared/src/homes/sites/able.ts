@@ -3,7 +3,6 @@ import type { Fees } from "../../contracts/fees.js";
 import type { HuntBrief, PageTree, ReadResult, ReadRoom, Site } from "../../contracts/hunt.js";
 import { bedroomsOf, layoutIn, normalize } from "../reader/fields.js";
 import {
-  bedroomsNeeded,
   builtFrom,
   feeIn,
   findAll,
@@ -11,6 +10,7 @@ import {
   floorOf,
   hasClass,
   known,
+  layoutsToAsk,
   linesOf,
   moveIn,
   mustWishes,
@@ -78,18 +78,23 @@ const CODES: Partial<Record<FactKey, string>> = {
   size_sqm: "sf",
 };
 
-// The layout codes, and the bedrooms in each.
-const LAYOUTS: readonly (readonly [code: string, bedrooms: number])[] = [
-  ["1", 1],
-  ["2", 1],
-  ["3", 1],
-  ["4", 2],
-  ["5", 2],
-  ["6", 3],
-  ["7", 3],
-  ["8", 4],
-  ["A", 5],
-];
+// Its code for each layout. The last covers everything larger.
+const LAYOUTS: Record<string, string> = {
+  "1R": "0",
+  "1K": "1",
+  "1DK": "2",
+  "1LDK": "3",
+  "2K": "4",
+  "2DK": "4",
+  "2LDK": "5",
+  "3K": "6",
+  "3DK": "6",
+  "3LDK": "7",
+  "4K": "8",
+  "4DK": "8",
+  "4LDK": "8",
+  "5K": "A",
+};
 // Each code with the most years or minutes it allows.
 const AGES = [
   [0, "0"],
@@ -114,10 +119,8 @@ const WALKS = [
 const SIZES = [15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100];
 
 function layoutParams(brief: HuntBrief): string[] {
-  const least = bedroomsNeeded(brief) ?? 0;
-  const most = mustWishes(brief).get("bedrooms")?.max ?? Infinity;
-  if (least <= 1 && most === Infinity) return [];
-  return LAYOUTS.filter(([, n]) => n >= least && n <= most).map(([code]) => `m=${code}`);
+  const codes = layoutsToAsk(brief, Object.keys(LAYOUTS)).map((name) => LAYOUTS[name]!);
+  return [...new Set(codes)].map((code) => `m=${code}`);
 }
 
 function rangeParams(brief: HuntBrief): string[] {
