@@ -1,17 +1,25 @@
 # Matchi
 
-**Meet your Matchi.** Find the Tokyo neighborhood that fits your life.
+**Meet your Matchi.** Find a home in Tokyo that fits your life.
 
-A tool for scoring and ranking Tokyo neighborhoods against a person's
-commute, budget, and lifestyle preferences. Fastify API + PostGIS backend,
-minimal Next.js frontend. See `docs/plans/spec.md` for the full product spec.
+Matchi scores and ranks Tokyo neighbourhoods, and the rooms and flats in them,
+against a person's commute, budget and lifestyle. Home search, accounts, alerts,
+inquiries and a paid plan are all switched off until their settings are set; the
+neighbourhood guide works without any of them.
+
+Running it for real is described in [docs/homes-runbook.md](docs/homes-runbook.md).
 
 ## Stack
 
-- pnpm workspaces (`web`, `api`, `shared`, `scripts`) — no Turborepo.
+- pnpm workspaces — no Turborepo:
+  - `web` the site (Next.js, App Router)
+  - `api` the server (Fastify)
+  - `worker` scheduled jobs: reading listing sites, checking rooms, alerts, mail
+  - `extension` the browser extension that reads a page the person has open
+  - `shared` the ranking engine and everything the others have in common
+  - `scripts` imports, migrations, evals and reports
 - TypeScript everywhere, strict, ESM, Node 22.
 - PostgreSQL + PostGIS for spatial storage and queries.
-- Fastify for the API, Next.js (App Router) for the frontend.
 - `pg` with plain SQL — no ORM.
 
 ## Prerequisites
@@ -36,29 +44,23 @@ Never commit a real connection string: it contains the password.
 - `DATABASE_URL_POOLED` — the same database behind Neon's PgBouncer. Not
   used by default.
 
-**Use the direct endpoint.** The API is a long-running server with a bounded
-pool of its own (max 10), so PgBouncer buys it nothing — and the pooler
-shares server connections between clients, which leaks session state. A
-`pg_dump` restore leaves `search_path` set to `''`, and every later pooled
-client inherits it, at which point every unqualified table name in this
-codebase stops resolving. Pinning `options=-c search_path=public` does not
-help: Neon's pooler rejects that startup parameter and tells you to use an
-unpooled connection. The pooled endpoint becomes the right choice only for a
-serverless deployment with many short-lived connections, and only once every
-query schema-qualifies its tables.
+**Use the direct endpoint** for the worker, the scripts and local work. The API
+keeps a small pool of its own, and the pooler shares server connections between
+clients, which leaks session state. A `pg_dump` restore leaves `search_path` set
+to `''`, and every later pooled client inherits it, at which point every
+unqualified table name stops resolving. Pinning `options=-c search_path=public`
+does not help: Neon's pooler rejects that startup parameter.
 
 ### Serverless API deployment
 
-The production API's SQL is schema-qualified (`public.<table>`), so it can use
-`DATABASE_URL_POOLED` when deployed to a serverless platform such as Vercel.
-The import, migration, and derivation scripts still use the direct endpoint:
-they perform administrative work and are not deployed with the API.
+The API's SQL is schema-qualified (`public.<table>`), so on a serverless host
+such as Vercel its `DATABASE_URL` can be the pooled address. The worker refuses a
+pooled address, and imports and migrations use the direct one too.
 
-The API defaults to a two-connection `pg` pool and a five-second idle timeout.
-It attaches that pool to Vercel Fluid Compute so idle connections are closed
-before an instance is suspended. Set `DATABASE_POOL_MAX` (between 2 and 10) or
-`DATABASE_POOL_IDLE_TIMEOUT_MS` only when observed traffic and Neon connection
-limits justify it.
+The API keeps up to five connections an instance and closes idle ones after five
+seconds, and on Vercel Fluid Compute before an instance is suspended. Change
+`DATABASE_POOL_MAX` (2 to 20) or `DATABASE_POOL_IDLE_TIMEOUT_MS` only when
+traffic and the database's connection limit call for it.
 
 Fastify's built-in rate limit remains a per-instance safeguard. Configure a
 Vercel Firewall rate-limit rule for `/v1/*` to enforce a global edge limit;
@@ -157,8 +159,28 @@ pnpm derive       # compute derived neighborhood metrics
 ## 4. Run the app
 
 ```bash
-pnpm dev:api   # Fastify API
-pnpm dev:web   # Next.js frontend
+pnpm dev:api      # the API, http://localhost:4000
+pnpm dev:web      # the site, http://localhost:3000
+pnpm worker:dev   # scheduled jobs (only needed for home search)
+```
+
+The site reads its settings from `web/.env.local`, not from `.env`; see the end
+of `.env.example`.
+
+## 5. Try home search with invented homes
+
+```bash
+pnpm homes:seed-sample   # local database only; every card says "Sample home"
+```
+
+Then set `HOMES_ENABLED=1` and `HOMES_SAMPLE=1` in `.env`, set `HOMES_ENABLED=1`
+in `web/.env.local`, and start the API and the site.
+
+```bash
+pnpm build:extension   # the browser extension, into extension/dist
+pnpm report:homes      # how fresh the stored homes are, checks and alerts
+pnpm cost:homes        # what the model cost, per member and per conversation
+pnpm load:homes        # many turns at once against a stand-in model (needs a *_test database)
 ```
 
 ## Testing
