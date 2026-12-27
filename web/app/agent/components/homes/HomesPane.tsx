@@ -14,6 +14,7 @@ import { HomeCard, type HomeContext } from "./HomeCard";
 import { HomeList, REORDER } from "./HomeList";
 import { HomesMap } from "./HomesMap";
 import { LeftOut, NearMisses, NothingFits, OrderChanged } from "./HomesNotice";
+import { TasteMemo } from "./TasteMemo";
 import { WaitingList } from "./WaitingList";
 import { Watching, WhatCameUp } from "./Watching";
 import { WhereILooked } from "./WhereILooked";
@@ -71,64 +72,6 @@ function OfflineNote({ homes }: { homes: HomesView }) {
     <p role="status" className="border-l-2 border-line-strong pl-3 text-sm">
       You’re offline. These are the results from {clockTime(at)}.
     </p>
-  );
-}
-
-function StyleWords({
-  homes,
-  evidence,
-  disabled,
-  actions,
-}: {
-  homes: HomesView;
-  evidence: readonly LoggedEvidence[];
-  disabled: boolean;
-  actions: HomeActions;
-}) {
-  const { stated } = homes.recommendation.taste;
-  const { removedWord } = actions;
-  if (stated.length === 0 && !removedWord) return null;
-  return (
-    <section aria-label="How it should feel">
-      <h3 className="text-sm font-semibold">How it should feel</h3>
-      <ul className="mt-2 flex flex-wrap gap-2 empty:hidden">
-        {stated.map(({ word, sign }) => {
-          const item = evidence.find((e) => e.type === "style_word" && e.word === word);
-          const text = sign === 1 ? word : `not ${word}`;
-          return (
-            <li
-              key={word}
-              className="flex items-center rounded-full border border-line-strong bg-paper-soft pl-4 text-sm"
-            >
-              {text}
-              {item && (
-                <button
-                  className="grid size-11 place-items-center rounded-full text-ink-muted hover:text-brick"
-                  disabled={disabled}
-                  aria-label={`Remove “${text}”`}
-                  onClick={() => void actions.removeWord(item)}
-                >
-                  ×
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {removedWord?.type === "style_word" && (
-        <p role="status" className="text-[13px]">
-          Took out “{removedWord.sign === 1 ? "" : "not "}
-          {removedWord.word}”.{" "}
-          <button
-            className="min-h-11 px-1 font-semibold underline underline-offset-4"
-            disabled={disabled}
-            onClick={() => void actions.putWordBack()}
-          >
-            Undo
-          </button>
-        </p>
-      )}
-    </section>
   );
 }
 
@@ -208,7 +151,13 @@ export function HomesPane({
       </p>
       <OfflineNote homes={homes} />
       <WhatCameUp now={now} onOpenToAsk={onOpenToAsk} />
-      <StyleWords homes={homes} evidence={context.evidence} disabled={disabled} actions={actions} />
+      <TasteMemo
+        sessionId={sessionId}
+        taste={homes.recommendation.taste}
+        evidence={context.evidence}
+        disabled={disabled}
+        actions={actions}
+      />
       <LookStatus look={look} fitting={fitting} onReadMore={readMore} />
       {orderChanged && (
         <OrderChanged newHomes={newHomes} disabled={disabled} onUpdate={() => void updateOrder()} />

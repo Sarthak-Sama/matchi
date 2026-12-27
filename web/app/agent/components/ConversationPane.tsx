@@ -56,10 +56,12 @@ export function ConversationPane({
       onReadPage={
         agent.view?.mode === "homes" ? (html) => void agent.homes.readPage(html) : undefined
       }
+      pictures={agent.view?.mode === "homes" && agent.view.homes ? agent.homes.pictures : undefined}
       mobileShortlist={mobileShortlist}
       mobileSummary={mobileSummary}
     >
       <QuestionTurn
+        sessionId={agent.sessionId}
         view={agent.view}
         busy={agent.busy}
         streaming={agent.chat.streaming}
