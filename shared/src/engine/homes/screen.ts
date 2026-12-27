@@ -1,7 +1,7 @@
 import type { FactKey } from "../../contracts/facts.js";
 import { FEE_KEYS } from "../../contracts/fees.js";
 import {
-  DEFAULT_STAY_MONTHS,
+  assumedStayMonths,
   FEE_COUNT,
   emptyStayPrice,
   emptyUnknownCost,
@@ -128,7 +128,7 @@ export function openSearch(input: HomeSearchInput): Search | null {
     thisYear: new Date(inventory.now).getUTCFullYear(),
     party,
     wishes: readWishes(open.catalog, profile.home?.wishes ?? []),
-    months: profile.home?.stayMonths ?? DEFAULT_STAY_MONTHS,
+    months: profile.home?.stayMonths ?? assumedStayMonths(profile.home?.types ?? []),
     monthsAssumed: profile.home?.stayMonths === undefined,
     moveInBy: dayAfter(profile.home?.moveInBy, inventory.now),
     travel: travelOf(open, profile, input.ctx, party),

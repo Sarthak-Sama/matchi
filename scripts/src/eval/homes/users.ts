@@ -464,14 +464,39 @@ export function makePhotoCity(size: CitySize): PhotoCity {
   return { ...city, photos, reference, kept };
 }
 
+// What people are like, kept apart from what the engine assumes of them: never import its numbers
+// here, or the check would agree with itself. All as shares of the budget.
+//
+// Size and age are what Tokyo's market asked for them on Dec 27, 2026, by comparing the rents of
+// 8,000 real rooms that differ in little else. People differ, but on average they value what they
+// pay for.
+const SIZE_WORTH: readonly (readonly [sqmEach: number, share: number])[] = [
+  [5, 0],
+  [7, 0.12],
+  [10, 0.17],
+  [15, 0.27],
+  [20, 0.41],
+  [25, 0.5],
+  [30, 0.54],
+  [40, 0.69],
+  [60, 0.82],
+];
+// From the worst kept to the best. Fifty years of age are 0.4 of that, and 0.3 of the rent.
+const CONDITION_WORTH = 0.75;
+// The rest has no market price to go by: guesses.
 const HOME_WANTS = {
-  size: 0.3,
-  condition: 0.2,
-  looks: 0.2,
-  ownBath: 0.12,
-  shared: 0.08,
-  wishes: 0.1,
+  size: 1,
+  condition: CONDITION_WORTH,
+  looks: 0.14,
+  ownBath: 0.085,
+  shared: 0.055,
+  wishes: 0.07,
 };
+const WANTS_SPREAD = 0.6;
+// Renters under 30 paid 99-106% of the rent they had planned (at home, 2023, 2,013 people), so a
+// yen left under the budget is worth little to most. With this much they pay as near to it as the
+// invented city lets them.
+const MOST_THRIFT = 0.15;
 type HomeWant = keyof typeof HOME_WANTS;
 const USUAL_BUDGET_YEN = 84_000;
 const LOVED_PHOTOS = 3;
@@ -499,11 +524,8 @@ export function drawPerson(random: Random, city: PhotoCity, seeker: Seeker): Per
   const seed = random.int(2 ** 30);
   const { theta } = generateUsers(1, seed)[0]!;
   const richer = seeker.budgetYen / USUAL_BUDGET_YEN;
-  const pool = seeker.budgetYen * random.lognormal(Math.log(0.7), 0.35);
-  const drawn = Object.entries(HOME_WANTS).map(
-    ([want, share]) => [want, share * random.lognormal(0, 0.7)] as const,
-  );
-  const total = drawn.reduce((sum, [, share]) => sum + share, 0);
+  // Its average is 1, so a crowd values size and age at their market price.
+  const keenness = (): number => random.lognormal(-(WANTS_SPREAD ** 2) / 2, WANTS_SPREAD);
   const first = random.pick(city.reference);
   const loved = [...city.reference]
     .map((photo) => ({ photo, close: dot(unit(photo), unit(first)) }))
@@ -525,9 +547,12 @@ export function drawPerson(random: Random, city: PhotoCity, seeker: Seeker): Per
       k === GAMMA_INDEX || k > FEATURE_OFFSET + FEATURE_KEYS.length ? value : value * richer,
     ),
     yenFor: Object.fromEntries(
-      drawn.map(([want, share]) => [want, (pool * share) / total]),
+      Object.entries(HOME_WANTS).map(([want, share]) => [
+        want,
+        seeker.budgetYen * share * keenness(),
+      ]),
     ) as Person["yenFor"],
-    saving: random.chance(0.3) ? random.between(0.5, 1) : random.between(0, 0.5),
+    saving: random.between(0, MOST_THRIFT),
     closeness,
     closest: city.reference.map(closeness).sort((a, b) => a - b),
     word: random.chance(SAYS_A_WORD) ? wordFor(city, favourites) : null,
@@ -566,6 +591,15 @@ function shareBelow(sorted: readonly number[], value: number): number {
     else high = mid;
   }
   return low / sorted.length;
+}
+
+function sizeWorth(sqm: number): number {
+  const next = SIZE_WORTH.findIndex(([size]) => size > sqm);
+  if (next < 0) return SIZE_WORTH.at(-1)![1];
+  if (next === 0) return 0;
+  const [fromSqm, from] = SIZE_WORTH[next - 1]!;
+  const [toSqm, to] = SIZE_WORTH[next]!;
+  return from + ((to - from) * (sqm - fromSqm)) / (toSqm - fromSqm);
 }
 
 const TATAMI_SQM = 1.62;
@@ -625,7 +659,7 @@ export function worthOf(
       yen += theta[FEATURE_OFFSET + j]! * amount;
     });
     const smallest = Math.min(...rooms.map((room) => sqmEach(seeker, house, room)));
-    yen += yenFor.size * clamp(Math.log2(smallest / 7) / 3, 0, 1);
+    yen += yenFor.size * sizeWorth(smallest);
     yen += yenFor.condition * average((room) => city.kept.get(lookKey(house, room))!);
     yen +=
       yenFor.looks *

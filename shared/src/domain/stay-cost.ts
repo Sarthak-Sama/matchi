@@ -2,7 +2,16 @@ import { FEE_KEYS, type Fee, type FeeKey, type Fees, type RentTerm } from "../co
 import type { FeePrior, HomeKind } from "../contracts/homes.js";
 import type { StayCost, StayCostLine } from "../engine/contract/home.js";
 
-export const DEFAULT_STAY_MONTHS = 12;
+// Flats are usually let for two years: https://kurashitokanri.jpm.jp/posts/rental-long-term-pros-cons-duration
+const USUAL_STAY_MONTHS = 24;
+const SHARE_HOUSE_STAY_MONTHS = 12;
+
+// The one stay every home of a search is priced for when the person has not said how long.
+export function assumedStayMonths(types: readonly HomeKind[]): number {
+  const onlyShareHouses = types.length > 0 && types.every((type) => type === "share_house");
+  return onlyShareHouses ? SHARE_HOUSE_STAY_MONTHS : USUAL_STAY_MONTHS;
+}
+
 export const DEFAULT_TERM_MONTHS = 24;
 // Beds, a fridge, a washing machine and lights for a flat that has none. Our guess, not the listing's.
 export const FURNITURE_PER_HOME_YEN = 90_000;

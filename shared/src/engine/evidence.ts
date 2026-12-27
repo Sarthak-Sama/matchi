@@ -15,6 +15,7 @@ import {
   type KernelScope,
 } from "./evidence-kernels.js";
 import { chooseHome, rejectHome } from "./home-kernels.js";
+import { saysHowMuchSaving } from "./home-priors.js";
 import {
   RejectReasonSchema,
   SOURCE_EPSILON,
@@ -140,6 +141,8 @@ export function likelihood(
   const scope: KernelScope = { belief, util, ctx, profile, beta, tau, out };
   // Kernels return early without writing when the item cannot be scored: it stays uninformative.
   out.fill(UNINFORMATIVE_LIKELIHOOD);
+  // Already in the prior the belief starts from.
+  if (saysHowMuchSaving(evidence)) return;
   switch (evidence.type) {
     case "prefer_area":
       return preferArea(evidence, scope);
