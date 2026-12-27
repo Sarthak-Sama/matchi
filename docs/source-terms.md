@@ -21,6 +21,7 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | april moon          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | Modern Living Tokyo | `no_ban_found`    | Door 1. Checked Dec 27. **Read the note on its ownership line**                      |
 | Come on UP          | `banned`          | **Never opened.** It forbids any unpermitted use. Checked Dec 27                     |
+| Cross House         | `no_ban_found`    | Door 1, furnished flats only. Checked Dec 27                                         |
 
 How the verdicts were chosen:
 
@@ -519,3 +520,32 @@ Meaning: all text, images and content are protected by copyright and likeness ri
 `robots.txt`: `Disallow:` (nothing closed). Linking is allowed by the policy.
 
 Plan table: **differs.** The plan says "Only a privacy policy is linked"; that policy carries the ban. No listing page was opened, so its photo host is unchecked.
+
+## Cross House
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://x-house.co.jp/robots.txt
+- https://x-house.co.jp/ (footer links)
+- https://x-house.co.jp/policy/ (privacy only)
+- https://x-house.co.jp/sitemap/
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> © 2026 XROSS HOUSE
+
+`robots.txt`: a group naming AI crawlers (GPTBot, ClaudeBot and others) closes their `/ajax/`, `/fee/` and `/map/` paths and allows `/*/city/*/*/`. Our reader is not named there. Group `*` closes only addresses with sort, page, campaign, gender, room type, city or area queries.
+
+Plan table: **differs.** The plan says to ask, because vacancies load through `/ajax/`. A furnished flat's own page states its rent, fees, size and whether it is free without that request.
+
+Reader (Dec 27, 2026): works, for furnished flats (家具家電付きアパートメント). Stored door. 15 pages were opened.
+
+- The sitemap names about 1,090 house pages in Tokyo. Flats and share houses share one kind of address, so a full crawl opens them all. Of 9 house pages opened, 7 were flats (not a fair sample).
+- 7 flats compared with their pages: one field was missing (a women-only rule written in the title, 1 flat) and is fixed.
+- Share-house rooms are **not read**: the page names one rent without saying which room it is for, and the room list arrives by a POST request the reader does not make.
+- A flat is free or let as the page's room heading says. The day it falls free is not on the page, so it stays unknown.
+- The monthly support fee is kept as the monthly fee. The entry fee is the usual one, not a campaign's. The re-contract fee is before tax, as written.
+- Not kept: the 50,000 yen (before tax) move-out handling fee, the guarantor fee, utilities, and early-application penalties.
+- Page signals: none seen. Photos are on `x-house.co.jp/storage/`, which `robots.txt` allows.

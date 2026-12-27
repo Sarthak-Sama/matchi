@@ -9,6 +9,7 @@ import { chintai } from "./chintai.js";
 import { tokyoSharehouse } from "./tokyo-sharehouse.js";
 import { sampleSite } from "./sample-site.js";
 import { couri } from "./couri.js";
+import { crossHouse } from "./cross-house.js";
 import { gaijinpot } from "./gaijinpot.js";
 import { goodroom } from "./goodroom.js";
 import { homesCoJp } from "./homes-co-jp.js";
@@ -33,6 +34,7 @@ const OPEN: readonly Site[] = [
   socialApartment,
   aprilMoon,
   modernLivingTokyo,
+  crossHouse,
 ];
 
 // The person opens these. Matchi never does.

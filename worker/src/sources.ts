@@ -107,6 +107,13 @@ export const SOURCES: readonly Source[] = [
     permissionRef: "https://modernlivingjapan.com/en/terms",
   }),
   owner({
+    id: "cross-house",
+    termsCheckedAt: "2026-12-27",
+    name: "Cross House",
+    url: "https://x-house.co.jp/",
+    permissionRef: "https://x-house.co.jp/robots.txt",
+  }),
+  owner({
     id: "jf-plaza",
     name: "J&F Plaza",
     url: "https://jafplaza.com/",
@@ -206,13 +213,6 @@ export const SOURCES: readonly Source[] = [
     url: "https://www.comeonup-house.com/",
     kind: "owner",
     permissionRef: "https://www.comeonup-house.com/privacypolicy",
-  }),
-  closed({
-    id: "cross-house",
-    name: "Cross House",
-    url: "https://x-house.co.jp/",
-    kind: "owner",
-    permissionRef: "https://x-house.co.jp/robots.txt",
   }),
 ];
 

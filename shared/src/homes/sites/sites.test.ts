@@ -228,6 +228,25 @@ const CASES = [
       facts: { furnished: true, south_facing: true, built_year: 1998, walk_minutes: 9 },
     },
   },
+  {
+    // The usual entry fee, not the campaign's; a homes card below has its own rent.
+    site: "cross-house",
+    fixture: "cross-house-flat",
+    url: "https://x-house.co.jp/sharehouse/tokyo/city/nakano/xross-9001/",
+    expect: {
+      rooms: [
+        [
+          "AP12",
+          64000,
+          15.4,
+          "open",
+          null,
+          "agency=0 common=1200 contract=40000 deposit=0 renewal=15000",
+        ],
+      ],
+      facts: { women_only: true, two_people_ok: true, furnished: true, max_age: 45 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {
