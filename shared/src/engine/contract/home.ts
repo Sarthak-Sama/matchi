@@ -168,6 +168,8 @@ export interface StylePicture {
   // "photo:<photo id>", "home:<house id>" or "ref:<reference photo id>".
   id: string;
   url: string;
+  // What it shows, for somebody who can't see it.
+  about: string;
   credit: string;
   // Null for a home's own photo, which is shown under its site's rules.
   licence: { name: string; url: string } | null;

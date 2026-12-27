@@ -6,6 +6,7 @@ import type { ChatErrorInfo } from "../lib/errors";
 import type { ChatMessage, ChatStatus, TimelineItem } from "../lib/agentState";
 import { hasBrief } from "../lib/derive";
 import type { AgentStateView, Evidence } from "../lib/types";
+import type { PictureActions } from "../lib/useHomes";
 import type { ChatTurn } from "../lib/useChatTurn";
 import { replyStatesFor, type ReplyState } from "../lib/replyState";
 import { useStickyScroll } from "../lib/useStickyScroll";
@@ -315,6 +316,7 @@ interface ChatProps {
   onContinueInNewChat: () => Promise<void>;
   onDetails: () => void;
   onReadPage?: (html: string) => void;
+  pictures?: PictureActions;
   children?: ReactNode;
   mobileShortlist?: ReactNode;
   mobileSummary?: ReactNode;
@@ -334,6 +336,7 @@ export function Chat({
   onContinueInNewChat,
   onDetails,
   onReadPage,
+  pictures,
   children,
   mobileShortlist,
   mobileSummary,
@@ -413,6 +416,7 @@ export function Chat({
           draft={draft}
           onDraftChange={setDraft}
           onReadPage={onReadPage}
+          pictures={pictures}
           inputRef={inputRef}
           onSubmit={submitDraft}
           disabled={disabled}

@@ -381,6 +381,7 @@ function useQuestionAnswers(
 }
 
 export function QuestionTurn({
+  sessionId,
   view,
   busy,
   streaming,
@@ -393,6 +394,7 @@ export function QuestionTurn({
   homes,
   hideAreaChoices = false,
 }: {
+  sessionId: string | null;
   view: AgentStateView | null;
   busy: boolean;
   streaming: boolean;
@@ -418,16 +420,15 @@ export function QuestionTurn({
   if (streaming) return null;
   if (!hasBrief(view?.profile) && chatStatus !== "off") return null;
 
-  if (view?.mode === "homes") {
+  if (view?.mode === "homes" && sessionId) {
     const homeQuestion = view.homes?.recommendation.nextQuestion;
     if (!homeQuestion || (homeQuestion.kind !== "home_fact" && hideAreaChoices)) return null;
-    // Photo questions arrive with the taste memo.
-    if (homeQuestion.kind === "style_grid" || homeQuestion.kind === "style_pair") return null;
     return (
       <GuideTurn>
         <div className="space-y-3 font-sans [&>p:first-child]:font-serif [&>p:first-child]:text-2xl [&>p:first-child]:leading-tight [&>p:first-child]:font-medium [&>p:first-child]:tracking-tight">
           <HomeQuestion
             q={homeQuestion}
+            sessionId={sessionId}
             view={view}
             homes={homes}
             budgetAnswer={

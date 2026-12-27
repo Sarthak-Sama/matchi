@@ -1,0 +1,1622 @@
+{
+  "v": 1,
+  "photos": [
+    {
+      "id": "room-01",
+      "picture": "/reference-photos/room-01.webp",
+      "about": "Traditional Japanese room with paper screens and a polished dark floor",
+      "credit": "TANAKA Juuyoh (田中十洋)",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/tanaka_juuyoh/2088051287",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.37454,
+            0.32463,
+            0.39363,
+            -1.1868,
+            0.31255,
+            1.03369,
+            -1.43527,
+            -0.35014,
+            -0.18751,
+            -0.19219,
+            -0.95427,
+            -1.35485
+          ],
+          "words": [
+            3.03634,
+            -3.1164
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-02",
+      "picture": "/reference-photos/room-02.webp",
+      "about": "White attic bedroom with a sloping boarded ceiling and a bookshelf",
+      "credit": "liz west",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/calliope/51176944",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.64419,
+            1.28222,
+            0.68511,
+            -2.02727,
+            0.06864,
+            -0.18546,
+            -0.99081,
+            -0.23935,
+            -0.65187,
+            -0.38745,
+            -0.91066,
+            -1.24396
+          ],
+          "words": [
+            4.67715,
+            -4.34974
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-03",
+      "picture": "/reference-photos/room-03.webp",
+      "about": "Tatami room with paper screens and a low table, beside a small kitchen",
+      "credit": "Nicolás Boullosa",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/faircompanies/19281939844",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            0.89648,
+            1.58534,
+            1.07684,
+            -0.36657,
+            0.13868,
+            0.71538,
+            -0.96371,
+            0.35172,
+            -0.1597,
+            -0.82609,
+            -0.87093,
+            -1.04769
+          ],
+          "words": [
+            5.10482,
+            -3.7018
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-04",
+      "picture": "/reference-photos/room-04.webp",
+      "about": "Traditional Japanese room with paper screens and carved wood",
+      "credit": "TANAKA Juuyoh (田中十洋)",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/tanaka_juuyoh/2088051301",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.74314,
+            1.27729,
+            0.51035,
+            -0.95716,
+            0.009,
+            0.83321,
+            -1.16742,
+            0.14111,
+            -0.3707,
+            -0.10987,
+            -0.79343,
+            -0.75183
+          ],
+          "words": [
+            5.01573,
+            -3.74607
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-05",
+      "picture": "/reference-photos/room-05.webp",
+      "about": "Plain beige bedroom with a small sofa, a round table and grey carpet",
+      "credit": "Gary Bembridge",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/tipsfortravellers/2633553817",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.17698,
+            2.13212,
+            0.08698,
+            -0.89274,
+            0.31712,
+            -0.37288,
+            -1.01915,
+            -0.63306,
+            -1.63061,
+            -0.19549,
+            -1.7838,
+            -0.3637
+          ],
+          "words": [
+            4.64947,
+            -2.39158
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-06",
+      "picture": "/reference-photos/room-06.webp",
+      "about": "Small tatami room with futons on the floor and paper window screens",
+      "credit": "dany13",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/dany13/4764435682",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            0.19102,
+            1.59993,
+            0.39825,
+            -0.10097,
+            -0.19481,
+            -0.64857,
+            -1.35977,
+            -0.78414,
+            -1.15917,
+            -1.02849,
+            -1.76495,
+            -0.8356
+          ],
+          "words": [
+            4.74719,
+            -4.19292
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-07",
+      "picture": "/reference-photos/room-07.webp",
+      "about": "Lived-in tatami room with a low table, a floor cushion and grey curtains",
+      "credit": "Karl Baron",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/kalleboo/5953281164",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            0.14913,
+            0.70552,
+            0.64714,
+            0.38076,
+            -0.62126,
+            -0.39056,
+            -0.64463,
+            0.10134,
+            -0.41366,
+            -1.06118,
+            -1.15176,
+            -0.93105
+          ],
+          "words": [
+            6.68673,
+            -5.42037
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-08",
+      "picture": "/reference-photos/room-08.webp",
+      "about": "Bright cream bedroom with white bedding and a pale wood floor",
+      "credit": "Living Rooms London",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/living-rooms/10836322404",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.20651,
+            1.83129,
+            0.75574,
+            -0.09559,
+            1.48045,
+            0.14762,
+            -1.09614,
+            -0.81672,
+            -1.5527,
+            -0.66744,
+            0.28498,
+            -0.20222
+          ],
+          "words": [
+            0.06779,
+            1.5993
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-09",
+      "picture": "/reference-photos/room-09.webp",
+      "about": "Empty older room with wood-panelled walls and a worn wood floor",
+      "credit": "Charles Willgren",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/charkes/4691663171",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            0.61604,
+            0.30852,
+            0.79065,
+            -2.01219,
+            -0.02931,
+            2.05093,
+            -0.48353,
+            0.94274,
+            0.80139,
+            0.00715,
+            -1.09453,
+            -1.109
+          ],
+          "words": [
+            8.75655,
+            -5.53354
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-01",
+      "picture": "/reference-photos/kitchen-01.webp",
+      "about": "White kitchen island on black tiles under a black iron staircase",
+      "credit": "Nils.Woxholt",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/nilswoxholt/2994485351",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            3.44721,
+            -0.11117,
+            -0.58588,
+            -0.89319,
+            0.30499,
+            1.39471,
+            -1.1869,
+            -0.41952,
+            0.4956,
+            0.12783,
+            -0.48963,
+            -0.11462
+          ],
+          "words": [
+            0.2209,
+            3.15217
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-01",
+      "picture": "/reference-photos/lounge-01.webp",
+      "about": "Living room in low sun with a dark sofa and a round lamp",
+      "credit": "Tom Thai",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/eviltomthai/3595977030",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.63609,
+            1.16011,
+            -0.44471,
+            -1.50225,
+            0.47894,
+            1.23284,
+            -0.90555,
+            -0.30733,
+            -1.17483,
+            -0.32681,
+            -1.67001,
+            -0.26654
+          ],
+          "words": [
+            4.82822,
+            -3.14271
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-10",
+      "picture": "/reference-photos/room-10.webp",
+      "about": "White loft with bare metal ducts and a dark floor",
+      "credit": "Rooey202",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/rooey/5241875644",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            3.01349,
+            1.70967,
+            0.09032,
+            -1.92751,
+            -0.13042,
+            0.17276,
+            -0.47878,
+            -0.1111,
+            0.43494,
+            0.72212,
+            -2.03195,
+            0.31818
+          ],
+          "words": [
+            0.88626,
+            0.15609
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-02",
+      "picture": "/reference-photos/kitchen-02.webp",
+      "about": "Green-walled kitchen with freestanding furniture and an old wooden door",
+      "credit": "Joe",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/18474854@N00/801947501",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.75407,
+            -0.18323,
+            -0.58719,
+            -2.26039,
+            0.41836,
+            0.45499,
+            -0.85634,
+            0.73088,
+            0.05006,
+            -0.49192,
+            -2.10536,
+            -1.26959
+          ],
+          "words": [
+            6.17426,
+            -5.43639
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-03",
+      "picture": "/reference-photos/kitchen-03.webp",
+      "about": "Honey-wood kitchen with steel appliances and dark counters",
+      "credit": "Bit Boy",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/bitboy/8621429338",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            0.98191,
+            -0.43593,
+            -1.12742,
+            -0.54603,
+            0.68538,
+            1.57612,
+            0.07884,
+            0.09579,
+            -0.39633,
+            -0.11065,
+            -1.23928,
+            -0.68931
+          ],
+          "words": [
+            -0.76782,
+            -1.21383
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-12",
+      "picture": "/reference-photos/room-12.webp",
+      "about": "Grey-brown bedroom with an orange and red patchwork cover",
+      "credit": "Chris Feser",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/feserc/2605687032",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.90832,
+            2.26629,
+            0.45086,
+            -0.60973,
+            0.40334,
+            -0.59773,
+            -1.43371,
+            0.33322,
+            -0.36952,
+            -1.26228,
+            -0.77703,
+            -0.65547
+          ],
+          "words": [
+            1.51588,
+            -2.68374
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-13",
+      "picture": "/reference-photos/room-13.webp",
+      "about": "Empty white room with old carpet and vertical blinds",
+      "credit": "Cliff",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/nostri-imago/2954880634",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.55171,
+            1.05372,
+            -0.00155,
+            -1.79951,
+            -0.01261,
+            0.75741,
+            -0.45187,
+            -0.86611,
+            0.03866,
+            -0.58059,
+            -0.70748,
+            0.10453
+          ],
+          "words": [
+            6.96794,
+            -1.66888
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-04",
+      "picture": "/reference-photos/kitchen-04.webp",
+      "about": "Kitchen with a curved white island, black stools and pale yellow cupboards",
+      "credit": "Mary Madigan",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/marypmadigan/15564165598",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.4969,
+            0.62401,
+            -0.07464,
+            -1.11195,
+            0.98914,
+            1.8478,
+            -0.7729,
+            -0.20365,
+            -0.76314,
+            -0.20287,
+            -0.72717,
+            -1.48941
+          ],
+          "words": [
+            3.00035,
+            -1.79796
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-05",
+      "picture": "/reference-photos/kitchen-05.webp",
+      "about": "All-white modern kitchen with flat cupboards and nothing on show",
+      "credit": "wiccahwang",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/wiccahwang/5480564209",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.88039,
+            0.7796,
+            -0.23668,
+            -1.18048,
+            0.80551,
+            1.64095,
+            0.58409,
+            -0.63454,
+            -1.03767,
+            -0.32367,
+            -0.32271,
+            0.35384
+          ],
+          "words": [
+            -1.13965,
+            2.139
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-14",
+      "picture": "/reference-photos/room-14.webp",
+      "about": "Empty white room with beige carpet and a ceiling fan",
+      "credit": "gsloan",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/gsloan/3405087443",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            0.56829,
+            0.34442,
+            -0.44762,
+            -1.59097,
+            0.12069,
+            0.00829,
+            -0.30316,
+            0.5817,
+            -0.5345,
+            0.10894,
+            -0.89829,
+            -0.02238
+          ],
+          "words": [
+            2.59849,
+            -3.18318
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-06",
+      "picture": "/reference-photos/kitchen-06.webp",
+      "about": "Older cream kitchen with brown trim and brown tiles",
+      "credit": "Malones Ravensdale",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/maloneravensdale/413004732",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.51305,
+            0.70901,
+            -0.91147,
+            -2.48178,
+            0.3633,
+            1.64284,
+            -0.43925,
+            -0.00104,
+            -0.06058,
+            -0.33734,
+            -0.82544,
+            -0.81506
+          ],
+          "words": [
+            6.29876,
+            -4.54359
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-02",
+      "picture": "/reference-photos/lounge-02.webp",
+      "about": "Beige living room with patterned sofas and a wide window",
+      "credit": "Pan Pacific",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/panpacificvancouver/5763128606",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.12753,
+            0.97278,
+            -0.64639,
+            -0.11085,
+            0.91846,
+            0.94998,
+            -0.55548,
+            -0.9568,
+            -1.37365,
+            -0.1891,
+            -1.40183,
+            -0.6012
+          ],
+          "words": [
+            0.83584,
+            -1.08385
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-03",
+      "picture": "/reference-photos/lounge-03.webp",
+      "about": "Lounge with a boarded wood ceiling, a stone fireplace and wooden chairs",
+      "credit": "Virginia State Parks",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/vastateparksstaff/5857783586",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.23043,
+            0.01039,
+            -0.67038,
+            -0.94176,
+            0.18432,
+            0.8572,
+            -1.5489,
+            0.06614,
+            -0.63244,
+            -0.67528,
+            -1.39476,
+            -1.3914
+          ],
+          "words": [
+            3.12323,
+            -3.71251
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-15",
+      "picture": "/reference-photos/room-15.webp",
+      "about": "Pink bedroom with a flowered cover and two red armchairs",
+      "credit": "Hotel Montecatini Terme",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/28047191@N02/2616371564",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.43076,
+            1.54499,
+            0.02498,
+            -0.71282,
+            0.21281,
+            0.33027,
+            -1.81736,
+            -1.01441,
+            -1.71025,
+            -0.76779,
+            -0.92264,
+            -0.68656
+          ],
+          "words": [
+            3.40965,
+            -2.89986
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-16",
+      "picture": "/reference-photos/room-16.webp",
+      "about": "Studio with a pale grey sofa, a black bed frame and a blue rug",
+      "credit": "Brent Newhall",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/brentnewhall/5082689516",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.90597,
+            2.53327,
+            0.56181,
+            -0.39592,
+            1.05151,
+            0.34423,
+            -0.30436,
+            -0.41225,
+            -0.93793,
+            -0.46151,
+            -2.11208,
+            0.17767
+          ],
+          "words": [
+            0.36142,
+            1.54151
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-17",
+      "picture": "/reference-photos/room-17.webp",
+      "about": "Bedroom with a carved dark headboard, a checked cover and parquet",
+      "credit": "Beatrice Murch",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/blmurch/1626057776",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.66977,
+            2.22385,
+            -0.24956,
+            -1.04313,
+            1.29975,
+            0.97636,
+            -1.81153,
+            0.0951,
+            -0.87996,
+            -0.76931,
+            -1.14798,
+            -0.54187
+          ],
+          "words": [
+            4.72678,
+            -3.99901
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-04",
+      "picture": "/reference-photos/lounge-04.webp",
+      "about": "Dark brown room with gold curtains, a wood stove and a tall plant",
+      "credit": "Brian Teutsch",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/brianteutsch/4613089979",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.68307,
+            1.22399,
+            0.74856,
+            -1.29051,
+            0.3578,
+            0.87524,
+            -1.19694,
+            0.87426,
+            -0.50493,
+            -0.66432,
+            -0.9795,
+            -1.10508
+          ],
+          "words": [
+            5.7908,
+            -4.598
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-07",
+      "picture": "/reference-photos/kitchen-07.webp",
+      "about": "Large dark wood kitchen with warm hidden lighting",
+      "credit": "Nan Palmero",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/nanpalmero/6209328814",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.47779,
+            0.27669,
+            -0.66736,
+            -1.48028,
+            0.50441,
+            1.57605,
+            -1.56498,
+            0.27907,
+            -0.06662,
+            1.06644,
+            -1.3279,
+            -1.66926
+          ],
+          "words": [
+            2.60663,
+            -2.33385
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-18",
+      "picture": "/reference-photos/room-18.webp",
+      "about": "Neutral bedroom with a pale striped cover and carpet",
+      "credit": "pointnshoot",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/pointnshoot/731151117",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.2669,
+            1.78609,
+            0.60915,
+            0.56271,
+            1.03168,
+            0.30826,
+            -1.82142,
+            -0.35825,
+            -1.75611,
+            -0.82454,
+            -0.14867,
+            -0.67929
+          ],
+          "words": [
+            2.4952,
+            -2.85173
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-08",
+      "picture": "/reference-photos/kitchen-08.webp",
+      "about": "Brown wood kitchen with small mosaic tiles and black stone",
+      "credit": "Dru Bloomfield",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/athomeinscottsdale/5193419394",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.16918,
+            0.59123,
+            0.01129,
+            -1.21789,
+            0.37124,
+            1.51696,
+            -1.16723,
+            0.77698,
+            -0.72799,
+            0.45485,
+            -0.41145,
+            -0.68996
+          ],
+          "words": [
+            0.02515,
+            -1.46386
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-09",
+      "picture": "/reference-photos/kitchen-09.webp",
+      "about": "Dated white kitchen with wood edging and white appliances",
+      "credit": "Raymond Shobe",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/bossco/359667333",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            0.71677,
+            1.21169,
+            -0.07565,
+            -1.7028,
+            0.27059,
+            1.14209,
+            0.31402,
+            -0.5518,
+            -0.73193,
+            -0.07672,
+            -1.25821,
+            -0.65278
+          ],
+          "words": [
+            6.5308,
+            -4.557
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-10",
+      "picture": "/reference-photos/kitchen-10.webp",
+      "about": "Old white kitchen with a long steel sink and painted cupboards",
+      "credit": "Katherine Johnson",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/aka_kath/188073634",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.91695,
+            0.96121,
+            -0.52177,
+            -1.65406,
+            -0.50326,
+            0.11267,
+            -0.37838,
+            0.23725,
+            0.05418,
+            0.34021,
+            -1.89227,
+            -0.30348
+          ],
+          "words": [
+            2.89326,
+            -3.65285
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-19",
+      "picture": "/reference-photos/room-19.webp",
+      "about": "Attic bedroom with a low wooden bed and a wood floor under a skylight",
+      "credit": "Lindsay Grant",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/athomenetwork/5591264959",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.80396,
+            1.75825,
+            0.29434,
+            -0.84056,
+            0.73369,
+            0.8295,
+            -1.52034,
+            -0.37258,
+            -0.70762,
+            -1.50076,
+            -0.26262,
+            -0.80544
+          ],
+          "words": [
+            3.57943,
+            -1.9461
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-05",
+      "picture": "/reference-photos/lounge-05.webp",
+      "about": "Dining corner with a light wood table and beige curtains",
+      "credit": "ShellVacationsHospitality",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/28685147@N04/4842160492",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.315,
+            1.10722,
+            0.00715,
+            -0.7157,
+            0.34927,
+            0.36389,
+            -0.94921,
+            -0.13733,
+            -0.74519,
+            0.62981,
+            -0.99405,
+            -0.58166
+          ],
+          "words": [
+            0.7597,
+            -2.5855
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-20",
+      "picture": "/reference-photos/room-20.webp",
+      "about": "Plain grey room with a low black table, blinds and carpet",
+      "credit": "Matt Janicki",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/mjanicki/4347120263",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.84984,
+            0.94998,
+            0.34906,
+            -0.2229,
+            0.54864,
+            0.07008,
+            -0.68832,
+            -0.1414,
+            -1.23772,
+            -0.9034,
+            -1.54035,
+            0.45805
+          ],
+          "words": [
+            3.33003,
+            -1.91197
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-06",
+      "picture": "/reference-photos/lounge-06.webp",
+      "about": "Small lounge with a black leather sofa and an orange rug",
+      "credit": "shister",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/shister/4694654552",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.4324,
+            1.59086,
+            0.14258,
+            -1.69057,
+            -0.11013,
+            0.174,
+            -1.13651,
+            0.52162,
+            -0.85506,
+            -0.13018,
+            -1.28915,
+            -0.1248
+          ],
+          "words": [
+            3.59901,
+            -2.63841
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-12",
+      "picture": "/reference-photos/kitchen-12.webp",
+      "about": "Narrow cream kitchen with deep blue counters",
+      "credit": "Ben Babcock",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/tachyondecay/8667098003",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.58264,
+            1.43544,
+            -0.08781,
+            -1.537,
+            0.0522,
+            1.35632,
+            -0.2763,
+            -0.44122,
+            -0.44016,
+            -0.4518,
+            -0.31268,
+            -0.43405
+          ],
+          "words": [
+            2.80283,
+            -1.39103
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-07",
+      "picture": "/reference-photos/lounge-07.webp",
+      "about": "Grand sitting room with gold curtains and antique chairs",
+      "credit": "Chris Phutully",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/72562013@N06/8415287951",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.2268,
+            0.59593,
+            -1.12391,
+            -1.60505,
+            0.10818,
+            0.49256,
+            -1.48162,
+            -0.52994,
+            -1.02648,
+            0.04565,
+            -1.24973,
+            -0.49307
+          ],
+          "words": [
+            4.83671,
+            -3.41304
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-21",
+      "picture": "/reference-photos/room-21.webp",
+      "about": "Bedroom with pine furniture and beige walls",
+      "credit": "Madison Scott-Clary",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/ranna/13975360345",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.38431,
+            2.22514,
+            -0.0726,
+            -0.63057,
+            1.04373,
+            0.32622,
+            -1.16579,
+            0.15375,
+            -1.74738,
+            -0.25506,
+            -0.50451,
+            -0.49448
+          ],
+          "words": [
+            2.35106,
+            -3.10296
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-13",
+      "picture": "/reference-photos/kitchen-13.webp",
+      "about": "Oak kitchen with stone counters, open to the living room",
+      "credit": "Yovany Camacho",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/cubanrefugee/4286565357",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.67959,
+            -0.26766,
+            -0.64642,
+            -1.38805,
+            0.10585,
+            1.05657,
+            -1.04314,
+            1.03031,
+            -0.67286,
+            -0.22504,
+            -0.74009,
+            -0.84823
+          ],
+          "words": [
+            1.31591,
+            -3.76193
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-08",
+      "picture": "/reference-photos/lounge-08.webp",
+      "about": "High-up living room with tall windows, wood and warm evening light",
+      "credit": "Curt Smith",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/curtsm/4691944247",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.23734,
+            1.87983,
+            0.21168,
+            -1.03644,
+            0.63017,
+            0.92288,
+            -1.20817,
+            -0.7604,
+            -1.40304,
+            0.51746,
+            -1.49516,
+            -0.40688
+          ],
+          "words": [
+            1.24863,
+            1.02628
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-22",
+      "picture": "/reference-photos/room-22.webp",
+      "about": "Empty green room with white glass doors and white tiles",
+      "credit": "Dietmar Lichota",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/crlbvi/2889319495",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.53711,
+            0.53314,
+            -0.55556,
+            -2.00555,
+            0.04808,
+            0.77851,
+            -0.4716,
+            -0.03906,
+            0.04446,
+            -0.46812,
+            -0.94752,
+            0.14141
+          ],
+          "words": [
+            0.54329,
+            -1.56208
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-14",
+      "picture": "/reference-photos/kitchen-14.webp",
+      "about": "White kitchen with wood counters, glass cupboards and steel appliances",
+      "credit": "Sitka Projects",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/sitkaprojects/5051479639",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.65778,
+            0.0996,
+            -0.27949,
+            -1.23401,
+            0.37404,
+            1.61955,
+            -0.69164,
+            -0.21537,
+            -0.51039,
+            -0.35808,
+            -0.37313,
+            -0.67224
+          ],
+          "words": [
+            -0.22141,
+            -1.24653
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-23",
+      "picture": "/reference-photos/room-23.webp",
+      "about": "Dim grey bedroom with mirrored walls and sheer curtains",
+      "credit": "Eric",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/deadling/178692728",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.77209,
+            2.48125,
+            0.05238,
+            -0.29006,
+            1.29116,
+            0.32847,
+            -1.09649,
+            -0.93247,
+            -1.16337,
+            -0.87442,
+            -1.39329,
+            0.18496
+          ],
+          "words": [
+            3.31032,
+            -1.15492
+          ]
+        }
+      }
+    },
+    {
+      "id": "lounge-09",
+      "picture": "/reference-photos/lounge-09.webp",
+      "about": "Cabin lounge with pine walls, lamps and old armchairs",
+      "credit": "Robert Ashworth",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/theslowlane/15108975708",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.47824,
+            0.69479,
+            -0.69285,
+            -0.96565,
+            0.43491,
+            0.43301,
+            -1.15701,
+            0.51891,
+            -0.14035,
+            -0.19952,
+            -1.71505,
+            -1.42119
+          ],
+          "words": [
+            7.36704,
+            -7.24831
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-24",
+      "picture": "/reference-photos/room-24.webp",
+      "about": "Empty loft with a brick pillar, black window frames and a concrete floor",
+      "credit": "Ricardo Diaz",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/ricardodiaz/2344982906",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.27993,
+            0.32908,
+            -0.93986,
+            -2.18135,
+            0.56659,
+            0.75713,
+            -0.78908,
+            -0.50158,
+            -0.88819,
+            0.59548,
+            -1.74418,
+            -0.42508
+          ],
+          "words": [
+            1.50893,
+            -2.85215
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-15",
+      "picture": "/reference-photos/kitchen-15.webp",
+      "about": "Lived-in kitchen with an old brown stove and a tiled table",
+      "credit": "p_morrow72",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/39235881@N00/3599256",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.20382,
+            0.36159,
+            -0.26601,
+            -1.96166,
+            0.16854,
+            1.23841,
+            -1.01509,
+            -0.07028,
+            0.03012,
+            -0.33364,
+            -1.20067,
+            -1.18948
+          ],
+          "words": [
+            7.84617,
+            -7.77325
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-25",
+      "picture": "/reference-photos/room-25.webp",
+      "about": "Bedroom corner with a dark blue wall and flowered pillows",
+      "credit": "brinda nilesh",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/47218854@N04/4861077236",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.72833,
+            2.5709,
+            0.5934,
+            -1.21516,
+            1.279,
+            0.4049,
+            -1.41723,
+            -0.20311,
+            -1.18256,
+            -0.58738,
+            -0.81321,
+            -0.76266
+          ],
+          "words": [
+            5.15753,
+            -2.75849
+          ]
+        }
+      }
+    },
+    {
+      "id": "room-26",
+      "picture": "/reference-photos/room-26.webp",
+      "about": "Simple white bedroom with blue patterned pillows and a bamboo blind",
+      "credit": "Emily May",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/emilysnuffer/16397995862",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            1.01734,
+            2.09044,
+            0.59605,
+            -0.62239,
+            0.83937,
+            -0.19983,
+            -1.38445,
+            -0.42656,
+            -1.70899,
+            -0.82864,
+            -0.16541,
+            -0.55008
+          ],
+          "words": [
+            2.55464,
+            -2.59349
+          ]
+        }
+      }
+    },
+    {
+      "id": "kitchen-16",
+      "picture": "/reference-photos/kitchen-16.webp",
+      "about": "Light oak kitchen under open roof beams with a slate floor",
+      "credit": "Bryn Pinzgauer",
+      "licence": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0/"
+      },
+      "sourceUrl": "https://www.flickr.com/photos/12394349@N06/3822820883",
+      "spaces": {
+        "style-dffb42990023": {
+          "z": [
+            2.29075,
+            0.02662,
+            -0.00966,
+            -1.59575,
+            -0.14854,
+            1.35215,
+            -0.86303,
+            0.09764,
+            0.35294,
+            0.68381,
+            -0.43221,
+            -1.0203
+          ],
+          "words": [
+            3.22429,
+            -0.59623
+          ]
+        }
+      }
+    }
+  ]
+}

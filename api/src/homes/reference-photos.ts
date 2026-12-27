@@ -13,6 +13,8 @@ const ReferencePhotoSchema = z
     id: z.string().regex(/^[a-z0-9-]{1,60}$/),
     // Where the web site serves it, such as "/reference-photos/lounge-01.webp".
     picture: z.string().regex(/^\/[\w/-]+\.(?:jpe?g|png|webp|avif)$/),
+    // What it shows, for somebody who can't see it.
+    about: z.string().min(1).max(120),
     credit: z.string().min(1).max(200),
     licence: z.object({ name: z.string().min(1).max(60), url: z.url() }).strict(),
     sourceUrl: z.url(),

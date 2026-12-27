@@ -136,9 +136,11 @@ export function spreadOut<T extends { z: readonly number[] }>(
   return taken;
 }
 
-const ownPicture = (id: string, { url, credit, page }: PhotoRow): StylePicture => ({
+const SHOWS: Readonly<Record<string, string>> = { lounge: "Shared lounge", kitchen: "Kitchen" };
+const ownPicture = (id: string, { url, credit, page, roomType }: PhotoRow): StylePicture => ({
   id,
   url,
+  about: SHOWS[roomType] ?? "Room",
   credit,
   licence: null,
   sourceUrl: page,
@@ -146,9 +148,9 @@ const ownPicture = (id: string, { url, credit, page }: PhotoRow): StylePicture =
 });
 const referencePicture = (
   id: string,
-  { picture, credit, licence, sourceUrl }: ReferencePhoto,
+  { picture, about, credit, licence, sourceUrl }: ReferencePhoto,
   isStandIn: boolean,
-): StylePicture => ({ id, url: picture, credit, licence, sourceUrl, isStandIn });
+): StylePicture => ({ id, url: picture, about, credit, licence, sourceUrl, isStandIn });
 
 interface Measured {
   photo: ReferencePhoto;
