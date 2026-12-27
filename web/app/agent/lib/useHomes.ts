@@ -17,6 +17,8 @@ import {
   type AddedHomes,
   type HomeEvidence,
   type HomeListPage,
+  type HomeReport,
+  type ShownHome,
 } from "./client";
 import { messageOf } from "./errors";
 import { withoutId } from "./evidence";
@@ -25,6 +27,7 @@ import { readPaste, type PasteResult } from "./readPaste";
 import { engineEntry, type TraceEntry } from "./trace";
 import type { AgentStateView, LoggedEvidence } from "./types";
 import { useExtension, type ExtensionPage } from "./useExtension";
+import { useHomeUpdates } from "./useHomeUpdates";
 import type { RunEngine } from "./useSession";
 import type { Notify } from "./useToasts";
 
@@ -135,6 +138,20 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
     setRemovedWord(null);
   }, [removedWord, run, show]);
 
+  const updates = useHomeUpdates(store);
+  const { askNow } = updates;
+
+  const report = useCallback(
+    async (home: ShownHome, what: HomeReport) => {
+      const res = await run("Save what you saw", (id) => homesApi.report(id, home, what));
+      if (!res) return false;
+      show(res.view, true);
+      askNow();
+      return true;
+    },
+    [run, show, askNow],
+  );
+
   const updateOrder = useCallback(async () => {
     const res = await run("Update the list", (id) => homesApi.rerank(id));
     if (res) show(res.view);
@@ -231,6 +248,8 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       removedWord,
       putWordBack,
       updateOrder,
+      report,
+      updates,
       hasExtension,
       handedOver,
     }),
@@ -248,6 +267,8 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       removedWord,
       putWordBack,
       updateOrder,
+      report,
+      updates,
       hasExtension,
       handedOver,
     ],

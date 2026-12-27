@@ -1,22 +1,41 @@
 import type { HomeCard, HomeRanked, HomesView } from "@tokyo/shared";
 import { JaText } from "../../../components/JaText";
 import { moneyLines, placeLine } from "../../lib/homes";
+import type { HomeActions } from "../../lib/useHomes";
 import { linkBtn } from "../ui";
+import { LookStatus } from "./Doors";
+import { HomeTags } from "./HomeCard";
+import { OrderChanged } from "./HomesNotice";
 
-/** The picks, in the conversation on a phone. */
+/** The picks, in the conversation on a phone, where the list itself is closed most of the time. */
 export function HomesSummary({
   homes,
+  actions,
+  orderChanged,
+  disabled,
   onOpen,
   onSeeAll,
 }: {
   homes: HomesView;
+  actions: HomeActions;
+  orderChanged: boolean;
+  disabled: boolean;
   onOpen: (home: HomeRanked, card: HomeCard) => void;
   onSeeAll: () => void;
 }) {
   const { shortlist, total } = homes.recommendation;
-  if (shortlist.length === 0) return null;
+  const { look, newHomes, fitting, readMore } = actions.updates;
+  if (shortlist.length === 0 && !orderChanged) return null;
   return (
-    <section aria-label="My picks" className="rounded-2xl bg-paper-soft p-4 lg:hidden">
+    <section aria-label="My picks" className="space-y-3 rounded-2xl bg-paper-soft p-4 lg:hidden">
+      <LookStatus look={look} fitting={fitting} onReadMore={readMore} />
+      {orderChanged && (
+        <OrderChanged
+          newHomes={newHomes}
+          disabled={disabled}
+          onUpdate={() => void actions.updateOrder()}
+        />
+      )}
       <ol className="tnum divide-y divide-line">
         {shortlist.map((home, i) => {
           const card = homes.cards[home.houseId];
@@ -35,6 +54,11 @@ export function HomesSummary({
                   <span className="block truncate text-xs text-ink-muted">
                     <JaText text={placeLine(card)} />
                   </span>
+                  {card.status === "just_closed" && (
+                    <span className="mt-1 block">
+                      <HomeTags card={card} opensOn={null} />
+                    </span>
+                  )}
                 </span>
                 <span className="text-sm font-semibold">
                   {moneyLines(home.stay).monthly}
@@ -45,7 +69,7 @@ export function HomesSummary({
           );
         })}
       </ol>
-      <button className={`${linkBtn} mt-2 min-h-11`} onClick={onSeeAll}>
+      <button className={`${linkBtn} min-h-11`} onClick={onSeeAll}>
         See all {total.toLocaleString("en-US")}
       </button>
     </section>

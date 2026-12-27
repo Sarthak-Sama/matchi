@@ -344,6 +344,8 @@ function answer(world: World, route: Route) {
     return json({ view: viewOf(world) });
   }
   if (call === `POST ${HOMES_PATH}/rerank`) return json({ view: viewOf(world) });
+  if (call === `POST ${HOMES_PATH}/look`) return json({ state: "off", sites: [], pending: 0 });
+  if (call === `GET ${HOMES_PATH}/updates`) return route.fulfill({ status: 204, headers: CORS });
   if (call.startsWith(`GET ${HOMES_PATH}/h`))
     return json(detailOf(world, url.pathname.split("/").at(-1)!));
   if (call === "GET /v1/data-status")

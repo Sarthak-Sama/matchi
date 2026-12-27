@@ -183,7 +183,13 @@ function SheetBody({
   actions: HomeActions;
 }) {
   const { detail, error, retry } = useHomeDetail(sessionId, open.home.houseId);
-  const card = detail?.card ?? open.card;
+  // The page hears about a home that closed before this sheet does.
+  const latest = view.homes?.cards[open.home.houseId];
+  const loaded = detail?.card ?? open.card;
+  const isLatest = latest?.roomId === loaded.roomId;
+  const card = isLatest
+    ? { ...loaded, status: latest.status, checking: latest.checking, confirmed: latest.confirmed }
+    : loaded;
   const home = detail?.ranked ?? open.home;
   const cards = { ...view.homes?.cards, [card.houseId]: card };
   const context = homeContext(view, cards, disabled, actions, Date.now());
@@ -236,7 +242,7 @@ function SheetBody({
       <section>
         <h3 className={HEADING}>Source and history</h3>
         <div className="mt-2">
-          <SourceLine card={card} now={context.now} />
+          <SourceLine card={card} context={context} />
         </div>
         {card.operator && <p className="text-sm text-ink-muted">Run by {card.operator}.</p>}
         {detail?.planUrl && (

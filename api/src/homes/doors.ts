@@ -7,6 +7,7 @@ import {
   type Destination,
   type DoorsView,
   type HuntBrief,
+  type LookSite,
   type Profile,
   type Site,
   type WardChoice,
@@ -14,6 +15,7 @@ import {
 import { stationPlaces } from "@tokyo/shared/server";
 
 import { homeDb, rowsOf, type DbPool } from "../db.js";
+import { lookIdOf, readLook } from "./look.js";
 import { listMemberHomes, type MemberHome } from "./member-homes.js";
 
 // Sites that only the person may open.
@@ -83,7 +85,8 @@ export async function briefWithWards(
   return { brief: { ...brief, places, wards: choice.wards }, choice };
 }
 
-async function pagesRead(db: DbPool): Promise<DoorsView["looked"]> {
+// `sites` is how far this search's own look got. Without one, what was left unread is not known.
+async function pagesRead(db: DbPool, sites: readonly LookSite[]): Promise<DoorsView["looked"]> {
   const rows = await rowsOf<{ site: string; rooms: number; free: number | null; at: Date }>(
     db,
     `SELECT s.name AS site, COALESCE(sum(p.rooms_found), 0)::int AS rooms,
@@ -92,7 +95,12 @@ async function pagesRead(db: DbPool): Promise<DoorsView["looked"]> {
      WHERE p.ok AND p.read_at > now() - interval '24 hours'
      GROUP BY s.name ORDER BY s.name`,
   );
-  return rows.map((row) => ({ ...row, at: row.at.toISOString(), unread: null }));
+  const left = new Map(sites.map((line) => [line.name, line.left]));
+  return rows.map((row) => ({
+    ...row,
+    at: row.at.toISOString(),
+    unread: left.get(row.site) ?? null,
+  }));
 }
 
 // What the person's own browser added, counted per site like the pages Matchi read.
@@ -122,7 +130,10 @@ export async function doorsFor(
   brief: HuntBrief,
   sites: readonly Site[] = SITES,
 ): Promise<DoorsView> {
-  const [read, finds] = await Promise.all([pagesRead(db), listMemberHomes(db, sessionId)]);
+  const [read, finds] = await Promise.all([
+    readLook(db, lookIdOf(brief)).then((look) => pagesRead(db, look?.sites ?? [])),
+    listMemberHomes(db, sessionId),
+  ]);
   const open = sites
     .filter((site) => CLOSED_SITES.has(site.id))
     .flatMap((site) =>

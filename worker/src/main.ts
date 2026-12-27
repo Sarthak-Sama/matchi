@@ -2,7 +2,7 @@ import { EventEmitter, once as nextEvent } from "node:events";
 import { createServer, type Server } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { databaseSslFor } from "@tokyo/shared/server";
+import { databaseSslFor, WORKER_LOCK } from "@tokyo/shared/server";
 import { run } from "graphile-worker";
 import { Client, type Pool } from "pg";
 
@@ -63,7 +63,8 @@ async function takeLock(url: string, isOnce: boolean, stop: AbortSignal): Promis
   await client.connect();
   for (let tries = 0; !stop.aborted; tries++) {
     const { rows } = await client.query<{ taken: boolean }>(
-      "SELECT pg_try_advisory_lock(hashtext('matchi-worker')) AS taken",
+      "SELECT pg_try_advisory_lock(hashtext($1)) AS taken",
+      [WORKER_LOCK],
     );
     if (rows[0]!.taken) return client;
     if (tries === 0) console.log("Another worker is running on this database");

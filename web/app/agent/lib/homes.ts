@@ -5,6 +5,7 @@ import {
   type FactKey,
   type FeeKey,
   type HomeCard,
+  type HomeCardPatch,
   type HomeExclusion,
   type HomeRanked,
   type HomeSort,
@@ -52,6 +53,16 @@ export function keepHomeOrder(shown: HomesView, next: HomesView): HomesView {
     rows: shown.rows,
     cards: { ...shown.cards, ...next.cards },
   };
+}
+
+// New facts on the homes already shown. One the page doesn't know yet waits for the next list.
+export function patchCards(homes: HomesView, patches: readonly HomeCardPatch[]): HomesView {
+  const cards = { ...homes.cards };
+  for (const patch of patches) {
+    const card = { ...cards[patch.houseId], ...patch };
+    if ("name" in card) cards[patch.houseId] = card as HomeCard;
+  }
+  return { ...homes, cards };
 }
 
 export function describeHomeChange(previous: HomesView, next: HomesView): string {

@@ -117,13 +117,21 @@ export function LeftOut({
   );
 }
 
-export function OrderChanged({ disabled, onUpdate }: { disabled: boolean; onUpdate: () => void }) {
+export function OrderChanged({
+  newHomes,
+  disabled,
+  onUpdate,
+}: {
+  newHomes: number;
+  disabled: boolean;
+  onUpdate: () => void;
+}) {
   return (
     <div
       role="status"
       className="flex items-center justify-between gap-3 rounded-xl border border-line-strong bg-warning px-4 py-1 text-sm"
     >
-      <p>Order changed.</p>
+      <p className="tnum">{newHomes > 0 ? `${plural(newHomes, "new home")}.` : "Order changed."}</p>
       <button
         className="min-h-11 font-semibold underline underline-offset-4"
         disabled={disabled}

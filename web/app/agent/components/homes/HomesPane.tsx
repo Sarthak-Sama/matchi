@@ -7,6 +7,7 @@ import type { AgentStateView, LoggedEvidence } from "../../lib/types";
 import { useHomeList, useHomeOrderNews, type HomeActions } from "../../lib/useHomes";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { linkBtn } from "../ui";
+import { LookStatus } from "./Doors";
 import { HomeCard, type HomeContext } from "./HomeCard";
 import { HomeList, REORDER } from "./HomeList";
 import { HomesMap } from "./HomesMap";
@@ -170,6 +171,8 @@ export function HomesPane({
   const [activeId, setActiveId] = useState<string | null>(null);
   const list = useHomeList(sessionId, homes, orderChanged);
   const { setMapOpen } = list;
+  const { look, newHomes, fitting, readMore, alsoWatch } = actions.updates;
+  useEffect(() => alsoWatch(list.rows), [list.rows.length, homes, alsoWatch]);
   useEffect(() => setMapOpen(desktop), [desktop, setMapOpen]);
   const news = useHomeOrderNews(sessionId, homes);
 
@@ -208,7 +211,10 @@ export function HomesPane({
       <OfflineNote homes={homes} />
       <WhatCameUp now={now} />
       <StyleWords homes={homes} evidence={context.evidence} disabled={disabled} actions={actions} />
-      {orderChanged && <OrderChanged disabled={disabled} onUpdate={() => void updateOrder()} />}
+      <LookStatus look={look} fitting={fitting} onReadMore={readMore} />
+      {orderChanged && (
+        <OrderChanged newHomes={newHomes} disabled={disabled} onUpdate={() => void updateOrder()} />
+      )}
       {nothing && <NothingFits homes={homes} onAsk={onAsk} onDetails={onDetails} />}
       {!nothing && !desktop && (
         <button

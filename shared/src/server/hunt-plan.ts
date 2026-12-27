@@ -187,6 +187,7 @@ function morePages(site: Site, brief: HuntBrief, { url, read, found }: PageSeen)
 export interface HuntOptions extends ReadOptions {
   onProgress?: (progress: LookProgress) => void;
   untilMs?: number;
+  keepGoing?: () => Promise<boolean>;
 }
 
 function listGroups(site: Site, brief: HuntBrief): string[][] {
@@ -202,6 +203,7 @@ function addLook(total: LookResult, look: LookResult): LookResult {
     ...look,
     pagesRead: total.pagesRead + look.pagesRead,
     pagesLeft: total.pagesLeft + look.pagesLeft,
+    problem: look.problem ?? total.problem,
     rooms: total.rooms + look.rooms,
     free: total.free + look.free,
     rejected: total.rejected + look.rejected,
@@ -221,9 +223,18 @@ export async function lookAtSite(
   if (groups.length === 0) return null;
   const lists = site.order === "free_first" ? PAGES_PER_SITE : LISTS_PER_FLAT_SITE;
   let total: LookResult | null = null;
+  // Progress counts the whole site, not the part being read.
+  const report = (part: LookProgress) =>
+    options.onProgress?.({
+      ...part,
+      pagesRead: part.pagesRead + (total?.pagesRead ?? 0),
+      rooms: part.rooms + (total?.rooms ?? 0),
+      free: part.free + (total?.free ?? 0),
+    });
   for (const [i, group] of groups.entries()) {
     const look = await liveLook(db, site.id, group, {
       ...options,
+      onProgress: report,
       page: "list",
       maxPages: lists - (total?.pagesRead ?? 0),
       follow: (seen) => morePages(site, plan.brief, seen),
@@ -248,12 +259,65 @@ export async function lookAtSite(
     db,
     site.id,
     houses.map((house) => house.url),
-    { ...options, page: "home", maxPages: PAGES_PER_SITE - total!.pagesRead },
+    {
+      ...options,
+      onProgress: report,
+      page: "home",
+      maxPages: PAGES_PER_SITE - total!.pagesRead,
+    },
   );
   return addLook(total!, opened);
 }
 
-const CLOSER_LOOKS = 24;
+// The open sites that may be read now for this search.
+export async function sitesToLookAt(db: Db, plan: HuntPlan): Promise<Site[]> {
+  // No station near enough for everyone means there is nothing to open.
+  if (plan.brief.wards.length === 0) return [];
+  const { rows } = await db.query(
+    "SELECT source_id FROM public.listing_sources WHERE enabled AND door = 'live'",
+  );
+  const live = new Set((rows as { source_id: string }[]).map((row) => row.source_id));
+  return SITES.filter(
+    (site) => live.has(site.id) && listGroups(site, plan.brief).flat().length > 0,
+  );
+}
+
+const brokenLook = (sourceId: string, error: unknown): LookResult => ({
+  sourceId,
+  pagesRead: 0,
+  pagesLeft: 0,
+  rooms: 0,
+  free: 0,
+  houseIds: [],
+  cards: [],
+  rejected: 0,
+  stopped: "failed",
+  problem: "failed",
+  detail: error instanceof Error ? error.message : String(error),
+});
+
+// Side by side, because each site has its own pace. The command and the worker's job both use this.
+export async function lookAtSites(
+  db: Db,
+  sites: readonly Site[],
+  plan: HuntPlan,
+  options: HuntOptions & { onSiteDone?: (look: LookResult) => void } = {},
+): Promise<LookResult[]> {
+  const looks = await Promise.all(
+    sites.map(async (site) => {
+      const look = await lookAtSite(db, site, plan, options).catch((error: unknown) => {
+        // One broken site must not lose the others.
+        console.error(`${site.id}:`, error);
+        return brokenLook(site.id, error);
+      });
+      if (look) options.onSiteDone?.(look);
+      return look;
+    }),
+  );
+  return looks.filter((look) => look !== null);
+}
+
+export const CLOSER_LOOKS = 24;
 
 // Step 6: the fees, pictures and plan of the homes that could still reach the first twenty, sites
 // side by side. roomIds come most likely first.
@@ -367,23 +431,7 @@ export async function hunt<R extends { roomIds: string[]; compared: number }>(
   } = {},
 ): Promise<Hunt<R>> {
   const plan = await planHunt(db, brief, options.likedWards);
-  const { rows: open } = await db.query(
-    "SELECT source_id FROM public.listing_sources WHERE enabled AND door = 'live'",
-  );
-  const live = new Set((open as { source_id: string }[]).map((row) => row.source_id));
-  // No station near enough for everyone means there is nothing to open.
-  const sites = plan.brief.wards.length > 0 ? SITES.filter((site) => live.has(site.id)) : [];
-  const looks = (
-    await Promise.all(
-      sites.map((site) =>
-        lookAtSite(db, site, plan, options).catch((error: unknown) => {
-          // One broken site must not lose the others.
-          console.error(`${site.id}:`, error);
-          return null;
-        }),
-      ),
-    )
-  ).filter((look) => look !== null);
+  const looks = await lookAtSites(db, await sitesToLookAt(db, plan), plan, options);
 
   const first = await loadCatalogRows(db);
   const { roomIds } = await rank(first, plan);

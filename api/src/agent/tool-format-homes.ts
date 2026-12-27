@@ -516,7 +516,16 @@ export function formatSearch(
   return {
     homes_that_fit_count: rec.total,
     ...(view.widenedKm ? { looked_within_km_instead: view.widenedKm } : {}),
-    compared: { homes_count: coverage.homes, sites_count: coverage.sites },
+    compared: {
+      homes_count: coverage.homes,
+      sites_count: coverage.sites,
+      ...optionalFields(
+        (coverage.stillReading ?? []).length > 0 && coverage.stillReading,
+        (names) => ({
+          more_homes_may_come_from: names,
+        }),
+      ),
+    },
     picks: rec.shortlist.map((row) => formatHome(row, cards[row.houseId]!, ctx)),
     left_out: leftOut(rec.excluded),
     left_out_label: "the reason that left out the most homes comes first",
