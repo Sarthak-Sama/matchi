@@ -256,7 +256,7 @@ export function homeFallback(
     );
     return { text, figures: [] };
   }
-  const figures = [...toolResults, formatSearch(homes, profile, { notFound: [], relax: [] })];
+  const figures = [...toolResults, formatSearch(homes, profile, { notFound: [], nearMisses: [] })];
   const lead = leadOf(homes, toolResults);
   if (lead === null) {
     const isNone = homes.recommendation.total === 0;

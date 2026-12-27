@@ -380,7 +380,8 @@ function feeOf(figure: HomeFigure, fees: readonly FeeSaid[], text: string): stri
 // "Allowing 45 minutes opens 12 more": what a change would do, not what a home has.
 const CHANGES =
   /\b(?:open|more|add|rais|allow|stretch|extend|increas|chang|relax|loosen|accept|drop|giv)\w*\b|増|広げ|延ば|伸ば|上げ|変え|緩め|にすると|にすれば/i;
-const CHANGE_FIELDS = /^(?:new_limit_yen|new_limit_minutes|more_homes_count)$/;
+const CHANGE_FIELDS =
+  /^(?:new_limit_yen|new_limit_minutes|more_yen|more_homes_count|buildings_count|contracts_count)$/;
 
 // "Under ¥80,000" or "within 30 minutes": the person's own limit, and true of the home.
 const AT_MOST =

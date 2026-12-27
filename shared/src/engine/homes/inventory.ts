@@ -93,6 +93,7 @@ const ROOM_TIMES = [
 
 interface HouseInfo {
   houseId: string;
+  nameJa: string;
   duplicateOf: string | null;
   operator: string;
   access: readonly StationAccess[];
@@ -252,6 +253,7 @@ function writeHouse(
   writeFacts(table.facts, row, house.facts);
   table.info[row] = {
     houseId: house.houseId,
+    nameJa: house.nameJa,
     duplicateOf: house.duplicateOf,
     operator: house.operator,
     access: house.access.length > 0 ? house.access : NO_ACCESS,

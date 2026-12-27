@@ -7,7 +7,7 @@ import { lastConfirmedAt, sourceOf } from "./gate.js";
 import { NOT_STATED, SHARE_HOUSE, YES } from "./inventory.js";
 import { DAY_MS } from "./party.js";
 import { houseIdOf, roomOfPlace, standingOf, type Place, type Ranking } from "./recommend.js";
-import { newPricer, stayTermsOf } from "./screen.js";
+import { newPricer, stayTermsOf, type Search } from "./screen.js";
 import { passingRooms, type Scene } from "./units.js";
 import { factReader, fitOf } from "./wishes.js";
 
@@ -134,6 +134,14 @@ function opensOn(scene: Scene, place: Place): string | null {
   return last > scene.search.now ? new Date(last).toISOString().slice(0, 10) : null;
 }
 
+export function minutesByAnchor(search: Search, house: number): Record<string, number | null> {
+  const minutes = search.profile.anchors.map((anchor, m) => {
+    const known = (search.minutes[anchor.id]?.[house] ?? NaN) >= 0;
+    return [anchor.id, known ? search.travel.used[m]![house]! : null] as const;
+  });
+  return Object.fromEntries(minutes);
+}
+
 export function rowOf(ranking: Ranking, place: Place): HomeRanked {
   const { scene } = ranking;
   const { search, screened } = scene;
@@ -143,11 +151,6 @@ export function rowOf(ranking: Ranking, place: Place): HomeRanked {
   const stays = rooms.map((room) => stayOfRoom(scene, room));
   const stay = stays.length > 1 ? averageStay(stays) : stays[0]!;
   const breakdown = breakdownAt(ranking, place);
-  const { travel } = search;
-  const minutes = search.profile.anchors.map((anchor, m) => {
-    const known = (search.minutes[anchor.id]?.[house] ?? NaN) >= 0;
-    return [anchor.id, known ? travel.used[m]![house]! : null] as const;
-  });
   return {
     houseId: houseIdOf(ranking, place),
     roomId: catalog.roomIds[rooms[0]!]!,
@@ -157,7 +160,7 @@ export function rowOf(ranking: Ranking, place: Place): HomeRanked {
     gate: place.gate,
     wishes: wishesMet(scene, rooms),
     similar: similarRooms(scene, place),
-    minutesByAnchor: Object.fromEntries(minutes),
+    minutesByAnchor: minutesByAnchor(search, house),
     opensOn: opensOn(scene, place),
     stay,
     breakdown,

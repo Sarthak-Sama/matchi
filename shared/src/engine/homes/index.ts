@@ -1,6 +1,7 @@
 import {
   HOME_EXCLUSIONS,
   type HomeExclusion,
+  type HomeNearMiss,
   type HomeRecommendation,
   type HomeSession,
   type HomeSort,
@@ -19,7 +20,7 @@ import {
   type Place,
   type Ranking,
 } from "./recommend.js";
-import { relaxHomes } from "./relax-minimal.js";
+import { nearMissesOf, relaxHomes } from "./relax.js";
 import {
   BIT,
   firstReason,
@@ -71,6 +72,7 @@ function emptySession(input: HomeSearchInput): HomeSession {
       throw unknownHome(a);
     },
     relax: () => [],
+    nearMisses: () => [],
     vector: (houseId) => {
       throw unknownHome(houseId);
     },
@@ -80,6 +82,7 @@ function emptySession(input: HomeSearchInput): HomeSession {
 class OpenHomes implements HomeSession {
   private readonly screened: Screened;
   private cached: Ranking | null = null;
+  private near: HomeNearMiss[] | null = null;
   private readonly sorted: SortedPlaces = new Map();
   private readonly answers = new Map<number, HomeRecommendation>();
 
@@ -138,6 +141,12 @@ class OpenHomes implements HomeSession {
 
   relax() {
     return relaxHomes(this.ranking());
+  }
+
+  nearMisses(): HomeNearMiss[] {
+    const ranking = this.ranking();
+    this.near ??= nearMissesOf(ranking, shortlistOf(ranking, 1)[0] ?? ranking.order[0]);
+    return this.near;
   }
 
   vector(houseId: string): HomeVector {

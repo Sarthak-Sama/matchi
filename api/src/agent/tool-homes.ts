@@ -1,5 +1,12 @@
 import { FactKeySchema, RejectReasonSchema } from "@tokyo/shared";
-import type { Evidence, HomeFilter, HomeSession, HomesView } from "@tokyo/shared";
+import type {
+  Evidence,
+  HomeChange,
+  HomeFilter,
+  HomeNearMiss,
+  HomeSession,
+  HomesView,
+} from "@tokyo/shared";
 import { z } from "zod";
 
 import { rowsOf } from "../db.js";
@@ -13,6 +20,7 @@ import {
   formatHomeRelax,
   formatHomeRow,
   formatHomeWhyNot,
+  formatNearMiss,
   formatSearch,
   namesOf,
 } from "./tool-format-homes.js";
@@ -23,8 +31,6 @@ import type { ToolContext, ToolDef } from "./tool-types.js";
 
 const MAX_LISTED = 10;
 const MAX_COMPARED = 5;
-// With this few homes, what one change would open belongs in the answer.
-const FEW_HOMES = 3;
 
 const HomeIdSchema = z.string().min(1).max(100);
 
@@ -73,6 +79,28 @@ async function alsoFit(ctx: ToolContext, homes: OpenHomes, view: HomesView) {
   };
 }
 
+// An offer they have heard once is not made again in words. The page still shows it.
+export function notYetSaid(
+  view: Pick<HomesView, "nearMisses" | "recommendation" | "cards">,
+  turns: ToolContext["session"]["turns"],
+): HomeNearMiss[] {
+  const { nearMisses = [], recommendation, cards } = view;
+  if (recommendation.total === 0) return nearMisses;
+  const names = namesOf(cards);
+  const replies = turns.filter((turn) => turn.role === "assistant").map((turn) => turn.content);
+  return nearMisses.filter(({ kind, changes, best }) => {
+    const { name_en, name_ja } = names.get(best.houseId)!;
+    const marks = kind === "flats_each" ? [] : changes.map(newLimitText);
+    const said = [name_en, name_ja, ...marks].filter((mark): mark is string => Boolean(mark));
+    return !replies.some((reply) => said.some((mark) => reply.includes(mark)));
+  });
+}
+
+const newLimitText = ({ limit, newValue }: HomeChange): string | null =>
+  newValue !== null && (limit === "budget" || limit === "move_in_budget")
+    ? `¥${newValue.toLocaleString("en-US")}`
+    : null;
+
 const SearchHomesInputSchema = z.object({}).strict();
 
 export const searchHomes: ToolDef<typeof SearchHomesInputSchema> = {
@@ -87,10 +115,9 @@ export const searchHomes: ToolDef<typeof SearchHomesInputSchema> = {
     const homes = await open(ctx);
     const view = await homes.view();
     const profile = profileOf(ctx);
-    const isFew = view.recommendation.total < FEW_HOMES;
-    const relaxed = isFew ? homes.ranking.relax() : [];
+    const nearMisses = notYetSaid(view, ctx.session.turns);
     const [unused, places] = await Promise.all([unusedPlaces(ctx, profile), placeNames(ctx)]);
-    const search = formatSearch(view, profile, { ...unused, relax: relaxed, places });
+    const search = formatSearch(view, profile, { ...unused, nearMisses, places });
     return ok({ ...search, ...(await alsoFit(ctx, homes, view)) });
   },
 };
@@ -319,16 +346,23 @@ export const observeHome: ToolDef<typeof ObserveHomeInputSchema> = {
 export const relaxEither: ToolDef<typeof relax.schema> = {
   ...relax,
   description:
-    "What changing one firm limit or must would open: homes when the conversation is about homes, else areas.",
+    "What changing one firm limit or must would open, or two together when no single one does: homes when the conversation is about homes, else areas.",
   async run(input, ctx) {
     if (ctx.session.engine.snapshot().mode !== "homes") return relax.run(input, ctx);
     const homes = await open(ctx);
     const options = homes.ranking.relax();
+    const flats = homes.ranking.nearMisses().filter(({ kind }) => kind === "flats_each");
     const best = options.flatMap((option) => option.bestHouseId ?? []);
-    const { context } = await contextFor(ctx, homes, best);
+    const inFlats = flats.map((miss) => miss.best.houseId);
+    const { cards, context } = await contextFor(ctx, homes, [...best, ...inFlats]);
     return ok({
       options: formatHomeRelax(options, context.profile, context.names),
-      ...(options.length === 0 && { answer: "no single change opens another home" }),
+      ...(options.length === 0 && { answer: "no single change, and no two, open another home" }),
+      ...(flats.length > 0 && {
+        or_a_flat_each: flats
+          .filter((miss) => cards[miss.best.houseId])
+          .map((miss) => formatNearMiss(miss, cards, context)),
+      }),
     });
   },
 };

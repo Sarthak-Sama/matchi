@@ -4,9 +4,11 @@ import type {
   FeeKey,
   Fees,
   HomeCard,
+  HomeChange,
   HomeDetail,
   HomeExclusion,
   HomeKind,
+  HomeNearMiss,
   HomeQuestion,
   HomeRanked,
   HomeRelaxOption,
@@ -177,7 +179,7 @@ export function confirmedWords(card: HomeCard, now = Date.now()): string {
   }
 }
 
-function gateWords(row: HomeRanked): string | null {
+function gateWords(row: Pick<HomeRanked, "gate">): string | null {
   switch (row.gate) {
     case "portal_only":
     case "unchecked":
@@ -475,10 +477,23 @@ function questionText(question: HomeQuestion, view: HomesView, names: Names): st
 
 function leftOut(excluded: Record<HomeExclusion, number>): Record<string, unknown>[] {
   return (Object.entries(excluded) as [HomeExclusion, number][])
-    .filter(([why, count]) => count > 0 && why !== "closed")
+    .filter(([why, count]) => count > 0 && why !== "closed" && why !== "home_type")
     .sort((a, b) => b[1] - a[1])
     .slice(0, LEFT_OUT_SHOWN)
     .map(([why, count]) => ({ homes_count: count, why: LEFT_OUT_WORDS[why] }));
+}
+
+// Homes of other kinds are kept out of the reasons, or their number reads as "none of yours".
+function askedKind(rec: HomesView["recommendation"], profile: Profile) {
+  const kinds = profile.home?.types ?? [];
+  if (kinds.length === 0) return {};
+  return {
+    kind_they_asked_for: {
+      kinds: kinds.map((kind) => KIND_WORDS[kind]),
+      stored_and_compared_count: rec.openCount - rec.excluded.home_type,
+      label: "homes of that kind you hold today; when none fits, their other limits are the reason",
+    },
+  };
 }
 
 function contextOf(view: HomesView, profile: Profile, places: PlaceNames): HomeContext {
@@ -511,7 +526,7 @@ export function formatSearch(
   extra: {
     notFound: readonly string[];
     outside?: readonly string[];
-    relax: readonly HomeRelaxOption[];
+    nearMisses: readonly HomeNearMiss[];
     places?: PlaceNames;
   },
 ): Record<string, unknown> {
@@ -533,9 +548,11 @@ export function formatSearch(
         }),
       ),
     },
+    ...askedKind(rec, profile),
     picks: rec.shortlist.map((row) => formatHome(row, cards[row.houseId]!, ctx)),
     left_out: leftOut(rec.excluded),
-    left_out_label: "the reason that left out the most homes comes first",
+    left_out_label:
+      "only homes of the kind they asked for, each counted under one reason, the most first; a home can fail others too",
     ...optionalFields(
       whereAsked(profile, [...extra.notFound, ...(extra.outside ?? [])], view.widenedKm),
       (places) => ({
@@ -557,8 +574,10 @@ export function formatSearch(
         usual_monthly_yen: roundYen(home.usualYen),
       })),
     })),
-    ...optionalFields(extra.relax.length > 0 && extra.relax, (options) => ({
-      one_change_would_open: formatHomeRelax(options, profile, ctx.names),
+    ...optionalFields(extra.nearMisses.length > 0 && extra.nearMisses, (misses) => ({
+      near_misses: misses.map((miss) => formatNearMiss(miss, cards, ctx)),
+      near_misses_label:
+        "outside what they asked for, so never picks: say what would have to change, as their choice",
     })),
     ...optionalFields(openWishes.length > 0 && openWishes, (wishes) => ({
       wishes_no_advert_states: wishes.map((wish) => ({ untrusted_text: wish })),
@@ -584,7 +603,7 @@ export function formatSearch(
 
 // Changes, comparisons and reasons
 
-const LIMIT_WORDS: Record<HomeRelaxOption["limit"], string> = {
+const LIMIT_WORDS: Record<HomeChange["limit"], string> = {
   budget: "monthly budget",
   move_in_budget: "budget for moving in",
   commute_cap: "travel time",
@@ -595,10 +614,30 @@ const LIMIT_WORDS: Record<HomeRelaxOption["limit"], string> = {
   must: "a must",
 };
 
-const NEW_LIMIT: Partial<Record<HomeRelaxOption["limit"], string>> = {
+const NEW_LIMIT: Partial<Record<HomeChange["limit"], string>> = {
   commute_cap: "new_limit_minutes",
   place: "within_km_of_it",
 };
+
+function formatChange(change: HomeChange, profile: Profile): Record<string, unknown> {
+  const anchor = profile.anchors.find((a) => a.id === change.anchorId);
+  const isGivenUp = change.newValue === null;
+  return {
+    change: LIMIT_WORDS[change.limit],
+    ...(change.fact ? { no_longer_required: factLabel(change.fact) } : {}),
+    ...(isGivenUp && !change.fact ? { new_limit: "none" } : {}),
+    ...(anchor ? { to: anchor.label } : {}),
+    ...(isGivenUp ? {} : { [NEW_LIMIT[change.limit] ?? "new_limit_yen"]: change.newValue }),
+    ...(change.from !== null && change.newValue !== null && change.limit !== "commute_cap"
+      ? { more_yen: change.newValue - change.from }
+      : {}),
+  };
+}
+
+const formatChanges = (changes: readonly HomeChange[], profile: Profile) =>
+  changes.length === 1
+    ? formatChange(changes[0]!, profile)
+    : { only_both_together: changes.map((change) => formatChange(change, profile)) };
 
 export function formatHomeRelax(
   options: readonly HomeRelaxOption[],
@@ -607,21 +646,63 @@ export function formatHomeRelax(
 ): Record<string, unknown>[] {
   return [...options]
     .sort((a, b) => b.homesGained - a.homesGained)
-    .map((option) => {
-      const anchor = profile.anchors.find((a) => a.id === option.anchorId);
-      return {
-        change: LIMIT_WORDS[option.limit],
-        ...(option.fact ? { no_longer_required: factLabel(option.fact) } : {}),
-        ...(anchor ? { to: anchor.label } : {}),
-        ...(option.newValue === null
-          ? {}
-          : { [NEW_LIMIT[option.limit] ?? "new_limit_yen"]: option.newValue }),
-        more_homes_count: option.homesGained,
-        ...optionalFields(option.bestHouseId, (id) => ({
-          best_of_them: { home_id: id, ...nameField(names, id) },
-        })),
-      };
-    });
+    .map((option) => ({
+      ...formatChanges(option.changes, profile),
+      more_homes_count: option.homesGained,
+      ...optionalFields(option.bestHouseId, (id) => ({
+        best_of_them: { home_id: id, ...nameField(names, id) },
+      })),
+    }));
+}
+
+// One card can't give the size or the floor of two flats, or tell them apart by name.
+function describeBuilding(card: HomeCard, ctx: HomeContext): Record<string, unknown> {
+  const { name, nameJa } = card;
+  const names = { name_en: tidyName(name), name_ja: nameJa === null ? null : tidyName(nameJa) };
+  return {
+    ...describeCard(card, ctx),
+    name: { untrusted_text: names },
+    layout: undefined,
+    size_sqm: undefined,
+    size: undefined,
+    floor: undefined,
+  };
+}
+
+export function formatNearMiss(
+  { kind, changes, homesGained, isBetter, best }: HomeNearMiss,
+  cards: Readonly<Record<string, HomeCard>>,
+  ctx: HomeContext,
+): Record<string, unknown> {
+  const card = cards[best.houseId]!;
+  const caution = gateWords(best);
+  const isFlatsEach = kind === "flats_each";
+  const costs = best.stays.map((stay) => ({
+    monthly_yen: roundYen(stay.monthlyYen),
+    move_in_cash_yen: roundYen(stay.cashKnownYen),
+    ...optionalFields(stay.unknown.length > 0 && stay.unknown, (fees) => ({
+      not_stated: fees.map((fee) => FEE_WORDS[fee]),
+    })),
+  }));
+  return {
+    ...(isFlatsEach
+      ? {
+          change: "a separate flat for each person in the same building, not one shared flat",
+          contracts_count: costs.length,
+          buildings_count: homesGained,
+        }
+      : { ...formatChanges(changes, ctx.profile), more_homes_count: homesGained }),
+    ...(isBetter ? { best_of_them_suits_them_clearly_better_than_the_top_pick: true } : {}),
+    best_of_them: {
+      ...(isFlatsEach ? describeBuilding(card, ctx) : describeCard(card, ctx)),
+      ...(costs.length === 1
+        ? costs[0]
+        : { each_person_has_their_own_contract: costs, amounts_are: "for one person each" }),
+      commute: commutesOf(best.minutesByAnchor, ctx.profile),
+      availability: confirmedWords(card),
+      ...optionalFields(caution, (text) => ({ caution: text })),
+    },
+  };
 }
 
 export function formatHomeWhyNot(why: HomeWhyNot, names: Names): Record<string, unknown> {

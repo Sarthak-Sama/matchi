@@ -46,6 +46,36 @@ const search = {
   ],
 };
 
+const nearMisses = [
+  {
+    change: "a separate flat for each person in the same building, not one shared flat",
+    contracts_count: 2,
+    buildings_count: 3,
+    best_of_them: {
+      home_id: "3",
+      name: named("Invented Heights", "見本ハイツ"),
+      each_person_has_their_own_contract: [{ monthly_yen: 85000 }, { monthly_yen: 88000 }],
+    },
+  },
+];
+
+it("lets a reply offer two separate flats, each at its own rent", () => {
+  const passesWith = (reply: string): boolean =>
+    checkHomeGrounding({
+      reply,
+      toolResults: [{ ...search, near_misses: nearMisses }],
+      profile: { anchors: [], enoughMultipliers: {} },
+    }).pass;
+  const offer =
+    "Maple Court is ¥78,000 a month.\nTwo separate flats in one building would work too.";
+  expect(passesWith(`${offer} Invented Heights has two, at ¥85,000 and ¥88,000 a month.`)).toBe(
+    true,
+  );
+  expect(passesWith(`${offer} Invented Heights has two, at ¥78,000 and ¥88,000 a month.`)).toBe(
+    false,
+  );
+});
+
 const passes = (reply: string): boolean =>
   checkHomeGrounding({
     reply,
