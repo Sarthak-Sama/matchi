@@ -1,0 +1,205 @@
+import { Readable } from "node:stream";
+
+import type { ConversationsView, MeView } from "@tokyo/shared";
+import type { FastifyInstance } from "fastify";
+
+import type { AgentRuntime } from "../agent/agent-runtime.js";
+import { requireSession, sessionNotFound } from "../agent/session-guard.js";
+import { claimSession, deleteAccount } from "../agent/session-store-pg.js";
+import { shortTitle, titleOf } from "../agent/session.js";
+import { requireAccount } from "../auth/current-account.js";
+import { rowsOf, type DbPool } from "../db.js";
+import { IdParamsSchema, keepMemories } from "./lib/direct-session.js";
+import { parseOrThrow } from "./lib/validation.js";
+
+export interface MeDeps {
+  getRuntime: () => Promise<AgentRuntime>;
+  pool: DbPool;
+}
+
+const HEAVY_RATE_LIMIT = { max: 10, timeWindow: "1 minute" };
+
+const ENTITLEMENTS_SQL = `
+  SELECT feature, source, until FROM public.entitlements
+  WHERE account_id = $1 AND (until IS NULL OR until > now()) ORDER BY feature, source`;
+
+const CONVERSATIONS_SQL = `
+  SELECT id, title, created_at AS "createdAt", updated_at AS "updatedAt",
+    ARRAY(SELECT anchor->>'label'
+          FROM jsonb_array_elements(state #> '{profile,anchors}') AS anchor) AS places
+  FROM public.agent_sessions WHERE account_id = $1 ORDER BY updated_at DESC, id`;
+
+interface ConversationRow {
+  id: string;
+  title: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  places: string[];
+}
+
+// Someone who only filled in the form has said nothing to take a title from.
+function titleFromPlaces(places: readonly string[]): string | null {
+  const named = places.filter((place) => place.trim() !== "");
+  return named.length === 0 ? null : shortTitle(`Near ${named.join(" and ")}`);
+}
+
+async function conversationsOf(pool: DbPool, accountId: string): Promise<ConversationsView> {
+  const rows = await rowsOf<ConversationRow>(pool, CONVERSATIONS_SQL, [accountId]);
+  return {
+    sessions: rows.map(({ places, title, createdAt, updatedAt, id }) => ({
+      id,
+      title: title ?? titleFromPlaces(places),
+      createdAt: createdAt.toISOString(),
+      updatedAt: updatedAt.toISOString(),
+    })),
+  };
+}
+
+const listed = (columns: string, from: string, order: string): string =>
+  `(SELECT coalesce(json_agg(x), '[]') FROM (SELECT ${columns} FROM ${from} ORDER BY ${order}) x)`;
+
+// Columns are named one by one, so a new one is left out until someone decides it is no secret.
+// Left out on purpose: session, sign-in and mail-door tokens, passkey keys, the addresses of
+// browsers that get alerts, and numbers Matchi worked out for itself.
+const ACCOUNT_EXPORT_SQL = `
+  SELECT u.email, u.name, u.email_verified AS "emailVerified", u.image, u.created_at AS "createdAt",
+    ${listed(
+      `provider_id AS provider, account_id AS "idThere", created_at AS "createdAt"`,
+      "auth.accounts WHERE user_id = u.id",
+      "created_at",
+    )} AS "outsideSignIns",
+    ${listed(
+      `name, device_type AS "deviceType", created_at AS "createdAt"`,
+      "auth.passkeys WHERE user_id = u.id",
+      "created_at",
+    )} AS passkeys,
+    ${listed(
+      `user_agent AS browser, ip_address AS "networkAddress", created_at AS "createdAt",
+       expires_at AS "expiresAt"`,
+      "auth.sessions WHERE user_id = u.id",
+      "created_at",
+    )} AS "signedInBrowsers",
+    ${listed(
+      `feature, source, until, created_at AS "createdAt"`,
+      "public.entitlements WHERE account_id = u.id",
+      "created_at",
+    )} AS entitlements,
+    ${listed("kind, units, tokens, yen, at", "public.usage_ledger WHERE account_id = u.id", "at")}
+      AS usage,
+    ${listed(
+      `state, created_at AS "createdAt",
+       'data:' || mime || ';base64,' || translate(encode(image, 'base64'), E'\\n', '') AS image`,
+      "public.taste_uploads WHERE account_id = u.id",
+      "created_at",
+    )} AS "tastePictures",
+    ${listed(
+      `created_at AS "createdAt", until`,
+      "public.mail_doors WHERE account_id = u.id",
+      "created_at",
+    )} AS "mailDoors"
+  FROM auth.users u WHERE u.id = $1`;
+
+const CONVERSATION_EXPORT_SQL = `
+  SELECT s.id, s.title, s.created_at AS "createdAt", s.updated_at AS "updatedAt",
+    s.turns AS messages, s.state->'profile' AS profile, s.state->'evidence' AS evidence,
+    ${listed(
+      `via, site, source_url AS "sourceUrl", seen_at AS "seenAt", home`,
+      "public.member_homes WHERE session_id = s.id",
+      "seen_at",
+    )} AS "homesYouAdded",
+    ${listed(
+      `kind, name, url, created_at AS "createdAt"`,
+      "public.watches WHERE session_id = s.id",
+      "created_at",
+    )} AS watches,
+    ${listed(
+      `kind, name, url, monthly_yen AS "monthlyYen", opened_at AS "openedAt", channel, state,
+       created_at AS "createdAt"`,
+      "public.notifications WHERE session_id = s.id",
+      "created_at",
+    )} AS alerts,
+    ${listed(
+      `created_at AS "createdAt"`,
+      "public.push_subscriptions WHERE session_id = s.id",
+      "created_at",
+    )} AS "browsersThatGetAlerts",
+    ${listed(
+      `room_id AS "roomId", wish, answer, quote, checked_at AS "checkedAt"`,
+      "public.wish_answers WHERE session_id = s.id",
+      "checked_at",
+    )} AS "wishAnswers",
+    ${listed(
+      `room_id AS "roomId", result, at`,
+      "public.availability_checks WHERE session_id = s.id",
+      "at",
+    )} AS "homesYouReported",
+    ${listed(
+      `profile, evidence, shortlist, final_pick AS "finalPick", home_shown AS "homesShown",
+       home_actions AS "homeActions", created_at AS "createdAt"`,
+      "public.session_outcomes WHERE session_id = s.id",
+      "created_at",
+    )} AS "sharedOutcome",
+    ${listed(
+      `kind, payload AS details, created_at AS at`,
+      "public.agent_events WHERE session_id = s.id",
+      "created_at",
+    )} AS events
+  FROM public.agent_sessions s WHERE s.account_id = $1 ORDER BY s.updated_at DESC, s.id`;
+
+async function exportOf(
+  { pool, getRuntime }: MeDeps,
+  accountId: string,
+): Promise<Record<string, unknown>> {
+  const { memories } = await getRuntime();
+  const [[account], conversations, remembered] = await Promise.all([
+    rowsOf<object>(pool, ACCOUNT_EXPORT_SQL, [accountId]),
+    rowsOf<object>(pool, CONVERSATION_EXPORT_SQL, [accountId]),
+    memories?.list(accountId) ?? [],
+  ]);
+  return {
+    exportedAt: new Date().toISOString(),
+    account,
+    whatMatchiRemembers: remembered,
+    conversations,
+  };
+}
+
+export function registerMeRoute(app: FastifyInstance, deps: MeDeps): void {
+  const { pool, getRuntime } = deps;
+
+  app.get("/v1/me", async (request): Promise<MeView> => {
+    const { id, email, name } = await requireAccount(request);
+    const entitlements = await rowsOf<MeView["entitlements"][number]>(pool, ENTITLEMENTS_SQL, [id]);
+    return { email, name, entitlements };
+  });
+
+  app.get("/v1/me/sessions", async (request): Promise<ConversationsView> => {
+    const { id } = await requireAccount(request);
+    return conversationsOf(pool, id);
+  });
+
+  app.get("/v1/me/export", { config: { rateLimit: HEAVY_RATE_LIMIT } }, async (request, reply) => {
+    const { id } = await requireAccount(request);
+    const text = JSON.stringify(await exportOf(deps, id), null, 2);
+    return reply
+      .header("content-type", "application/json; charset=utf-8")
+      .header("content-disposition", 'attachment; filename="matchi-export.json"')
+      .header("cache-control", "no-store")
+      .send(Readable.from([text])); // Streamed: Vercel refuses a plain answer over 4.5 MB.
+  });
+
+  app.delete("/v1/me", { config: { rateLimit: HEAVY_RATE_LIMIT } }, async (request, reply) => {
+    await deleteAccount(pool, await requireAccount(request));
+    return reply.status(204).send();
+  });
+
+  app.post("/v1/agent/session/:id/claim", async (request, reply) => {
+    const { id } = parseOrThrow(IdParamsSchema, request.params);
+    const account = await requireAccount(request);
+    const runtime = await getRuntime();
+    const session = await requireSession(runtime.sessions, id, account.id);
+    if (!(await claimSession(pool, id, account.id, titleOf(session)))) throw sessionNotFound(id);
+    await keepMemories(runtime, { ...session, accountId: account.id }, request.log);
+    return reply.status(204).send();
+  });
+}

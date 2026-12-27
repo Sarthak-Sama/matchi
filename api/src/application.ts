@@ -9,6 +9,7 @@ import { createEngine } from "@tokyo/shared";
 import { createMailer } from "@tokyo/shared/server";
 
 import { createAgentRuntimeGetter } from "./agent/agent-runtime.js";
+import { createMemories } from "./agent/memories.js";
 import { createModelClientFromEnv } from "./agent/model-client.js";
 import { useAccounts } from "./auth/current-account.js";
 import { RATE_LIMIT_WINDOW } from "./config.js";
@@ -27,6 +28,7 @@ import { registerAgentRetentionRoute } from "./routes/agent-retention.js";
 import { registerAgentEventsRoute } from "./routes/agent-events.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
+import { registerMeRoute } from "./routes/me.js";
 import { registerNeighborhoodRoute } from "./routes/neighborhoods.js";
 import { registerLocalityRoute } from "./routes/localities.js";
 import { registerMemoriesRoute } from "./routes/memories.js";
@@ -100,7 +102,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerNeighborhoodRoute(instance, deps);
     registerLocalityRoute(instance, deps);
     registerDataStatusRoute(instance, deps);
+    const memories = deps.config.ACCOUNTS_ENABLED ? createMemories(deps.pool) : undefined;
     const getAgentRuntime = createAgentRuntimeGetter(deps, createEngine, {
+      ...(memories && { memories }),
       log: app.log,
       graphMs: deps.graphMs,
       createHomes: deps.config.HOMES_ENABLED
@@ -141,7 +145,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       homesEnabled: deps.config.HOMES_ENABLED,
     });
     registerAgentEventsRoute(instance, { pool: deps.pool });
-    registerMemoriesRoute(instance, { pool: deps.pool });
+    if (memories) {
+      registerMeRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+      registerMemoriesRoute(instance, { pool: deps.pool, memories });
+    }
     registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     done();
   });
