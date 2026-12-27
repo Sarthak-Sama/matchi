@@ -13,6 +13,7 @@ import {
   type StayTerms,
   type UnknownCost,
 } from "../../domain/stay-cost.js";
+import { meetsLayout } from "../../domain/layout.js";
 import { quantile } from "../../domain/stats.js";
 import { monthlyHours } from "../area-terms.js";
 import { FIRM_LIMIT_CONFIDENCE, anchorCaps, firmCapMet, travelNoiseSd } from "../firm-limits.js";
@@ -58,6 +59,7 @@ export const REASONS = [
   "place",
   "not_enough_rooms",
   "walk_through",
+  "layout",
   "too_small",
   "house_rule",
   "must",
@@ -357,7 +359,9 @@ function roomFailure(search: Search, kind: number, room: number, odds: number): 
   }
   const isEnough = bedrooms[room]! >= party.bedrooms || party.bedrooms === 1;
   if (!isEnough) return BIT.not_enough_rooms;
-  return odds === 0 ? BIT.walk_through : 0;
+  const { layouts } = search.profile.home ?? {};
+  const isOther = layouts && meetsLayout(catalog.rooms.info[room]!.layout, layouts) === false;
+  return (isOther ? BIT.layout : 0) | (odds === 0 ? BIT.walk_through : 0);
 }
 
 // Per-payer limits, in yen of one payer.

@@ -11,6 +11,7 @@ import { coverageLine, hunt, HuntBriefSchema, type CatalogRows } from "@tokyo/sh
 
 import { flagValue, runIfMain } from "./cli.js";
 import { withLocalPool } from "./db.js";
+import { prepareQueue } from "./queue.js";
 import { createRanker } from "./rank.js";
 import { readHomePhotos } from "./understand/house-style.js";
 
@@ -33,6 +34,7 @@ function profileFromBrief(brief: HuntBrief): Profile {
     budget: budgetYen === null ? undefined : { value: budgetYen / shares, firm: true },
     home: {
       types: brief.kinds,
+      layouts: brief.layouts,
       stayMonths: brief.stayMonths ?? undefined,
       moveInBy: brief.moveInBy ?? undefined,
       places: brief.places,
@@ -72,6 +74,8 @@ async function main(): Promise<void> {
   if (!file) throw new Error("Usage: pnpm hunt --brief <file.json>");
   const { brief, profile } = await readAsked(file);
   await withLocalPool(async (pool) => {
+    // Saving a home that opened adds a job in the same transaction.
+    await prepareQueue(pool);
     const found = await hunt(pool, brief, createRanker(pool, profile), {
       readPhotos: (roomIds) => readHomePhotos(pool, roomIds),
       onProgress: ({ sourceId, pagesRead, pagesLeft, rooms }) =>

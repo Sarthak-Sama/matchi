@@ -2,11 +2,12 @@ import { extractFigures, matches, near, parseNumber } from "./figures.js";
 import type { Figure } from "./figures.js";
 import { hasToolMarkup, systemPromptLeak } from "./reply-safety.js";
 
-type ClaimKind = "area_name" | "superlative" | "system_leak";
+type ClaimKind = "area_name" | "superlative" | "system_leak" | "home_claim";
 
 interface FailedClaim {
   raw: string;
   kind: ClaimKind;
+  why?: string;
 }
 
 export type GroundingIssue = Figure | FailedClaim;
@@ -16,7 +17,7 @@ interface Fact {
   areaId?: string;
 }
 
-interface AreaName {
+export interface AreaName {
   name: string;
   areaId: string;
 }
@@ -222,7 +223,7 @@ function unmatchedSuperlatives(
   return failed;
 }
 
-function unknownAreaNames(
+export function unknownAreaNames(
   line: string,
   known: readonly AreaName[],
   allowed: ReadonlySet<string>,

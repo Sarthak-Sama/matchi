@@ -1,5 +1,6 @@
 import type { Destination, HuntBrief } from "../contracts/hunt.js";
 import { DEFAULT_MAX_GAP_DAYS, type Party } from "../contracts/homes.js";
+import { haversineMeters } from "../domain/geo.js";
 import type { Profile } from "../engine/contract/profile.js";
 
 export interface StationPlace {
@@ -9,6 +10,8 @@ export interface StationPlace {
   wardCode: string | null;
   // Wards this close to the station, itself included, for "within a walk of" a named place.
   nearWards?: { wardCode: string; metres: number }[];
+  lat?: number;
+  lon?: number;
 }
 
 export interface WardChoice {
@@ -90,14 +93,55 @@ export function stationsNamed(name: string, stations: readonly StationPlace[]): 
   );
 }
 
+type WantedPlace = Pick<HuntBrief["places"][number], "name" | "withinKm">;
+
+function stationsWithin(
+  km: number,
+  middles: readonly StationPlace[],
+  stations: readonly StationPlace[],
+): StationPlace[] {
+  const metresTo = ({ lat, lon }: StationPlace): number =>
+    Math.min(
+      ...middles.map((at) => haversineMeters(at.lat ?? NaN, at.lon ?? NaN, lat ?? NaN, lon ?? NaN)),
+    );
+  return stations.filter((station) => metresTo(station) <= km * 1000);
+}
+
+function stationsAt(
+  { name, withinKm }: WantedPlace,
+  stations: readonly StationPlace[],
+): StationPlace[] {
+  const named = stationsNamed(name, stations);
+  return withinKm && named.length > 0 ? stationsWithin(withinKm, named, stations) : named;
+}
+
 // The stations each named place means, as the ranking wants them.
 export const placeStationsOf = (
-  places: readonly { name: string }[],
+  places: readonly WantedPlace[],
   stations: readonly StationPlace[],
 ): Record<string, string[]> =>
   Object.fromEntries(
-    places.map(({ name }) => [name, stationsNamed(name, stations).map((s) => s.stationGroupId)]),
+    places.map((place) => [
+      place.name,
+      stationsAt(place, stations).map(({ stationGroupId }) => stationGroupId),
+    ]),
   );
+
+const RING_KM = [2, 4, 7, 10] as const;
+
+// The stations a little further out than the named places, in growing rings.
+export function placeRingsOf(
+  places: readonly WantedPlace[],
+  stations: readonly StationPlace[],
+): { km: number; stations: string[] }[] {
+  const middles = places.flatMap(({ name }) => stationsNamed(name, stations));
+  if (middles.length === 0) return [];
+  const reached = Math.max(0, ...places.map((place) => place.withinKm ?? 0));
+  return RING_KM.filter((km) => km > reached).map((km) => ({
+    km,
+    stations: stationsWithin(km, middles, stations).map(({ stationGroupId }) => stationGroupId),
+  }));
+}
 
 const worst = (reached: Reached): number => Math.max(0, ...Object.values(reached.minutesByPerson));
 
@@ -125,8 +169,9 @@ function atPlaces(
   const matched = new Map<string, StationPlace>();
   const nearby: string[] = [];
   const unmatched: string[] = [];
-  for (const { name, maxWalk } of places) {
-    const here = stationsNamed(name, stations);
+  for (const place of places) {
+    const { name, maxWalk } = place;
+    const here = stationsAt(place, stations);
     if (here.length === 0) unmatched.push(name);
     for (const station of here) {
       matched.set(station.stationGroupId, station);
@@ -215,6 +260,7 @@ export function briefFromProfile(
     party,
     budgetYen: forEveryone(profile.budget),
     kinds: home?.types ?? [],
+    ...(home?.layouts ? { layouts: home.layouts } : {}),
     stayMonths: home?.stayMonths ?? null,
     moveInBy: home?.moveInBy ?? null,
     moveInYen: forEveryone(home?.moveInBudget),

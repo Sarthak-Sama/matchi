@@ -27,6 +27,11 @@ export interface HomeInventoryPart {
   minutes: Readonly<Record<string, Float32Array>>;
 }
 
+export interface PlaceRing {
+  km: number;
+  stations: readonly string[];
+}
+
 export interface HomeInventory {
   // Every source's homes first, then the homes this conversation handed over.
   parts: readonly HomeInventoryPart[];
@@ -34,6 +39,9 @@ export interface HomeInventory {
   // The station groups each place in profile.home.places means, by its name. A place that is
   // missing here cannot limit the search.
   placeStations?: Readonly<Record<string, readonly string[]>>;
+  // The stations within some distance of those places, nearest distance first, to say what looking
+  // a little further out would add.
+  placeRings?: readonly PlaceRing[];
 }
 
 export type HomeSort = "best" | "monthly" | "move_in" | "commute" | "size" | "newest";
@@ -53,6 +61,7 @@ export const HOME_EXCLUSIONS = [
   "commute_cap",
   "not_enough_rooms",
   "walk_through",
+  "layout",
   "too_small",
   "no_price",
   "closed",
@@ -205,7 +214,15 @@ export interface HomeComparison {
 }
 
 export interface HomeRelaxOption {
-  limit: "budget" | "move_in_budget" | "commute_cap" | "deposit" | "key_money" | "must";
+  limit:
+    | "budget"
+    | "move_in_budget"
+    | "commute_cap"
+    | "deposit"
+    | "key_money"
+    | "layout"
+    | "place"
+    | "must";
   fact: FactKey | null;
   anchorId: string | null;
   newValue: number | null;
@@ -292,4 +309,6 @@ export interface HomesView {
   pendingChecks: number;
   cursor: string;
   sample: boolean;
+  // Nothing fits by the named places themselves, so these homes are within this far of them.
+  widenedKm?: number;
 }

@@ -38,18 +38,20 @@ const WAIT_SHARE = 0.005;
 const WAIT_DAYS = 60;
 
 const FREE_SQM = 5;
-const SIZE_HALF = 12;
+// Nine tenths of the full value at 40 m², the government's target size for one person in a city.
+const SIZE_HALF = 35;
 const TYPICAL_SQM = [8, 25, 60] as const;
 const FACILITY_HALF = 5;
 const CROWDED_SHOWER = 15;
 
-// Newer means better kept, as far as a year can say.
-const CONDITION_NEW = 0.9;
-const CONDITION_PER_YEAR = 0.012;
-const CONDITION_FLOOR = 0.3;
-const CONDITION_YEAR_SD = 0.15;
+// What a year says of the condition photos would show: fitted on the 60 real flats that have both,
+// so reading a home's photos does not move it up or down by itself.
+const CONDITION_NEW = 0.66;
+const CONDITION_PER_YEAR = 0.0075;
+const CONDITION_FLOOR = 0.34;
+const CONDITION_YEAR_SD = 0.1;
 const CONDITION_UNKNOWN = 0.5;
-const CONDITION_UNKNOWN_SD = 0.25;
+const CONDITION_UNKNOWN_SD = 0.15;
 const RENOVATION_AGE = 5;
 
 const UNIT_COLUMNS = [

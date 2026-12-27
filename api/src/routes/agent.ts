@@ -9,6 +9,7 @@ import type { AgentSession, Lease } from "../agent/session.js";
 import { SessionConflictError } from "../agent/session.js";
 import { acquireLease, releaseLease, requireSession } from "../agent/session-guard.js";
 import { createAgentTools } from "../agent/tools.js";
+import type { ToolContext } from "../agent/tool-types.js";
 import { turnLimitsFrom, turnTokens } from "../agent/turn.js";
 import type { TurnRecord } from "../agent/turn.js";
 import { addTokens, enforceDailyLimit } from "../agent/usage.js";
@@ -24,6 +25,7 @@ export interface AgentRouteDeps {
   model: ModelClient | null;
   queryAreasEnabled: boolean;
   agentReadPool: ReadPool | undefined;
+  homesEnabled?: boolean;
 }
 
 const TurnBodySchema = z.object({
@@ -86,8 +88,15 @@ async function acquireTurnSession(
   }
 }
 
-function toolContextOf(deps: AgentRouteDeps, runtime: AgentRuntime, session: AgentSession) {
+function toolContextOf(
+  deps: AgentRouteDeps,
+  runtime: AgentRuntime,
+  session: AgentSession,
+  onError: (err: unknown) => void,
+): ToolContext {
   return {
+    ...(deps.homesEnabled && runtime.homes ? { homes: runtime.homes } : {}),
+    onError,
     session,
     features: runtime.features,
     computeAnchorTimes: runtime.computeAnchorTimes,
@@ -124,7 +133,9 @@ async function runAndFinish(run: TurnRun): Promise<void> {
       turnId: run.turnId,
       model: run.model,
       tools: run.tools,
-      toolContext: toolContextOf(deps, runtime, session),
+      toolContext: toolContextOf(deps, runtime, session, (err) =>
+        request.log.error({ err, sessionId }, "agent tool failed"),
+      ),
       columnComments: runtime.features.columnComments,
       emit: (event: AgentStreamEvent) => {
         if (event.type !== "done") sse.emit(event);
@@ -200,7 +211,10 @@ function createTurnSaver(
 }
 
 export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): void {
-  const tools = createAgentTools({ queryAreasEnabled: deps.queryAreasEnabled });
+  const tools = createAgentTools({
+    queryAreasEnabled: deps.queryAreasEnabled,
+    homesEnabled: deps.homesEnabled,
+  });
 
   app.post("/v1/agent/turn", { config: { rateLimit: TURN_RATE_LIMIT } }, async (request, reply) => {
     const { sessionId, message, turnId } = parseOrThrow(TurnBodySchema, request.body);

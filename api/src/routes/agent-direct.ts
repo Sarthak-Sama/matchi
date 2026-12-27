@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
 import { applyProfile } from "../agent/profile.js";
-import { buildView } from "../agent/state-view.js";
 import { enforceDailyLimit } from "../agent/usage.js";
 import type { AgentLimits } from "../config.js";
 import type { DbPool } from "../db.js";
@@ -15,6 +14,7 @@ import {
   createDirectSessions,
   findEvidence,
   forkSession,
+  viewOf,
 } from "./lib/direct-session.js";
 import { parseOrThrow } from "./lib/validation.js";
 
@@ -51,12 +51,12 @@ function registerSessionRoutes(
       fromId === undefined
         ? await runtime.sessions.create()
         : await forkSession(runtime.sessions, fromId);
-    return { sessionId: session.id, view: buildView(session.engine) };
+    return { sessionId: session.id, view: await viewOf(session, runtime, request.log) };
   });
 
   app.get("/v1/agent/session/:id", async (request) => {
-    const { session } = await sessions.sessionFor(request);
-    return { view: buildView(session.engine), turns: session.turns };
+    const { session, runtime } = await sessions.sessionFor(request);
+    return { view: await viewOf(session, runtime, request.log), turns: session.turns };
   });
 
   app.put("/v1/agent/session/:id/profile", async (request) => {
@@ -119,9 +119,9 @@ function registerEvidenceRoutes(app: FastifyInstance, sessions: DirectSessions):
 
 function registerQueryRoutes(app: FastifyInstance, sessions: DirectSessions): void {
   app.post("/v1/agent/session/:id/recommend", async (request) => {
-    const { session } = await sessions.sessionFor(request);
+    const { session, runtime } = await sessions.sessionFor(request);
     const { k } = parseOrThrow(RecommendBodySchema, request.body ?? {});
-    return { view: buildView(session.engine, k) };
+    return { view: await viewOf(session, runtime, request.log, k) };
   });
 
   app.post("/v1/agent/session/:id/why-not", async (request) => {

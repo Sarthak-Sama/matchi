@@ -255,10 +255,12 @@ const shownIn = (html: string): string =>
     "",
   );
 
+// A short page that asks for a password is a login page, unless it shows prices all the same: some
+// sites carry a login box for members on every page.
 function hasPassword(tree: PageTree, html: string): boolean {
-  return (
-    /<input[^>]+type\s*=\s*["']?password/i.test(html) && textOf(tree).length < SHORT_PAGE_CHARS
-  );
+  if (!/<input[^>]+type\s*=\s*["']?password/i.test(html)) return false;
+  const text = textOf(tree);
+  return text.length < SHORT_PAGE_CHARS && !/[¥￥]\s*\d|\d\s*円/.test(text);
 }
 
 function textOf(tree: PageTree): string {
@@ -315,6 +317,12 @@ async function fetchRobots(visit: Visit, source: SourceRow, origin: string): Pro
       continue;
     }
     const body = got.bytes ? decode(got.headers, got.bytes) : "";
+    // A picture store answers 403 for a file it does not have, which RFC 9309 reads as no rules. The
+    // owner agreed to that on Dec 27, 2026. A picture that is itself refused still ends the matter.
+    const isStore = url.hostname === visit.imageHost && !belongs(source, url);
+    if (isStore && got.status === 403 && humanCheck(got.headers, body) !== "Human check") {
+      return { ok: true, rules: parseRobots("", AGENT) };
+    }
     const refusal = refusalIn(got, body);
     if (refusal && url.hostname === visit.imageHost && got.status !== 429) {
       return no("robots", `The picture host's robots.txt: ${refusal}`);

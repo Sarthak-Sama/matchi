@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Golden briefs</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: light-dark(#1c2422, #ecf0ee);
+        --soft: light-dark(#53605c, #a9b6b1);
+        --page: light-dark(#f4f6f5, #141a18);
+        --panel: light-dark(#ffffff, #202826);
+        --edge: light-dark(#c9d2ce, #3b4743);
+        --key: light-dark(#0c6b58, #6fd3bb);
+        --on-key: light-dark(#ffffff, #0d2620);
+        --warn: light-dark(#a93a17, #ff9b7a);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        padding: 16px;
+        max-width: 1100px;
+        background: var(--page);
+        color: var(--ink);
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        overflow-wrap: anywhere;
+      }
+      h1,
+      h2,
+      h3,
+      h4 {
+        line-height: 1.3;
+        margin: 16px 0 8px;
+      }
+      .soft {
+        color: var(--soft);
+      }
+      a {
+        color: var(--key);
+      }
+      .panel,
+      article {
+        margin: 12px 0;
+        padding: 12px 16px;
+        border: 1px solid var(--edge);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+      .request,
+      .reply,
+      details pre {
+        white-space: pre-wrap;
+        font: inherit;
+      }
+      .wide {
+        overflow-x: auto;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 15px;
+      }
+      th,
+      td {
+        padding: 4px 12px 4px 0;
+        border-bottom: 1px solid var(--edge);
+        text-align: left;
+        vertical-align: top;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+        gap: 4px 16px;
+        margin: 8px 0;
+        font-size: 14px;
+      }
+      dt {
+        color: var(--soft);
+      }
+      dd {
+        margin: 0;
+      }
+      img {
+        display: block;
+        max-width: 100%;
+        max-height: 280px;
+        border-radius: 6px;
+      }
+      button,
+      input[type="text"] {
+        min-height: 40px;
+        padding: 6px 12px;
+        border: 1px solid var(--edge);
+        border-radius: 8px;
+        background: var(--panel);
+        color: inherit;
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover:enabled {
+        border-color: var(--key);
+      }
+      button[aria-pressed="true"] {
+        border-color: var(--key);
+        background: var(--key);
+        color: var(--on-key);
+      }
+      button:disabled {
+        cursor: default;
+        color: var(--soft);
+      }
+      :focus-visible {
+        outline: 3px solid var(--key);
+        outline-offset: 2px;
+      }
+      input[type="text"] {
+        width: 100%;
+        margin-top: 8px;
+      }
+      .choices {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      #problem:not(:empty) {
+        position: sticky;
+        top: 0;
+        padding: 12px;
+        border-left: 4px solid var(--warn);
+        background: var(--panel);
+      }
+      nav a {
+        display: inline-block;
+        margin-right: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Golden briefs</h1>
+    <p id="problem" role="alert"></p>
+    <section id="summary" class="panel" aria-label="Summary" aria-live="polite">Loading</section>
+    <nav id="jump" aria-label="Briefs"></nav>
+    <main id="briefs"></main>
+    <script>
+      const QUICK = ["Cheaper, please", "Closer to the station", "Bigger", "More modern"];
+      const $ = (id) => document.getElementById(id);
+      let state = null;
+
+      function el(tag, props = {}, ...children) {
+        const node = document.createElement(tag);
+        for (const [name, value] of Object.entries(props)) {
+          if (name.startsWith("on") || name === "className") node[name] = value;
+          else if (value !== false && value !== null) node.setAttribute(name, value);
+        }
+        node.append(...children.filter((child) => child !== null && child !== false));
+        return node;
+      }
+
+      const link = (href, text) =>
+        href ? el("a", { href, target: "_blank", rel: "noreferrer noopener" }, text) : null;
+
+      const problem = (text) => ($("problem").textContent = text);
+
+      async function send(path, body) {
+        problem("");
+        try {
+          const response = await fetch(
+            path,
+            body && { method: "POST", body: JSON.stringify(body) },
+          );
+          if (!response.ok) throw new Error(await response.text());
+          return await response.json();
+        } catch (error) {
+          problem(`Not saved. ${error.message}`);
+          return null;
+        }
+      }
+
+      const HIT = { yes: "yes", no: "no", unjudged: "not yet judged", "not run": "not run" };
+
+      function showSummary() {
+        const { status, lines, scores } = state.summary;
+        const missed = (score) => score.within === "no" || score.listed === "no";
+        const rows = scores.map((score) =>
+          el(
+            "tr",
+            {},
+            ...[
+              String(score.brief),
+              HIT[score.before],
+              `${HIT[score.within]} (reactions used: ${score.reactions})`,
+              HIT[score.listed],
+              score.firstYes,
+              missed(score) ? (score.miss ?? "not labelled yet") : "",
+            ].map((text) => el("td", {}, text)),
+          ),
+        );
+        const heads = [
+          "Brief",
+          "Top three, first answer",
+          "Top three within two reactions",
+          "First twenty",
+          "First yes",
+          "Why it missed",
+        ];
+        $("summary").replaceChildren(
+          el("h2", {}, status),
+          ...lines.map((line) => el("p", {}, line)),
+          el(
+            "div",
+            { className: "wide" },
+            el(
+              "table",
+              {},
+              el(
+                "thead",
+                {},
+                el("tr", {}, ...heads.map((head) => el("th", { scope: "col" }, head))),
+              ),
+              el("tbody", {}, ...rows),
+            ),
+          ),
+          el(
+            "p",
+            { className: "soft" },
+            `This run has counted ¥${state.money.spentYen} of ¥${state.money.maxYen} of model use.`,
+          ),
+        );
+      }
+
+      // One home may be a pick and also in the list, so every copy of its buttons follows the save.
+      function showVerdict(brief, key) {
+        const judged = brief.verdicts[key];
+        const at = `[data-home="${CSS.escape(`${brief.id} ${key}`)}"]`;
+        for (const button of document.querySelectorAll(`button${at}`)) {
+          const isOn =
+            judged &&
+            (button.dataset.reason
+              ? judged.reason === button.dataset.reason
+              : judged.verdict === "yes");
+          button.setAttribute("aria-pressed", String(Boolean(isOn)));
+        }
+        for (const note of document.querySelectorAll(`input${at}`)) {
+          if (judged && note !== document.activeElement) note.value = judged.note;
+        }
+        for (const line of document.querySelectorAll(`[data-said="${brief.id} ${key}"]`)) {
+          line.textContent = verdictWords(judged);
+        }
+      }
+
+      const verdictWords = (judged) => {
+        if (!judged) return "not yet judged";
+        return judged.verdict === "yes" ? "Would inquire" : `No: ${judged.reason}`;
+      };
+
+      async function judge(brief, key, verdict, reason, note) {
+        const next = await send("/api/verdict", { brief: brief.id, key, verdict, reason, note });
+        if (!next) return;
+        state = next;
+        const fresh = state.briefs.find((other) => other.id === brief.id);
+        brief.verdicts = fresh.verdicts;
+        showVerdict(brief, key);
+        showSummary();
+        showMiss(brief.id);
+      }
+
+      function verdictButtons(brief, key, title) {
+        const home = `${brief.id} ${key}`;
+        const note = el("input", {
+          type: "text",
+          "data-home": home,
+          "aria-label": `Note about ${title}`,
+          placeholder: "Note (optional)",
+          value: brief.verdicts[key]?.note ?? "",
+        });
+        note.onchange = () => {
+          const judged = brief.verdicts[key];
+          if (judged) judge(brief, key, judged.verdict, judged.reason, note.value);
+        };
+        const button = (text, verdict, reason) => {
+          const judged = brief.verdicts[key];
+          const isOn =
+            judged && judged.verdict === verdict && (!reason || judged.reason === reason);
+          return el(
+            "button",
+            {
+              type: "button",
+              "data-home": home,
+              "data-reason": reason,
+              "aria-pressed": String(Boolean(isOn)),
+              onclick: () => judge(brief, key, verdict, reason, note.value),
+            },
+            text,
+          );
+        };
+        return el(
+          "div",
+          { role: "group", "aria-label": `Your verdict on ${title}` },
+          el("div", { className: "choices" }, button("Would inquire", "yes", null)),
+          el(
+            "div",
+            { className: "choices" },
+            "No:",
+            ...state.reasons.map((reason) => button(reason, "no", reason)),
+          ),
+          note,
+        );
+      }
+
+      const pairs = (rows) =>
+        el(
+          "dl",
+          {},
+          ...rows.map(([label, value]) => el("div", {}, el("dt", {}, label), el("dd", {}, value))),
+        );
+
+      function homeCard(brief, { key, rank }, place) {
+        const home = brief.homes[key];
+        if (home.removed) {
+          return el(
+            "article",
+            {},
+            el("h4", {}, `${place}. A home from ${home.source}, ranked ${rank}`),
+            el(
+              "p",
+              {},
+              "Its facts and photo were removed after a day, as that site's homes may not be kept. Your verdict: ",
+              el("span", { "data-said": `${brief.id} ${key}` }, verdictWords(brief.verdicts[key])),
+              `. To judge it now, run the command with --again --only ${brief.id}.`,
+            ),
+          );
+        }
+        const title = home.nameJa ? `${home.name} (${home.nameJa})` : home.name;
+        let photo = null;
+        if (home.photo) {
+          const image = el("img", {
+            src: home.photo.url,
+            alt: `Photo of ${home.name}, from ${home.photo.credit}`,
+            referrerpolicy: "no-referrer",
+            loading: "lazy",
+          });
+          image.onerror = () =>
+            image.replaceWith(el("p", { className: "soft" }, "Photo did not load."));
+          photo = image;
+        }
+        return el(
+          "article",
+          {},
+          el("h4", {}, `${place}. ${title}`),
+          el(
+            "p",
+            {},
+            `Ranked ${rank}. `,
+            link(home.link, `Advert on ${home.source}`) ?? `${home.source}, no link`,
+            home.planLink ? " · " : null,
+            link(home.planLink, "Floor plan"),
+          ),
+          photo,
+          el(
+            "p",
+            {},
+            el("strong", {}, "Costs no advert states: "),
+            home.notStated.join(", ") || "none",
+          ),
+          pairs(home.costs),
+          pairs(home.rows),
+          verdictButtons(brief, key, home.name),
+        );
+      }
+
+      function homeList(brief, entries, shownAbove) {
+        return el(
+          "div",
+          {},
+          ...entries.map((entry, i) => {
+            const above = shownAbove.get(entry.key);
+            if (!above) return homeCard(brief, entry, i + 1);
+            const home = brief.homes[entry.key];
+            return el(
+              "p",
+              {},
+              `${i + 1}. ${home.removed ? home.source : home.name}: shown as pick ${above} above. `,
+              el(
+                "strong",
+                { "data-said": `${brief.id} ${entry.key}` },
+                verdictWords(brief.verdicts[entry.key]),
+              ),
+            );
+          }),
+        );
+      }
+
+      function roundView(brief, round, index) {
+        const picks = new Map(round.picks.map((entry, i) => [entry.key, i + 1]));
+        const list = homeList(brief, round.listed, picks);
+        const title = index === 0 ? "First answer" : `After reaction ${index}`;
+        return el(
+          "section",
+          {},
+          el("h3", {}, title),
+          round.reaction && el("p", {}, `Said: “${round.reaction}”`),
+          el(
+            "p",
+            { className: "soft" },
+            `${round.compared} open homes compared, ${round.fit} fit. ${round.model}, commit ${round.commit.slice(0, 7)}, ${new Date(round.at).toLocaleString()}.`,
+          ),
+          el(
+            "div",
+            { className: "panel reply" },
+            round.reply ?? "The reply was removed: it quoted homes that may not be kept.",
+          ),
+          el("h4", {}, "The picks"),
+          round.picks.length
+            ? el("div", {}, ...round.picks.map((entry, i) => homeCard(brief, entry, i + 1)))
+            : el("p", {}, "No picks."),
+          index === 0
+            ? el("div", {}, el("h4", {}, "The first twenty"), list)
+            : el("details", {}, el("summary", {}, "The first twenty after this reaction"), list),
+        );
+      }
+
+      function reactForm(brief) {
+        if (brief.rounds.length === 0) return null;
+        if (brief.reactionsLeft <= 0) return el("p", {}, "Both reactions are used.");
+        const input = el("input", { type: "text", id: `react-${brief.id}`, maxlength: "500" });
+        const button = el("button", { type: "submit" }, "Send to Matchi");
+        const form = el(
+          "form",
+          { className: "panel" },
+          el(
+            "label",
+            { for: `react-${brief.id}` },
+            `React as this person would (${brief.reactionsLeft} left). It is sent as a chat message.`,
+          ),
+          input,
+          el(
+            "div",
+            { className: "choices" },
+            ...QUICK.map((text) =>
+              el(
+                "button",
+                {
+                  type: "button",
+                  onclick: () => {
+                    input.value = text;
+                    input.focus();
+                  },
+                },
+                text,
+              ),
+            ),
+            button,
+          ),
+        );
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          button.disabled = true;
+          button.textContent = "Asking Matchi";
+          const next = await send("/api/react", { brief: brief.id, message: input.value });
+          button.disabled = false;
+          button.textContent = "Send to Matchi";
+          if (!next) return;
+          state = next;
+          showSummary();
+          showBrief(brief.id);
+          $(`brief-${brief.id}`).querySelector("section:last-of-type h3").scrollIntoView();
+        };
+        return form;
+      }
+
+      function showMiss(id) {
+        const score = state.summary.scores.find((other) => other.brief === id);
+        const brief = state.briefs.find((other) => other.id === id);
+        const box = $(`miss-${id}`);
+        const isMissed = score.within === "no" || score.listed === "no";
+        if (!isMissed) return box.replaceChildren();
+        box.replaceChildren(
+          el(
+            "div",
+            { className: "panel", role: "group", "aria-label": `Why brief ${id} missed` },
+            "This brief missed. Why?",
+            el(
+              "div",
+              { className: "choices" },
+              ...state.misses.map((miss) =>
+                el(
+                  "button",
+                  {
+                    type: "button",
+                    "aria-pressed": String(brief.miss === miss),
+                    onclick: async () => {
+                      const next = await send("/api/miss", { brief: id, miss });
+                      if (!next) return;
+                      state = next;
+                      showSummary();
+                      showMiss(id);
+                      $(`miss-${id}`).querySelector('[aria-pressed="true"]').focus();
+                    },
+                  },
+                  miss,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      function showBrief(id) {
+        const brief = state.briefs.find((other) => other.id === id);
+        $(`brief-${id}`).replaceChildren(
+          el(
+            "h2",
+            {},
+            `Brief ${id}`,
+            el(
+              "span",
+              { className: "soft" },
+              ` ${brief.kind}${brief.invented ? " · invented person" : ""}`,
+            ),
+          ),
+          el("div", { className: "panel request" }, brief.request),
+          brief.judgeOnly
+            ? el(
+                "details",
+                {},
+                el("summary", {}, "What only the judge knows"),
+                el("pre", {}, brief.judgeOnly),
+              )
+            : "",
+          ...brief.rounds.map((round, index) => roundView(brief, round, index)),
+          brief.rounds.length
+            ? ""
+            : el("p", {}, "No answer yet. The terminal says why; run the command again."),
+          reactForm(brief) ?? "",
+          el("div", { id: `miss-${id}` }),
+        );
+        showMiss(id);
+      }
+
+      send("/api/state").then((first) => {
+        if (!first) return;
+        state = first;
+        showSummary();
+        $("jump").replaceChildren(
+          ...state.briefs.map(({ id }) => el("a", { href: `#brief-${id}` }, `Brief ${id}`)),
+        );
+        $("briefs").replaceChildren(
+          ...state.briefs.map(({ id }) => el("section", { id: `brief-${id}` })),
+        );
+        for (const { id } of state.briefs) showBrief(id);
+        if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+      });
+    </script>
+  </body>
+</html>

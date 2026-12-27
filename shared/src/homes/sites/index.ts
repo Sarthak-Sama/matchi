@@ -5,6 +5,9 @@ import { begood } from "./begood.js";
 import { housecom } from "./housecom.js";
 import { modernLivingTokyo } from "./modern-living-tokyo.js";
 import { rStore } from "./r-store.js";
+import { chintai } from "./chintai.js";
+import { tokyoSharehouse } from "./tokyo-sharehouse.js";
+import { sampleSite } from "./sample-site.js";
 import { couri } from "./couri.js";
 import { gaijinpot } from "./gaijinpot.js";
 import { goodroom } from "./goodroom.js";
@@ -14,6 +17,8 @@ import { socialApartment } from "./social-apartment.js";
 import { suumo } from "./suumo.js";
 import { ur } from "./ur.js";
 
+export { SAMPLE_SITE_URL, sampleSite } from "./sample-site.js";
+
 // Matchi opens these.
 const OPEN: readonly Site[] = [
   oakhouse,
@@ -22,6 +27,8 @@ const OPEN: readonly Site[] = [
   able,
   housecom,
   rStore,
+  tokyoSharehouse,
+  chintai,
   begood,
   socialApartment,
   aprilMoon,
@@ -32,6 +39,10 @@ const OPEN: readonly Site[] = [
 const CLOSED: readonly Site[] = [suumo, homesCoJp, gaijinpot, ur];
 
 export const SITES: readonly Site[] = [...OPEN, ...CLOSED];
+
+// The sample site too, for the crawl and the store, which know a source by its id.
+export const siteById = (id: string): Site | null =>
+  [...SITES, sampleSite].find((site) => site.id === id) ?? null;
 
 export function siteFor(url: string): Site | null {
   const host = new URL(url).hostname;

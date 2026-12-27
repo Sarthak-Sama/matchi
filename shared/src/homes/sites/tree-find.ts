@@ -2,6 +2,7 @@
 import type { Fee, Fees } from "../../contracts/fees.js";
 import type { HuntBrief, PageTree, ReadRoom } from "../../contracts/hunt.js";
 import type { FactKey, FactValues, Wish } from "../../contracts/facts.js";
+import { layoutOf, meetsLayout } from "../../domain/layout.js";
 import { builtYearIn, normalize, stopsIn, tokyoDay } from "../reader/fields.js";
 
 export function findAll(node: PageTree, match: (node: PageTree) => boolean): PageTree[] {
@@ -98,6 +99,18 @@ export function bedroomsNeeded(brief: HuntBrief): number | null {
   const asked = bedrooms ?? (ownDoors === true && people > 1 ? people : 0);
   const least = Math.max(asked, mustWishes(brief).get("bedrooms")?.min ?? 0);
   return least > 0 ? least : null;
+}
+
+// Which of the layouts a site can filter on to ask it for. Empty when any will do.
+export function layoutsToAsk(brief: HuntBrief, offered: readonly string[]): string[] {
+  const least = bedroomsNeeded(brief) ?? 0;
+  const most = mustWishes(brief).get("bedrooms")?.max ?? Infinity;
+  const { layouts } = brief;
+  if (least <= 1 && most === Infinity && !layouts) return [];
+  return offered.filter((name) => {
+    const rooms = layoutOf(name)?.rooms ?? 0;
+    return rooms >= least && rooms <= most && (!layouts || meetsLayout(name, layouts));
+  });
 }
 
 export const wantsFlats = (brief: HuntBrief): boolean =>

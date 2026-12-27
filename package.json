@@ -49,6 +49,7 @@
     "import:locality-aliases": "tsx --env-file-if-exists=.env scripts/src/import-locality-aliases.ts",
     "fetch:census": "tsx --env-file-if-exists=.env scripts/src/fetch-census.ts",
     "import:town-codes": "tsx --env-file-if-exists=.env scripts/src/import-town-codes.ts",
+    "import:address-points": "tsx --env-file-if-exists=.env scripts/src/import-address-points.ts",
     "fetch:dem": "tsx --env-file-if-exists=.env scripts/src/fetch-dem.ts",
     "import:terrain": "tsx --env-file-if-exists=.env scripts/src/import-terrain.ts",
     "import:building-age": "tsx --env-file-if-exists=.env scripts/src/import-building-age.ts",

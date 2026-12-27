@@ -112,6 +112,17 @@ export function relaxHomes(ranking: Ranking): HomeRelaxOption[] {
   money("move_in_budget", "cash", profile.home?.moveInBudget);
   offer("deposit", null, (p) => onlyFails(p, BIT.deposit));
   offer("key_money", null, (p) => onlyFails(p, BIT.key_money));
+  offer("layout", null, (p) => onlyFails(p, BIT.layout));
+
+  const walk = Math.max(0, ...(profile.home?.places ?? []).map((place) => place.maxWalk));
+  for (const ring of search.inventory.placeRings ?? []) {
+    const stations = new Set(ring.stations);
+    offer("place", ring.km, (p) => {
+      if (!onlyFails(p, BIT.place)) return false;
+      const { access } = catalog.houses.info[catalog.roomHouse[screened.rooms[p]!]!]!;
+      return access.some((stop) => stop.walkMinutes <= walk && stations.has(stop.stationGroupId));
+    });
+  }
 
   const caps = anchorCaps(profile);
   profile.anchors.forEach((anchor, relaxed) => {

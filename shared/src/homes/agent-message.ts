@@ -1,6 +1,7 @@
 import { FACTS, type FactKey, type Wish } from "../contracts/facts.js";
 import type { HomeKind } from "../contracts/homes.js";
 import type { HuntBrief } from "../contracts/hunt.js";
+import { askableWishes } from "../domain/resident-wishes.js";
 
 const FACT_JA: Readonly<Record<FactKey, string>> = {
   separate_bath_toilet: "バス・トイレ別",
@@ -169,11 +170,17 @@ function commuteLine(brief: HuntBrief): Line[] {
 
 function placeLine({ places }: HuntBrief): Line[] {
   if (places.length === 0) return [];
-  const ja = places.map(({ name, nameJa, maxWalk }) => {
+  const ja = places.map(({ name, nameJa, maxWalk, withinKm }) => {
     const place = nameJa === undefined ? name : stationJa(nameJa);
-    return `${place}周辺（徒歩${maxWalk}分以内）`;
+    return withinKm
+      ? `${place}から${withinKm}km以内の駅の周辺（徒歩${maxWalk}分以内）`
+      : `${place}周辺（徒歩${maxWalk}分以内）`;
   });
-  const en = places.map(({ name, maxWalk }) => `near ${name} (${maxWalk} minutes' walk or less)`);
+  const en = places.map(({ name, maxWalk, withinKm }) =>
+    withinKm
+      ? `near a station within ${withinKm} km of ${name} (${maxWalk} minutes' walk or less)`
+      : `near ${name} (${maxWalk} minutes' walk or less)`,
+  );
   return [{ ja: `エリア：${ja.join("、")}`, en: `Area: ${en.join("; ")}` }];
 }
 
@@ -247,7 +254,8 @@ function wishLines({ wishes }: HuntBrief): Line[] {
   });
 }
 
-function ownWords({ style, openWishes = [] }: HuntBrief): Line[] {
+function ownWords({ style, openWishes: said = [] }: HuntBrief): Line[] {
+  const openWishes = askableWishes(said);
   const quoted = (words: readonly string[], open: string, close: string, join: string) =>
     words.map((word) => `${open}${word}${close}`).join(join);
   const lines: Line[] = [];

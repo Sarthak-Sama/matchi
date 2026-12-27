@@ -20,6 +20,8 @@ export type Party = z.infer<typeof PartySchema>;
 export const PlaceSchema = z.object({
   name: z.string().min(1).max(100),
   maxWalk: z.number().int().positive().max(60),
+  // Counts the stations this far from it too, once they agree to look further out.
+  withinKm: z.number().positive().max(10).optional(),
 });
 export type Place = z.infer<typeof PlaceSchema>;
 
@@ -133,4 +135,11 @@ export interface FeePrior {
   medianRentMonths: number | null;
   sigma: number;
   n: number;
+}
+
+// One wish no advert states, as a home's card may show it. The quote is from that home's advert.
+export interface WishNote {
+  wish: string;
+  answer: "yes" | "no" | "unclear";
+  quote: string | null;
 }

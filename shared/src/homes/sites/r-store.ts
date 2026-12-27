@@ -3,7 +3,6 @@ import type { Fees } from "../../contracts/fees.js";
 import type { HuntBrief, PageTree, ReadResult, ReadRoom, Site } from "../../contracts/hunt.js";
 import { bedroomsOf, layoutIn, stopsIn } from "../reader/fields.js";
 import {
-  bedroomsNeeded,
   builtFrom,
   feeIn,
   findAll,
@@ -11,6 +10,7 @@ import {
   floorOf,
   hasClass,
   known,
+  layoutsToAsk,
   moveIn,
   mustWishes,
   noRoom,
@@ -60,23 +60,19 @@ const RENTS = [
 const SIZES = [...range(20, 100, 5), 150, 200, 300];
 const WALKS = [1, 5, 7, 10, 15];
 const AGES = [1, 5, 10, 15, 20, 25, 30];
-const LAYOUTS: readonly (readonly [bedrooms: number, names: readonly string[]])[] = [
-  [1, ["1R", "1K", "1DK", "1LDK", "1SLDK"]],
-  [2, ["2K", "2DK", "2LDK", "2SLDK"]],
-  [3, ["3K", "3DK", "3LDK", "3SLDK"]],
-  [4, ["4K", "4DK", "4LDK", "4SLDK"]],
-  [5, ["5K以上"]],
+const LAYOUTS = [
+  ...["1R", "1K", "1DK", "1LDK", "1SLDK", "2K", "2DK", "2LDK", "2SLDK", "3K", "3DK", "3LDK"],
+  ...["3SLDK", "4K", "4DK", "4LDK", "4SLDK"],
 ];
 
 const param = (name: string, value: string | number): string =>
   `${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
 
 function layoutParams(brief: HuntBrief): string[] {
-  const least = bedroomsNeeded(brief) ?? 0;
-  const most = mustWishes(brief).get("bedrooms")?.max ?? Infinity;
-  if (least <= 1 && most === Infinity) return [];
-  return LAYOUTS.filter(([n]) => n >= least && n <= most).flatMap(([, names]) =>
-    names.map((name) => param("sb_floor_plan[]", name)),
+  const names = layoutsToAsk(brief, LAYOUTS);
+  const isOpenEnded = names.includes("4LDK");
+  return [...names, ...(isOpenEnded ? ["5K以上"] : [])].map((name) =>
+    param("sb_floor_plan[]", name),
   );
 }
 

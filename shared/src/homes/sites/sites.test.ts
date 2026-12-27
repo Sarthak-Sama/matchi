@@ -139,6 +139,57 @@ const CASES = [
     },
   },
   {
+    // A guarantee charged as a share of rent is left out; the column beside the house is not read.
+    site: "tokyo-sharehouse",
+    fixture: "tokyo-sharehouse-house",
+    url: "https://tokyosharehouse.com/jpn/house/detail/9001/",
+    expect: {
+      rooms: [
+        [
+          "201",
+          52000,
+          8.1,
+          "open",
+          null,
+          "cleaning=25000 common=14000 contract=10000 deposit=30000",
+        ],
+        ["302", 38000, 12, "open", null, "common=12000 contract=20000 deposit=30000"],
+      ],
+      facts: {
+        women_only: true,
+        foreigners_ok: true,
+        two_people_ok: false,
+        max_age: 39,
+        walk_minutes: 7,
+      },
+    },
+  },
+  {
+    // A share of the rent, as the agency fee is here, stays unknown.
+    site: "chintai",
+    fixture: "chintai-room",
+    url: "https://www.chintai.net/detail/bk/C000000020000000000000000002/",
+    expect: {
+      rooms: [
+        [
+          null,
+          124000,
+          41.5,
+          "soon",
+          "2030-03-11",
+          "cleaning=55000 common=6000 contract=11000 deposit=124000 key_money=0 renewal=124000",
+        ],
+      ],
+      facts: {
+        separate_bath_toilet: true,
+        two_people_ok: true,
+        south_facing: true,
+        fixed_term: true,
+        built_year: 2014,
+      },
+    },
+  },
+  {
     // A whole-building lease among the rooms is not a room.
     site: "begood",
     fixture: "begood-rooms",
@@ -279,6 +330,16 @@ const LIST_CASES: {
     url: "https://www.r-store.jp/chintai/room/503",
     expect: [],
   },
+  {
+    // Two shops' adverts of one numbered flat are one, on the cheaper terms.
+    site: "chintai",
+    fixture: "chintai-list",
+    url: "https://www.chintai.net/list/area/tokyo/13101/?cd=1",
+    expect: [
+      ["/detail/bk/C000000020000000000000000002/", 124000, 6000, 124000, "zero", "2DK", 41.5, null],
+      ["/detail/bk/C000000020000000000000000003/", 130000, "zero", "zero", 130000, "2K", 33, null],
+    ],
+  },
 ];
 
 test.each(LIST_CASES)("$site reads $fixture", ({ site, fixture, url, expect: rows }) => {
@@ -288,4 +349,31 @@ test.each(LIST_CASES)("$site reads $fixture", ({ site, fixture, url, expect: row
   const result = read(pageTreeFromHtml(html), url, found!, NOW);
   expect(result.rejected).toEqual([]);
   expect(result.rooms.map(rowOf)).toEqual(rows);
+});
+
+// Their area lists show houses, not rooms.
+test("tokyo-sharehouse reads its area list as houses", () => {
+  const url = "https://tokyosharehouse.com/jpn/area/search/2/";
+  const html = readFileSync(
+    new URL("./fixtures/tokyo-sharehouse-list.html", import.meta.url),
+    "utf8",
+  );
+  const result = read(pageTreeFromHtml(html), url, siteFor(url)!, NOW);
+
+  expect(result.rejected).toEqual([]);
+  expect(
+    result.houses.map((house) => [
+      house.url.replace(/^https:\/\/[^/]+/, ""),
+      house.status,
+      house.rentFromYen,
+      house.rentToYen,
+      house.stops.map((stop) => `${stop.station} ${stop.walkMinutes}`),
+      house.facts.women_only,
+      house.facts.max_age,
+    ]),
+  ).toEqual([
+    ["/jpn/house/detail/9001/", "open", 52000, 68000, ["試作町 7", "見本橋 12"], false, 39],
+    ["/jpn/house/detail/9002/", "soon", 61000, 61000, ["見本橋 9"], true, 49],
+    ["/jpn/house/detail/9003/", "full", null, null, ["例ヶ丘 3"], false, undefined],
+  ]);
 });

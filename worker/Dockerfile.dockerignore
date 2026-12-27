@@ -1,0 +1,12 @@
+# Everything stays out unless it is named here, so no key or private file can reach a builder.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!shared
+!worker
+**/node_modules
+**/dist
+**/.env*
+**/*.test.ts

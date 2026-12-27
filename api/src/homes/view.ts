@@ -1,4 +1,5 @@
 import {
+  placeRingsOf,
   placeStationsOf,
   type AreaFeatures,
   type Engine,
@@ -59,6 +60,8 @@ interface Opened {
   mine: HandedOver | null;
   asked: string;
   inventory: HomeInventory;
+  // The same homes, with the named places reaching further, by how far.
+  wider: Map<number, HomeInventory>;
   until: number;
 }
 
@@ -149,6 +152,8 @@ const minutesAt = (
   );
 };
 
+const ENOUGH_NEARBY = 3;
+
 export function createHomesService(deps: HomesDeps): HomesService {
   const { pool, config } = deps;
   const sample = config.HOMES_SAMPLE;
@@ -200,7 +205,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
     const mineKey = JSON.stringify(found);
     const asked = JSON.stringify([
       profile.anchors.map(({ id, period, stationId, point }) => [id, period, stationId, point]),
-      wanted.map((place) => place.name),
+      wanted.map((place) => [place.name, place.withinKm]),
     ]);
     const before = opened.get(session.engine);
     const isSame = before?.sessionId === session.id && before.stored === stored;
@@ -236,15 +241,43 @@ export function createHomesService(deps: HomesDeps): HomesService {
         ],
         now,
         placeStations: placeStationsOf(wanted, stations),
+        placeRings: placeRingsOf(wanted, stations),
       },
+      wider: new Map(),
       until: Math.min(now + SAME_NOW_MS, stored.endsAt, ...pickEnds.map((endsAt) => endsAt + 1)),
     };
     opened.set(session.engine, next);
     return next;
   };
 
+  // Someone who names a place with nothing free by it is shown the nearest that there is.
+  const rankNear = (
+    engine: Engine,
+    { inventory, wider }: Opened,
+  ): { ranking: HomeSession; widenedKm: number | null } => {
+    const ranking = engine.homes(inventory);
+    const rings = inventory.placeRings ?? [];
+    if (rings.length === 0 || ranking.recommend().total > 0) return { ranking, widenedKm: null };
+    let found: { ranking: HomeSession; widenedKm: number | null } = { ranking, widenedKm: null };
+    for (const { km, stations } of rings) {
+      let reaching = wider.get(km);
+      if (!reaching) {
+        const names = Object.keys(inventory.placeStations ?? {});
+        const placeStations = Object.fromEntries(names.map((name) => [name, stations]));
+        const placeRings = rings.filter((ring) => ring.km > km);
+        reaching = { ...inventory, placeStations, placeRings };
+        wider.set(km, reaching);
+      }
+      const next = engine.homes(reaching);
+      const { total } = next.recommend();
+      if (total > 0) found = { ranking: next, widenedKm: km };
+      if (total >= ENOUGH_NEARBY) break;
+    }
+    return found;
+  };
+
   const openHomes = (
-    ranking: HomeSession,
+    { ranking, widenedKm }: ReturnType<typeof rankNear>,
     { inventory, mine, stored }: Opened,
     profile: Profile,
     where: Places,
@@ -299,6 +332,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
         pendingChecks: 0,
         cursor: stored.asOf,
         sample,
+        ...(widenedKm === null ? {} : { widenedKm }),
       };
     };
 
@@ -344,7 +378,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
         engine.setTasteSpace(space);
         spaces.set(engine, space);
       }
-      return openHomes(engine.homes(made.inventory), made, profile, places(areas, book));
+      return openHomes(rankNear(engine, made), made, profile, places(areas, book));
     },
   };
 }

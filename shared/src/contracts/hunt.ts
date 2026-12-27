@@ -17,6 +17,8 @@ export interface HuntBrief {
   // A month, for everyone together.
   budgetYen: number | null;
   kinds: HomeKind[];
+  // Such as 1LDK. A flat must be one of these or roomier.
+  layouts?: string[];
   stayMonths: number | null;
   moveInBy: string | null;
   // Most to pay to move in, for everyone together.
@@ -105,6 +107,9 @@ export interface Site {
   addresses(brief: HuntBrief): { url: string; covers: string }[];
   // Door 1 only: its sitemap or list pages.
   fullList?(): string[];
+  // Its sitemap's dates move whenever a home's page does, so a page with an older date is not read
+  // again. Left out where they are missing or nobody has checked them.
+  datesItsList?: boolean;
   // What the home at this address is. Null when the address is not a home's own page, which is how
   // a sitemap is sorted.
   kindOf?(url: string): HomeKind | null;

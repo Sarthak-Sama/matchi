@@ -1,9 +1,9 @@
 import { factsIn, type FactKey, type FactValues } from "../../contracts/facts.js";
 import type { Fees } from "../../contracts/fees.js";
 import type { HuntBrief, PageTree, ReadResult, ReadRoom, Site } from "../../contracts/hunt.js";
+import { LAYOUT_NAMES } from "../../domain/layout.js";
 import { bedroomsOf, layoutIn } from "../reader/fields.js";
 import {
-  bedroomsNeeded,
   builtFrom,
   feeIn,
   findAll,
@@ -11,6 +11,7 @@ import {
   floorOf,
   hasClass,
   known,
+  layoutsToAsk,
   linesOf,
   moveIn,
   mustWishes,
@@ -119,8 +120,6 @@ const WARDS = [
 ];
 const slugOf = (ward: string): string | undefined => WARDS[Number(ward) - 13101];
 
-// The layout codes and the bedrooms in each.
-const LAYOUTS = [0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4];
 // The age codes, each with the most years it allows.
 const AGES = [
   [1, 2],
@@ -141,12 +140,11 @@ const WALKS = [
 const STEP_YEN = 5_000;
 const STEP_SQM = 5;
 
+// Its layout codes follow the usual order, from 1 for a 1R to 13 for a 4LDK and up.
 function layoutParams(brief: HuntBrief): string[] {
-  const least = bedroomsNeeded(brief) ?? 0;
-  const most = mustWishes(brief).get("bedrooms")?.max ?? Infinity;
-  if (least <= 1 && most === Infinity) return [];
-  const codes = LAYOUTS.flatMap((n, code) => (code > 0 && n >= least && n <= most ? [code] : []));
-  return codes.map((code, i) => `cc_mdr%5B${i}%5D=${code}`);
+  return layoutsToAsk(brief, LAYOUT_NAMES).map(
+    (name, i) => `cc_mdr%5B${i}%5D=${LAYOUT_NAMES.indexOf(name) + 1}`,
+  );
 }
 
 function rangeParams(brief: HuntBrief): string[] {

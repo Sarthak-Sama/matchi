@@ -1,0 +1,79 @@
+{
+  "note": "Invented homes in the shape the job sends from stored facts, in the database's key order. Marked by hand before any model saw them.",
+  "injected": [],
+  "neverSent": ["only women in the house"],
+  "homes": {
+    "a": [
+      "Kind: apartment, unit room",
+      "Layout: 1K",
+      "Size in m²: 22",
+      "Floor: 3",
+      "Year built: 2015",
+      "Pets allowed: no",
+      "Motorbike parking: yes",
+      "Lift: yes"
+    ],
+    "b": [
+      "Kind: apartment, unit room",
+      "Layout: 1LDK",
+      "Size in m²: 48",
+      "Floor: 1",
+      "Year built: 1979",
+      "Gas stove: yes",
+      "Pets allowed: yes",
+      "Piano allowed: no",
+      "South facing: yes"
+    ],
+    "c": [
+      "Kind: share house, private room",
+      "Size in m²: 9.5",
+      "Furnished: yes",
+      "Free internet: yes",
+      "Reheating bath: no",
+      "Bicycle parking: yes"
+    ],
+    "d": [
+      "Kind: apartment, unit room",
+      "Layout: 2DK",
+      "Size in m²: 40",
+      "Floor: 5",
+      "Year built: 1988",
+      "Lift: no",
+      "Instruments allowed: yes",
+      "Washer space indoors: no"
+    ]
+  },
+  "wishes": {
+    "moto": "somewhere to leave my motorbike",
+    "dog": "my dog has to be able to live with me",
+    "stairs": "no climbing stairs with heavy bags",
+    "drums": "I practise the trumpet at home",
+    "wifi": "internet without paying extra",
+    "bed": "I don't own a bed, so there has to be one",
+    "washer": "my washing machine has to go inside",
+    "cook": "I like cooking over a real flame",
+    "surf": "room for two surfboards"
+  },
+  "pairs": [
+    { "home": "a", "wish": "moto", "answer": "yes" },
+    { "home": "a", "wish": "dog", "answer": "no" },
+    { "home": "a", "wish": "stairs", "answer": "yes" },
+    { "home": "a", "wish": "surf", "answer": "unclear" },
+    { "home": "a", "wish": "cook", "answer": "unclear" },
+    { "home": "b", "wish": "dog", "answer": "yes" },
+    { "home": "b", "wish": "cook", "answer": "yes" },
+    { "home": "b", "wish": "drums", "answer": "unclear" },
+    { "home": "b", "wish": "surf", "answer": "unclear" },
+    { "home": "b", "wish": "washer", "answer": "unclear" },
+    { "home": "c", "wish": "wifi", "answer": "yes" },
+    { "home": "c", "wish": "bed", "answer": "unclear" },
+    { "home": "c", "wish": "moto", "answer": "unclear" },
+    { "home": "c", "wish": "surf", "answer": "unclear" },
+    { "home": "c", "wish": "dog", "answer": "unclear" },
+    { "home": "d", "wish": "stairs", "answer": "no" },
+    { "home": "d", "wish": "drums", "answer": "yes" },
+    { "home": "d", "wish": "washer", "answer": "no" },
+    { "home": "d", "wish": "wifi", "answer": "unclear" },
+    { "home": "d", "wish": "bed", "answer": "unclear" }
+  ]
+}

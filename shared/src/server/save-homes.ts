@@ -1,10 +1,17 @@
 import type { FactKey, FactValues } from "../contracts/facts.js";
 import { FEE_KEYS, type Fees } from "../contracts/fees.js";
-import type { Bedroom, RoomStatus, SourceKind, StationAccess } from "../contracts/homes.js";
+import type {
+  Bedroom,
+  RoomStatus,
+  SourceDoor,
+  SourceKind,
+  StationAccess,
+} from "../contracts/homes.js";
 import type { ReadResult } from "../contracts/hunt.js";
 import { feeSummary } from "../domain/stay-cost.js";
-import { SITES } from "../homes/sites/index.js";
+import { siteById } from "../homes/sites/index.js";
 import { draftHomes, type HouseDraft, type PageRead, type RoomDraft } from "./home-drafts.js";
+import { enqueue, roomOpenedJob } from "./jobs.js";
 import type { Db } from "./open-page.js";
 import { resolveStops, stationBook, type StationBook } from "./stations.js";
 import { tieTwins } from "./tie-twins.js";
@@ -80,6 +87,7 @@ function mergeBedrooms(room: RoomDraft, before: StoredRoom | undefined): Bedroom
 interface Merged {
   room: RoomDraft;
   changed: boolean;
+  before: StoredRoom | undefined;
 }
 
 function mergeRoom(draft: RoomDraft, before: StoredRoom | undefined, now: Date): Merged {
@@ -97,7 +105,8 @@ function mergeRoom(draft: RoomDraft, before: StoredRoom | undefined, now: Date):
     bedrooms: mergeBedrooms(draft, before),
     facts: { ...lastingFacts(before?.facts ?? {}), ...draft.facts },
   };
-  return { room, changed: before?.status !== status || before.rent_yen !== draft.rentYen };
+  const changed = before?.status !== status || before.rent_yen !== draft.rentYen;
+  return { room, changed, before };
 }
 
 const HOUSE_SQL = `
@@ -185,6 +194,8 @@ interface Context {
   now: Date;
   expiresAt: Date | null;
   book: StationBook;
+  // A crawl closes what it no longer finds only once the whole read is judged, in read-health.
+  closesUnlisted: boolean;
 }
 
 async function saveHouse(ctx: Context, house: HouseDraft): Promise<string> {
@@ -227,6 +238,10 @@ async function storedRooms(db: Db, houseId: string): Promise<Map<string, StoredR
   return new Map((rows as StoredRoom[]).map((room) => [room.source_key, room]));
 }
 
+// A source kept for a day forgets its rooms, so there a room seen for the first time is no news.
+const hasOpened = ({ expiresAt }: Context, { room, before }: Merged): boolean =>
+  room.status === "open" && (before ? before.status !== "open" : expiresAt === null);
+
 async function saveRoom(ctx: Context, houseId: string, merged: Merged): Promise<string> {
   const { room } = merged;
   const summary = feeSummary(room.fees);
@@ -268,6 +283,9 @@ async function saveRoom(ctx: Context, houseId: string, merged: Merged): Promise<
   ]);
   const roomId = (rows[0] as { room_id: string }).room_id;
   if (merged.changed) await noteChange(ctx.db, roomId, ctx.now, room.status, room.rentYen);
+  if (hasOpened(ctx, merged)) {
+    await enqueue(ctx.db, roomOpenedJob, { v: 1, roomId, openedAt: ctx.now.toISOString() });
+  }
   await savePhotos(ctx.db, houseId, isUnit ? roomId : null, room);
   return roomId;
 }
@@ -328,7 +346,7 @@ async function saveHome(ctx: Context, house: HouseDraft, saved: Saved): Promise<
     if (merged.changed) saved.changed++;
     if (merged.room.status === "open") saved.free++;
   }
-  if (!house.complete) return;
+  if (!house.complete || !ctx.closesUnlisted) return;
   const gone = [...before.values()].filter((room) => !seen.has(room.source_key));
   saved.closed += await closeRooms(
     ctx.db,
@@ -337,16 +355,24 @@ async function saveHome(ctx: Context, house: HouseDraft, saved: Saved): Promise<
   );
 }
 
+// A home's own page that counts more free rooms than it was read to have hides a failed row.
+function rowsFailed(read: ReadResult, page: SaveInput["page"]): number {
+  const { rejected, rooms, statedFree } = read;
+  if (rejected.length > 0 || statedFree === null || page !== "home") return rejected.length;
+  const free = rooms.filter(({ status }) => status === "open" || status === "soon").length;
+  return Math.max(0, statedFree - free);
+}
+
 export async function saveRead(db: Db, input: SaveInput): Promise<Saved> {
   const { sourceId, url, read, now, page, home } = input;
   const found = await db.query(
-    "SELECT name, kind, keep_hours FROM public.listing_sources WHERE source_id = $1",
+    "SELECT name, kind, door, keep_hours FROM public.listing_sources WHERE source_id = $1",
     [sourceId],
   );
   const source = found.rows[0] as
-    { name: string; kind: SourceKind; keep_hours: number | null } | undefined;
+    { name: string; kind: SourceKind; door: SourceDoor; keep_hours: number | null } | undefined;
   if (!source) throw new Error(`Unknown source ${sourceId}`);
-  const site = SITES.find(({ id }) => id === sourceId) ?? null;
+  const site = siteById(sourceId);
   // One order for everyone, so two pages saved at once cannot wait for each other.
   const houses = draftHomes({ url, read, source, site, page, home }).sort((a, b) =>
     a.key.localeCompare(b.key, "en"),
@@ -356,12 +382,22 @@ export async function saveRead(db: Db, input: SaveInput): Promise<Saved> {
   const book = await stationBook(db);
   const saved: Saved = { houseIds: [], roomIds: [], free: 0, changed: 0, closed: 0 };
   await inTransaction(db, async (client) => {
-    const ctx = { db: client, sourceId, now, expiresAt, book };
+    // Only a crawl reads a stored source without naming the home it is about.
+    const closesUnlisted = source.door !== "stored" || home !== undefined;
+    const ctx = { db: client, sourceId, now, expiresAt, book, closesUnlisted };
     for (const house of houses) await saveHome(ctx, house, saved);
     await client.query(
-      `UPDATE public.source_pages SET rooms_found = $3, rooms_free = $4
+      `UPDATE public.source_pages SET rooms_found = $3, rooms_free = $4, rows_failed = $5,
+         shows_all = $6
        WHERE source_id = $1 AND url = $2`,
-      [sourceId, url, read.rooms.length + read.houses.length, saved.free],
+      [
+        sourceId,
+        url,
+        read.rooms.length + read.houses.length,
+        saved.free,
+        rowsFailed(read, page),
+        houses.length === 1 && houses[0]!.complete,
+      ],
     );
   });
   return saved;

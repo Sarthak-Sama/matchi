@@ -22,6 +22,8 @@ export function scrubProfile(profile: Profile): Profile {
   return {
     ...profile,
     anchors: profile.anchors.map((anchor) => ({ ...omit(anchor, ["point"]), label: "" })),
+    // Both can hold the person's own words.
+    ...(profile.home ? { home: omit(profile.home, ["openWishes", "places"]) } : {}),
   };
 }
 
