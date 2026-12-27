@@ -144,6 +144,11 @@ export async function forgetMemory(id: string): Promise<void> {
   forgetBriefs();
 }
 
+export async function forgetAllMemories(): Promise<void> {
+  await requestJson<void>("DELETE", "/v1/me/memories", undefined, undefined, EXPORT_TIMEOUT_MS);
+  forgetBriefs();
+}
+
 export async function downloadExport(): Promise<void> {
   const data = await requestJson<unknown>(
     "GET",

@@ -197,6 +197,12 @@ export function registerMemoriesRoute(app: FastifyInstance, deps: MemoriesRouteD
     };
   });
 
+  app.delete("/v1/me/memories", async (request, reply) => {
+    const account = await requireAccount(request);
+    for (const { id } of await memories.list(account.id)) await memories.forget(account.id, id);
+    return reply.status(204).send();
+  });
+
   app.delete("/v1/me/memories/:id", async (request, reply) => {
     const account = await requireAccount(request);
     const { id } = parseOrThrow(ParamsSchema, request.params);

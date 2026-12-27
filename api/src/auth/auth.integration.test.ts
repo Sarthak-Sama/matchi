@@ -50,8 +50,17 @@ it.skipIf(!isLocal)(
         payload: { email, callbackURL },
         remoteAddress,
       });
-    const open = (link: string) =>
-      app.inject({ url: link.replace("http://localhost:4000", ""), remoteAddress });
+    // The emailed link only leads to a page. Its button makes this request.
+    const open = (link: string) => {
+      const [page, token = ""] = link.split("#token=");
+      expect(page).toBe(`${WEB}/sign-in/link`);
+      const query = new URLSearchParams({
+        token: decodeURIComponent(token),
+        callbackURL: `${WEB}/agent`,
+        errorCallbackURL: `${WEB}/sign-in`,
+      });
+      return app.inject({ url: `/v1/auth/magic-link/verify?${query.toString()}`, remoteAddress });
+    };
 
     expect((await ask("https://evil.example/")).statusCode).toBe(403);
     expect((await ask("/agent", "https://evil.example")).statusCode).toBe(403);

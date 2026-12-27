@@ -2,7 +2,13 @@ import type { Conversation } from "@tokyo/shared";
 import Link from "next/link";
 import { useState } from "react";
 
-import { accountMessage, forgetMemory, memories, type Memory } from "../../../../lib/account";
+import {
+  accountMessage,
+  forgetAllMemories,
+  forgetMemory,
+  memories,
+  type Memory,
+} from "../../../../lib/account";
 import { btn, linkBtn } from "../ui";
 import { Confirm } from "./Confirm";
 import { LoadFailed } from "./Section";
@@ -39,24 +45,20 @@ export function Memories({ list }: { list: readonly Conversation[] | null }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
 
-  // One at a time, so a failure part of the way leaves the list showing what is still kept.
-  async function forget(chosen: readonly Memory[], done: string) {
+  // Null forgets everything.
+  async function forget(chosen: Memory | null, done: string) {
     setBusy(true);
     setNote("");
     try {
-      for (const { id } of chosen) {
-        await forgetMemory(id);
-        setData((kept) => kept?.filter((memory) => memory.id !== id) ?? null);
-      }
+      await (chosen ? forgetMemory(chosen.id) : forgetAllMemories());
+      setData((kept) => (chosen ? (kept?.filter(({ id }) => id !== chosen.id) ?? null) : []));
       setNote(done);
       setAsking(false);
       document.getElementById(MEMORIES_ID)?.focus();
     } catch (err) {
-      setNote(
-        chosen.length > 1
-          ? `${accountMessage(err)} What is still listed was not forgotten.`
-          : accountMessage(err),
-      );
+      setNote(accountMessage(err));
+      // Some may be gone already.
+      if (!chosen) void reload();
     } finally {
       setBusy(false);
     }
@@ -88,7 +90,7 @@ export function Memories({ list }: { list: readonly Conversation[] | null }) {
                   disabled={busy}
                   aria-label={`Forget: ${memory.words}`}
                   className={`${linkBtn} min-h-11 shrink-0 px-2`}
-                  onClick={() => void forget([memory], `Forgotten: ${memory.words}.`)}
+                  onClick={() => void forget(memory, `Forgotten: ${memory.words}.`)}
                 >
                   Forget
                 </button>
@@ -100,7 +102,7 @@ export function Memories({ list }: { list: readonly Conversation[] | null }) {
               question="Forget everything?"
               action={busy ? "Forgetting…" : "Forget everything"}
               busy={busy}
-              onConfirm={() => void forget(data, "Everything is forgotten.")}
+              onConfirm={() => void forget(null, "Everything is forgotten.")}
               onCancel={() => setAsking(false)}
             >
               <p className="mt-1">
