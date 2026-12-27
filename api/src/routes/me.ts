@@ -81,7 +81,7 @@ const listed = (columns: string, from: string, order: string): string =>
   `(SELECT coalesce(json_agg(x), '[]') FROM (SELECT ${columns} FROM ${from} ORDER BY ${order}) x)`;
 
 // Columns are named one by one, so a new one is left out until someone decides it is no secret.
-// Left out on purpose: session, sign-in and mail-door tokens, passkey keys, the addresses of
+// Left out on purpose: session, sign-in, mail-door and reply-address tokens, passkey keys, the addresses of
 // browsers that get alerts, Stripe's ids, and numbers Matchi worked out for itself.
 const ACCOUNT_EXPORT_SQL = `
   SELECT u.email, u.name, u.email_verified AS "emailVerified", u.image, u.created_at AS "createdAt",
@@ -128,7 +128,18 @@ const ACCOUNT_EXPORT_SQL = `
       `state, site, homes, message, received_at AS "receivedAt"`,
       "public.mail_door_mails WHERE account_id = u.id",
       "received_at",
-    )} AS "mailDoorMails"
+    )} AS "mailDoorMails",
+    ${listed(
+      `home_name AS "homeName", to_address AS "to", subject, body, state,
+       approved_at AS "approvedAt", sent_at AS "sentAt", created_at AS "createdAt",
+       ${listed(
+         `from_address AS "from", subject, body, facts, received_at AS "receivedAt"`,
+         "public.inquiry_messages m WHERE m.inquiry_id = i.inquiry_id",
+         "received_at",
+       )} AS replies`,
+      "public.inquiries i WHERE account_id = u.id",
+      "created_at",
+    )} AS inquiries
   FROM auth.users u WHERE u.id = $1`;
 
 const CONVERSATION_EXPORT_SQL = `

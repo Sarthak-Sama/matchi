@@ -117,6 +117,24 @@ export const readAlertMailJob: JobSpec<z.infer<typeof AlertMailPayload>> = {
   retries: 5,
 };
 
+const InquiryPayload = z.object({ v: z.literal(1), inquiryId: z.uuid() });
+
+export const sendInquiryJob: JobSpec<z.infer<typeof InquiryPayload>> = {
+  name: "send_inquiry",
+  payload: InquiryPayload,
+  key: ({ inquiryId }) => `inquiry:${inquiryId}`,
+  retries: 3,
+};
+
+const ReplyPayload = InquiryPayload.extend({ mailId: z.string() });
+
+export const readReplyJob: JobSpec<z.infer<typeof ReplyPayload>> = {
+  name: "read_reply",
+  payload: ReplyPayload,
+  key: ({ mailId, inquiryId }) => `reply:${mailId}:${inquiryId}`,
+  retries: 5,
+};
+
 // Which picture, and the conversation that asked. The picture stays in its own private row.
 const EmbedUploadPayload = z.object({ v: z.literal(1), uploadId: z.uuid(), sessionId: z.uuid() });
 
