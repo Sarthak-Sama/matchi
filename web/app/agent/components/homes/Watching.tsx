@@ -1,4 +1,5 @@
 "use client";
+import { useRef } from "react";
 import { WATCH_KEEP_DAYS, type WatchesView, type WatchNews } from "@tokyo/shared";
 
 import { ExternalLinkIcon } from "../../../components/icons";
@@ -62,13 +63,16 @@ function watchingLine({ houses, top3, lastLookedAt }: WatchesView, now: number):
 /** What Matchi is watching, how it will tell the person, and how to stop. */
 export function Watching({ now }: { now: number }) {
   const watches = useWatchesContext();
+  const title = useRef<HTMLHeadingElement>(null);
   if (!watches?.view) return null;
-  const { view, alerts, busy } = watches;
+  const { view, alerts } = watches;
   const { houses, top3 } = view;
   const isWatching = houses.length > 0 || top3;
   return (
     <section aria-label="Watching" className="mt-8 text-sm leading-relaxed">
-      <h3 className="text-xl font-semibold tracking-tight">Keep watching for you</h3>
+      <h3 ref={title} tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">
+        Keep watching for you
+      </h3>
       <p className="mt-1">
         {isWatching ? watchingLine(view, now) : "I can tell you when a better home comes up."}
       </p>
@@ -88,9 +92,12 @@ export function Watching({ now }: { now: number }) {
               <button
                 type="button"
                 className={`${linkBtn} min-h-11 shrink-0 px-1`}
-                disabled={busy}
                 aria-label={`Stop watching ${name ?? "this house"}`}
-                onClick={() => void watches.stopById(watchId)}
+                onClick={() => {
+                  // This row goes away, and the focus must not go with it.
+                  title.current?.focus();
+                  void watches.stopById(watchId);
+                }}
               >
                 Stop
               </button>
@@ -101,7 +108,6 @@ export function Watching({ now }: { now: number }) {
       <button
         type="button"
         className={`${btn} mt-3`}
-        disabled={busy}
         onClick={() => void (top3 ? watches.stop("top3") : watches.watch("top3"))}
       >
         {top3 ? "Stop watching my top 3" : "Watch for homes that would enter my top 3"}

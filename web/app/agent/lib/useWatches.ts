@@ -20,10 +20,11 @@ async function askPermission(view: WatchesView | null): Promise<void> {
 export function useWatches(sessionId: string) {
   const [view, setView] = useState<WatchesView | null>(null);
   const [alerts, setAlerts] = useState<Alerts | null>(null);
-  const [busy, setBusy] = useState(false);
   // What was tapped last, so its own button can say how it went.
   const [last, setLast] = useState<{ target: string; error: string | null } | null>(null);
   const loadedAt = useRef(0);
+  // One change at a time. The buttons stay enabled, because disabling one takes the focus from it.
+  const busy = useRef(false);
   const path = `/v1/agent/session/${encodeURIComponent(sessionId)}/homes/watches`;
 
   const connect = useCallback(
@@ -64,8 +65,9 @@ export function useWatches(sessionId: string) {
 
   const send = useCallback(
     async (method: "PUT" | "DELETE", target: string, name: string) => {
+      if (busy.current) return;
+      busy.current = true;
       const asked = method === "PUT" ? askPermission(view) : Promise.resolve();
-      setBusy(true);
       try {
         const changed = await requestJson<WatchesView>(method, `${path}/${target}`);
         setView(changed);
@@ -75,7 +77,7 @@ export function useWatches(sessionId: string) {
       } catch (error) {
         setLast({ target: name, error: messageOf(error) });
       } finally {
-        setBusy(false);
+        busy.current = false;
       }
     },
     [path, view, connect],
@@ -90,7 +92,6 @@ export function useWatches(sessionId: string) {
   return {
     view,
     alerts,
-    busy,
     last,
     // A house id, or "top3".
     watch: (target: string) => send("PUT", target, target),

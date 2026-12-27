@@ -45,7 +45,6 @@ export function WatchButton({ card }: { card: HomeCard }) {
       <button
         type="button"
         className={btn}
-        disabled={watches.busy}
         aria-label={isWatched ? `Stop watching ${name}` : `Watch ${name}`}
         onClick={() => void (isWatched ? watches.stop(houseId) : watches.watch(houseId))}
       >

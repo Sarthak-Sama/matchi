@@ -1,6 +1,7 @@
 import type { Db } from "./open-page.js";
 
-const PUSH_HOSTS = ["fcm.googleapis.com", "updates.push.services.mozilla.com"];
+// jmt17 is Google's staging service, which Chromium builds other than Chrome itself may be given.
+const PUSH_HOSTS = ["fcm.googleapis.com", "jmt17.google.com", "updates.push.services.mozilla.com"];
 const PUSH_DOMAINS = [".push.apple.com", ".notify.windows.com"];
 
 // The address comes from a browser, and the worker posts to it. Anything but a known push service
