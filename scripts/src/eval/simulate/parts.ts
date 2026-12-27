@@ -41,8 +41,8 @@ function runPart<T>(index: number, count: number): Promise<T[]> {
 }
 
 // Runs this same script once per part and puts the units back in their usual order.
-export async function runInParts<T>(): Promise<T[]> {
-  const count = Math.max(1, Math.min(MAX_PARTS, Math.floor(availableParallelism() / 2)));
+export async function runInParts<T>(most = MAX_PARTS): Promise<T[]> {
+  const count = Math.max(1, Math.min(most, Math.floor(availableParallelism() / 2)));
   const parts = await Promise.all(
     Array.from({ length: count }, (_, index) => runPart<T>(index, count)),
   );
