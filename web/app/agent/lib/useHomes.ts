@@ -187,9 +187,40 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       const left = unclear + res.leftOut.length;
       const were = left === 1 ? "was unclear, so I left it" : "were unclear, so I left them";
       notify(left > 0 ? `${read} ${left} ${were} out.` : read);
-      return { leftOut: res.leftOut.length, ranks: res.ranks ?? [] };
+      return { leftOut: res.leftOut.length, ranks: res.ranks ?? [], homes: res.homes ?? [] };
     },
     [sendHomes, notify],
+  );
+
+  // Quietly: the page it came from says what happened, and a new order is only offered.
+  const addPhotos = useCallback(
+    async (homeId: string, crops: string[]) => {
+      const { sessionId } = getState();
+      if (!sessionId) return false;
+      try {
+        const res = await homesApi.addPhotos(sessionId, homeId, crops);
+        if (res.state !== "looked") return false;
+        show(res.view, true);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [getState, show],
+  );
+
+  // Rooms the person confirmed off a screenshot. The count of those added, or null on failure.
+  const addScreenshot = useCallback(
+    async (rooms: ReadRoom[]) => {
+      const res = await sendHomes({
+        via: "photo",
+        sourceUrl: null,
+        seenAt: new Date().toISOString(),
+        rooms,
+      });
+      return res && rooms.length - res.leftOut.length;
+    },
+    [sendHomes],
   );
 
   const view = getState().view;
@@ -197,6 +228,7 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
   const hasExtension = useExtension({
     homes: view ? search : undefined,
     add: addFromExtension,
+    addPhotos,
   });
 
   const addPage = useCallback(
@@ -239,6 +271,7 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       addPage,
       addCorrected,
       readPage,
+      addScreenshot,
       choose,
       reject,
       prefer,
@@ -258,6 +291,7 @@ export function useHomes({ store, run, log, notify }: HomeActionDeps) {
       addPage,
       addCorrected,
       readPage,
+      addScreenshot,
       choose,
       reject,
       prefer,

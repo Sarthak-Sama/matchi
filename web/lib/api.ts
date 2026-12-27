@@ -49,6 +49,7 @@ export async function requestJson<T>(
   path: string,
   body?: unknown,
   messages: ErrorMessages = DEFAULT_ERROR_MESSAGES,
+  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<T> {
   let response: Response;
   try {
@@ -56,7 +57,7 @@ export async function requestJson<T>(
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === "TimeoutError") {

@@ -64,6 +64,28 @@ export interface PhotoReading {
   looks: Look[];
 }
 
+// One home as a model read it off a screenshot. Nothing ranks until the person has confirmed it.
+export interface ScreenshotHome {
+  buildingName: string | null;
+  layout: string | null;
+  sizeSqm: number | null;
+  rentYen: number | null;
+  commonYen: number | null;
+  depositYen: number | null;
+  keyMoneyYen: number | null;
+  station: string | null;
+  walkMinutes: number | null;
+  floor: number | null;
+  builtYear: number | null;
+  address: string | null;
+}
+
+export type ScreenshotReading =
+  | { state: "read"; homes: ScreenshotHome[] }
+  | { state: "nothing" }
+  // No model is set up, or today's spending cap is reached.
+  | { state: "unavailable" };
+
 export interface HouseRecord extends PhotoReading {
   houseId: string;
   sourceId: string;

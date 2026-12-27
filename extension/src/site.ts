@@ -1,17 +1,21 @@
 // Put into a listing page only when the person asked for it to be read. It reads the page as it
 // stands, and never opens, clicks or fetches anything.
-import { pageTreeFromDom, read, siteFor, type ReadRoom } from "@tokyo/shared";
+import { pageTreeFromDom, read, SCREEN_CROPS, siteFor, type ReadRoom } from "@tokyo/shared";
 
 import {
   isObject,
+  lookedIn,
+  MAX_SHOTS,
   onSameSite,
   outcomeIn,
   ranksIn,
   type HandedPage,
+  type Looked,
   type Message,
   type Outcome,
   type Rank,
 } from "./messages";
+import { shotsOnScreen } from "./photos";
 
 const MAX_ROOMS = 200;
 const AUTO_GAP_MS = 2000;
@@ -112,7 +116,15 @@ const NOT_ADDED = {
   failed: "Matchi couldn’t add these homes. Click the Matchi icon to try again.",
 };
 
-function report(outcome: Outcome, unclear: number): void {
+const PHOTOS_SENT = "Only those cuttings were sent, and none was kept.";
+
+function aboutPhotos(looked: Looked): string | null {
+  if (looked.state === "unavailable") return "Matchi can’t look at photos right now.";
+  if (looked.state !== "looked" || looked.count === 0) return null;
+  return `It looked at ${plural(looked.count, "photo")} on your screen. ${PHOTOS_SENT}`;
+}
+
+async function report(outcome: Outcome, unclear: number): Promise<void> {
   if (outcome.state !== "added") return say(NOT_ADDED[outcome.state]);
   labelled = true;
   const shown = show(outcome.ranks);
@@ -121,6 +133,10 @@ function report(outcome: Outcome, unclear: number): void {
   if (left > 0) parts.push(`${left} ${left === 1 ? "was" : "were"} unclear, so it was left out.`);
   if (shown === 0) parts.push("None shown here is in your first twenty.");
   say(parts.join(" "));
+  // Asked once the labels are in place, so they move nothing while the screen is pictured.
+  const message: Message = { type: "look" };
+  const photos = aboutPhotos(lookedIn(await chrome.runtime.sendMessage(message)));
+  if (photos) say([...parts, photos].join(" "));
 }
 
 function readRooms(): { rooms: ReadRoom[]; unclear: number } | null {
@@ -157,7 +173,7 @@ async function readAndSend(auto: boolean): Promise<void> {
   const message: Message = { type: "homes", page };
   const outcome = outcomeIn(await chrome.runtime.sendMessage(message)) ?? { state: "failed" };
   if (outcome.state !== "added") sent = "";
-  report(outcome, found.unclear);
+  await report(outcome, found.unclear);
 }
 
 // The labels taken off for a second read go back on.
@@ -174,6 +190,11 @@ function onMessage(
   if (!isObject(message)) return;
   if (message.type === "read") void readAndSend(message.auto === true);
   if (message.type === "urls") reply({ pageUrl: location.href, urls: [...urls] });
+  if (message.type === "shots")
+    reply({
+      viewportWidth: window.innerWidth,
+      shots: shotsOnScreen(urls, onlyHome, SCREEN_CROPS.perHome, MAX_SHOTS),
+    });
   if (message.type !== "ranks" || !labelled) return;
   if (message.ranks !== null) {
     show(ranksIn(message.ranks));

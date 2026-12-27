@@ -1,0 +1,12 @@
+{
+  "name": "Matchi",
+  "short_name": "Matchi",
+  "start_url": "/agent",
+  "display": "standalone",
+  "icons": [{ "src": "/matchi-logo.png", "sizes": "1254x1254", "type": "image/png" }],
+  "share_target": {
+    "action": "/add",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
+}

@@ -43,6 +43,11 @@ const envSchema = z
       .optional()
       .transform((value) => value === "1"),
 
+    // Where the worker reads photos off a person's screen, and the word it asks for. Without a
+    // secret the worker only answers this computer.
+    WORKER_URL: z.url().default("http://127.0.0.1:8790"),
+    WORKER_SECRET: z.string().min(16).optional(),
+
     HOMES_ENABLED: switchSchema("0"),
     HOMES_SAMPLE: switchSchema("0"),
     LIVE_LOOK_ENABLED: switchSchema("0"),

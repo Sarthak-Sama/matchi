@@ -29,10 +29,14 @@ function writeJson(key: string, value: unknown): void {
   tryStorage(() => localStorage.setItem(key, JSON.stringify(value)), undefined);
 }
 
+// This browser's own chat, whatever a link says. For a page that adds things to it.
+export function ownSessionId(): string | null {
+  return tryStorage(() => localStorage.getItem(SESSION_KEY), null);
+}
+
 export function savedSessionId(): string | null {
   const fromUrl = new URLSearchParams(window.location.search).get("s");
-  if (fromUrl) return fromUrl;
-  return tryStorage(() => localStorage.getItem(SESSION_KEY), null);
+  return fromUrl || ownSessionId();
 }
 
 export function rememberSession(id: string): void {

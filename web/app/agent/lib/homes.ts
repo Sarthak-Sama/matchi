@@ -133,6 +133,10 @@ export function confirmedLine(card: HomeCard, now: number): string {
       return `${by} advertises it${at ? `, updated ${dayAgo(at, now)}` : ""}. Ask if it’s still free`;
     case "you_opened":
       return at ? `On ${by} when you opened it at ${clockTime(at)}` : `On ${by} when you opened it`;
+    case "told_by_you":
+      return at
+        ? `From your screenshot at ${clockTime(at)}, with the figures you confirmed`
+        : "From your screenshot, with the figures you confirmed";
     case "portal_only":
       return `${by} says it’s free. I couldn’t check with the owner`;
     case "stale":
@@ -146,6 +150,7 @@ export const CONFIRMED_MARKS: Record<HomeCard["confirmed"]["how"], string> = {
   owner_page: "Owner’s page",
   agent_advert: "Agent’s advert",
   you_opened: "Opened by you",
+  told_by_you: "Told by you",
   portal_only: "Portal only",
   reported_gone: "Reported gone",
   stale: "Not checked today",

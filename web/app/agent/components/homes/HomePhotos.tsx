@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { HomeCard, HomeDetail } from "@tokyo/shared";
 import { ExternalLinkIcon } from "../../../components/icons";
 import { sentenceCase } from "../../../../lib/format";
-import { photoAlt } from "../../lib/homes";
+import { photoAlt, plural } from "../../lib/homes";
 
 function Picture({
   src,
@@ -44,15 +44,28 @@ export function SourcePhotosLink({ url, site }: { url: string; site: string }) {
   );
 }
 
+// What the photos on the person's own screen said, for a home whose pictures Matchi never loads.
+function screenLine({ screenPhotos, looks }: HomeCard): string | null {
+  if (screenPhotos === undefined) return null;
+  if (screenPhotos === 0) return "I haven’t seen its photos. Open it and click the Matchi icon.";
+  const from = `${plural(screenPhotos, "photo")} on your screen`;
+  if (looks.length === 0) return `Judged from ${from}`;
+  return `${sentenceCase(looks.map((look) => look.word).join(", "))}, from ${from}`;
+}
+
 export function HomePhoto({ card }: { card: HomeCard }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const photo = card.photoDisplay === "none" ? null : card.photo;
-  if (!photo)
+  if (!photo) {
+    const seen = screenLine(card);
+    if (!seen && !card.sourceUrl) return null;
     return (
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-1">
-        <SourcePhotosLink url={card.sourceUrl} site={card.sourceName} />
+      <div className="rounded-xl border border-line px-4 py-1">
+        {seen && <p className="pt-2 text-sm">{seen}</p>}
+        {card.sourceUrl && <SourcePhotosLink url={card.sourceUrl} site={card.sourceName} />}
       </div>
     );
+  }
   if (failedUrl === photo.url)
     return (
       <div className="grid aspect-[16/9] place-content-center justify-items-center rounded-xl border border-line bg-sage/50 p-4 text-center">
