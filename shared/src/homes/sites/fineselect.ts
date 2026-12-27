@@ -16,7 +16,8 @@ import {
 } from "./tree-find.js";
 
 // A list for each ward names its houses, and a house's page tables only the rooms that are free.
-// Most houses are outside those lists' wards: the company also works in Chiba, Kanagawa and Saitama.
+// The list of every house is not used: it holds Chiba, Kanagawa and Saitama ones too, without saying
+// where they are.
 
 const HOST = "https://fineselect.jp";
 const WARDS =

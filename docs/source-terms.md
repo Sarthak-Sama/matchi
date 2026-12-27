@@ -604,7 +604,7 @@ Wording: no site terms were found, and no sentence about copying, automated read
 
 `robots.txt` names group `*` and closes nothing.
 
-Reader (Dec 27, 2026): works. Stored door. 11 pages were opened.
+Reader (Dec 27, 2026): works. Stored door. 12 pages were opened.
 
 - One list of the 14 houses in Tokyo, then one page each, with a table of the rooms being shown. A house outside the 23 wards is left out by its address. Kanagawa, Chiba and Saitama houses are not listed there.
 - 16 rooms compared with the saved pages. Two faults found and fixed: a women-only toilet had marked three houses as women-only, and a date already past still read as coming soon.
