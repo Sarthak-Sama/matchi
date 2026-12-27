@@ -135,6 +135,19 @@ export const readReplyJob: JobSpec<z.infer<typeof ReplyPayload>> = {
   retries: 5,
 };
 
+// Which picture, and the conversation that asked. The picture stays in its own private row.
+const EmbedUploadPayload = z.object({ v: z.literal(1), uploadId: z.uuid(), sessionId: z.uuid() });
+
+export const embedUploadJob: JobSpec<z.infer<typeof EmbedUploadPayload>> = {
+  name: "embed_upload",
+  payload: EmbedUploadPayload,
+  key: ({ uploadId }) => `upload:${uploadId}`,
+  // The photo model takes much memory, so it shares the line of understand_house, ahead of it.
+  queue: () => "photos",
+  priority: -1,
+  retries: 3,
+};
+
 /** The running worker holds this Postgres lock, and loses it when it dies. */
 export const WORKER_LOCK = "matchi-worker";
 

@@ -3,19 +3,26 @@ import { able } from "./able.js";
 import { aprilMoon } from "./april-moon.js";
 import { begood } from "./begood.js";
 import { housecom } from "./housecom.js";
+import { interwhao } from "./interwhao.js";
+import { jfPlaza } from "./jf-plaza.js";
 import { modernLivingTokyo } from "./modern-living-tokyo.js";
+import { rShare } from "./r-share.js";
 import { rStore } from "./r-store.js";
 import { chintai } from "./chintai.js";
 import { tokyoSharehouse } from "./tokyo-sharehouse.js";
 import { sampleSite } from "./sample-site.js";
 import { couri } from "./couri.js";
+import { crossHouse } from "./cross-house.js";
+import { fineselect } from "./fineselect.js";
 import { gaijinpot } from "./gaijinpot.js";
 import { goodroom } from "./goodroom.js";
 import { homesCoJp } from "./homes-co-jp.js";
 import { oakhouse } from "./oakhouse.js";
+import { sharePlace } from "./share-place.js";
 import { socialApartment } from "./social-apartment.js";
 import { suumo } from "./suumo.js";
 import { ur } from "./ur.js";
+import { zestshare } from "./zestshare.js";
 
 export { SAMPLE_SITE_URL, sampleSite } from "./sample-site.js";
 
@@ -33,6 +40,13 @@ const OPEN: readonly Site[] = [
   socialApartment,
   aprilMoon,
   modernLivingTokyo,
+  crossHouse,
+  jfPlaza,
+  interwhao,
+  zestshare,
+  rShare,
+  fineselect,
+  sharePlace,
 ];
 
 // The person opens these. Matchi never does.

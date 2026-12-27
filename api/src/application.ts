@@ -201,8 +201,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         config: deps.config,
       });
       registerMemoriesRoute(instance, { pool: deps.pool, memories });
-      registerTasteRoute(instance, { pool: deps.pool });
     }
+    registerTasteRoute(instance, {
+      getRuntime: getAgentRuntime,
+      pool: deps.pool,
+      config: deps.config,
+    });
     registerAgentAreaProfileRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
     done();
   });

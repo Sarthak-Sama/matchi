@@ -37,7 +37,7 @@ import { InventoryStore, type StoredHomes } from "./inventory-store.js";
 import { sitesBeingRead } from "./look.js";
 import { listMemberHomes, type MemberHome } from "./member-homes.js";
 import type { HomesPage, HomesService, OpenHomes } from "./service.js";
-import { createTasteSpace } from "./taste-space.js";
+import { createStylePictures, createTasteSpace } from "./taste-space.js";
 
 export interface HomesDeps {
   pool: DbPool;
@@ -181,6 +181,11 @@ export function createHomesService(deps: HomesDeps): HomesService {
   });
   const commutes = createCommutes(deps);
   const currentSpace = createTasteSpace(pool, warn("homes.style_space_failed"));
+  const tasteSpace = async () => (config.TASTE_ENABLED ? currentSpace() : null);
+  const stylePictures = createStylePictures({
+    ...cardsDeps,
+    onError: warn("homes.reference_photos_failed"),
+  });
   const opened = new WeakMap<Engine, Opened>();
   const spaces = new WeakMap<Engine, TasteSpace | null>();
   const placesOf = new WeakMap<readonly AreaFeatures[], Places>();
@@ -296,6 +301,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
     { inventory, mine, stored }: Opened,
     profile: Profile,
     where: Places,
+    style: ReturnType<typeof stylePictures>,
   ): OpenHomes => {
     // Only what this conversation can see: the stored homes, and its own.
     const cardsFor = async (refs: readonly CardRef[]): Promise<Record<string, HomeCard>> => {
@@ -335,8 +341,19 @@ export function createHomesService(deps: HomesDeps): HomesService {
       return [...answer.shortlist, ...page.filter((home) => !picks.has(home.houseId))];
     };
 
+    // Two homes to choose between by their photos can only be asked about when both can be shown.
+    const withPictures = async (
+      answer: HomeRecommendation,
+    ): Promise<[HomeRecommendation, Pick<HomesView, "stylePair">]> => {
+      const question = answer.nextQuestion;
+      if (question?.kind !== "style_pair") return [answer, {}];
+      const [a, b] = await style.pair(question.a.houseId!, question.b.houseId!);
+      if (a && b) return [answer, { stylePair: { a, b } }];
+      return [{ ...answer, shouldStop: true, nextQuestion: null }, {}];
+    };
+
     const view = async (): Promise<HomesView> => {
-      const answer = ranking.recommend();
+      const [answer, pictures] = await withPictures(ranking.recommend());
       const rows = firstRows(answer);
       const nearMisses = ranking.nearMisses();
       const [cards, lines, stillReading] = await Promise.all([
@@ -359,6 +376,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
         cursor: stored.asOf,
         sample,
         ...(widenedKm === null ? {} : { widenedKm }),
+        ...pictures,
         nearMisses: nearMisses.filter(({ best }) => best.houseIds.every((id) => cards[id])),
       };
     };
@@ -384,6 +402,8 @@ export function createHomesService(deps: HomesDeps): HomesService {
       list,
       cards: (ids) => cardsFor(ids.map(refOf)),
       shown: async (refs) => Object.values(await cardsFor(refs)),
+      styleGrid: style.grid,
+      styleRefs: style.refs,
       order: () => firstRows(ranking.recommend()).map((home) => home.houseId),
       detail,
     };
@@ -398,6 +418,8 @@ export function createHomesService(deps: HomesDeps): HomesService {
         );
       loads.catch(warn("homes.warm_failed"));
     },
+
+    tasteSpace,
 
     async saved(refs, found) {
       const areas = await deps.areas();
@@ -428,7 +450,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
         store.current(areas),
         listMemberHomes(pool, session.id),
         stationBook(homeDb(pool)),
-        config.TASTE_ENABLED ? currentSpace() : null,
+        tasteSpace(),
       ]);
       const { profile } = engine.snapshot();
       const made = await inventoryFor(session, profile, stored, found, areas, book);
@@ -437,7 +459,9 @@ export function createHomesService(deps: HomesDeps): HomesService {
         engine.setTasteSpace(space);
         spaces.set(engine, space);
       }
-      return openHomes(rankNear(engine, made), made, profile, places(areas, book));
+      const near = rankNear(engine, made);
+      const style = stylePictures(near.ranking, space, session.seed);
+      return openHomes(near, made, profile, places(areas, book), style);
     },
   };
 }

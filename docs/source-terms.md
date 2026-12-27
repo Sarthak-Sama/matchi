@@ -21,6 +21,19 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 | april moon          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
 | Modern Living Tokyo | `no_ban_found`    | Door 1. Checked Dec 27. **Read the note on its ownership line**                      |
 | Come on UP          | `banned`          | **Never opened.** It forbids any unpermitted use. Checked Dec 27                     |
+| Cross House         | `no_ban_found`    | Door 1, furnished flats only. Checked Dec 27                                         |
+| J&F Plaza           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Interwhao           | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Zest share          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| R-Share             | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| FineSelect          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Share Place         | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Tulip               | `rights_reserved` | **Not read further.** Forbids reposting its photos. Checked Dec 27                   |
+| SHARE PARK          | `rights_reserved` | **Not read further.** A listing site whose terms forbid copying. Checked Dec 27      |
+| SHARE HOUSE 180°    | `no_ban_found`    | No reader: room tables need scripts. Checked Dec 27                                  |
+| Kizunaya            | `no_ban_found`    | No reader: its listed rent is the two-year price. Checked Dec 27                     |
+| Rose House          | `no_ban_found`    | No reader: its pages give no address. Checked Dec 27                                 |
+| Borderless House    | not checked       | **Never opened.** `robots.txt` could not be reached. Dec 27                          |
 
 How the verdicts were chosen:
 
@@ -519,3 +532,243 @@ Meaning: all text, images and content are protected by copyright and likeness ri
 `robots.txt`: `Disallow:` (nothing closed). Linking is allowed by the policy.
 
 Plan table: **differs.** The plan says "Only a privacy policy is linked"; that policy carries the ban. No listing page was opened, so its photo host is unchecked.
+
+## Cross House
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://x-house.co.jp/robots.txt
+- https://x-house.co.jp/ (footer links)
+- https://x-house.co.jp/policy/ (privacy only)
+- https://x-house.co.jp/sitemap/
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> © 2026 XROSS HOUSE
+
+`robots.txt`: a group naming AI crawlers (GPTBot, ClaudeBot and others) closes their `/ajax/`, `/fee/` and `/map/` paths and allows `/*/city/*/*/`. Our reader is not named there. Group `*` closes only addresses with sort, page, campaign, gender, room type, city or area queries.
+
+Plan table: **differs.** The plan says to ask, because vacancies load through `/ajax/`. A furnished flat's own page states its rent, fees, size and whether it is free without that request.
+
+Reader (Dec 27, 2026): works, for furnished flats (家具家電付きアパートメント). Stored door. 15 pages were opened.
+
+- The sitemap names about 1,090 house pages in Tokyo. Flats and share houses share one kind of address, so a full crawl opens them all. Of 9 house pages opened, 7 were flats (not a fair sample).
+- 7 flats compared with their pages: one field was missing (a women-only rule written in the title, 1 flat) and is fixed.
+- Share-house rooms are **not read**: the page names one rent without saying which room it is for, and the room list arrives by a POST request the reader does not make.
+- A flat is free or let as the page's room heading says. The day it falls free is not on the page, so it stays unknown.
+- The monthly support fee is kept as the monthly fee. The entry fee is the usual one, not a campaign's. The re-contract fee is before tax, as written.
+- Not kept: the 50,000 yen (before tax) move-out handling fee, the guarantor fee, utilities, and early-application penalties.
+- Page signals: none seen. Photos are on `x-house.co.jp/storage/`, which `robots.txt` allows.
+
+## J&F Plaza
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://jafplaza.com/robots.txt
+- https://jafplaza.com/ (footer links)
+- https://jafplaza.com/policy/ (personal data only)
+- https://jafplaza.com/wp-sitemap.xml and `wp-sitemap-posts-page-1.xml` (to look for an unlinked terms page; there is none)
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> Copyright©J&F Plaza Co., Ltd. All Rights Reserved.
+
+`robots.txt`, group `*`: `Disallow: /wp/wp-admin/`, `Allow: /wp/wp-admin/admin-ajax.php`. A sitemap is listed.
+
+Reader (Dec 27, 2026): works. Stored door. 10 pages were opened.
+
+- One sitemap of share houses, then one page each, with a table of every room. A small company: three houses in the 23 wards (38 rooms). Houses in Osaka, Aichi and Saitama are left out by their addresses.
+- 15 rooms compared with the saved pages, no field wrong.
+- The entry fee (入居費) is kept as the contract fee. A deposit is kept only where the house states one sum; a range is left unknown.
+- Not read: utilities, the guarantor fee, flats it lets or brokers, and photos.
+- Page signals: none seen.
+
+## Interwhao
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://www.interwhao.co.jp/robots.txt
+- https://www.interwhao.co.jp/ (footer links)
+- https://www.interwhao.co.jp/us (company)
+- https://www.interwhao.co.jp/sitemap_index.xml and `page-sitemap.xml` (to look for a terms or privacy page; there is none)
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> © 2005-2026 インターナショナルハウス（シェアハウス）ならインターワオ All Rights Reserved.
+
+`robots.txt` names group `*` and closes nothing.
+
+Reader (Dec 27, 2026): works. Stored door. 12 pages were opened.
+
+- One list of the 14 houses in Tokyo, then one page each, with a table of the rooms being shown. A house outside the 23 wards is left out by its address. Kanagawa, Chiba and Saitama houses are not listed there.
+- 16 rooms compared with the saved pages. Two faults found and fixed: a women-only toilet had marked three houses as women-only, and a date already past still read as coming soon.
+- The first fee (入居管理料) is kept as the contract fee. Utilities are zero where the page says the monthly fee includes them.
+- Rooms state their size in mats, and only some in square metres.
+- Not read: deposit and key money, which the house pages do not state, and the area of an address beyond its block.
+- Page signals: none seen. Photos are on `www.interwhao.co.jp`, which `robots.txt` allows.
+
+## Zest share
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://www.zestshare.jp/robots.txt
+- https://www.zestshare.jp/ (footer links)
+- https://www.zestshare.jp/privacy/
+- https://www.zestshare.jp/company/
+- https://www.zestshare.jp/sitemap.xml (to look for a terms page; there is none)
+
+Wording: no site terms were found. The privacy page is about personal information only, and no sentence about copying, automated reading, reuse, linking or commercial use was found on the pages read.
+
+`robots.txt` closes only `/wp-admin/`.
+
+Reader (Dec 27, 2026): works. Stored door. 13 pages were opened.
+
+- One list of 24 houses, then one page each. A house outside the 23 wards is left out by its address. Most houses are for women only.
+- A page prices only its free rooms, so a room that is let is not read.
+- Six rooms compared with the saved pages: all six were right on rent, monthly fee, size, state, address and station.
+- A mixed house states a rule for each floor, and a room takes its floor's rule.
+- Not read: deposit, contract fee and minimum stay, which the house pages do not state, and the area of an address beyond its block.
+- Page signals: `max-image-preview:large`, no `noimageindex`. Photos are on `www.zestshare.jp`, which `robots.txt` allows.
+
+## R-Share
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://r-share-house.com/robots.txt
+- https://r-share-house.com/ (footer links)
+- https://r-share-house.com/privacy/
+- https://r-share-house.com/page_sitemap/ (to look for a terms page; there is none)
+- https://r-share-house.com/qa/
+
+Wording: no site terms were found. The privacy page is about personal information only, and no sentence about copying, automated reading, reuse, linking or commercial use was found on the pages read. The footer says:
+
+> Copyright（C）2025 Rバンク All Rights Reserved.
+
+`robots.txt` closes nothing.
+
+Reader (Dec 27, 2026): works. Stored door. 14 pages were opened.
+
+- A paged list of houses, then one page each, showing only the rooms that are free or will be. Houses outside the 23 wards are left out by their address. Only two of the four list pages were opened.
+- The address is the ward, sometimes with the district, never the block.
+- The questions page says the monthly fee includes power, water, gas and internet, so utilities are zero.
+- The part of the deposit that is kept is the cleaning fee. Where a house states a second figure for some rooms, it is left unknown.
+- Eight rooms compared with the saved pages. Faults found and fixed: a coming room lost its date, a mixed house was not marked as mixed, and the conditions and fittings were not read.
+- Not read: the guarantor fee, which depends on the company that accepts the person.
+- Page signals: `max-image-preview:large`, no `noimageindex`. Photos are on `r-share-house.com`, which `robots.txt` allows.
+
+## FineSelect
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://fineselect.jp/robots.txt (answered 404, so there are no rules)
+- https://fineselect.jp/ (footer links)
+- https://fineselect.jp/privacy/
+- https://fineselect.jp/sitemap.html (to look for a terms page; there is none)
+- https://fineselect.jp/company/
+
+Wording: no site terms were found. The privacy page is about personal information only, and no sentence about copying, automated reading, reuse, linking or commercial use was found on the pages read. The footer says:
+
+> Copyright © 2020 FINE SELECT Inc. All Rights Reserved.
+
+Reader (Dec 27, 2026): works. Stored door. 15 pages were opened.
+
+- One list for each of the 23 wards, then one page for each house. The company also has houses in Chiba, Kanagawa and Saitama, which are not opened. Its own house pages speak of about 90 to 150 houses. Only the Setagaya list and the list of all houses were opened, so how many are in the 23 wards is not known.
+- A house's page tables only its free rooms. The address is the ward and district.
+- Ten rooms compared with the saved pages: all ten were right on rent, monthly fee, deposit, size in mats, state and station.
+- A note states what is kept from the deposit (償却) or only what is returned (返金). The second gives no figure for the kept part, so it stays unknown.
+- Not read: what the monthly fee includes, the contract fee and the minimum stay, which the house pages do not state.
+- Page signals: none seen. Photos are on `fineselect.jp`, which has no `robots.txt`.
+
+## Share Place
+
+**Verdict: `no_ban_found`.**
+
+Pages read (Dec 27, 2026):
+
+- https://rooms.rebita.co.jp/robots.txt and https://www.rebita.co.jp/robots.txt
+- https://rooms.rebita.co.jp/ (footer links)
+- https://www.rebita.co.jp/policy/ and https://www.rebita.co.jp/policy/web/ (the operator's website policy)
+
+Wording: the website policy is about personal information, cookies and access logs. No sentence about copying, automated reading, reuse, linking or commercial use was found. The footer says:
+
+> copyright©ReBITA All Rights Reserved
+
+Neither `robots.txt` closes anything.
+
+Reader (Dec 27, 2026): works. Stored door. 15 pages were opened across the two hosts.
+
+- The property sitemap, then one page for each share house. Houses outside the 23 wards are left out by their address. The `path-` pages are ordinary rentals and are not read.
+- A house's page lists its free rooms with rent and fee, above the deposit, the part of it kept, key money and renewal fee that every room shares.
+- Nine rooms compared with the saved pages: all nine were right on rent, monthly fee, size, deposit and key money.
+- The move-in date stays unknown. A room's own page carries a note such as "12月中旬入居可能見込み", but it gives no year and lacks the stations, so it is not read.
+- The contract term stays unknown: a house page says two years where one of its rooms says one.
+- Not read: utilities, the guarantor fee (a share of the rent), and what the house page says about who lives there.
+- Page signals: `max-image-preview:large`, no `noimageindex`. Photos are on `rooms.rebita.co.jp`, which `robots.txt` allows.
+
+## Tulip
+
+**Verdict: `rights_reserved`. Stopped at the home page.**
+
+Pages read (Dec 27, 2026): https://tulip-e.com/robots.txt and https://tulip-e.com/.
+
+The footer says:
+
+> copyright Tulip Real Estate Co., Ltd.全ての著作権はチューリップ不動産が所有します。※写真の無断転載を禁じます。
+
+`robots.txt` closes only its WordPress admin and one plugin file. The sentence forbids reposting photos without permission. Whether its rooms may be read without photos is the owner's decision.
+
+## SHARE PARK
+
+**Verdict: `rights_reserved`. Stopped at the terms.**
+
+Pages read (Dec 27, 2026): `robots.txt`, the home page, https://share-park.com/pages/sitepolicy/ and https://share-park.com/pages/company.
+
+It is a listing site run by 株式会社シェアカンパニー, not an owner. Its terms say:
+
+> 本サイトで掲載している写真、図面、画像、イラスト、プログラム、ロゴマーク、商標等の著作権、その他の知的財産権は、すべて当社およびその他の権利者に帰属します。本サイト上で掲載されている場合、又は、当社およびその他の権利者の許可を得ている場合を除き、著作権、その他の知的財産権を無断で使用、複製、送信、配布、転載または改変その他の利用を行うことは著作権侵害となり法的に罰せられるほか、損害賠償を請求される
+
+## SHARE HOUSE 180°
+
+**Verdict: `no_ban_found`. No reader was built.**
+
+Pages read (Dec 27, 2026): `robots.txt`, the home, privacy, company and Kanto vacancy pages, the sitemaps, one house page and one ward page. No terms page was found, and `robots.txt` closes nothing.
+
+A house page states the address, stations, monthly fee, utilities and size range for the whole house, and loads its room table by script. The one page that lists every vacancy gives rent and room number but no address or fee. A reader would need both, so none was built.
+
+## Borderless House
+
+**Not checked (Dec 27, 2026).** `robots.txt` could not be reached: the connection failed twice on `www.borderless-house.jp` and once on `borderless-house.jp`, though both names resolve. No page was opened.
+
+## Kizunaya
+
+**Verdict: `no_ban_found`. No reader was built.**
+
+Pages read (Dec 27, 2026): `robots.txt`, the home, company, sitemap, privacy and house list pages, and two house pages. No terms page was found. `robots.txt` closes only `/wp-admin/`. The footer says:
+
+> © KIZUNAYA,Inc.
+
+A house page gives everything a reader needs: the address, stations, each free room's size and rent, the monthly fee, the contract fee and the cleaning fee. But it says:
+
+> サイト表記家賃価格は2年割適用金額となります
+
+The listed rent is what someone staying two years pays. A shorter stay pays ¥6,000 a month more, or ¥3,000 more from six months. A reader can state only one rent, and each figure must be written on the page, so it would show every shorter stay as cheaper than it is. It needs rent by length of stay.
+
+## Rose House
+
+**Verdict: `no_ban_found`. No reader was built.**
+
+Pages read (Dec 27, 2026): `robots.txt` (it closes `/app/` and `/j/` and asks for 5 seconds between pages), the home, guide, house list and two house pages. No terms page was found. The privacy page is under a closed path and was not opened.
+
+The house pages give no address, saying 防犯上、地図は掲載いたしません, and no rent. Free rooms are named only on the home page, without a ward, so they cannot be placed.

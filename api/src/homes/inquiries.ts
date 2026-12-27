@@ -7,6 +7,7 @@ import type { InquiryProblem, InquiryReply, InquiryState, InquiryView } from "@t
 import { enqueue, inTransaction, readReplyJob, sendInquiryJob } from "@tokyo/shared/server";
 
 import { homeDb, rowsOf, type DbPool } from "../db.js";
+import { omit } from "../lib/omit.js";
 import { maySend, openLocks, type LockSettings } from "./legal-gate.js";
 import type { ArrivedMail } from "./mail-door.js";
 
@@ -107,9 +108,9 @@ export async function listInquiries(
   if (rows.length === 0) return [];
   const replies = await rowsOf<ReplyRow>(pool, REPLIES_SQL, [rows.map((row) => row.id)]);
   return rows.map((row) => {
-    const { to, foundOn, approvalHash: _hash, createdAt, approvedAt, sentAt, ...rest } = row;
+    const { to, foundOn, createdAt, approvedAt, sentAt } = row;
     return {
-      ...rest,
+      ...omit(row, ["foundOn", "approvalHash"]),
       to: { address: to, foundOn },
       fingerprint: fingerprintOf(row),
       createdAt: createdAt.toISOString(),
@@ -117,9 +118,9 @@ export async function listInquiries(
       sentAt: sentAt?.toISOString() ?? null,
       replies: replies
         .filter((reply) => reply.inquiryId === row.id)
-        .map(({ inquiryId: _id, receivedAt, ...reply }) => ({
-          ...reply,
-          receivedAt: receivedAt.toISOString(),
+        .map((reply) => ({
+          ...omit(reply, ["inquiryId"]),
+          receivedAt: reply.receivedAt.toISOString(),
         })),
     };
   });
