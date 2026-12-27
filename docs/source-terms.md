@@ -6,16 +6,21 @@ No listing, search or detail page was opened. The reader named itself `MatchiBot
 
 ## Verdicts
 
-| Site             | Verdict           | Who it may be used for, under the build plan                                         |
-| ---------------- | ----------------- | ------------------------------------------------------------------------------------ |
-| Oakhouse         | `no_ban_found`    | Door 1. See the note on the footer line                                              |
-| COURI            | `no_ban_found`    | Door 1                                                                               |
-| Able             | `no_ban_found`    | Door 2                                                                               |
-| Housecom         | `no_ban_found`    | Door 2                                                                               |
-| goodroom         | `no_ban_found`    | Door 2. It has terms for the rental site that the plan missed                        |
-| Tokyo Sharehouse | `rights_reserved` | The owner's own testing only. **Read the note: the wording forbids unpermitted use** |
-| CHINTAI          | `rights_reserved` | The owner's own testing only. **Same note**                                          |
-| R-Store          | `rights_reserved` | The owner's own testing only                                                         |
+| Site                | Verdict           | Who it may be used for, under the build plan                                         |
+| ------------------- | ----------------- | ------------------------------------------------------------------------------------ |
+| Oakhouse            | `no_ban_found`    | Door 1. See the note on the footer line                                              |
+| COURI               | `no_ban_found`    | Door 1                                                                               |
+| Able                | `no_ban_found`    | Door 2                                                                               |
+| Housecom            | `no_ban_found`    | Door 2                                                                               |
+| goodroom            | `no_ban_found`    | Door 2. It has terms for the rental site that the plan missed                        |
+| Tokyo Sharehouse    | `rights_reserved` | The owner's own testing only. **Read the note: the wording forbids unpermitted use** |
+| CHINTAI             | `rights_reserved` | The owner's own testing only. **Same note**                                          |
+| R-Store             | `rights_reserved` | The owner's own testing only                                                         |
+| BeGood              | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Social Apartment    | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| april moon          | `no_ban_found`    | Door 1. Checked Dec 27                                                               |
+| Modern Living Tokyo | `no_ban_found`    | Door 1. Checked Dec 27. **Read the note on its ownership line**                      |
+| Come on UP          | `banned`          | **Never opened.** It forbids any unpermitted use. Checked Dec 27                     |
 
 How the verdicts were chosen:
 
@@ -344,3 +349,118 @@ Plan table: agrees.
 - Most listed flats are taken (about 95 in 100 in one ward). Lists are read newest first, at most 8 pages; taken flats are left out.
 - A taken flat's own page gives no room and shows no rent, so a later check reports it as not found, not as closed.
 - A list card gives rent and monthly fee only; the other fees come from the flat's page.
+
+## Wave 2 sites
+
+Checked **Dec 27, 2026**, before any of their listing pages was opened, under the same reader name and gap. Only `robots.txt`, the home page (for its footer links) and company and policy pages were opened.
+
+## BeGood
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://bgj.co.jp/robots.txt
+- https://bgj.co.jp/ (footer links)
+- https://bgj.co.jp/company/
+- https://bgj.co.jp/company/privacy/
+- https://bgj.co.jp/qa/
+- https://bgj.co.jp/wp-sitemap.xml, `wp-sitemap-posts-page-1.xml`, `wp-sitemap-posts-qa-1.xml` (to look for an unlinked terms page; there is none)
+
+Wording: no site terms exist. The footer says:
+
+> ©2023 BeGoodJapan Inc. All Rights Reserved.
+
+The privacy policy, on why the site uses reCAPTCHA:
+
+> 当社は、当社のWebサイトにおける不正アクセスや自動化された不正な操作等を防止するため、reCAPTCHAを利用しています。
+
+Meaning: to stop unauthorised access and automated **improper** operations. It describes their own guard and sets no condition on visitors. Reading public pages slowly under our own name is not taken to be what it describes. A captcha that is actually shown stops the reader.
+
+`robots.txt`, group `*`: `Disallow: /wp-admin/`, `Allow: /wp-admin/admin-ajax.php`. A sitemap is listed.
+
+Page signal on the pages read: `max-image-preview:large`.
+
+## Social Apartment
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://www.social-apartment.com/robots.txt
+- https://www.social-apartment.com/ (footer links)
+- https://www.social-apartment.com/privacy
+- https://www.social-apartment.com/customer_harassment_policy
+- https://www.global-agents.co.jp/robots.txt
+- https://www.global-agents.co.jp/ (the operator)
+
+Wording: no site terms were found, and no sentence about copying, automated reading, reuse, linking or commercial use. The footer says:
+
+> Copyright © Global Agents All Rights Reserved.
+
+`robots.txt` holds only a comment, so nothing is closed. `/sitemap.xml` answers 404.
+
+## april moon
+
+**Verdict: `no_ban_found`.**
+
+Pages read:
+
+- https://aprilmoon.tokyo/robots.txt
+- https://aprilmoon.tokyo/ (footer links)
+- https://aprilmoon.tokyo/about/company-profile/
+- https://aprilmoon.tokyo/about/company-profile/privacy-policy/
+- https://aprilmoon.tokyo/wp-sitemap.xml and `wp-sitemap-posts-page-1.xml` (to look for an unlinked terms page; there is none)
+
+Wording: no site terms were found. The privacy policy covers personal data only. It mentions refusing users who break 「本サービスの利用規約」 or use the service for improper ends (不正・不当な目的), but no such terms page is published. The pages end:
+
+> (C) 2022 株式会社aprilmoon
+
+`robots.txt`, group `*`: `Disallow: /wp-admin/`, `Allow: /wp-admin/admin-ajax.php`.
+
+The reader opens only pages under `/sharehouse/` and the list of houses.
+
+## Modern Living Tokyo
+
+**Verdict: `no_ban_found`. Taken in place of Come on UP.**
+
+Pages read:
+
+- https://modernlivingjapan.com/robots.txt
+- https://modernlivingjapan.com/en (footer links)
+- https://modernlivingjapan.com/en/terms
+- https://modernlivingjapan.com/en/privacy
+- https://modernlivingjapan.com/en/cancellation
+
+Wording, terms of use (last updated January 2025), the whole of its section on rights:
+
+> Our Service and its original content, features, and functionality are and will remain the exclusive property of Modern Living Tokyo and its licensors.
+
+The terms also say that using the site means accepting them. No sentence names copying, reproduction, automated reading, reuse, permission, linking or commercial use.
+
+**This is a judgement.** The line claims ownership and forbids nothing, so it is treated like a footer copyright line. Anyone reading it as a ban on reuse should set this source to `none`.
+
+`robots.txt`, group `*`: `Allow: /`, `Disallow: /admin/`, `/api/`, `/dashboard/`, `/*/dashboard/`. A sitemap is listed. Nothing under `/api/` is ever asked for.
+
+The site publishes figures about who lives in its houses. They are never read or kept.
+
+## Come on UP
+
+**Verdict: `banned`. Matchi does not open it.**
+
+Pages read:
+
+- https://www.comeonup-house.com/robots.txt
+- https://www.comeonup-house.com/ (footer links)
+- https://www.comeonup-house.com/company
+- https://www.comeonup-house.com/privacypolicy
+
+Wording, in the privacy policy under 著作権・肖像権:
+
+> 当社Webサイト内の文章や画像、すべてのコンテンツは著作権・肖像権等により保護されています。無断での使用や転用は禁止されています。
+
+Meaning: all text, images and content are protected by copyright and likeness rights. **Use** or diversion without permission is forbidden.
+
+`robots.txt`: `Disallow:` (nothing closed). Linking is allowed by the policy.
+
+Plan table: **differs.** The plan says "Only a privacy policy is linked"; that policy carries the ban. No listing page was opened, so its photo host is unchecked.

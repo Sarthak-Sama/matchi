@@ -138,6 +138,45 @@ const CASES = [
       },
     },
   },
+  {
+    // A whole-building lease among the rooms is not a room.
+    site: "begood",
+    fixture: "begood-rooms",
+    url: "https://bgj.co.jp/houses/rooms-information/?building_id=a1",
+    expect: {
+      rooms: [
+        ["101", 51000, 8.2, "full", null, "common=14000"],
+        ["102", 52000, 9.3, "soon", "2030-07-01", "common=14000"],
+        ["103", 53000, 7.5, "open", "2026-12-26", "common=14000"],
+      ],
+      facts: { size_sqm: 7.5 },
+    },
+  },
+  {
+    // "Please ask" says neither yes nor no, and a date with no year is the next one.
+    site: "april-moon",
+    fixture: "april-moon-rooms",
+    url: "https://aprilmoon.tokyo/sharehouse/a1/?viewer=rooms",
+    expect: {
+      rooms: [
+        ["201", 61000, 7.5, "open", "2026-12-26", "common=13000 deposit=30000"],
+        ["202", 64000, 8.2, "soon", "2027-01-20", "common=13000 deposit=30000"],
+      ],
+      facts: { women_only: true, two_people_ok: false, aircon: true },
+    },
+  },
+  {
+    // A campaign's 0円 is not the key money, and 0円 utilities is only the operator's own charge.
+    site: "social-apartment",
+    fixture: "social-apartment-room",
+    url: "https://www.social-apartment.com/builds/tokyo/nerima-ku/view/room/1/1B",
+    expect: {
+      rooms: [
+        ["1B", 63000, 21.5, "soon", "2027-02-11", "common=9000 deposit=71000 key_money=63000"],
+      ],
+      facts: { furnished: true, south_facing: true, built_year: 1998, walk_minutes: 9 },
+    },
+  },
 ];
 
 test.each(CASES)("$fixture gives its rooms", ({ site, fixture, url, expect: wanted }) => {
