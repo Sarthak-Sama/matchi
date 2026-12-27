@@ -195,6 +195,16 @@ describe("a home nobody has confirmed", () => {
   });
 });
 
+describe("a flat whose cheapest advert may be bait", () => {
+  it("is shown once, by the dearer advert that can be a pick", () => {
+    const bait = homeOn("agent", "bait", 45_000, { room: { baitRisk: 0.8, twinOf: "fair-room" } });
+    const { picks, rows } = recommend([bait, homeOn("agent", "fair", 60_000), sureHome]);
+    expect(rows.map((row) => row.houseId)).toEqual(["fair", "sure"]);
+    expect(rows[0]).toMatchObject({ rank: 1, gate: null });
+    expect(picks).toEqual(["fair", "sure"]);
+  });
+});
+
 describe("a flat on its owner's page and on an agent's", () => {
   const agents = homeOn("agent", "advert", 45_000, { room: { twinOf: "owned-room" } });
 
