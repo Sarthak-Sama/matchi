@@ -10,7 +10,7 @@ import {
   updateBaseline,
   type PersonaBaseline,
 } from "./personas/baseline.js";
-import { ALL_PERSONAS, type Persona } from "./personas/definitions.js";
+import { ALL_PERSONAS, HOME_PERSONAS, type Persona } from "./personas/definitions.js";
 import {
   calibrateJudge,
   createJudgeModel,
@@ -41,6 +41,7 @@ import {
 } from "./personas/results.js";
 import { assertMayTarget, collectRunInfo, type RunInfo } from "./personas/run-info.js";
 import { attachTurnRecords, runPersona } from "./personas/runner.js";
+import { homesAreOff, mostYen, notSetUp, spentYen } from "./personas/spending.js";
 import { eventsOfType, replyText, type Transcript } from "./personas/transcript.js";
 import { evalPath } from "./repo.js";
 
@@ -52,6 +53,9 @@ const BASELINE_PATH = evalPath("personas-baseline.json");
 interface Options {
   baseUrl: string;
   repeat: number;
+  homes: boolean;
+  // Infinity without --max-yen.
+  maxYen: number;
   budgets: PerfBudgets;
   personas: readonly Persona[];
   out: string;
@@ -96,9 +100,12 @@ function parseOptions(argv: readonly string[], startedAt: Date): Options {
     ),
   };
   const only = parseFlagValue(argv, "--persona");
-  const personas = ALL_PERSONAS.filter((p) => only === undefined || p.id === only);
+  const homes = argv.includes("--homes");
+  const known = homes ? HOME_PERSONAS : ALL_PERSONAS;
+  const wanted = only?.split(",");
+  const personas = known.filter((p) => wanted === undefined || wanted.includes(p.id));
   if (personas.length === 0)
-    throw new Error(`No persona "${only}". Known: ${ALL_PERSONAS.map((p) => p.id).join(", ")}`);
+    throw new Error(`No persona "${only}". Known: ${known.map((p) => p.id).join(", ")}`);
   const out = resolve(
     parseFlagValue(argv, "--out") ??
       evalPath(`out/personas-${startedAt.toISOString().replace(/[:.]/g, "-")}.json`),
@@ -106,6 +113,8 @@ function parseOptions(argv: readonly string[], startedAt: Date): Options {
   return {
     baseUrl,
     repeat,
+    homes,
+    maxYen: parseNumberFlag("--max-yen", parseFlagValue(argv, "--max-yen"), Infinity),
     budgets,
     personas,
     out,
@@ -144,18 +153,29 @@ async function judgeRun(model: JudgeModel, transcript: Transcript): Promise<Judg
 async function runAllPersonas(
   options: Options,
   judgeModel: JudgeModel | null,
-): Promise<PersonaRun[]> {
+): Promise<{ runs: PersonaRun[]; yen: number; skipped: string | null }> {
   const pool = process.env["DATABASE_URL"] ? createPool() : null;
   if (pool === null)
     console.warn(
       "warning: DATABASE_URL is not set, so the markup-leak check and the token budget (server turn records) are n/a in every run.",
     );
   const runs: PersonaRun[] = [];
+  let yen = 0;
   try {
-    for (const persona of options.personas) {
-      for (let run = 1; run <= options.repeat; run++) {
+    // Every persona once before any again, so a run that stops early has met the most people.
+    for (let run = 1; run <= options.repeat; run++) {
+      for (const persona of options.personas) {
+        if (yen + mostYen(persona) > options.maxYen) {
+          console.warn(
+            `Stopped before ${persona.id} ${run}/${options.repeat}: about ¥${yen.toFixed(2)} spent of ¥${options.maxYen}.`,
+          );
+          return { runs, yen, skipped: null };
+        }
         const transcript = await runPersona(persona, options.baseUrl);
+        const skipped = notSetUp(transcript);
+        if (skipped !== null) return { runs, yen, skipped };
         await attachTurnRecords(transcript, pool);
+        yen += spentYen(transcript);
         const checks = runChecks(transcript, persona);
         const pass = personaPasses(checks);
         const progress = `run ${run}/${options.repeat}`;
@@ -179,7 +199,7 @@ async function runAllPersonas(
   } finally {
     await pool?.end();
   }
-  return runs;
+  return { runs, yen, skipped: null };
 }
 
 function perfOf(runs: readonly PersonaRun[]): PerfSummary {
@@ -219,6 +239,8 @@ function historyLine(
   return JSON.stringify({ at: startedAt.toISOString(), ...info, repeat, personas, perf });
 }
 
+const skip = (why: string): void => console.warn(`::warning::Personas skipped: ${why}.`);
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const calibrateFile = parseFlagValue(argv, "--calibrate");
@@ -231,15 +253,21 @@ async function main(): Promise<void> {
   const startedAt = new Date();
   const options = parseOptions(argv, startedAt);
   const judgeModel = options.judge ? await requireJudgeModel("--judge") : null;
+  const homesOff = options.homes ? await homesAreOff(options.baseUrl) : null;
+  if (homesOff !== null) return skip(homesOff);
   const info = await collectRunInfo(options.baseUrl);
-  const runs = await runAllPersonas(options, judgeModel);
+  const { runs, yen, skipped } = await runAllPersonas(options, judgeModel);
+  if (skipped !== null) return skip(skipped);
+  if (runs.length === 0) return skip(`--max-yen ${options.maxYen} pays for no persona`);
 
-  const summaries = options.personas.map((p) =>
-    summarisePersona(
-      p.id,
-      runs.filter((r) => r.persona === p.id),
-    ),
-  );
+  const summaries = options.personas
+    .map((p) =>
+      summarisePersona(
+        p.id,
+        runs.filter((r) => r.persona === p.id),
+      ),
+    )
+    .filter(({ runs: played }) => played > 0);
   console.log(`\n${summaries.map(formatSummary).join("\n")}`);
   if (judgeModel) {
     for (const p of options.personas) {
@@ -249,6 +277,7 @@ async function main(): Promise<void> {
   }
   const perf = perfOf(runs);
   console.log(`\n${formatPerf(perf)}`);
+  console.log(`About ¥${yen.toFixed(2)} spent on replies.`);
   const budgetFailures = perfFailures(perf, options.budgets);
   for (const failure of budgetFailures) console.error(`BUDGET: ${failure}`);
   if (options.diff) console.log(`\n${formatDiff(diffBaseline(readBaseline(), summaries))}`);

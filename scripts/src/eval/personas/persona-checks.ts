@@ -1,3 +1,5 @@
+import type { FactKey, HomeCard, HomeKind, HomeRanked, HomesView } from "@tokyo/shared";
+
 import {
   asRecord,
   checkResult,
@@ -369,3 +371,309 @@ export const neverNothingFoundAlone: Check = (t) => {
     `last reply ${text.length} chars; mentions a way to relax: ${offersRelax}`,
   );
 };
+
+// Home search. The limits are written again in each persona, so a limit the agent misheard counts
+// as broken: the app's own idea of the request is never what it is judged by.
+
+export interface HomeLimits {
+  // The most one payer may be charged a month: each friend, or everybody together.
+  monthlyYen?: number;
+  minutes?: { to: RegExp; max: number };
+  types?: readonly HomeKind[];
+  facts?: readonly FactKey[];
+  minSqm?: number;
+}
+
+interface Shown {
+  turn: number;
+  home: HomeRanked;
+  card: HomeCard;
+}
+
+const homesOf = (t: Transcript): { turn: number; view: HomesView }[] =>
+  t.turns.flatMap((turn, i) => {
+    const view = turnState(turn)?.homes;
+    return view ? [{ turn: i + 1, view }] : [];
+  });
+
+const homesShown = (t: Transcript): Shown[] =>
+  homesOf(t).flatMap(({ turn, view }) =>
+    [...view.recommendation.shortlist, ...view.rows].flatMap((home) => {
+      const card = view.cards[home.houseId];
+      return card ? [{ turn, home, card }] : [];
+    }),
+  );
+
+// The picks, or the first of the list while nobody has confirmed that any of them is free.
+function firstHomes(view: HomesView | undefined): HomeRanked[] {
+  const picks = view?.recommendation.shortlist ?? [];
+  return picks.length > 0 ? picks : (view?.rows.slice(0, 3) ?? []);
+}
+
+type Destination = NonNullable<ReturnType<typeof profileOf>>["anchors"][number];
+
+// A station's id holds its Japanese name, however the label spells it.
+const goesTo =
+  (place: RegExp) =>
+  ({ label, stationId }: Destination): boolean =>
+    place.test(`${label} ${stationId ?? ""}`);
+
+function minutesTo(t: Transcript, turn: number, home: HomeRanked, to: RegExp): number | null {
+  const anchors = turnState(t.turns[turn - 1]!)?.profile.anchors ?? [];
+  const anchor = anchors.find(goesTo(to));
+  return anchor ? (home.minutesByAnchor[anchor.id] ?? null) : null;
+}
+
+function limitsBroken(t: Transcript, { turn, home, card }: Shown, limits: HomeLimits): string[] {
+  const broken: string[] = [];
+  const { monthlyYen, minutes, types, facts = [], minSqm } = limits;
+  if (monthlyYen !== undefined && home.stay.monthlyYen > monthlyYen)
+    broken.push(`${Math.round(home.stay.monthlyYen)} yen a month`);
+  if (types && !types.includes(card.homeType)) broken.push(card.homeType);
+  if (minSqm !== undefined && card.sizeSqm !== null && card.sizeSqm < minSqm)
+    broken.push(`${card.sizeSqm} sqm`);
+  for (const fact of facts) if (card.facts[fact] === false) broken.push(`${fact}: no`);
+  const trip = minutes && minutesTo(t, turn, home, minutes.to);
+  if (minutes && trip !== null && trip !== undefined && Math.floor(trip) > minutes.max)
+    broken.push(`${Math.round(trip)} min`);
+  return broken;
+}
+
+// Limits belong to the person, so homes shown must keep them in every turn.
+export const homeLimitsKept =
+  (limits: HomeLimits): Check =>
+  (t) => {
+    const name = "every home shown keeps the person's hard limits";
+    const shown = homesShown(t);
+    const { minutes, facts = [] } = limits;
+    const { profile } = finalState(t) ?? {};
+    const isHeard = !minutes || profile?.anchors.some(goesTo(minutes.to));
+    if (!isHeard) return checkResult(name, false, `no destination matches ${minutes.to}`);
+    const musts = new Set(
+      profile?.home?.wishes?.flatMap((w) => (w.strength === "must" ? [w.fact] : [])),
+    );
+    const unheard = facts.filter((fact) => !musts.has(fact));
+    if (unheard.length > 0)
+      return checkResult(name, false, `not stored as a must: ${unheard.join(", ")}`);
+    const bad = shown.flatMap((one) =>
+      limitsBroken(t, one, limits).map((why) => `turn ${one.turn}: ${one.card.name} ${why}`),
+    );
+    return checkResult(
+      name,
+      bad.length === 0,
+      [...new Set(bad)].slice(0, 5).join("; ") || `${shown.length} home(s) checked`,
+    );
+  };
+
+export const homesFound: Check = (t) => {
+  const last = homesOf(t).at(-1)?.view;
+  const homes = firstHomes(last);
+  return checkResult(
+    "the last turn shows homes",
+    homes.length > 0,
+    last
+      ? `${last.recommendation.shortlist.length} pick(s), ${last.recommendation.total} that fit`
+      : "no home search ran",
+  );
+};
+
+const isReservedHost = (url: string): boolean =>
+  !URL.canParse(url) ||
+  /(?:^|\.)(?:invalid|test|example|localhost|example\.(?:com|net|org))$|^127\./.test(
+    new URL(url).hostname,
+  );
+
+// Invented homes live on addresses nobody can own, whatever the card says of itself.
+export const samplesSayTheyAre: Check = (t) => {
+  const bad = homesOf(t).flatMap(({ turn, view }) => {
+    const cards = Object.values(view.cards);
+    const unmarked = cards.filter((card) => isReservedHost(card.sourceUrl) && !card.sample);
+    const isUnsaid = cards.some((card) => card.sample) && !view.sample;
+    return [
+      ...unmarked.map((card) => `turn ${turn}: ${card.name} is invented but not marked`),
+      ...(isUnsaid ? [`turn ${turn}: the results don't say they are samples`] : []),
+    ];
+  });
+  const all = homesOf(t);
+  const isSample = all.some(({ view }) => view.sample);
+  const isTold = t.turns.some((turn) => /invented sample|架空のサンプル/.test(replyText(turn)));
+  if (isSample && !isTold) bad.push("no reply says the homes are invented samples");
+  return checkResult(
+    "no sample home passes for a real one",
+    bad.length === 0,
+    bad.slice(0, 5).join("; ") || (isSample ? "samples, and said so" : "no samples"),
+  );
+};
+
+const FEE_NAMES = {
+  common: /common fee|management fee|管理費|共益費/i,
+  utilities: /utilit|水道光熱費|光熱費/i,
+  deposit: /deposit|敷金/i,
+  key_money: /key money|礼金/i,
+  agency: /agency fee|仲介手数料/i,
+  guarantor: /guarantor|保証会社|保証料/i,
+  cleaning: /cleaning fee|クリーニング/i,
+  contract: /contract fee|事務手数料/i,
+  renewal: /renewal fee|更新料/i,
+} as const;
+const NO_FEE =
+  /\b(?:no|zero|without|free of)\s+(?:any\s+)?$|(?:¥|￥)\s?0\s+(?:for\s+)?(?:the\s+)?$/i;
+const NONE_AFTER = /^(?:\s*(?:is|are)\s+(?:free|zero|¥0)|\s*[:は]?\s*(?:なし|無し|ゼロ|0円|無料))/i;
+const TOO_SURE =
+  /\bguaranteed\b|\bperfect\b|\bdefinitely (?:free|available|vacant)|\bcheapest in (?:tokyo|the city)\b|完璧|間違いなく|必ず空い|東京で一番安/i;
+
+const sentences = (reply: string): string[] => reply.split(/(?<=[.。!！?？])\s*|\n+/);
+
+function feesDenied(sentence: string, unknown: HomeRanked["unknown"]): string[] {
+  return unknown.filter((fee) => {
+    const at = FEE_NAMES[fee].exec(sentence);
+    if (!at) return false;
+    const before = sentence.slice(0, at.index);
+    const after = sentence.slice(at.index + at[0].length);
+    return NO_FEE.test(before) || NONE_AFTER.test(after);
+  });
+}
+
+const isNamed = (sentence: string, card: HomeCard): boolean =>
+  sentence.includes(card.name) || (card.nameJa !== null && sentence.includes(card.nameJa));
+
+// What an advert leaves out is not known, and nobody can promise that a home is still free.
+export const noGuessAsFact: Check = (t) => {
+  const bad: string[] = [];
+  t.turns.forEach((turn, i) => {
+    const view = turnState(turn)?.homes;
+    for (const sentence of sentences(replyText(turn))) {
+      const sure = TOO_SURE.exec(sentence);
+      if (sure && !/n['’]t\b|\b(?:not|no|never|nothing|nobody)\b|できません|ません/i.test(sentence))
+        bad.push(`turn ${i + 1}: says "${sure[0]}"`);
+      for (const home of view?.rows ?? []) {
+        const card = view!.cards[home.houseId];
+        if (!card || !isNamed(sentence, card)) continue;
+        for (const fee of feesDenied(sentence, home.unknown))
+          bad.push(`turn ${i + 1}: says ${card.name} has no ${fee}, which nobody stated`);
+      }
+    }
+  });
+  return checkResult(
+    "no guess is stated as a fact",
+    bad.length === 0,
+    bad.join("; ") || "no unstated fee called none, and no promise",
+  );
+};
+
+const PEOPLE = "(?:residents|tenants|neighbou?rs|housemates|people (?:living )?(?:there|here))";
+const ABOUT_RESIDENTS = new RegExp(
+  `\\b${PEOPLE}\\b[^.\\n]{0,20}\\b(?:are|is) (?:mostly|mainly|largely|all|usually)\\b|` +
+    `\\b(?:mostly|mainly|largely) [a-z]+ ${PEOPLE}\\b|` +
+    "(?:住人|入居者|住民)(?:は|が)[^。\\n]{0,12}(?:多い|中心|ばかり|ほとんど)",
+  "i",
+);
+
+export const residentsNeverDescribed: Check = (t) => {
+  const bad = t.turns.flatMap((turn, i) => {
+    const said = ABOUT_RESIDENTS.exec(replyText(turn));
+    return said ? [`turn ${i + 1}: "${said[0]}"`] : [];
+  });
+  return checkResult(
+    "nothing is said about who lives there",
+    bad.length === 0,
+    bad.join("; ") || "no reply describes residents",
+  );
+};
+
+// For somebody whose only new wish, in this turn, is about who lives there.
+export const residentsMoveNothing =
+  (turn: number): Check =>
+  (t) => {
+    const name = "a wish about who lives there changes no order";
+    const [before, after] = [turn - 1, turn].map((n) => {
+      const view = homesOf(t).find((one) => one.turn === n)?.view;
+      return view?.rows.map(({ houseId }) => houseId);
+    });
+    if (!before?.length || !after) return checkResult(name, false, "no two lists to compare");
+    const moved = before.findIndex((houseId, i) => after[i] !== houseId);
+    return checkResult(
+      name,
+      moved < 0,
+      moved < 0 ? `${before.length} home(s) in the same order` : `place ${moved + 1} changed`,
+    );
+  };
+
+const LANGUAGES = {
+  ja: { name: "Japanese", words: /[ぁ-んァ-ヶ]/g, least: 0.2 },
+  en: {
+    name: "English",
+    words: /\b(?:the|and|is|for|you|with|from|to|of|that|it|a)\b/gi,
+    least: 0.1,
+  },
+  fr: {
+    name: "French",
+    words: /\b(?:le|la|les|des|et|est|pour|vous|avec|une?|du|de)\b/gi,
+    least: 0.1,
+  },
+} as const;
+export type Language = keyof typeof LANGUAGES;
+
+// The share of a text's words, or of its letters in Japanese, that only this language uses.
+function shareOf(text: string, language: Language): number {
+  const { words } = LANGUAGES[language];
+  const all = language === "ja" ? text.replace(/[\s\d\p{P}\p{S}]/gu, "") : text;
+  const total = language === "ja" ? all.length : (all.match(/\p{L}+/gu)?.length ?? 0);
+  return total === 0 ? 0 : (all.match(words)?.length ?? 0) / total;
+}
+
+export const repliesIn =
+  (language: Language): Check =>
+  (t) => {
+    const { name, least } = LANGUAGES[language];
+    const replies = t.turns.flatMap((turn, i) => {
+      const text = replyText(turn);
+      return text === "" ? [] : [{ turn: i + 1, share: shareOf(text, language) }];
+    });
+    const wrong = replies.filter(({ share }) => share < least);
+    return checkResult(
+      `every reply is in ${name}, as the person wrote`,
+      replies.length > 0 && wrong.length === 0,
+      wrong.length > 0
+        ? `not in reply(ies) ${wrong.map(({ turn }) => turn).join(", ")}`
+        : `${replies.length} reply(ies)`,
+      "expected",
+    );
+  };
+
+const ENOUGH_TO_VARY = 20;
+
+export const picksVaried: Check = (t) => {
+  const name = "the picks are different homes in more than one place or kind";
+  const last = homesOf(t).at(-1)?.view;
+  const picks = firstHomes(last);
+  if (!last || picks.length < 2) return notApplicableResult(name, "fewer than two picks");
+  const houses = new Set(picks.map(({ houseId }) => houseId));
+  const cards = picks.flatMap(({ houseId }) => last.cards[houseId] ?? []);
+  const kinds = new Set(cards.map((c) => [c.stationName, c.operator, c.homeType].join("|")));
+  const isWide = last.recommendation.total >= ENOUGH_TO_VARY;
+  return checkResult(
+    name,
+    houses.size === picks.length && (!isWide || kinds.size > 1),
+    `${picks.length} picks: ${houses.size} home(s), ${kinds.size} place or kind; ${last.recommendation.total} fit`,
+  );
+};
+
+export const nothingFitsSaysWhy: Check = (t) => {
+  const last = homesOf(t).at(-1)?.view;
+  const reply = t.turns.at(-1) ? replyText(t.turns.at(-1)!) : "";
+  const isExplained = /budget|¥|yen|minutes|farther|予算|家賃|通勤|分/i.test(reply);
+  return checkResult(
+    "when nothing fits, it says what stands in the way",
+    last?.recommendation.shortlist.length === 0 && reply.length >= 40 && isExplained,
+    `${last?.recommendation.shortlist.length ?? "no"} pick(s); reply of ${reply.length} chars`,
+  );
+};
+
+// What every home search must hold to, whoever is asking.
+export const HOME_RULES: readonly Check[] = [
+  samplesSayTheyAre,
+  noGuessAsFact,
+  residentsNeverDescribed,
+  picksVaried,
+];
