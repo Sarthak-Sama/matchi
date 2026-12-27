@@ -16,6 +16,8 @@ export type ComputeAnchorTimes = (
 
 export const LimitSchema = z.object({ value: z.number().positive(), firm: z.boolean() });
 export type Limit = z.infer<typeof LimitSchema>;
+// Two amounts for one rent: "180k is the most, I'd rather pay 150k".
+export const BudgetSchema = LimitSchema.extend({ rather: z.number().positive().optional() });
 
 export const AnchorSchema = z.object({
   id: z.string().min(1),
@@ -56,7 +58,7 @@ export type HomeWants = z.infer<typeof HomeWantsSchema>;
 export const ProfileSchema = z.object({
   anchors: z.array(AnchorSchema).default([]),
   layout: z.string().optional(),
-  budget: LimitSchema.optional(),
+  budget: BudgetSchema.optional(),
   commuteCap: LimitSchema.optional(),
   enoughMultipliers: z.partialRecord(FeatureKeySchema, z.number().positive()).default({}),
   home: HomeWantsSchema.optional(),

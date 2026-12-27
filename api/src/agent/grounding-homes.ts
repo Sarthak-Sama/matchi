@@ -166,6 +166,7 @@ function wantedBy(profile: Profile, message: string): Fact[] {
   };
   const { home } = profile;
   add("yen", profile.budget?.value, "budget");
+  add("yen", profile.budget?.rather, "budget");
   add("minutes", profile.commuteCap?.value, "travel");
   for (const anchor of profile.anchors) add("minutes", anchor.cap?.value, "travel");
   add("layout", profile.layout, "layout");
