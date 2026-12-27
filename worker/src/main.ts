@@ -100,7 +100,7 @@ async function serveHealth(
     response.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
     response.end(JSON.stringify({ ok }));
   });
-  server.listen(Number(process.env.WORKER_HEALTH_PORT ?? DEFAULT_HEALTH_PORT));
+  server.listen(Number(process.env.WORKER_HEALTH_PORT || DEFAULT_HEALTH_PORT));
   await nextEvent(server, "listening");
   return server;
 }

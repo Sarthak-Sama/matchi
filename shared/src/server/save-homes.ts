@@ -10,6 +10,7 @@ import type {
 import type { ReadResult } from "../contracts/hunt.js";
 import { feeSummary } from "../domain/stay-cost.js";
 import { siteById } from "../homes/sites/index.js";
+import { BLOCK_LOCK, loadBlocks } from "./blocked-homes.js";
 import { draftHomes, type HouseDraft, type PageRead, type RoomDraft } from "./home-drafts.js";
 import { enqueue, roomOpenedJob } from "./jobs.js";
 import type { Db } from "./open-page.js";
@@ -398,7 +399,9 @@ export async function saveRead(db: Db, input: SaveInput): Promise<Saved> {
       closesUnlisted,
       newOperators: [],
     };
-    for (const house of houses) await saveHome(ctx, house, saved);
+    await client.query(`SELECT pg_advisory_xact_lock_shared(${BLOCK_LOCK})`);
+    const blocks = await loadBlocks(client);
+    for (const house of blocks.allowed(sourceId, houses)) await saveHome(ctx, house, saved);
     await countOperators(client, { site: sourceId, kind: source.kind }, ctx.newOperators);
     await client.query(
       `UPDATE public.source_pages SET rooms_found = $3, rooms_free = $4, rows_failed = $5,
@@ -417,6 +420,34 @@ export async function saveRead(db: Db, input: SaveInput): Promise<Saved> {
   return saved;
 }
 
+// Deletes rooms and houses. Returns the houses left behind that pointed at one of them.
+export async function deleteHomes(
+  db: Db,
+  houseIds: readonly string[],
+  roomIds: readonly string[],
+): Promise<string[]> {
+  const untied = await db.query(
+    `WITH houses AS (UPDATE public.houses SET duplicate_of = NULL, updated_at = now()
+       WHERE duplicate_of = ANY($1::bigint[]) RETURNING house_id),
+     rooms AS (UPDATE public.rooms SET twin_of = NULL, updated_at = now()
+       WHERE twin_of = ANY($2::bigint[])
+         OR twin_of IN (SELECT room_id FROM public.rooms WHERE house_id = ANY($1::bigint[]))
+       RETURNING house_id)
+     SELECT house_id FROM houses UNION SELECT house_id FROM rooms`,
+    [houseIds, roomIds],
+  );
+  await db.query(
+    `UPDATE public.houses SET updated_at = now() WHERE house_id IN
+       (SELECT house_id FROM public.rooms WHERE room_id = ANY($1::bigint[]))`,
+    [roomIds],
+  );
+  await db.query("DELETE FROM public.rooms WHERE room_id = ANY($1::bigint[])", [roomIds]);
+  await db.query("DELETE FROM public.houses WHERE house_id = ANY($1::bigint[])", [houseIds]);
+  return (untied.rows as { house_id: string }[])
+    .map((row) => row.house_id)
+    .filter((id) => !houseIds.includes(id));
+}
+
 // Homes from a source that may only be looked up live, and rooms of theirs no page has named since.
 export async function deleteExpired(db: Db): Promise<{ houses: number; rooms: number }> {
   const result = await inTransaction(db, async (client) => {
@@ -428,27 +459,12 @@ export async function deleteExpired(db: Db): Promise<{ houses: number; rooms: nu
          OR (s.keep_hours IS NOT NULL AND r.last_seen_at <= now() - s.keep_hours * interval '1 hour')`,
     );
     const rooms = (stale.rows as { room_id: string | null }[]).flatMap((r) => r.room_id ?? []);
-    const untied = await client.query(
-      `WITH doomed AS (SELECT house_id FROM public.houses WHERE expires_at <= now()),
-       houses AS (UPDATE public.houses SET duplicate_of = NULL, updated_at = now()
-         WHERE duplicate_of IN (SELECT house_id FROM doomed) RETURNING house_id),
-       rooms AS (UPDATE public.rooms SET twin_of = NULL, updated_at = now()
-         WHERE twin_of = ANY($1::bigint[]) RETURNING house_id)
-       SELECT house_id FROM houses UNION SELECT house_id FROM rooms`,
-      [rooms],
+    const doomed = await client.query(
+      "SELECT house_id FROM public.houses WHERE expires_at <= now()",
     );
-    await client.query(
-      `UPDATE public.houses SET updated_at = now() WHERE house_id IN
-         (SELECT house_id FROM public.rooms WHERE room_id = ANY($1::bigint[]))`,
-      [rooms],
-    );
-    await client.query("DELETE FROM public.rooms WHERE room_id = ANY($1::bigint[])", [rooms]);
-    const houses = await client.query("DELETE FROM public.houses WHERE expires_at <= now()");
-    return {
-      houses: houses.rowCount ?? 0,
-      rooms: rooms.length,
-      untied: (untied.rows as { house_id: string }[]).map((row) => row.house_id),
-    };
+    const houses = (doomed.rows as { house_id: string }[]).map((row) => row.house_id);
+    const untied = await deleteHomes(client, houses, rooms);
+    return { houses: houses.length, rooms: rooms.length, untied };
   });
   // Two adverts that both pointed at a deleted one are still the same room.
   await tieTwins(db, result.untied);

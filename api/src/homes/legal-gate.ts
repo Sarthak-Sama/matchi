@@ -1,5 +1,6 @@
 // The two locks on sending an inquiry and on reading its replies: an environment switch, and a row in
 // legal_clearances naming the opinion that allows it. Ask at the moment of acting: either can go.
+import type { Config } from "../config.js";
 import { rowsOf, type DbPool } from "../db.js";
 
 export type LockedFeature = "inquiry_send" | "reply_reading";
@@ -33,3 +34,16 @@ export async function openLocks(db: DbPool, settings: LockSettings): Promise<Loc
 
 // A message whose answer nobody could read is not worth sending, so sending needs both.
 export const maySend = (locks: Locks): boolean => locks.inquiry_send && locks.reply_reading;
+
+/** "preview" shows other sites' photos, so without its legal record it is off. */
+export async function cardPhotosAllowed(
+  db: DbPool,
+  setting: Config["CARD_PHOTOS"],
+): Promise<Config["CARD_PHOTOS"]> {
+  if (setting !== "preview") return setting;
+  const rows = await rowsOf(
+    db,
+    "SELECT 1 FROM public.legal_clearances WHERE feature = 'card_photos'",
+  );
+  return rows.length > 0 ? setting : "off";
+}

@@ -21,6 +21,7 @@ import { registerErrorHandler } from "./error-handler.js";
 import { ApiError } from "./errors.js";
 import { usePlans } from "./homes/entitlements.js";
 import { noteReply } from "./homes/inquiries.js";
+import { cardPhotosAllowed } from "./homes/legal-gate.js";
 import { noteMail, type ArrivedMail } from "./homes/mail-door.js";
 import { createHomesService } from "./homes/view.js";
 import { registerAgentRoute } from "./routes/agent.js";
@@ -93,6 +94,20 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   registerErrorHandler(app);
 
+  // Settled before the first request. A record added or removed counts from the next start.
+  const homesConfig = { ...deps.config };
+  app.addHook("onReady", async () => {
+    homesConfig.CARD_PHOTOS = await cardPhotosAllowed(deps.pool, deps.config.CARD_PHOTOS).catch(
+      (error: unknown) => {
+        app.log.error({ err: error }, "homes.card_photos_check_failed");
+        return "off" as const;
+      },
+    );
+    if (homesConfig.CARD_PHOTOS !== deps.config.CARD_PHOTOS) {
+      app.log.warn("CARD_PHOTOS=preview is off: legal_clearances has no card_photos record");
+    }
+  });
+
   if (deps.config.ACCOUNTS_ENABLED) {
     void app.register(async (instance) => {
       // Loaded only when used: the sign-in library adds a quarter of a second to a cold start.
@@ -148,7 +163,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
             createHomesService({
               pool: deps.pool,
               graphs: deps.graphs,
-              config: deps.config,
+              config: homesConfig,
               areas: async () => areas,
               log: app.log,
             })

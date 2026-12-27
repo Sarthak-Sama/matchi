@@ -14,7 +14,7 @@ import {
   type RoomRecord,
   type StationAccess,
 } from "@tokyo/shared";
-import { countOperators } from "@tokyo/shared/server";
+import { countOperators, loadBlocks } from "@tokyo/shared/server";
 import { z } from "zod";
 
 import { homeDb, rowsOf, type DbPool } from "../db.js";
@@ -321,9 +321,14 @@ export async function addHomes(db: DbPool, sessionId: string, input: unknown): P
   };
   const parsed = parseRooms(added.rooms);
   const checked = checkRooms(parsed.rooms);
-  const stations = await stationNames(db, checked.rooms);
+  const blocks = await loadBlocks(homeDb(db));
+  const listed = checked.rooms.filter(
+    (room) => !blocks.hasHandedOver(page.site, page.sourceUrl, room),
+  );
+  const unlisted = checked.rooms.length - listed.length;
+  const stations = await stationNames(db, listed);
   const rows = new Map(
-    checked.rooms.map((room) => {
+    listed.map((room) => {
       const id = uuidFrom(`${sessionId}\n${sameHomeKey(room, page)}`);
       return [id, { id, home: toHome(id, room, page, stations) }];
     }),
@@ -346,7 +351,11 @@ export async function addHomes(db: DbPool, sessionId: string, input: unknown): P
   }
   return {
     added: [...rows.keys()].map((id) => `m:${id}`),
-    leftOut: [...parsed.rejected, ...checked.rejected],
+    leftOut: [
+      ...parsed.rejected,
+      ...checked.rejected,
+      ...Array<Added["leftOut"][number]>(unlisted).fill({ why: "no longer listed", text: "" }),
+    ],
   };
 }
 

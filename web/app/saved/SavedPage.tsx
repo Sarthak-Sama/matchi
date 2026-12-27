@@ -120,7 +120,11 @@ function SavedRow({
             </p>
           ))
         ) : (
-          <p>I can’t look this one up any more. Its own page may still show it.</p>
+          <p>
+            {home.url
+              ? "I can’t look this one up any more. Its own page may still show it."
+              : "This home is no longer listed."}
+          </p>
         )}
         <p className="text-[13px] text-ink-muted">
           {card && `${confirmedLine(card, now)}. `}

@@ -11,7 +11,6 @@ const switchSchema = (fallback: "0" | "1") =>
     .default(fallback)
     .transform((value) => value === "1");
 
-// An empty line in .env means the setting is not given.
 const optionalText = () =>
   z
     .string()
@@ -151,7 +150,7 @@ function* inquiryProblems(env: InquirySettings): Generator<[keyof InquirySetting
 
 const envSchema = z
   .object({
-    DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+    DATABASE_URL: z.string("DATABASE_URL is required").min(1, "DATABASE_URL is required"),
     PORT: z.coerce.number().int().positive().default(4000),
     HOST: z.string().min(1).default("0.0.0.0"),
     LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
@@ -258,7 +257,9 @@ export type AgentLimits = Pick<
 >;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = envSchema.safeParse(env);
+  // An empty line in .env means the setting is not given. Left in, a number would read as 0.
+  const given = Object.fromEntries(Object.entries(env).filter(([, value]) => value?.trim() !== ""));
+  const parsed = envSchema.safeParse(given);
   if (!parsed.success) {
     const lines = parsed.error.issues.map((issue) => {
       const path = issue.path.length > 0 ? issue.path.join(".") : "(root)";
