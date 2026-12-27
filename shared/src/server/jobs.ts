@@ -1,0 +1,77 @@
+// Work handed to the worker. The queue lives in Postgres, so adding to it is one SQL call.
+import { z } from "zod";
+
+import type { Db } from "./open-page.js";
+
+export interface Versioned {
+  v: 1;
+}
+
+export interface JobSpec<P extends Versioned = Versioned> {
+  name: string;
+  /** Checked when the job is added and again when it runs. Plain JSON values, no transforms. */
+  payload: z.ZodType<P>;
+  /**
+   * Adding a job whose key is already waiting replaces the waiting one. If that
+   * one is running, the new job is separate and may start beside it (see `queue`),
+   * and the running one is not tried again if it fails.
+   */
+  key(payload: P): string;
+  /**
+   * Tries after the first one. The wait between them grows from seconds to minutes.
+   * A try cut short by a dead worker counts, so a job that kills it can't do so for ever.
+   */
+  retries: number;
+  /** Jobs that return the same name here run one at a time, such as one site's pages. */
+  queue?(payload: P): string;
+}
+
+/**
+ * Pass the connection that holds your open transaction, and the job is saved or
+ * undone with it. Pass a pool, and the job is saved at once.
+ * The worker creates the queue's tables when it first starts. Before that, this throws.
+ */
+export async function enqueue<P extends Versioned>(
+  db: Db,
+  job: JobSpec<P>,
+  payload: P,
+): Promise<void> {
+  const checked = job.payload.parse(payload);
+  await db.query(
+    `SELECT graphile_worker.add_job($1, payload := $2::json, queue_name := $3,
+       max_attempts := $4, job_key := $5)`,
+    [
+      job.name,
+      JSON.stringify(checked),
+      job.queue?.(checked) ?? null,
+      job.retries + 1,
+      job.key(checked),
+    ],
+  );
+}
+
+const RoomPayload = z.object({ v: z.literal(1), roomId: z.string() });
+
+export const checkRoomJob: JobSpec<z.infer<typeof RoomPayload>> = {
+  name: "check_room",
+  payload: RoomPayload,
+  key: ({ roomId }) => `check:${roomId}`,
+  retries: 2,
+};
+
+// Reads a home's own page and its photos.
+export const lookCloserJob: JobSpec<z.infer<typeof RoomPayload>> = {
+  name: "look_closer",
+  payload: RoomPayload,
+  key: ({ roomId }) => `closer:${roomId}`,
+  retries: 2,
+};
+
+const RoomOpenedPayload = RoomPayload.extend({ openedAt: z.iso.datetime() });
+
+export const roomOpenedJob: JobSpec<z.infer<typeof RoomOpenedPayload>> = {
+  name: "room_opened",
+  payload: RoomOpenedPayload,
+  key: ({ roomId, openedAt }) => `opened:${roomId}:${openedAt}`,
+  retries: 8,
+};

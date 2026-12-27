@@ -2,6 +2,7 @@ export * from "./catalog-rows.js";
 export * from "./database-ssl.js";
 export * from "./from-html.js";
 export * from "./hunt-plan.js";
+export * from "./jobs.js";
 export * from "./live-look.js";
 export * from "./model-gateway.js";
 export * from "./open-page.js";

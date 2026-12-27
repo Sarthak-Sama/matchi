@@ -41,3 +41,6 @@ jobs:
       - run: pnpm test
       # Fails if mean regret at q=6 or ECE regresses against scripts/src/eval/baseline.json.
       - run: pnpm eval:sim --check-baseline
+      # Nothing is deployed. This proves that the worker's image builds, starts and drains the queue.
+      - run: docker build -f worker/Dockerfile -t matchi-worker .
+      - run: docker run --rm --network host -e DATABASE_URL matchi-worker node dist/main.js --once

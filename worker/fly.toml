@@ -1,0 +1,32 @@
+# Not deployed. The worker runs on the owner's Mac until people pay.
+# From the top of the repository:
+#   fly deploy . --config worker/fly.toml --dockerfile worker/Dockerfile \
+#     --ignorefile worker/Dockerfile.dockerignore --ha=false
+# Set DATABASE_URL first with `fly secrets set`. It must be the direct address, not the pooled one.
+app = "matchi-worker"
+primary_region = "sin"
+kill_signal = "SIGTERM"
+# The longest Fly allows. Longer jobs stop early and carry on after the restart.
+kill_timeout = 300
+
+[env]
+  WORKER_REMOTE_DATABASE = "1"
+
+# One at a time: a second worker would only wait for the first one's lock.
+[deploy]
+  strategy = "rolling"
+
+[[restart]]
+  policy = "always"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "2gb"
+
+[checks.health]
+  type = "http"
+  port = 8790
+  path = "/health"
+  interval = "30s"
+  timeout = "10s"
+  grace_period = "60s"
