@@ -13,6 +13,7 @@ import { siteById } from "../homes/sites/index.js";
 import { draftHomes, type HouseDraft, type PageRead, type RoomDraft } from "./home-drafts.js";
 import { enqueue, roomOpenedJob } from "./jobs.js";
 import type { Db } from "./open-page.js";
+import { countOperators } from "./operators.js";
 import { resolveStops, stationBook, type StationBook } from "./stations.js";
 import { tieTwins } from "./tie-twins.js";
 import { inTransaction } from "./transaction.js";
@@ -135,7 +136,7 @@ const HOUSE_SQL = `
     source_updated_on = coalesce(excluded.source_updated_on, h.source_updated_on),
     expires_at = excluded.expires_at,
     updated_at = now()
-  RETURNING house_id, address`;
+  RETURNING house_id, address, xmax = 0 AS is_new`;
 
 const ROOM_SQL = `
   INSERT INTO public.rooms AS r
@@ -196,6 +197,8 @@ interface Context {
   book: StationBook;
   // A crawl closes what it no longer finds only once the whole read is judged, in read-health.
   closesUnlisted: boolean;
+  // Who runs the share houses this page showed for the first time.
+  newOperators: string[];
 }
 
 async function saveHouse(ctx: Context, house: HouseDraft): Promise<string> {
@@ -225,7 +228,9 @@ async function saveHouse(ctx: Context, house: HouseDraft): Promise<string> {
     house.own,
     PASSING_FACTS,
   ]);
-  return (rows[0] as { house_id: string }).house_id;
+  const { house_id, is_new } = rows[0] as { house_id: string; is_new: boolean };
+  if (is_new && house.homeType === "share_house") ctx.newOperators.push(house.operator);
+  return house_id;
 }
 
 async function storedRooms(db: Db, houseId: string): Promise<Map<string, StoredRoom>> {
@@ -384,8 +389,17 @@ export async function saveRead(db: Db, input: SaveInput): Promise<Saved> {
   await inTransaction(db, async (client) => {
     // Only a crawl reads a stored source without naming the home it is about.
     const closesUnlisted = source.door !== "stored" || home !== undefined;
-    const ctx = { db: client, sourceId, now, expiresAt, book, closesUnlisted };
+    const ctx: Context = {
+      db: client,
+      sourceId,
+      now,
+      expiresAt,
+      book,
+      closesUnlisted,
+      newOperators: [],
+    };
     for (const house of houses) await saveHome(ctx, house, saved);
+    await countOperators(client, { site: sourceId, kind: source.kind }, ctx.newOperators);
     await client.query(
       `UPDATE public.source_pages SET rooms_found = $3, rooms_free = $4, rows_failed = $5,
          shows_all = $6

@@ -8,6 +8,8 @@ export * from "./live-look.js";
 export * from "./mailer.js";
 export * from "./model-gateway.js";
 export * from "./open-page.js";
+export * from "./operators.js";
+export * from "./prove-home.js";
 export * from "./read-plan.js";
 export * from "./robots.js";
 export * from "./save-homes.js";
