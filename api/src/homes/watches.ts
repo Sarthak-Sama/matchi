@@ -37,7 +37,7 @@ const NEWS_SQL = `
     CASE WHEN r.room_id IS NOT NULL THEN r.status = 'open' END AS "stillOpen"
   FROM public.notifications n LEFT JOIN public.rooms r USING (room_id)
   LEFT JOIN public.houses h USING (house_id)
-  WHERE n.session_id = $1 AND n.created_at > now() - interval '14 days'
+  WHERE n.session_id = $1 AND n.channel <> 'email' AND n.created_at > now() - interval '14 days'
   ORDER BY n.opened_at DESC, n.notification_id DESC LIMIT $2`;
 
 const LAST_LOOK_SQL = `
