@@ -1,4 +1,11 @@
-import type { HouseCard, PageTree, ReadResult, ReadRoom, Site } from "../contracts/hunt.js";
+import type {
+  HouseCard,
+  LookStop,
+  PageTree,
+  ReadResult,
+  ReadRoom,
+  Site,
+} from "../contracts/hunt.js";
 import type { RoomStatus } from "../contracts/homes.js";
 import { read as readPage } from "../homes/reader/index.js";
 import { SITES } from "../homes/sites/index.js";
@@ -46,6 +53,8 @@ export interface LookOptions extends ReadOptions {
   onProgress?: (progress: LookProgress) => void;
   // The moment to stop, in epoch milliseconds.
   untilMs?: number;
+  // Asked before each page. False ends the look, because nobody waits for it any more.
+  keepGoing?: () => Promise<boolean>;
   maxPages?: number;
   // How long a page already read counts as read. A live source's pages always count for a day.
   freshMs?: number;
@@ -59,7 +68,9 @@ export interface LookResult extends LookProgress {
   cards: HouseCard[];
   rejected: number;
   // Null when everything asked for was read.
-  stopped: NotOpened["why"] | "time" | "page_limit" | null;
+  stopped: LookStop | null;
+  // Why the last page that could not be opened was not, though the look went on.
+  problem: NotOpened["why"] | null;
   detail: string | null;
 }
 
@@ -157,6 +168,7 @@ export async function liveLook(
     cards: [],
     rejected: 0,
     stopped: null,
+    problem: null,
     detail: null,
   };
   const already = await pagesAlreadyRead(db, sourceId, new Date(now().getTime() - freshMs));
@@ -182,12 +194,14 @@ export async function liveLook(
     }
     if (result.pagesRead >= maxPages) stop("page_limit");
     else if (now().getTime() + (await msUntilTurn(db, sourceId)) >= untilMs) stop("time");
+    else if (options.keepGoing && !(await options.keepGoing())) stop("not_wanted");
     if (result.stopped) {
       queue.unshift(url);
       break;
     }
     const opened = await openPage(db, sourceId, url, options);
     if (!opened.ok) {
+      result.problem = opened.why;
       if (opened.why === "failed") failures++;
       if (opened.why === "gone") await closeHome(db, sourceId, url, now());
       if (ENDS_THE_LOOK.has(opened.why) || failures >= FAILURES_IN_A_ROW) {
@@ -243,13 +257,17 @@ interface StoredHome {
   house_url: string;
   source_id: string;
   check_max_age_minutes: number;
+  // When someone last said it was gone or priced otherwise.
+  doubted_at: Date | null;
 }
 
 async function storedHome(db: Db, roomId: string): Promise<StoredHome> {
   const { rows } = await db.query(
     `SELECT r.room_id, r.source_key AS room_key, r.status, r.size_sqm, r.rent_yen, r.floor,
        r.room_type, r.preview_url, r.checked_at, r.check_result, h.house_id,
-       h.source_key AS house_key, h.url AS house_url, h.source_id, s.check_max_age_minutes
+       h.source_key AS house_key, h.url AS house_url, h.source_id, s.check_max_age_minutes,
+       (SELECT max(c.at) FROM public.availability_checks c
+        WHERE c.room_id = r.room_id AND c.method = 'member' AND c.result <> 'open') AS doubted_at
      FROM public.rooms r JOIN public.houses h USING (house_id)
      JOIN public.listing_sources s USING (source_id) WHERE r.room_id = $1`,
     [roomId],
@@ -404,7 +422,8 @@ export async function checkRoom(
   const now = (options.now ?? (() => new Date()))();
   const checkedAt = home.checked_at;
   const maxAgeMs = home.check_max_age_minutes * 60_000;
-  if (checkedAt && home.check_result && home.check_result !== "failed") {
+  const isDoubted = home.doubted_at !== null && (!checkedAt || home.doubted_at > checkedAt);
+  if (checkedAt && home.check_result && home.check_result !== "failed" && !isDoubted) {
     if (now.getTime() - checkedAt.getTime() < maxAgeMs) {
       return { roomId, result: home.check_result, at: checkedAt, opened: false };
     }

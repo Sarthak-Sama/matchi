@@ -226,6 +226,9 @@ export default function AgentPage() {
   const summary = homes ? (
     <HomesSummary
       homes={homes}
+      actions={agent.homes}
+      orderChanged={agent.homesOrderChanged}
+      disabled={agent.busy || agent.chat.streaming}
       onOpen={(ranked, card) => setHome({ home: ranked, card })}
       onSeeAll={openShortlist}
     />

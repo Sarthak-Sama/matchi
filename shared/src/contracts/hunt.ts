@@ -128,6 +128,40 @@ export interface Site {
   ): ReadResult & { words?: ReadonlyMap<ReadRoom | HouseCard, string> };
 }
 
+// Why reading a site ended before everything was read.
+export type LookStop =
+  | "time"
+  | "page_limit"
+  | "day_limit"
+  | "not_wanted"
+  | "not_allowed"
+  | "robots"
+  | "paused"
+  | "already_opened"
+  | "refused"
+  | "gone"
+  | "failed";
+
+export interface LookSite {
+  site: string;
+  name: string;
+  pages: number;
+  // Pages known to be left. A list only shows its next page, so there may be more.
+  left: number;
+  rooms: number;
+  reading: boolean;
+  stopped: LookStop | null;
+}
+
+// The live look one search shares, however many pages ask for it.
+export interface LookView {
+  // "off": nothing can read sites now, so nothing may be promised.
+  state: "off" | "waiting" | "reading" | "done";
+  sites: LookSite[];
+  // Homes whose own page is still to be read or checked.
+  pending: number;
+}
+
 export interface DoorsView {
   looked: { site: string; rooms: number; free: number | null; at: string; unread: number | null }[];
   open: { site: string; url: string; covers: string }[];

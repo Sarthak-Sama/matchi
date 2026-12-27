@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { HomeCard as Card, HomeRanked, RejectReason } from "@tokyo/shared";
 import { ExternalLinkIcon } from "../../../components/icons";
 import { JaText } from "../../../components/JaText";
@@ -20,6 +20,7 @@ import {
   verdictOn,
   wishLabel,
 } from "../../lib/homes";
+import type { HomeReport } from "../../lib/client";
 import type { Anchor, LoggedEvidence } from "../../lib/types";
 import { yen } from "../../lib/format";
 import type { HomeActions } from "../../lib/useHomes";
@@ -54,14 +55,103 @@ export function HomeTags({ card, opensOn }: { card: Card; opensOn: string | null
   );
 }
 
-export function SourceLine({ card, now }: { card: Card; now: number }) {
+// Rooms already asked about, so nobody is asked twice.
+const askedAbout = new Set<string>();
+
+// True once the person is back from the page they opened, whichever window it opened in.
+function useCameBack(roomId: string) {
+  const trip = useRef<"none" | "leaving" | "away">("none");
+  const [isBack, setIsBack] = useState(false);
+  useEffect(() => {
+    const onMove = () => {
+      const isHere = !document.hidden && document.hasFocus();
+      if (trip.current === "leaving" && !isHere) trip.current = "away";
+      if (trip.current !== "away" || !isHere) return;
+      trip.current = "none";
+      if (askedAbout.has(roomId)) return;
+      askedAbout.add(roomId);
+      setIsBack(true);
+    };
+    document.addEventListener("visibilitychange", onMove);
+    window.addEventListener("focus", onMove);
+    window.addEventListener("blur", onMove);
+    return () => {
+      document.removeEventListener("visibilitychange", onMove);
+      window.removeEventListener("focus", onMove);
+      window.removeEventListener("blur", onMove);
+    };
+  }, [roomId]);
+  const leave = () => {
+    trip.current = "leaving";
+  };
+  return { isBack, leave };
+}
+
+const ANSWERS: { what: HomeReport; label: string; thanks: string }[] = [
+  { what: "there", label: "Still there", thanks: "Thanks. Noted." },
+  {
+    what: "gone",
+    label: "Gone",
+    thanks: "Thanks. It stays out of the picks until its page says it’s free.",
+  },
+  {
+    what: "price",
+    label: "Different price",
+    thanks: "Thanks. I’ll read its price again when I can open its page.",
+  },
+];
+
+function WasItStillThere({
+  card,
+  disabled,
+  onReport,
+}: {
+  card: Card;
+  disabled: boolean;
+  onReport: HomeActions["report"];
+}) {
+  const [thanks, setThanks] = useState<string | null>(null);
+  if (thanks)
+    return (
+      <p role="status" className="mt-1 text-[13px]">
+        {thanks}
+      </p>
+    );
+  return (
+    <div role="group" aria-label={`Was ${card.name} still there?`} className="mt-2">
+      <p role="status" className="text-sm font-semibold">
+        Was it still there?
+      </p>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        {ANSWERS.map((answer) => (
+          <button
+            key={answer.what}
+            className={btn}
+            disabled={disabled}
+            onClick={() =>
+              void onReport(card, answer.what).then((isSaved) => {
+                if (isSaved) setThanks(answer.thanks);
+              })
+            }
+          >
+            {answer.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SourceText({ card, now, onLeave }: { card: Card; now: number; onLeave: () => void }) {
   return (
     <p className="text-[13px] leading-relaxed">
       {confirmedLine(card, now)}.{" "}
+      {card.checking && <span className="font-semibold">Checking it’s still open… </span>}
       <a
         href={card.sourceUrl}
         target="_blank"
         rel="noopener noreferrer"
+        onClick={onLeave}
         className="inline-flex items-center gap-1 py-1 font-semibold whitespace-nowrap text-moss underline decoration-line-strong underline-offset-[3px] hover:text-vermilion-deep"
       >
         Open on {card.sourceName}
@@ -69,6 +159,22 @@ export function SourceLine({ card, now }: { card: Card; now: number }) {
         <span className="sr-only">(opens in a new tab)</span>
       </a>
     </p>
+  );
+}
+
+export function SourceLine({ card, context }: { card: Card; context: HomeContext }) {
+  const { isBack, leave } = useCameBack(card.roomId);
+  return (
+    <div>
+      <SourceText card={card} now={context.now} onLeave={leave} />
+      {isBack && !card.sample && (
+        <WasItStillThere
+          card={card}
+          disabled={context.disabled}
+          onReport={context.actions.report}
+        />
+      )}
+    </div>
   );
 }
 
@@ -374,7 +480,7 @@ export function HomeCard({
         </p>
       )}
       {gate && <p className="text-[13px] font-semibold">{gate}.</p>}
-      <SourceLine card={card} now={context.now} />
+      <SourceLine card={card} context={context} />
       <OtherAdverts home={home} />
       <div className="border-t border-line pt-3">
         <HomeActionsBar home={home} card={card} context={context} />
