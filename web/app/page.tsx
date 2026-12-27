@@ -11,6 +11,8 @@ import { Coverage } from "./components/landing/Coverage";
 import { Statement } from "./components/landing/Statement";
 import { MethodSequence } from "./components/landing/MethodSequence";
 
+import { billingSettings } from "../lib/billingSettings";
+import { LegalLinks } from "./legal/LegalLinks";
 import { AXIS_EVIDENCE } from "./components/landing/tokyo-localities";
 
 export const metadata: Metadata = {
@@ -116,6 +118,7 @@ export default async function Landing({
           Matchi 街 · Sources include OpenStreetMap, MLIT, e-Stat and ODPT. See your results for
           source dates.
         </p>
+        {billingSettings() && <LegalLinks className="mt-3" />}
       </footer>
     </>
   );

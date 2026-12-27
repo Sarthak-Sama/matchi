@@ -1,4 +1,4 @@
-import type { ConversationsView } from "@tokyo/shared";
+import type { ConversationsView, MeView } from "@tokyo/shared";
 
 import {
   begunSessionId,
@@ -42,9 +42,20 @@ const MESSAGES: Record<string, string> = {
   PASSKEY_NOT_FOUND: "Matchi doesn’t know that passkey. Use an email link instead.",
 };
 
+// The API words these for the person, because it knows what they were doing or what their limit is.
+const API_WORDS = new Set([
+  "BILLING_UNAVAILABLE",
+  "BILLING_DISABLED",
+  "ALREADY_SUBSCRIBED",
+  "NO_SUBSCRIPTION",
+  "HOMES_NOT_IN_PLAN",
+  "PLAN_LIMIT",
+]);
+
 export function accountMessage(err: unknown): string {
-  const known = err instanceof ApiClientError ? MESSAGES[err.code] : undefined;
-  return known ?? "That didn’t work. Try again.";
+  if (!(err instanceof ApiClientError)) return "That didn’t work. Try again.";
+  if (API_WORDS.has(err.code)) return err.message.replaceAll("'", "’");
+  return MESSAGES[err.code] ?? "That didn’t work. Try again.";
 }
 
 export async function signedInEmail(): Promise<string | null> {
@@ -128,6 +139,16 @@ export const passkeys = (): Promise<Passkey[]> =>
 
 export const removePasskey = (id: string): Promise<unknown> =>
   postJson("/v1/auth/passkey/delete-passkey", { id });
+
+export const me = (): Promise<MeView> => getJson<MeView>("/v1/me");
+
+// Both open a page of Stripe's.
+async function openStripe(page: "checkout" | "portal"): Promise<void> {
+  const { url } = await postJson<{ url: string }>(`/v1/billing/${page}`, {});
+  window.location.assign(url);
+}
+export const goToPayment = (): Promise<void> => openStripe("checkout");
+export const manageSubscription = (): Promise<void> => openStripe("portal");
 
 export const conversations = async (): Promise<ConversationsView["sessions"]> =>
   (await getJson<ConversationsView>("/v1/me/sessions")).sessions;
