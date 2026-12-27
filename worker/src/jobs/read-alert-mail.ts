@@ -27,7 +27,7 @@ import { apiModule } from "../rank.js";
 const RESEND_URL = "https://api.resend.com/emails/receiving";
 const TIMEOUT_MS = 15_000;
 const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
-const MAX_WORDS = 1024 * 1024;
+export const MAX_WORDS = 1024 * 1024;
 
 // https://resend.com/docs/api-reference/emails/retrieve-received-email
 const MailSchema = z.object({
@@ -108,7 +108,7 @@ export function localStore(dir = path.join(LOCAL_MAIL_DIR, "inbound")): MailStor
   };
 }
 
-function storeFromEnv(env: NodeJS.ProcessEnv = process.env): MailStore {
+export function storeFromEnv(env: NodeJS.ProcessEnv = process.env): MailStore {
   if (env.RESEND_API_KEY) return resendStore(env.RESEND_API_KEY);
   if (env.NODE_ENV === "production") throw new Error("RESEND_API_KEY is required to read mail");
   return localStore();
@@ -141,7 +141,7 @@ export interface MailReading {
   message: DoorMessage | null;
 }
 
-function senderOf(from: string): { address: string; domain: string } | null {
+export function senderOf(from: string): { address: string; domain: string } | null {
   const inside = /<([^<>]*)>\s*$/.exec(from)?.[1] ?? from;
   const domain = /^[^\s<>@",;]+@((?:[a-z0-9-]+\.)+[a-z]{2,})$/i.exec(inside.trim())?.[1];
   return domain === undefined
@@ -150,9 +150,10 @@ function senderOf(from: string): { address: string; domain: string } | null {
 }
 
 // Nothing invisible: such marks can hide or turn round what a person reads.
-const visible = (text: string): string => text.replace(/\r\n?/g, "\n").replace(/[^\P{C}\n]/gu, "");
+export const visible = (text: string): string =>
+  text.replace(/\r\n?/g, "\n").replace(/[^\P{C}\n]/gu, "");
 
-const oneLine = (text: string, most: number): string =>
+export const oneLine = (text: string, most: number): string =>
   visible(text).replace(/\s+/g, " ").trim().slice(0, most);
 
 const LINK = /https?:\/\/[^\s<>"'「」（）]+/g;
@@ -182,7 +183,7 @@ function treeOfText(text: string): PageTree {
   );
 }
 
-function wordsOf(tree: PageTree): string {
+export function wordsOf(tree: PageTree): string {
   const lines: string[] = [];
   const visit = (node: PageTree): void => {
     if (node.tag === "head") return;

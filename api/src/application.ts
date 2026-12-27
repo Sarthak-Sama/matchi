@@ -20,6 +20,7 @@ import type { DbPool, ReadPool } from "./db.js";
 import { registerErrorHandler } from "./error-handler.js";
 import { ApiError } from "./errors.js";
 import { usePlans } from "./homes/entitlements.js";
+import { noteReply } from "./homes/inquiries.js";
 import { noteMail, type ArrivedMail } from "./homes/mail-door.js";
 import { createHomesService } from "./homes/view.js";
 import { registerAgentRoute } from "./routes/agent.js";
@@ -33,6 +34,7 @@ import { registerBillingRoute } from "./routes/billing.js";
 import { registerDataStatusRoute } from "./routes/data-status.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerInboundEmailRoute, registerMailDoorRoute } from "./routes/inbound-email.js";
+import { registerInquiriesRoute } from "./routes/inquiries.js";
 import { registerMeRoute } from "./routes/me.js";
 import { registerNeighborhoodRoute } from "./routes/neighborhoods.js";
 import { registerNotificationsRoute, registerUnsubscribe } from "./routes/notifications.js";
@@ -115,11 +117,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }
 
   const { MAIL_DOOR_DOMAIN: domain, RESEND_WEBHOOK_SECRET: secret } = deps.config;
-  if (deps.config.MAIL_DOOR_ENABLED && domain !== undefined && secret !== undefined) {
+  const { MAIL_DOOR_ENABLED: hasDoor, REPLY_READING_ENABLED: readsReplies } = deps.config;
+  if ((hasDoor || readsReplies) && domain !== undefined && secret !== undefined) {
     void app.register((instance, _opts, done) => {
-      const take = (mail: ArrivedMail): Promise<void> => noteMail(deps.pool, domain, mail);
+      const take = async (mail: ArrivedMail): Promise<void> => {
+        if (hasDoor) await noteMail(deps.pool, domain, mail);
+        if (readsReplies) await noteReply(deps.pool, deps.config, mail);
+      };
       registerInboundEmailRoute(instance, { secret, take });
-      registerMailDoorRoute(instance, { pool: deps.pool, domain });
+      if (hasDoor) registerMailDoorRoute(instance, { pool: deps.pool, domain });
       done();
     });
   }
@@ -189,6 +195,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         homesEnabled: deps.config.HOMES_ENABLED,
       });
       registerMySavedRoute(instance, { getRuntime: getAgentRuntime, pool: deps.pool });
+      registerInquiriesRoute(instance, {
+        getRuntime: getAgentRuntime,
+        pool: deps.pool,
+        config: deps.config,
+      });
       registerMemoriesRoute(instance, { pool: deps.pool, memories });
       registerTasteRoute(instance, { pool: deps.pool });
     }
