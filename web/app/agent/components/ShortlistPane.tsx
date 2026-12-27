@@ -11,7 +11,6 @@ import { DataSources } from "./DataSources";
 import { HomesLoading } from "./homes/HomesNotice";
 import { HomesPane } from "./homes/HomesPane";
 import type { OpenHome } from "./homes/HomeSheet";
-import { WatchesProvider } from "./homes/WatchButton";
 import { ShareOutcome } from "./ShareOutcome";
 import { ShortlistBody, type ShortlistActions } from "./ShortlistBody";
 import { YourBrief } from "./YourBrief";
@@ -115,6 +114,7 @@ export interface HomesProps {
   orderChanged: boolean;
   step: string | null;
   onOpen: (open: OpenHome) => void;
+  onOpenToAsk: (houseId: string) => void;
   onAsk: ((text: string) => void) | null;
 }
 
@@ -158,19 +158,18 @@ function HomesTab({
         />
       )}
       {view.homes ? (
-        <WatchesProvider key={sessionId} sessionId={sessionId}>
-          <HomesPane
-            view={view}
-            homes={view.homes}
-            sessionId={sessionId}
-            orderChanged={homes.orderChanged}
-            disabled={disabled}
-            actions={homes.actions}
-            onOpen={(home, card) => homes.onOpen({ home, card })}
-            onAsk={homes.onAsk}
-            onDetails={onDetails}
-          />
-        </WatchesProvider>
+        <HomesPane
+          view={view}
+          homes={view.homes}
+          sessionId={sessionId}
+          orderChanged={homes.orderChanged}
+          disabled={disabled}
+          actions={homes.actions}
+          onOpen={(home, card) => homes.onOpen({ home, card })}
+          onAsk={homes.onAsk}
+          onOpenToAsk={homes.onOpenToAsk}
+          onDetails={onDetails}
+        />
       ) : (
         <HomesLoading step={homes.step} />
       )}

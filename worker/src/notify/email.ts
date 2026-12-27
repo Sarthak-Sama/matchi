@@ -3,7 +3,7 @@
 import { createMailer, type Db, type Mailer } from "@tokyo/shared/server";
 import type { Pool } from "pg";
 
-import { openedMail, type OpenedHome } from "./templates.js";
+import { askPath, openedMail, type OpenedHome } from "./templates.js";
 
 export interface EmailSettings {
   apiOrigin: string;
@@ -92,12 +92,14 @@ const TAKE = `
   RETURNING u.email AS "to", p.unsubscribe_token AS token, n.session_id AS "sessionId", n.kind,
     n.name, n.url, n.monthly_yen AS "monthlyYen", r.fees, r.available_from::text AS "availableFrom",
     r.last_seen_at AS "lastSeenAt", r.reported_gone_at IS NOT NULL AS "reportedGone",
+    h.house_id::text AS "houseId",
     l.name AS "sourceName", l.kind AS "sourceKind"`;
 
 type Taken = Omit<OpenedHome, "siteUrl" | "unsubscribeUrl" | "now"> & {
   to: string;
   token: string;
   sessionId: string;
+  houseId: string;
 };
 
 const setState = (db: Pool, id: string, from: string, to: string): Promise<unknown> =>
@@ -140,9 +142,9 @@ export async function sendEmail(
   // Already taken, or no longer to be sent.
   if (!news) return void (await setState(db, id, "pending", "failed"));
 
-  const { to, token, sessionId, ...home } = news;
+  const { to, token, sessionId, houseId, ...home } = news;
   const unsubscribeUrl = `${settings.apiOrigin}/v1/email-alerts/unsubscribe/${token}`;
-  const siteUrl = settings.siteOrigin && `${settings.siteOrigin}/agent?s=${sessionId}`;
+  const siteUrl = settings.siteOrigin && `${settings.siteOrigin}${askPath({ sessionId, houseId })}`;
   try {
     await transport.send({
       to,

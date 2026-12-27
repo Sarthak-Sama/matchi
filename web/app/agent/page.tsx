@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ShortlistItem } from "./lib/types";
 import { presentReply } from "./lib/reply";
+import { homesApi } from "./lib/client";
+import { messageOf } from "./lib/errors";
 import { useAgent, type Agent } from "./lib/useAgent";
 import { useRankChanges } from "./lib/useRankChanges";
 import { hasBrief } from "./lib/derive";
@@ -15,6 +17,7 @@ import { AgentOverlays } from "./components/AgentOverlays";
 import { ChatShortlistCard } from "./components/ChatShortlistCard";
 import { ConversationPane } from "./components/ConversationPane";
 import { HomeSheet, type OpenHome } from "./components/homes/HomeSheet";
+import { WatchesProvider } from "./components/homes/WatchButton";
 import { HomesSummary } from "./components/homes/HomesSummary";
 import { Sheet } from "./components/Sheet";
 import { ShortlistPane, type ShortlistTab } from "./components/ShortlistPane";
@@ -41,6 +44,7 @@ function AgentShortlist({
   onDetails,
   onArea,
   onHome,
+  onHomeToAsk,
   onAsk,
 }: {
   agent: Agent;
@@ -50,6 +54,7 @@ function AgentShortlist({
   onDetails: () => void;
   onArea: (localityId: string) => void;
   onHome: (open: OpenHome) => void;
+  onHomeToAsk: (houseId: string) => void;
   onAsk: (text: string) => void;
 }) {
   const canAsk = agent.chatStatus !== "off" && !agent.busy && !agent.chat.streaming;
@@ -79,6 +84,7 @@ function AgentShortlist({
         orderChanged: agent.homesOrderChanged,
         step: agent.chat.step,
         onOpen: onHome,
+        onOpenToAsk: onHomeToAsk,
         onAsk: canAsk ? onAsk : null,
       }}
     />
@@ -159,6 +165,37 @@ function useOverlays(agent: Agent, toasts: ReturnType<typeof useToasts>) {
   };
 }
 
+const ASK_PARAM = "ask";
+
+// Opens one home at its message, from the news of a watch or from an address with ?ask=<home>.
+function useHomeToAsk(agent: Agent, open: (home: OpenHome) => void, say: (text: string) => void) {
+  const { sessionId } = agent;
+  const openToAsk = async (houseId: string) => {
+    if (!sessionId) return;
+    try {
+      const { card, ranked } = await homesApi.detail(sessionId, houseId);
+      if (ranked) open({ card, home: ranked, toAsk: true });
+      else
+        say(
+          `${card.name} doesn’t fit this search any more. Its message is on your saved homes page if you saved it.`,
+        );
+    } catch (err) {
+      say(messageOf(err));
+    }
+  };
+  const isReady = agent.view !== null;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const asked = url.searchParams.get(ASK_PARAM);
+    if (!isReady || !asked) return;
+    url.searchParams.delete(ASK_PARAM);
+    window.history.replaceState(window.history.state, "", url);
+    void openToAsk(asked);
+    // Once, when the conversation has loaded.
+  }, [isReady]);
+  return openToAsk;
+}
+
 // The pane follows the search when it moves from areas to homes, and the person's choice after that.
 function useShortlistTab(agent: Agent) {
   const mode = agent.view?.mode ?? "areas";
@@ -189,6 +226,7 @@ export default function AgentPage() {
   } = useOverlays(agent, toasts);
   const { tab, setTab } = useShortlistTab(agent);
   const homes = agent.view?.mode === "homes" ? agent.view.homes : null;
+  const openToAsk = useHomeToAsk(agent, setHome, toasts.show);
 
   const shortlistItems = agent.view?.recommendation?.shortlist ?? NO_ITEMS;
   const ranks = useRankChanges(shortlistItems, agent.sessionId);
@@ -209,6 +247,7 @@ export default function AgentPage() {
       tab={tab}
       onTab={setTab}
       onHome={setHome}
+      onHomeToAsk={(houseId) => void openToAsk(houseId)}
       onAsk={(text) => {
         setShortlistOpen(false);
         void agent.chat.sendMessage(text);
@@ -236,58 +275,60 @@ export default function AgentPage() {
     areaSummary
   );
   return (
-    <div
-      className="agent-workspace relative flex h-dvh flex-col overflow-clip"
-      style={{ height: viewportHeight }}
-    >
-      <AgentHeader
-        busy={agent.busy || agent.chat.streaming}
-        workingOpen={workingOpen}
-        onWorking={() => setWorkingOpen(!workingOpen)}
-        onRestart={restart}
-        onDelete={() => void deleteChat()}
-        onShare={() => void share()}
-        onCopyShortlist={copyShortlist}
-      />
-      <AgentMain
-        agent={agent}
-        replyHasChoices={replyHasChoices}
-        mobileShortlist={pill}
-        mobileSummary={summary}
-        onDetails={openDetails}
-        shortlist={mobile ? null : shortlist}
-      />
-      <Sheet
-        open={mobile && shortlistOpen}
-        onClose={() => setShortlistOpen(false)}
-        title="Your shortlist"
-        shortlist
+    <WatchesProvider sessionId={agent.view?.homes ? agent.sessionId : null}>
+      <div
+        className="agent-workspace relative flex h-dvh flex-col overflow-clip"
+        style={{ height: viewportHeight }}
       >
-        {mobile && shortlist}
-      </Sheet>
-      <AgentOverlays
-        agent={agent}
-        detailsOpen={detailsOpen}
-        onCloseDetails={() => setDetailsOpen(false)}
-        onSaved={(result) => {
-          setDetailsOpen(false);
-          toasts.show(`${result.feasibleCount} areas fit your limits.`);
-        }}
-        area={area}
-        onCloseArea={() => setArea(null)}
-        workingOpen={workingOpen}
-        onCloseWorking={() => setWorkingOpen(false)}
-      />
-      <HomeSheet
-        key={`${agent.sessionId}-${home?.home.houseId}`}
-        open={home}
-        view={agent.view}
-        sessionId={agent.sessionId}
-        disabled={agent.busy || agent.chat.streaming}
-        actions={agent.homes}
-        onClose={() => setHome(null)}
-      />
-      <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
-    </div>
+        <AgentHeader
+          busy={agent.busy || agent.chat.streaming}
+          workingOpen={workingOpen}
+          onWorking={() => setWorkingOpen(!workingOpen)}
+          onRestart={restart}
+          onDelete={() => void deleteChat()}
+          onShare={() => void share()}
+          onCopyShortlist={copyShortlist}
+        />
+        <AgentMain
+          agent={agent}
+          replyHasChoices={replyHasChoices}
+          mobileShortlist={pill}
+          mobileSummary={summary}
+          onDetails={openDetails}
+          shortlist={mobile ? null : shortlist}
+        />
+        <Sheet
+          open={mobile && shortlistOpen}
+          onClose={() => setShortlistOpen(false)}
+          title="Your shortlist"
+          shortlist
+        >
+          {mobile && shortlist}
+        </Sheet>
+        <AgentOverlays
+          agent={agent}
+          detailsOpen={detailsOpen}
+          onCloseDetails={() => setDetailsOpen(false)}
+          onSaved={(result) => {
+            setDetailsOpen(false);
+            toasts.show(`${result.feasibleCount} areas fit your limits.`);
+          }}
+          area={area}
+          onCloseArea={() => setArea(null)}
+          workingOpen={workingOpen}
+          onCloseWorking={() => setWorkingOpen(false)}
+        />
+        <HomeSheet
+          key={`${agent.sessionId}-${home?.home.houseId}`}
+          open={home}
+          view={agent.view}
+          sessionId={agent.sessionId}
+          disabled={agent.busy || agent.chat.streaming}
+          actions={agent.homes}
+          onClose={() => setHome(null)}
+        />
+        <Toasts toasts={toasts.toasts} dismiss={toasts.dismiss} />
+      </div>
+    </WatchesProvider>
   );
 }

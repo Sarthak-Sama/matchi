@@ -20,6 +20,7 @@ import {
   formatHomeRelax,
   formatHomeRow,
   formatHomeWhyNot,
+  formatInquiry,
   formatNearMiss,
   formatSearch,
   namesOf,
@@ -188,6 +189,21 @@ export const getHome: ToolDef<typeof GetHomeInputSchema> = {
   },
 };
 
+export const draftInquiry: ToolDef<typeof GetHomeInputSchema> = {
+  name: "draft_inquiry",
+  description:
+    "When they want to contact whoever rents a home out, ask about it or view it: the message is written for them from stored facts, " +
+    "with a checklist for the viewing. Returns what it asks and where they find it. Nothing is sent.",
+  schema: GetHomeInputSchema,
+  async run({ home_id }, ctx) {
+    const homes = await open(ctx);
+    const detail = await homes.detail(home_id);
+    if (!detail) throw unknownHome(home_id);
+    const { context } = await contextFor(ctx, homes, [home_id]);
+    return ok(formatInquiry(detail, context));
+  },
+};
+
 const CompareHomesInputSchema = z.object({ a: HomeIdSchema, b: HomeIdSchema }).strict();
 
 function rowOf(ranking: HomeSession, houseId: string) {
@@ -296,7 +312,10 @@ export function evidenceFromAnswer(
   }
   const home = ranking.vector(answer.home_id);
   const set = others.slice(0, MAX_COMPARED).map((id) => ranking.vector(id));
-  if (answer.kind === "choose") return { ...base, type: "choose_home", chosen: home, over: set };
+  if (answer.kind === "choose") {
+    const at = new Date().toISOString();
+    return { ...base, type: "choose_home", chosen: home, over: set, at };
+  }
   return {
     ...base,
     type: "reject_home",
@@ -374,4 +393,5 @@ export const HOME_TOOLS: ToolDef<z.ZodType>[] = [
   compareHomes,
   whyNotHome,
   observeHome,
+  draftInquiry,
 ];

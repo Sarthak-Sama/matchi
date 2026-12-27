@@ -36,6 +36,14 @@ function Account({ email, saved }: { email: string; saved: Saved }) {
         {!data && !error && <p className="mt-3 text-sm text-ink-muted">Loading…</p>}
         {data && <Conversations list={data} />}
       </Section>
+      <Section id="saved-homes" title="Saved homes">
+        <p className="mt-2 text-sm">
+          Homes you’re watching or would ask about, and what changed since.
+        </p>
+        <Link href="/saved" className={`${btn} mt-3`}>
+          See your saved homes
+        </Link>
+      </Section>
       <Section id={MEMORIES_ID} title="What Matchi remembers">
         <Memories list={data} />
       </Section>

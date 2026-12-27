@@ -80,6 +80,16 @@ export function writeBrief(sessionId: string, brief: StoredBrief): void {
   writeJson(`${BRIEF_KEY}.${sessionId}`, brief);
 }
 
+// Every conversation this browser has a brief of, its own chat first.
+export function sessionsHere(): string[] {
+  const briefs = tryStorage(
+    () => Object.keys(localStorage).filter((key) => key.startsWith(`${BRIEF_KEY}.`)),
+    [],
+  ).map((key) => key.slice(BRIEF_KEY.length + 1));
+  const ids = [ownSessionId(), begunSessionId(), ...briefs];
+  return [...new Set(ids.filter((id) => id !== null))];
+}
+
 export function forgetBrief(sessionId: string): void {
   tryStorage(() => localStorage.removeItem(`${BRIEF_KEY}.${sessionId}`), undefined);
 }

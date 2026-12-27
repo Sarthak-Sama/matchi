@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { accountMessage } from "../../../../lib/account";
 
 // data stays null until it has loaded, also after a failure.
-export function useLoaded<T>(load: () => Promise<T>) {
+export function useLoaded<T>(load: () => Promise<T>, messageFor = accountMessage) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
@@ -11,9 +11,9 @@ export function useLoaded<T>(load: () => Promise<T>) {
     try {
       setData(await load());
     } catch (err) {
-      setError(accountMessage(err));
+      setError(messageFor(err));
     }
-  }, [load]);
+  }, [load, messageFor]);
   useEffect(() => void reload(), [reload]);
   return { data, setData, error, reload };
 }

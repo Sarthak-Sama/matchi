@@ -1,6 +1,7 @@
 "use client";
 import { SkipLink } from "../../components/SkipLink";
 import { Brand } from "../../components/Masthead";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { SESSION_TTL_DAYS, WATCH_KEEP_DAYS } from "@tokyo/shared";
 import { AccountLink } from "./account/AccountLink";
@@ -170,6 +171,12 @@ export function AgentHeader({
               ) : (
                 <>
                   <AccountLink className="flex min-h-11 items-center rounded-xl px-3 hover:bg-sage sm:hidden" />
+                  <Link
+                    href="/saved"
+                    className="flex min-h-11 items-center rounded-xl px-3 hover:bg-sage"
+                  >
+                    Saved homes
+                  </Link>
                   <button
                     className="min-h-11 rounded-xl px-3 text-left hover:bg-sage"
                     onClick={() => {

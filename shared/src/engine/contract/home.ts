@@ -338,6 +338,23 @@ export interface HomesUpdates {
   total: number;
 }
 
+// A message to whoever rents a home out. Code writes it from stored facts, and nothing sends it.
+export interface HomeInquiry {
+  ja: string;
+  en: string;
+  // What it asks, in English.
+  questions: string[];
+  // The person's own wishes it does not repeat, because they say something about the person.
+  leftOut: string[];
+}
+
+export interface HomeTerms {
+  availableFrom: string | null;
+  minMonths: number | null;
+  maxMonths: number | null;
+  termMonths: number | null;
+}
+
 export interface HomeDetail {
   card: HomeCard;
   ranked: HomeRanked | null;
@@ -347,6 +364,10 @@ export interface HomeDetail {
   rooms: { roomId: string; label: string | null; rentYen: number | null; opensOn: string | null }[];
   history: { at: string; status: string; rentYen: number | null }[];
   planUrl: string | null;
+  terms: HomeTerms;
+  inquiry: HomeInquiry;
+  // What to look at on a visit to this home.
+  checklist: string[];
 }
 
 export interface HomesCoverage {

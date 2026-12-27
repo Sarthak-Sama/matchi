@@ -446,6 +446,21 @@ export function formatHomeDetail(detail: HomeDetail, ctx: HomeContext): Record<s
   return { ...own, ...(rooms > 1 ? { rooms_count: rooms } : {}) };
 }
 
+// The message itself stays out, so that the model points to it and never writes its own.
+export function formatInquiry(
+  { card, inquiry, checklist }: HomeDetail,
+  { names }: HomeContext,
+): Record<string, unknown> {
+  return {
+    home_id: card.houseId,
+    ...nameField(names, card.houseId),
+    message: "ready to copy in Japanese and English, under Message to send in this home's details",
+    sent: "no: they copy it, or use the form on the home's own page",
+    it_asks: { untrusted_text: inquiry.questions },
+    check_at_the_viewing: checklist,
+  };
+}
+
 // The whole answer
 
 function questionText(question: HomeQuestion, view: HomesView, names: Names): string | null {

@@ -1,5 +1,4 @@
 "use client";
-import { useMemo, useState } from "react";
 import {
   FACTS,
   type FactGroup,
@@ -11,7 +10,7 @@ import {
 import { ExternalLinkIcon } from "../../../components/icons";
 import { JaText } from "../../../components/JaText";
 import { yen } from "../../lib/format";
-import { gateLine, kindLine, placeLine, questionFor, shortDate } from "../../lib/homes";
+import { gateLine, kindLine, placeLine, shortDate } from "../../lib/homes";
 import type { AgentStateView } from "../../lib/types";
 import { useHomeDetail, type HomeActions } from "../../lib/useHomes";
 import { btn } from "../ui";
@@ -28,10 +27,14 @@ import {
 } from "./HomeCard";
 import { HomePhoto, HomePhotos } from "./HomePhotos";
 import { homeContext } from "./HomesPane";
+import { InquiryDraft, ViewingChecklist } from "./InquiryDraft";
+import { WatchButton } from "./WatchButton";
 
 export interface OpenHome {
   home: HomeRanked;
   card: HomeCard;
+  // Opened to write to them: start at the message.
+  toAsk?: boolean;
 }
 
 const HEADING = "text-xl font-semibold tracking-tight";
@@ -117,47 +120,6 @@ function History({ history }: { history: HomeDetail["history"] }) {
   );
 }
 
-function QuestionToAsk({ home, card }: OpenHome) {
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  const question = useMemo(() => questionFor(home, card), [home, card]);
-  const labels = {
-    idle: "Copy the Japanese",
-    copied: "Copied",
-    failed: "Select and copy it above",
-  };
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(question.ja);
-      setState("copied");
-    } catch {
-      setState("failed");
-    }
-  }
-  return (
-    <section>
-      <h3 className={HEADING}>What to ask</h3>
-      <p className="mt-1 text-sm text-ink-muted">
-        This covers what the advert leaves out. Matchi doesn’t send it.
-      </p>
-      <p
-        lang="ja"
-        className="mt-3 rounded-xl border border-line bg-paper-soft p-3 text-sm leading-relaxed whitespace-pre-line wrap-anywhere"
-      >
-        {question.ja}
-      </p>
-      <button className={`${btn} mt-3`} aria-live="polite" onClick={() => void copy()}>
-        {labels[state]}
-      </button>
-      <details className="mt-1 text-sm">
-        <summary className="min-h-11 cursor-pointer content-center text-ink-muted">
-          Read it in English
-        </summary>
-        <p className="leading-relaxed whitespace-pre-line wrap-anywhere">{question.en}</p>
-      </details>
-    </section>
-  );
-}
-
 function DetailError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="border-l-2 border-brick pl-3 text-sm">
@@ -238,7 +200,10 @@ function SheetBody({
       </section>
       <FactList card={card} />
       {detail && <Rooms rooms={detail.rooms} />}
-      <QuestionToAsk home={home} card={card} />
+      {detail && (
+        <InquiryDraft inquiry={detail.inquiry} card={card} startHere={open.toAsk === true} />
+      )}
+      {detail && <ViewingChecklist checks={detail.checklist} />}
       <section>
         <h3 className={HEADING}>Source and history</h3>
         <div className="mt-2">
@@ -259,8 +224,9 @@ function SheetBody({
         )}
         {detail && <History history={detail.history} />}
       </section>
-      <div className="border-t border-line pt-4">
+      <div className="space-y-2 border-t border-line pt-4">
         <HomeActionsBar home={home} card={card} context={context} />
+        <WatchButton card={card} />
       </div>
     </div>
   );

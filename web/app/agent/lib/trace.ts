@@ -92,6 +92,7 @@ const STEP_LABELS = new Map([
   ["get_home", "Reading that home’s details…"],
   ["compare_homes", "Comparing the two homes…"],
   ["why_not_home", "Checking why that home isn’t on the list…"],
+  ["draft_inquiry", "Writing your message…"],
   ["observe_home", "Noting what you told me…"],
   ["grounding", "Checking the figures…"],
 ]);

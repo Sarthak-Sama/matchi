@@ -17,7 +17,8 @@ async function askPermission(view: WatchesView | null): Promise<void> {
   if (view && alertsNow(view.alertKey) === "off") await Notification.requestPermission();
 }
 
-export function useWatches(sessionId: string) {
+// Without a session there is nothing to watch for yet.
+export function useWatches(sessionId: string | null) {
   const [view, setView] = useState<WatchesView | null>(null);
   const [alerts, setAlerts] = useState<Alerts | null>(null);
   // What was tapped last, so its own button can say how it went.
@@ -25,7 +26,9 @@ export function useWatches(sessionId: string) {
   const loadedAt = useRef(0);
   // One change at a time. The buttons stay enabled, because disabling one takes the focus from it.
   const busy = useRef(false);
-  const path = `/v1/agent/session/${encodeURIComponent(sessionId)}/homes/watches`;
+  const path = sessionId && `/v1/agent/session/${encodeURIComponent(sessionId)}/homes/watches`;
+  // An answer about the conversation before this one is dropped.
+  const current = useRef(path);
 
   const connect = useCallback(
     async (watching: WatchesView) => {
@@ -33,7 +36,7 @@ export function useWatches(sessionId: string) {
       if (state !== "allowed") return setAlerts(state);
       if (!isWatching(watching)) return setAlerts(null);
       try {
-        await connectAlerts(sessionId, watching.alertKey!);
+        await connectAlerts(sessionId!, watching.alertKey!);
         setAlerts("on");
       } catch {
         setAlerts("failed");
@@ -43,9 +46,11 @@ export function useWatches(sessionId: string) {
   );
 
   const load = useCallback(async () => {
+    if (!path) return;
     loadedAt.current = Date.now();
     try {
       const loaded = await requestJson<WatchesView>("GET", path);
+      if (current.current !== path) return;
       setView(loaded);
       // A browser may have changed its address since the last visit.
       await connect(loaded);
@@ -55,21 +60,26 @@ export function useWatches(sessionId: string) {
   }, [path, connect]);
 
   useEffect(() => {
+    current.current = path;
+    setView(null);
+    setAlerts(null);
+    setLast(null);
     void load();
     const onShow = () => {
       if (!document.hidden && Date.now() - loadedAt.current > REFRESH_MS) void load();
     };
     document.addEventListener("visibilitychange", onShow);
     return () => document.removeEventListener("visibilitychange", onShow);
-  }, [load]);
+  }, [path, load]);
 
   const send = useCallback(
     async (method: "PUT" | "DELETE", target: string, name: string) => {
-      if (busy.current) return;
+      if (busy.current || !path) return;
       busy.current = true;
       const asked = method === "PUT" ? askPermission(view) : Promise.resolve();
       try {
         const changed = await requestJson<WatchesView>(method, `${path}/${target}`);
+        if (current.current !== path) return;
         setView(changed);
         await asked.catch(() => undefined);
         await connect(changed);
