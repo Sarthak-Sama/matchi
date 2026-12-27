@@ -14,11 +14,12 @@ import {
   type WeightKey,
 } from "./types.js";
 
-// Median yen value as a share of the monthly budget.
+// Median yen value as a share of the monthly budget. Size and condition: the average person values
+// 25 m² over 10, and new over 30 years old, at half to four fifths of what the market charges.
 export const HOME_WEIGHT_SHARE: Readonly<Record<HomeFeatureKey, number>> = {
   taste: 0.12,
-  condition: 0.13,
-  room_size: 0.24,
+  condition: 0.45,
+  room_size: 0.36,
   own_facilities: 0.1,
   shared_space: 0.06,
   wishes: 0.12,
@@ -27,7 +28,8 @@ const HOME_WEIGHT_SIGMA = 0.9;
 const HARDLY_MATTERS_PROB = 0.15;
 const HARDLY_MATTERS_SHARE = 0.05;
 
-export const SAVING_MEAN = 0.3;
+// Renters pay about the rent they planned (at home, 2023), so money left under it counts little.
+export const SAVING_MEAN = 0.15;
 export const SAVING_MEAN_CHEAP = 1.2;
 export const SAVING_MAX = 1.5;
 const SAVING_SIGMA = 0.5;
