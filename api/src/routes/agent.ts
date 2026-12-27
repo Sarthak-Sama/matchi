@@ -9,6 +9,7 @@ import type { AgentSession, Lease } from "../agent/session.js";
 import { SessionConflictError } from "../agent/session.js";
 import { acquireLease, releaseLease, requireSession, viewerOf } from "../agent/session-guard.js";
 import { planNote } from "../agent/prompt.js";
+import { BusyError, TurnGate, type TurnPass } from "../agent/turn-gate.js";
 import { createAgentTools } from "../agent/tools.js";
 import type { ToolContext } from "../agent/tool-types.js";
 import { turnLimitsFrom, turnTokens } from "../agent/turn.js";
@@ -150,6 +151,7 @@ interface TurnRun {
   // This turn's place under the person's daily limit, or null when they have none.
   held: string | null;
   planNote: string | undefined;
+  waitForModel: TurnPass["waitForModel"];
 }
 
 async function runAndFinish(run: TurnRun): Promise<void> {
@@ -173,6 +175,7 @@ async function runAndFinish(run: TurnRun): Promise<void> {
       onMutated: run.save,
       limits: turnLimitsFrom(deps.limits),
       planNote: run.planNote,
+      waitForModel: run.waitForModel,
       onError: (err) => request.log.error({ err, sessionId }, "agent turn failed"),
     });
   } catch (err) {
@@ -188,6 +191,19 @@ async function runAndFinish(run: TurnRun): Promise<void> {
       await recordTokens(request, deps.pool, record);
     }
     sse.end();
+  }
+}
+
+async function enterOrRefuse(
+  gate: TurnGate,
+  reply: FastifyReply,
+  clientAbort: AbortSignal,
+): Promise<TurnPass> {
+  try {
+    return await gate.enter(clientAbort);
+  } catch (err) {
+    if (err instanceof BusyError) reply.header("retry-after", err.retryAfterSeconds);
+    throw err;
   }
 }
 
@@ -247,6 +263,7 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
   const { queryAreasEnabled, homesEnabled } = deps;
   const areaTools = createAgentTools({ queryAreasEnabled });
   const allTools = createAgentTools({ queryAreasEnabled, homesEnabled });
+  const gate = new TurnGate(deps.limits);
 
   app.post("/v1/agent/turn", { config: { rateLimit: TURN_RATE_LIMIT } }, async (request, reply) => {
     const { sessionId, message, turnId } = parseOrThrow(TurnBodySchema, request.body);
@@ -254,42 +271,49 @@ export function registerAgentRoute(app: FastifyInstance, deps: AgentRouteDeps): 
     if (model === null) return replyModelNotConfigured(reply);
 
     const clientAbort = abortWhenClientCloses(reply);
-    const [runtime, plan] = await Promise.all([
-      runtimeFor(deps.getRuntime, request),
-      planOf(request),
-    ]);
-    const { session, lease, held } = await acquireTurnSession(
-      deps,
-      runtime,
-      request,
-      sessionId,
-      turnId,
-    );
+    const pass = await enterOrRefuse(gate, reply, clientAbort);
+    try {
+      const [runtime, plan] = await Promise.all([
+        runtimeFor(deps.getRuntime, request),
+        planOf(request),
+      ]);
+      const { session, lease, held } = await acquireTurnSession(
+        deps,
+        runtime,
+        request,
+        sessionId,
+        turnId,
+      );
 
-    const sse = openSse(reply);
-    void runAndFinish({
-      request,
-      deps,
-      runtime,
-      tools: plan.homes ? allTools : areaTools,
-      model,
-      session,
-      lease,
-      sessionId,
-      message,
-      turnId,
-      sse,
-      ...createTurnSaver(request, runtime, session, sse, clientAbort),
-      held,
-      planNote:
-        plan.limits === null && (plan.homes || !homesEnabled)
-          ? undefined
-          : planNote({
-              homes: homesEnabled ? plan.homes : null,
-              homesNeed: plan.homesNeed,
-              turnsPerDay: plan.limits?.turn.most ?? null,
-            }),
-    });
+      const sse = openSse(reply);
+      void runAndFinish({
+        request,
+        deps,
+        runtime,
+        tools: plan.homes ? allTools : areaTools,
+        waitForModel: pass.waitForModel,
+        model,
+        session,
+        lease,
+        sessionId,
+        message,
+        turnId,
+        sse,
+        ...createTurnSaver(request, runtime, session, sse, clientAbort),
+        held,
+        planNote:
+          plan.limits === null && (plan.homes || !homesEnabled)
+            ? undefined
+            : planNote({
+                homes: homesEnabled ? plan.homes : null,
+                homesNeed: plan.homesNeed,
+                turnsPerDay: plan.limits?.turn.most ?? null,
+              }),
+      }).finally(() => pass.leave());
+    } catch (err) {
+      pass.leave();
+      throw err;
+    }
     return reply;
   });
 }

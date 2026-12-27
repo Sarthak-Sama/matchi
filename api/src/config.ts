@@ -168,6 +168,10 @@ const envSchema = z
 
     AGENT_DAILY_TURNS_PER_IP: z.coerce.number().int().positive().default(200),
     AGENT_DAILY_SESSIONS_PER_IP: z.coerce.number().int().positive().default(30),
+    // See agent/turn-gate.ts.
+    AGENT_TURNS_WORKING: z.coerce.number().int().positive().default(2),
+    AGENT_TURNS_OPEN: z.coerce.number().int().positive().default(12),
+    AGENT_TURN_WAIT_MS: z.coerce.number().int().positive().default(2_000),
     AGENT_DAILY_TOKEN_BUDGET: z.coerce.number().int().positive().optional(),
     AGENT_MAX_TOKENS_PER_TURN: z.coerce.number().int().positive().optional(),
     AGENT_MAX_TOKENS_PER_SESSION: z.coerce.number().int().positive().optional(),
@@ -249,6 +253,9 @@ export type AgentLimits = Pick<
   Config,
   | "AGENT_DAILY_TURNS_PER_IP"
   | "AGENT_DAILY_SESSIONS_PER_IP"
+  | "AGENT_TURNS_WORKING"
+  | "AGENT_TURNS_OPEN"
+  | "AGENT_TURN_WAIT_MS"
   | "AGENT_DAILY_TOKEN_BUDGET"
   | "AGENT_MAX_TOKENS_PER_TURN"
   | "AGENT_MAX_TOKENS_PER_SESSION"

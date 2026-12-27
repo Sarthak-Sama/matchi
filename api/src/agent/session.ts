@@ -1,5 +1,6 @@
 import type { AnchorTimes, CreateEngine, Engine } from "@tokyo/shared";
 
+import type { LastShown } from "../homes/service.js";
 import type { FeatureStore } from "./feature-store.js";
 
 export interface ChatTurn {
@@ -18,6 +19,7 @@ export interface AgentSession {
   turns: ChatTurn[];
   tokensUsed: number;
   version: number;
+  shown?: LastShown;
 }
 
 export class SessionConflictError extends Error {
@@ -54,6 +56,8 @@ export interface SessionStore {
   acquire(id: string, ttlMs: number, viewer?: string | null): Promise<Lease | null>;
   release(id: string, lease: Lease): Promise<void>;
   save(session: AgentSession): Promise<void>;
+  // Saves only `shown`, and only if nothing else was saved since the conversation was read.
+  keepShown?(session: AgentSession): Promise<void>;
 }
 
 export interface SessionStoreOptions {

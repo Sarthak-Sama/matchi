@@ -58,12 +58,12 @@ export function greedyShortlist(
   feasible: Uint8Array,
   k: number,
 ): number[] {
-  const areaCount = util.nAreas;
+  const { u, nAreas: areaCount } = util;
   const bestSoFar = new Float64Array(util.nSamples).fill(-Infinity);
   const chosen: number[] = [];
   const candidates: number[] = [];
   for (let a = 0; a < areaCount; a++) {
-    if (feasible[a] && Number.isFinite(util.u[a]!)) candidates.push(a);
+    if (feasible[a] && Number.isFinite(u[a]!)) candidates.push(a);
   }
   const picks = Math.min(Math.max(0, Math.floor(k)), candidates.length);
   const gain = new Float64Array(candidates.length);
@@ -74,7 +74,7 @@ export function greedyShortlist(
       const weight = weights[i]!;
       const current = bestSoFar[i]!;
       for (let c = 0; c < candidates.length; c++) {
-        const value = util.u[row + candidates[c]!]!;
+        const value = u[row + candidates[c]!]!;
         gain[c] = gain[c]! + weight * (value > current ? value : current);
       }
     }
@@ -91,7 +91,7 @@ export function greedyShortlist(
     if (best < 0) break;
     chosen.push(best);
     for (let i = 0; i < util.nSamples; i++) {
-      const value = util.u[i * areaCount + best]!;
+      const value = u[i * areaCount + best]!;
       if (value > bestSoFar[i]!) bestSoFar[i] = value;
     }
   }
@@ -325,9 +325,10 @@ const hasStatedPreference = (log: readonly Evidence[]): boolean =>
   log.some((item) => item.source !== "implicit");
 
 function countFeasible(util: UtilityMatrix, ctx: AreaContext): number {
+  const { u } = util;
   let count = 0;
   for (let a = 0; a < util.nAreas; a++) {
-    if (ctx.feasible[a] && Number.isFinite(util.u[a]!)) count++;
+    if (ctx.feasible[a] && Number.isFinite(u[a]!)) count++;
   }
   return count;
 }

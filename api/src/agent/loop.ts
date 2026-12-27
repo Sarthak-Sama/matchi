@@ -13,14 +13,14 @@ import { buildContextMessages } from "./prompt.js";
 import { toFailures } from "./reply-repair.js";
 import { hasToolMarkup } from "./reply-safety.js";
 import type { AgentSession } from "./session.js";
-import { buildSessionView } from "./state-view.js";
+import { buildContextView, buildSessionView } from "./state-view.js";
 import { runToolPhase } from "./tool-phase.js";
 import {
   DEFAULT_LIMITS,
   MAX_TURNS_PER_SESSION,
+  completeFor,
   groundingRecord,
   newTurnRecord,
-  recordedComplete,
   turnCostYen,
   turnTokens,
 } from "./turn.js";
@@ -45,9 +45,9 @@ function viewNow({ toolContext }: RunTurnInput): Promise<AgentStateView> {
 }
 
 async function contextMessages(input: RunTurnInput): Promise<ChatMessage[]> {
-  const { session, queryAreasEnabled, homes } = input.toolContext;
+  const { session, queryAreasEnabled, homes, onError } = input.toolContext;
   return buildContextMessages({
-    view: await viewNow(input),
+    view: await buildContextView(session, homes, onError),
     homesEnabled: homes !== undefined,
     questionsAsked: session.engine.snapshot().questionsAsked,
     turns: cleanTurns(session.turns),
@@ -84,13 +84,9 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
       return record;
     }
 
-    const turn: Turn = {
-      input,
-      record,
-      messages: await contextMessages(input),
-      complete: recordedComplete(input.model, record),
-      limits,
-    };
+    const messages = await contextMessages(input);
+    const parts = { input, record, messages, meanwhile: null, limits };
+    const turn: Turn = Object.assign(parts, { complete: completeFor(parts) });
     const phase = await runToolPhase(turn);
     const view = await viewNow(input);
     const reply = await finalizeReply(turn, phase, view);

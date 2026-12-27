@@ -85,7 +85,14 @@ export interface RunTurnInput {
   onMutated?: () => Promise<void>;
   planNote?: string;
   limits?: TurnLimits;
+  waitForModel?: WaitForModel;
 }
+
+// Asks the model, does what is left to do meanwhile, and gives back the answer.
+export type WaitForModel = <T>(
+  ask: () => Promise<T>,
+  meanwhile: (() => Promise<void>) | null,
+) => Promise<T>;
 
 export type Complete = (request: ModelRequest) => Promise<ModelResponse>;
 
@@ -94,6 +101,8 @@ export interface Turn {
   record: TurnRecord;
   messages: ChatMessage[];
   complete: Complete;
+  // Work the model's next answer does not depend on.
+  meanwhile: (() => Promise<void>) | null;
   limits: TurnLimits;
 }
 
@@ -113,9 +122,21 @@ export function newTurnRecord(traceId: string): TurnRecord {
   };
 }
 
-export function recordedComplete(model: ModelClient, record: TurnRecord): Complete {
+const doBoth: WaitForModel = async (ask, meanwhile) => {
+  const answer = ask();
+  // Until it is awaited below, a failure would count as nobody's.
+  answer.catch(() => undefined);
+  await meanwhile?.();
+  return answer;
+};
+
+export function completeFor(turn: Pick<Turn, "input" | "record" | "meanwhile">): Complete {
+  const { input, record } = turn;
+  const { model, waitForModel = doBoth } = input;
   return async (request) => {
-    const response = await model.complete(request);
+    const { meanwhile } = turn;
+    turn.meanwhile = null;
+    const response = await waitForModel(() => model.complete(request), meanwhile);
     record.modelCalls.push({
       ms: response.ms,
       promptTokens: response.usage?.promptTokens ?? null,

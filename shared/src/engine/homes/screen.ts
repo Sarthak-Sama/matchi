@@ -27,6 +27,7 @@ import type {
   LoggedEvidence,
   Profile,
   TasteSpace,
+  HomeCatalog,
 } from "../types.js";
 import {
   CHECKED_CLOSED,
@@ -261,6 +262,12 @@ export const isGone = (catalog: Catalog, room: number, now: number): boolean => 
     numbers.check[room] === CHECKED_CLOSED && !(times.checkedAt[room]! < times.lastSeenAt[room]!)
   );
 };
+
+// Also for a room the catalog never had.
+export function isRoomGone(catalog: HomeCatalog, roomId: string, now: number): boolean {
+  const room = catalog.roomIndex.get(roomId);
+  return room === undefined || isGone(catalog as Catalog, room, now);
+}
 
 function placeTest(search: Search): (house: number) => boolean {
   const { profile, ctx, catalog, inventory } = search;

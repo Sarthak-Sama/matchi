@@ -1,6 +1,7 @@
 import type { AgentStateView, Engine, LoggedEvidence, Recommendation } from "@tokyo/shared";
 
 import type { HomesService } from "../homes/service.js";
+import type { ContextInput } from "./prompt.js";
 import type { AgentSession } from "./session.js";
 
 export function recommendOrNull(engine: Engine, k?: number): Recommendation | null {
@@ -24,6 +25,23 @@ export function buildView(engine: Engine, k?: number): AgentStateView {
     riskYen: recommendation?.riskYen ?? null,
     excluded: recommendation?.excluded ?? null,
   };
+}
+
+// What the model is told at the start of a turn.
+export async function buildContextView(
+  session: AgentSession,
+  homes: HomesService | undefined,
+  onError?: (err: unknown) => void,
+): Promise<ContextInput["view"]> {
+  const { mode, profile, evidence } = session.engine.snapshot();
+  if (homes === undefined || mode !== "homes") return buildSessionView(session, homes, onError);
+  const talk = { mode, profile, evidence: evidence as LoggedEvidence[] };
+  try {
+    return { ...talk, homesShown: await homes.shown(session) };
+  } catch (err) {
+    onError?.(err);
+    return { ...talk, homesShown: null };
+  }
 }
 
 // The view with the homes in it. If home search fails, everything about areas still arrives.

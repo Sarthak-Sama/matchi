@@ -1,5 +1,5 @@
 import { median } from "../../domain/stats.js";
-import { homeValue } from "../home-kernels.js";
+import { homeValues } from "../home-kernels.js";
 import { LAMBDA_B_INDEX, PARAM_COUNT, SAVING_INDEX, type HomeWaiting } from "../types.js";
 import { conditionNoise, travelNoise } from "./draws.js";
 import { drawAt, normalStream, SALT } from "./noise.js";
@@ -106,6 +106,7 @@ export function worthWaitingFor(ranking: Ranking, top: Place | undefined): HomeW
     const prices = normalStream(seed, SALT.price, houseId);
     const travel = travelNoise(scene, catalog.roomHouse[room]!);
     const condition = conditionNoise(scene, room);
+    const known = homeValues(belief.theta, belief.n, vector);
     let pBeatsTop = 0;
     for (let i = 0; best && i < belief.n; i++) {
       const row = i * PARAM_COUNT;
@@ -113,11 +114,11 @@ export function worthWaitingFor(ranking: Ranking, top: Place | undefined): HomeW
       const saved = Math.max(0, scene.budgetYen - yen) - vector.savedYen;
       const over = Math.max(0, yen - scene.budgetYen) - vector.overBudgetYen;
       const value =
-        homeValue(belief.theta, row, vector) +
+        known[i]! +
         belief.theta[row + SAVING_INDEX]! * saved -
         belief.theta[row + LAMBDA_B_INDEX]! * over +
-        travel(i) +
-        condition(i);
+        (travel?.[i] ?? 0) +
+        (condition?.[i] ?? 0);
       if (value > best[i]!) pBeatsTop += belief.weights[i]!;
     }
     if (best && pBeatsTop <= BEATS) continue;

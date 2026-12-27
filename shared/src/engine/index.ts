@@ -21,6 +21,7 @@ import {
   type AreaContext,
   type AreaFeatures,
   type Belief,
+  type BeliefSummary,
   type BoundLikelihood,
   type Engine,
   type Evidence,
@@ -76,7 +77,9 @@ type Built = Model &
 interface Derived {
   noisy?: { k: number; util: UtilityMatrix };
   recommendation?: { k: number; rec: Recommendation };
-  homes?: { inventory: HomeInventory; session: HomeSession };
+  summary?: BeliefSummary;
+  // By inventory: a search that reaches further out asks about two at once.
+  homes?: WeakMap<HomeInventory, HomeSession>;
 }
 
 function engineError(code: "unknown_area" | "unknown_evidence_id", message: string): Error {
@@ -164,6 +167,7 @@ class EngineSession implements Engine {
     });
     if (rec.feasibleCount < k) rec.relax = this.explainRelaxation(model, k);
     this.derived.recommendation = { k, rec: structuredClone(rec) };
+    if (this.mode === "homes") this.releaseAreas(model);
     return rec;
   }
 
@@ -190,7 +194,8 @@ class EngineSession implements Engine {
   }
 
   beliefSummary() {
-    return summarizeBelief(this.built().belief, DEFAULTS.essFloor);
+    const { belief } = this.built();
+    return (this.derived.summary ??= summarizeBelief(belief, DEFAULTS.essFloor));
   }
 
   setTasteSpace(space: TasteSpace | null): void {
@@ -201,9 +206,10 @@ class EngineSession implements Engine {
   }
 
   homes(inventory: HomeInventory): HomeSession {
-    const kept = this.derived.homes;
-    if (kept?.inventory === inventory) return kept.session;
     const { ctx, belief } = this.built();
+    const sessions = (this.derived.homes ??= new WeakMap());
+    const kept = sessions.get(inventory);
+    if (kept) return kept;
     const session = createHomeSession({
       inventory,
       belief,
@@ -215,7 +221,7 @@ class EngineSession implements Engine {
       conflict: this.conflict,
       questionsAsked: this.questionsAsked(),
     });
-    this.derived.homes = { inventory, session };
+    sessions.set(inventory, session);
     return session;
   }
 
@@ -241,6 +247,13 @@ class EngineSession implements Engine {
     this.applyProfile(state.profile, anchorTimes);
     this.conflict = this.deriveConflict();
     this.derived = {};
+  }
+
+  // Kept in memory for a conversation about homes, the areas' values would only take up room.
+  private releaseAreas(model: Built): void {
+    delete this.derived.noisy;
+    model.util.release?.();
+    model.beliefUtil.release?.();
   }
 
   private explainRelaxation(model: Built, k: number | undefined): RelaxOption[] {

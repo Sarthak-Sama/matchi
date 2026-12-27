@@ -58,6 +58,8 @@ export interface UtilityMatrix {
     u: Float32Array;
   };
   shortlist?: ShortlistCache;
+  // Gives back the memory of u until it is read again.
+  release?(): void;
 }
 
 export interface SamplePriorOptions {

@@ -1,7 +1,7 @@
 import type { Evidence, HomeGate, HomeVector, UtilityMatrix } from "../types.js";
 import { expectedUtility, utilityMatrix } from "../utility.js";
 import { Scorer, bestUnits, pickCandidates, type Candidate } from "./candidates.js";
-import { drawUnit } from "./draws.js";
+import { drawUnit, roomFor, travelNoise } from "./draws.js";
 import { gateOf } from "./gate.js";
 import type { Screened, Search } from "./screen.js";
 import { buildScene, type Scene } from "./units.js";
@@ -66,17 +66,28 @@ function drawColumns(scene: Scene, candidates: readonly Candidate[]): Columns {
   const best = new Int32Array(width);
   const chanceYen = new Float64Array(width);
   const vectors = new Map<number, HomeVector>();
+  // One building's column, written out once it is whole: a step down the matrix is a step far away.
+  const freeColumn = new Float32Array(n);
+  const noisyColumn = new Float32Array(n);
+  const room = roomFor(n);
   candidates.forEach(({ units }, c) => {
     let bestMean = -Infinity;
+    let house = -1;
+    let travel: Float64Array | null = null;
+    freeColumn.fill(-Infinity);
+    noisyColumn.fill(-Infinity);
     for (const unit of units) {
-      const drawn = drawUnit(scene, unit);
+      if (houseOfUnit(scene, unit) !== house) {
+        house = houseOfUnit(scene, unit);
+        travel = travelNoise(scene, house);
+      }
+      const drawn = drawUnit(scene, unit, travel, room);
       let mean = -drawn.chanceYen;
       for (let i = 0; i < n; i++) {
-        const at = i * width + c;
         const value = drawn.free[i]!;
         mean += weights[i]! * value;
-        if (value > free[at]!) free[at] = value;
-        if (drawn.noisy[i]! > noisy[at]!) noisy[at] = drawn.noisy[i]!;
+        if (value > freeColumn[i]!) freeColumn[i] = value;
+        if (drawn.noisy[i]! > noisyColumn[i]!) noisyColumn[i] = drawn.noisy[i]!;
       }
       vectors.set(unit, drawn.vector);
       if (mean > bestMean) {
@@ -84,6 +95,10 @@ function drawColumns(scene: Scene, candidates: readonly Candidate[]): Columns {
         best[c] = unit;
         chanceYen[c] = drawn.chanceYen;
       }
+    }
+    for (let i = 0, at = c; i < n; i++, at += width) {
+      free[at] = freeColumn[i]!;
+      noisy[at] = noisyColumn[i]!;
     }
   });
   return { free, noisy, best, chanceYen, vectors };

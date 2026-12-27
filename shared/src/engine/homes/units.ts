@@ -54,6 +54,9 @@ const CONDITION_UNKNOWN = 0.5;
 const CONDITION_UNKNOWN_SD = 0.15;
 const RENOVATION_AGE = 5;
 
+// Most rooms never fit, so the columns start short and grow.
+const FEW_UNITS = 4096;
+
 const UNIT_COLUMNS = [
   "savedYen",
   "overYen",
@@ -287,7 +290,7 @@ export function buildScene(search: Search, screened: Screened, taste: Taste | nu
   const scene: Scene = {
     search,
     screened,
-    units: emptyUnits(buildings.count, screened.rooms.length),
+    units: emptyUnits(buildings.count, Math.min(FEW_UNITS, screened.rooms.length)),
     taste,
     budgetYen:
       search.profile.budget?.rather ??
