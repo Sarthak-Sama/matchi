@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
 import type { AgentSession } from "../agent/session.js";
+import { viewerOf } from "../agent/session-guard.js";
 import {
   HomeSortSchema,
   currentStyleSpace,
@@ -22,10 +23,12 @@ import {
 } from "../agent/tool-homes.js";
 import type { HomeAnswer } from "../agent/tool-homes.js";
 import { ToolFailure } from "../agent/tool-types.js";
+import { recordUse } from "../agent/usage.js";
 import type { Config } from "../config.js";
 import { homeDb, type DbPool } from "../db.js";
 import { ApiError } from "../errors.js";
 import { briefWithWards, doorsFor } from "../homes/doors.js";
+import { homesFor, withinLimit } from "../homes/entitlements.js";
 import { look } from "../homes/look.js";
 import { addHomes, keepScreenReading, listMemberHomes } from "../homes/member-homes.js";
 import {
@@ -38,7 +41,7 @@ import {
   type PictureLimits,
 } from "../homes/read-listing.js";
 import { reportHome } from "../homes/report.js";
-import type { HomesPage, HomesService } from "../homes/service.js";
+import type { HomesPage } from "../homes/service.js";
 import { homeUpdates } from "../homes/updates.js";
 import { IdParamsSchema, createDirectSessions, viewOf } from "./lib/direct-session.js";
 import { parseOrThrow } from "./lib/validation.js";
@@ -132,11 +135,6 @@ const PhotosBodySchema = z
   .strict();
 // A screenshot as base64, with room for the words around it.
 const SCREENSHOT_BODY_BYTES = Math.ceil(SCREENSHOT_LIMITS.bytes / 3) * 4 + 1000;
-
-function homesOf(runtime: AgentRuntime): HomesService {
-  if (runtime.homes) return runtime.homes;
-  throw new ApiError(403, "HOMES_DISABLED", "Home search is turned off.");
-}
 
 const homeNotFound = (): ApiError =>
   new ApiError(404, "HOME_NOT_FOUND", "This conversation has no such home.");
@@ -233,27 +231,30 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
   const path = "/v1/agent/session/:id/homes";
 
   const opened = async (request: FastifyRequest) => {
-    const homes = homesOf(await deps.getRuntime());
+    const homes = await homesFor(deps.getRuntime, request);
     const { session, runtime } = await sessions.sessionFor(request);
     return { session, runtime, open: () => homes.open(session) };
   };
 
   app.post(`${path}/evidence`, async (request) => {
     const { id } = parseOrThrow(IdParamsSchema, request.params);
-    const homes = homesOf(await deps.getRuntime());
+    const homes = await homesFor(deps.getRuntime, request);
     const body = parseOrThrow(EvidenceBodySchema, request.body);
     const answer = answerFrom(body);
-    return sessions.mutate(request, id, async (session) => {
-      const { ranking } = await homes.open(session);
-      const space = body.kind === "word" ? await currentStyleSpace(pool) : null;
-      try {
-        const result = session.engine.observe(evidenceFromAnswer(answer, ranking, space, "tap"));
-        if (!result.ok) throw new ApiError(400, "INVALID_EVIDENCE", result.error.message);
-      } catch (err) {
-        throw asApiError(err);
-      }
-      return {};
-    });
+    const keep = () =>
+      sessions.mutate(request, id, async (session) => {
+        const { ranking } = await homes.open(session);
+        const space = body.kind === "word" ? await currentStyleSpace(pool) : null;
+        try {
+          const result = session.engine.observe(evidenceFromAnswer(answer, ranking, space, "tap"));
+          if (!result.ok) throw new ApiError(400, "INVALID_EVIDENCE", result.error.message);
+        } catch (err) {
+          throw asApiError(err);
+        }
+        return {};
+      });
+    // Turning a home down or naming a look is never limited.
+    return body.kind === "choose" ? withinLimit(request, pool, "taste", keep) : keep();
   });
 
   app.get(`${path}/list`, async (request): Promise<HomesPage> => {
@@ -275,11 +276,16 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
     const { session, runtime, open } = await opened(request);
     if (!config.LIVE_LOOK_ENABLED) return { state: "off", sites: [], pending: 0 };
     const { profile } = session.engine.snapshot();
-    const [{ brief }, { ranking }] = await Promise.all([
-      briefWithWards(pool, profile, likedWards(session, runtime)),
-      open(),
-    ]);
-    return look(pool, { brief, ranking, readMore: more });
+    const run = async (): Promise<LookView> => {
+      const [{ brief }, { ranking }] = await Promise.all([
+        briefWithWards(pool, profile, likedWards(session, runtime)),
+        open(),
+      ]);
+      return look(pool, { brief, ranking, readMore: more });
+    };
+    // An open page asks every few seconds by itself; only a person asks for more.
+    if (!more) return run();
+    return withinLimit(request, pool, "check", run, ({ state }) => state !== "off");
   });
 
   app.get(`${path}/updates`, async (request, reply): Promise<HomesUpdates | undefined> => {
@@ -306,7 +312,7 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
 
   app.post(`${path}/added`, async (request) => {
     const { id } = parseOrThrow(IdParamsSchema, request.params);
-    const homes = homesOf(await deps.getRuntime());
+    const homes = await homesFor(deps.getRuntime, request);
     const body = parseOrThrow(AddedBodySchema, request.body);
     const isAllowed = body.via === "extension" ? config.EXTENSION_ENABLED : config.PASTE_ENABLED;
     if (!isAllowed) {
@@ -350,7 +356,14 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
       await screenshotLimit(request);
       const { image } = parseOrThrow(ScreenshotBodySchema, request.body);
       const [picture] = picturesFrom([image], SCREENSHOT_LIMITS);
-      return readScreenshot(picture!, { db: homeDb(pool) });
+      const accountId = await viewerOf(request);
+      return readScreenshot(picture!, {
+        db: homeDb(pool),
+        onUse: (use) =>
+          recordUse(pool, accountId, { kind: "read_screenshot", units: 1, ...use }).catch(
+            (err: unknown) => request.log.warn({ err }, "usage ledger write failed"),
+          ),
+      });
     },
   );
 

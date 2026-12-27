@@ -9,11 +9,18 @@ export interface ModelImage {
 
 type VisionTask = "read_plan" | "check_wishes" | "read_screenshot" | "read_flyer";
 
+export interface ModelUse {
+  tokens: number;
+  yen: number;
+}
+
 export interface VisionOptions {
   // Where spending is counted and capped. Without it nothing is asked.
   db?: Db;
   fetch?: typeof fetch;
   env?: NodeJS.ProcessEnv;
+  // Told what each paid request came to, for whoever keeps account of it. Must not fail.
+  onUse?: (use: ModelUse) => Promise<void>;
 }
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
@@ -153,7 +160,7 @@ async function ask(
   body: string,
   estimateMilliYen: number,
   db: Db,
-  send: typeof fetch,
+  { fetch: send = fetch, onUse }: VisionOptions,
 ): Promise<string | null> {
   const day = await reserve(db, estimateMilliYen, setup.capMilliYen);
   if (!day) return null;
@@ -177,12 +184,9 @@ async function ask(
   const reply = ReplySchema.safeParse(await response.json().catch(() => null));
   const usage = reply.data?.usage;
   const yen = costYen(setup, response.headers, usage);
-  await settle(
-    db,
-    day,
-    yen === null ? 0 : Math.ceil(yen * 1000) - estimateMilliYen,
-    usage ? usage.prompt_tokens + usage.completion_tokens : 0,
-  );
+  const tokens = usage ? usage.prompt_tokens + usage.completion_tokens : 0;
+  await settle(db, day, yen === null ? 0 : Math.ceil(yen * 1000) - estimateMilliYen, tokens);
+  await onUse?.({ tokens, yen: yen ?? estimateMilliYen / 1000 });
   return reply.data?.choices[0]?.message.content ?? "";
 }
 
@@ -212,7 +216,7 @@ export async function visionJson<T>(
     const estimate = Math.ceil((inputTokens * input + MAX_ANSWER_TOKENS * output) / 1000);
     // Asked a second time only when the answer does not fit.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const text = await ask(setup, body, estimate, options.db, options.fetch ?? fetch);
+      const text = await ask(setup, body, estimate, options.db, options);
       if (text === null) return null;
       const answer = fitted(text, schema);
       if (answer) return answer.data;

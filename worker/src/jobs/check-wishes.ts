@@ -12,6 +12,7 @@ import {
 } from "@tokyo/shared/server";
 import { z } from "zod";
 
+import { recordModelUse } from "../ledger.js";
 import { defineJob } from "../queue.js";
 
 interface Stored {
@@ -119,7 +120,10 @@ export default defineJob({
     const pendingWishes = wishes.filter((wish) => homes.some((home) => isOpen(home.id, wish)));
     if (pendingHomes.length === 0) return;
 
-    const answers = await checkWishes(pendingHomes, pendingWishes, { db });
+    const answers = await checkWishes(pendingHomes, pendingWishes, {
+      db,
+      onUse: (use) => recordModelUse(db, { kind: "check_wishes", sessionId, ...use }, log),
+    });
     // Not tried again: a refused or useless reply would only be paid for twice.
     if (!answers) return log("check_wishes: no answer, nothing stored");
     await save(

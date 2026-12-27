@@ -17,6 +17,7 @@ import { registerAgentRoute } from "./agent.js";
 vi.mock("../agent/usage.js", () => ({
   enforceDailyLimit: vi.fn(async () => undefined),
   addTokens: vi.fn(async () => undefined),
+  recordUse: vi.fn(async () => undefined),
 }));
 
 function runtimeWith(session: AgentSession, save: AgentRuntime["sessions"]["save"]): AgentRuntime {

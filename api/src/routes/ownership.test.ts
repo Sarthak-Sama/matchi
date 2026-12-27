@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Memories } from "../agent/memories.js";
 import { deleteExpiredSessions } from "../agent/session-store-pg.js";
 import { buildApp } from "../application.js";
+import { storeUpload } from "../homes/uploads.js";
 import { emptyGraphs, testConfig } from "../test-support/fixtures.js";
 
 // Needs a local DATABASE_URL; the vitest guard also requires a _test database name.
@@ -78,6 +79,7 @@ type Method = "GET" | "POST" | "PUT" | "DELETE";
 interface Target {
   session: string;
   memory: string;
+  upload?: string;
 }
 interface Ask {
   url: string;
@@ -163,8 +165,30 @@ const SOMEBODYS: Record<string, (t: Target) => Ask> = {
   "POST /v1/agent/session/:id/claim": at("/claim"),
   "DELETE /v1/agent/sessions/:id": (t) => ({ url: `/v1/agent/sessions/${t.session}` }),
   "DELETE /v1/me/memories/:id": (t) => ({ url: `/v1/me/memories/${t.memory}` }),
+  "GET /v1/taste/uploads/:id": (t) => ({ url: `/v1/taste/uploads/${t.upload ?? ""}` }),
+  "DELETE /v1/taste/uploads/:id": (t) => ({ url: `/v1/taste/uploads/${t.upload ?? ""}` }),
 };
-const SIGN_IN_FIRST = new Set(["POST /v1/agent/session/:id/claim", "DELETE /v1/me/memories/:id"]);
+const SIGN_IN_FIRST = new Set([
+  "POST /v1/agent/session/:id/claim",
+  "DELETE /v1/me/memories/:id",
+  "GET /v1/taste/uploads/:id",
+  "DELETE /v1/taste/uploads/:id",
+]);
+
+// A picture as far as its header goes, with a comment that must not be kept.
+function tinyPng(): string {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    return Buffer.concat([length, Buffer.from(type, "latin1"), data, Buffer.alloc(4)]);
+  };
+  const size = Buffer.from([0, 0, 0, 8, 0, 0, 0, 8, 8, 2, 0, 0, 0]);
+  const head = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const note = chunk("tEXt", Buffer.from("taken at home"));
+  return Buffer.concat([head, chunk("IHDR", size), note, chunk("IEND", Buffer.alloc(0))]).toString(
+    "base64",
+  );
+}
 
 // Routes that take no id of anybody's. The cleanup asks for the cron secret.
 const NOBODYS = new Set([
@@ -346,7 +370,8 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
        RETURNING memory_id AS id`,
       [ann.id],
     );
-    const target = { session, memory: rows[0]!.id };
+    const picture = await storeUpload(pool, ann.id, tinyPng());
+    const target = { session, memory: rows[0]!.id, upload: picture!.uploadId };
     const before = await rowsNaming([session, ann.id]);
     expect(Object.keys(before)).toContain("public.member_homes");
 
@@ -356,6 +381,11 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
       expect((await ask(route, target)).statusCode, `nobody: ${route}`).toBe(nobody);
     }
     expect(await rowsNaming([session, ann.id])).toEqual(before);
+
+    const uploads = "GET /v1/taste/uploads/:id";
+    expect((await ask(uploads, target, ann)).json()).toEqual(picture);
+    expect((await ask("DELETE /v1/taste/uploads/:id", target, ann)).statusCode).toBe(204);
+    expect((await ask(uploads, target, ann)).statusCode).toBe(404);
 
     // Nor through a conversation of his own.
     const { rows: homes } = await pool.query<{ id: string }>(
@@ -371,7 +401,7 @@ describe.skipIf(!isLocal)("who a conversation belongs to", () => {
     const [owned, unowned] = [await begin(ann), await begin()];
     // These two end the conversation or give it an owner.
     const needsItsOwn = /claim|sessions\/:id/;
-    for (const route of routes.filter((one) => one in SOMEBODYS && !one.includes("/me/"))) {
+    for (const route of routes.filter((one) => one in SOMEBODYS && !/\/me\/|\/taste\//.test(one))) {
       const isLast = needsItsOwn.test(route);
       for (const [who, shared] of [
         [ann, owned],
