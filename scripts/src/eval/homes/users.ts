@@ -11,8 +11,10 @@ import {
   syntheticAreas,
 } from "@tokyo/shared";
 import type {
+  AnchorTimes,
   AreaFeatures,
   Engine,
+  Evidence,
   FactKey,
   HomeCatalog,
   HomeInventory,
@@ -20,6 +22,7 @@ import type {
   ModelParams,
   Profile,
   RoomRecord,
+  StyleRef,
   TasteSpace,
   Wish,
 } from "@tokyo/shared";
@@ -319,15 +322,18 @@ export function inventoryFor(city: City, seeker: Seeker): HomeInventory {
   return { parts: [{ catalog: city.catalog, minutes }], now: NOW };
 }
 
-export function engineFor(city: City, seeker: Seeker, seed: number, seesTaste = true): Engine {
-  const engine = createEngine(city.areas, PARAMS, seed);
-  const times = Object.fromEntries(
+// Door to door minutes from every area to each destination.
+export const timesFor = (city: City, seeker: Seeker): AnchorTimes =>
+  Object.fromEntries(
     seeker.destinations.map((destination, m) => [
       `a${String(m + 1)}`,
       city.areas.map((area, a) => area.nearest_station_walk_min! + city.ride(a, destination)),
     ]),
   );
-  engine.setProfile(seeker.profile, times);
+
+export function engineFor(city: City, seeker: Seeker, seed: number, seesTaste = true): Engine {
+  const engine = createEngine(city.areas, PARAMS, seed);
+  engine.setProfile(seeker.profile, timesFor(city, seeker));
   if (seesTaste) engine.setTasteSpace(city.space);
   return engine;
 }
@@ -356,6 +362,8 @@ export interface PhotoCity extends City {
   // advert has no photo: the person sees those on a visit, the engine never does.
   photos: Map<string, Float32Array>;
   reference: Float32Array[];
+  // The same photos as the engine sees them.
+  referenceLooks: StyleRef[];
   // How well kept a home really is.
   kept: Map<string, number>;
 }
@@ -364,13 +372,13 @@ export interface PhotoCity extends City {
 const lookKey = (house: HouseRecord, room: RoomRecord): string =>
   house.homeType === "share_house" ? `h${house.houseId}` : `r${room.twinOf ?? room.roomId}`;
 
-const dot = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
+export const dot = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
   let sum = 0;
   for (let k = 0; k < a.length; k++) sum += a[k]! * b[k]!;
   return sum;
 };
 
-function unit(values: Float32Array): Float32Array {
+export function unit(values: Float32Array): Float32Array {
   const length = Math.sqrt(dot(values, values)) || 1;
   return values.map((value) => value / length);
 }
@@ -379,9 +387,14 @@ const noiseVector = (random: Random, sd: number): Float32Array =>
   Float32Array.from({ length: PHOTO_NUMBERS }, () => sd * random.normal());
 
 // The directions in which photos differ most, by repeated multiplication.
-function mainDirections(random: Random, photos: readonly Float32Array[]): Float32Array[] {
-  let directions = Array.from({ length: STYLE_NUMBERS }, () => unit(noiseVector(random, 1)));
-  for (let round = 0; round < 12; round++) {
+export function mainDirections(
+  random: Random,
+  photos: readonly Float32Array[],
+  count: number,
+  rounds: number,
+): Float32Array[] {
+  let directions = Array.from({ length: count }, () => unit(noiseVector(random, 1)));
+  for (let round = 0; round < rounds; round++) {
     const next: Float32Array[] = [];
     for (const direction of directions) {
       const pulled = new Float32Array(PHOTO_NUMBERS);
@@ -406,6 +419,7 @@ export function makePhotoCity(size: CitySize): PhotoCity {
   const photos = new Map<string, Float32Array>();
   const kept = new Map<string, number>();
   let reference: Float32Array[] = [];
+  let referenceLooks: StyleRef[] = [];
   const city = makeCity(size, (stored, random) => {
     const styles = Array.from({ length: HIDDEN_STYLES }, () => unit(noiseVector(random, 1)));
     const houses = new Map(stored.houses.map((house) => [house.houseId, house]));
@@ -437,7 +451,7 @@ export function makePhotoCity(size: CitySize): PhotoCity {
       for (let k = 0; k < PHOTO_NUMBERS; k++) photo[k]! -= middle[k]!;
     }
     reference = keys.map((key) => photos.get(key)!);
-    const directions = mainDirections(random, reference);
+    const directions = mainDirections(random, reference, STYLE_NUMBERS, 12);
     const spread = mean(directions.map((d) => mean(reference.map((photo) => dot(photo, d) ** 2))));
     const words = WORD_STYLES.map((amounts) => {
       const text = unit(noiseVector(random, 1)).map((value) => WORD_GRAIN * value);
@@ -454,14 +468,19 @@ export function makePhotoCity(size: CitySize): PhotoCity {
       record.style = styleOf(photos.get(key)!);
       record.wordScores = scoresOf(photos.get(key)!);
     }
+    referenceLooks = reference.map((photo, i) => ({
+      photo: `reference-${String(i)}`,
+      z: styleOf(photo),
+      words: scoresOf(photo),
+    }));
     return {
       spaceId: "photos",
       dims: STYLE_NUMBERS,
       words: WORDS,
-      covariance: covarianceOf(reference.map((p) => [...styleOf(p), ...scoresOf(p)])),
+      covariance: covarianceOf(referenceLooks.map(({ z, words: scores }) => [...z, ...scores])),
     };
   });
-  return { ...city, photos, reference, kept };
+  return { ...city, photos, reference, referenceLooks, kept };
 }
 
 // What people are like, kept apart from what the engine assumes of them: never import its numbers
@@ -506,26 +525,57 @@ const PRICE_KNOWS = 0.5;
 const GONE_SHARE = 0.25;
 const MINUTES_OFF = 3;
 
-export interface Person {
-  seeker: Seeker;
+// What homes are worth to someone, apart from which looks they love.
+interface Wants {
+  seed: number;
   theta: readonly number[];
   yenFor: Record<HomeWant, number>;
   // What a yen left under the budget is worth.
   saving: number;
+}
+
+export interface Person extends Wants {
+  seeker: Seeker;
   // For each reference photo and home: closeness to the photos they love.
   closeness(photo: Float32Array): number;
   closest: number[];
+  favourites: readonly Float32Array[];
   // What they manage to say about style, if anything.
   word: { word: string; sign: 1 | -1 } | null;
-  seed: number;
 }
 
-export function drawPerson(random: Random, city: PhotoCity, seeker: Seeker): Person {
-  const seed = random.int(2 ** 30);
+function drawWants(random: Random, seeker: Seeker, seed: number): Wants {
   const { theta } = generateUsers(1, seed)[0]!;
   const richer = seeker.budgetYen / USUAL_BUDGET_YEN;
   // Its average is 1, so a crowd values size and age at their market price.
   const keenness = (): number => random.lognormal(-(WANTS_SPREAD ** 2) / 2, WANTS_SPREAD);
+  return {
+    seed,
+    theta: theta.map((value, k) =>
+      k === GAMMA_INDEX || k > FEATURE_OFFSET + FEATURE_KEYS.length ? value : value * richer,
+    ),
+    yenFor: Object.fromEntries(
+      Object.entries(HOME_WANTS).map(([want, share]) => [
+        want,
+        seeker.budgetYen * share * keenness(),
+      ]),
+    ) as Person["yenFor"],
+    saving: random.between(0, MOST_THRIFT),
+  };
+}
+
+// Others who would have asked for the same, said the same and tapped the same. The first answer is
+// the same for all of them, so judging it by many takes the luck out of who happened to ask.
+export function alikeInTaste(person: Person, count: number): Person[] {
+  const random = createRandom((person.seed ^ 0x2f6b1a37) >>> 0);
+  return Array.from({ length: count }, () => ({
+    ...person,
+    ...drawWants(random, person.seeker, random.int(2 ** 30)),
+  }));
+}
+
+export function drawPerson(random: Random, city: PhotoCity, seeker: Seeker): Person {
+  const seed = random.int(2 ** 30);
   const first = random.pick(city.reference);
   const loved = [...city.reference]
     .map((photo) => ({ photo, close: dot(unit(photo), unit(first)) }))
@@ -542,17 +592,8 @@ export function drawPerson(random: Random, city: PhotoCity, seeker: Seeker): Per
   };
   return {
     seeker,
-    seed,
-    theta: theta.map((value, k) =>
-      k === GAMMA_INDEX || k > FEATURE_OFFSET + FEATURE_KEYS.length ? value : value * richer,
-    ),
-    yenFor: Object.fromEntries(
-      Object.entries(HOME_WANTS).map(([want, share]) => [
-        want,
-        seeker.budgetYen * share * keenness(),
-      ]),
-    ) as Person["yenFor"],
-    saving: random.between(0, MOST_THRIFT),
+    ...drawWants(random, seeker, seed),
+    favourites,
     closeness,
     closest: city.reference.map(closeness).sort((a, b) => a - b),
     word: random.chance(SAYS_A_WORD) ? wordFor(city, favourites) : null,
@@ -580,6 +621,84 @@ function wordFor(city: PhotoCity, favourites: readonly Float32Array[]): Person["
   );
   const score = scores[strongest]!;
   return Math.abs(score) < 0.5 ? null : { word: WORDS[strongest]!, sign: score > 0 ? 1 : -1 };
+}
+
+// How many of the photos they would like less than this one: 0 none, 1 all.
+const likingOf = (person: Person, photo: Float32Array): number =>
+  shareBelow(person.closest, person.closeness(photo));
+
+// How often what they said puts the photo they like better first. Null when they said nothing.
+export function wordFit(person: Person, city: PhotoCity): number | null {
+  if (!person.word) return null;
+  const { word, sign } = person.word;
+  const column = WORDS.findIndex((known) => known === word);
+  const liking = city.reference.map((photo) => person.closeness(photo));
+  const said = city.referenceLooks.map(({ words }) => sign * words[column]!);
+  let right = 0;
+  let pairs = 0;
+  for (let a = 0; a < said.length; a++) {
+    for (let b = 0; b < a; b++) {
+      if (liking[a] === liking[b]) continue;
+      pairs++;
+      if (liking[a]! > liking[b]! === said[a]! > said[b]!) right++;
+    }
+  }
+  return right / pairs;
+}
+
+const GRID_PHOTOS = 12;
+// A guess: how often a tap says nothing about taste.
+const TAP_SLIP = 0.1;
+
+const distance = (a: readonly number[], b: readonly number[]): number =>
+  a.reduce((sum, value, k) => sum + (value - b[k]!) ** 2, 0);
+
+// Pictures far from each other, without the oddest tenth, as the app chooses them. None is one of
+// the photos their taste is made of, so nobody hands the engine the answer.
+function gridFor(person: Person, city: PhotoCity, random: Random): number[] {
+  const loved = new Set(person.favourites.map((photo) => photo.join()));
+  const look = (i: number): readonly number[] => city.referenceLooks[i]!.z;
+  const middle = city.referenceLooks[0]!.z.map(() => 0);
+  const ordinary = city.reference
+    .flatMap((photo, i) => (loved.has(unit(photo).join()) ? [] : [i]))
+    .sort((a, b) => distance(look(a), middle) - distance(look(b), middle))
+    .slice(0, Math.ceil(0.9 * city.reference.length));
+  const taken = [random.pick(ordinary)];
+  while (taken.length < GRID_PHOTOS) {
+    const gap = (i: number): number => Math.min(...taken.map((t) => distance(look(i), look(t))));
+    taken.push(
+      ordinary.map((i) => ({ i, far: gap(i) })).reduce((a, b) => (b.far > a.far ? b : a)).i,
+    );
+  }
+  return taken;
+}
+
+// They tap the photos they like best out of twelve.
+export function tapPhotos(
+  person: Person,
+  city: PhotoCity,
+  taps: number,
+  glanceSd: number,
+): Extract<Evidence, { type: "pick_style" }> {
+  const random = createRandom((person.seed ^ 0x51ed270b) >>> 0);
+  const shown = gridFor(person, city, random)
+    .map((i) => {
+      const seen = likingOf(person, city.reference[i]!) + glanceSd * random.normal();
+      return {
+        look: city.referenceLooks[i]!,
+        seen: random.chance(TAP_SLIP) ? random.next() : seen,
+      };
+    })
+    .sort((a, b) => b.seen - a.seen)
+    .map(({ look }) => look);
+  return {
+    type: "pick_style",
+    space: city.space.spaceId,
+    chosen: shown.slice(0, taps),
+    rejected: shown.slice(taps),
+    strength: "normal",
+    source: "tap",
+  };
 }
 
 function shareBelow(sorted: readonly number[], value: number): number {
@@ -621,6 +740,8 @@ export interface Worth {
   // seeing every photo and visiting; then what they really get, once fees and vacancy are settled.
   seen: Float64Array;
   real: Float64Array;
+  // How many reference photos they would like less than the home: 0 none, 1 all.
+  liking: Float64Array;
 }
 
 // What every home that fits is worth to this person. Prices, hours and which rooms go together are
@@ -639,6 +760,7 @@ export function worthOf(
   const wishes = seeker.profile.home?.wishes?.filter((wish) => wish.strength === "want") ?? [];
   const seen = new Float64Array(units.count);
   const real = new Float64Array(units.count);
+  const liking = new Float64Array(units.count);
   const unseen = new Map<number, number>();
   for (let u = 0; u < units.count; u++) {
     const positions = units.group[u] ?? [units.position[u]!];
@@ -661,11 +783,8 @@ export function worthOf(
     const smallest = Math.min(...rooms.map((room) => sqmEach(seeker, house, room)));
     yen += yenFor.size * sizeWorth(smallest);
     yen += yenFor.condition * average((room) => city.kept.get(lookKey(house, room))!);
-    yen +=
-      yenFor.looks *
-      average((room) =>
-        shareBelow(person.closest, person.closeness(city.photos.get(lookKey(house, room))!)),
-      );
+    liking[u] = average((room) => likingOf(person, city.photos.get(lookKey(house, room))!));
+    yen += yenFor.looks * liking[u]!;
     const isShare = house.homeType === "share_house";
     const has = (value: boolean | null): number => Number(value ?? !isShare);
     yen +=
@@ -700,7 +819,7 @@ export function worthOf(
     }
     real[u] = yen;
   }
-  return { seen, real };
+  return { seen, real, liking };
 }
 
 const catalogArea = (catalog: Ranking["scene"]["search"]["catalog"], house: number): number =>

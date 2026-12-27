@@ -1,5 +1,5 @@
-// pnpm eval:homes [--check-baseline | --write-baseline] [--people n] [--seeds n] [--unseen 0.05]
-//   [--reactions 4]
+// pnpm eval:homes [--check-baseline | --write-baseline] [--big] [--people n] [--seeds n]
+//   [--reacting n] [--reactions 4] [--taps 3] [--glance 0.2] [--unseen 0.05]
 // pnpm eval:homes --crowd [--real] | --recall
 // Invented people with wishes of their own choose among invented homes. How much worse off are
 // they with our picks than with the home they would have found by looking at every one?
@@ -16,7 +16,7 @@ import { houseOfUnit } from "../../../../shared/dist/engine/homes/utility.js";
 import { createRandom } from "../../homes/sample/random.js";
 import { parseFlagValue, runIfMain } from "../../lib/cli.js";
 import { assertLocalDatabaseUrl, withPool } from "../../lib/db.js";
-import { bootstrapMeans, interval95, mean, quantile } from "../../lib/stats.js";
+import { mean, quantile } from "../../lib/stats.js";
 import { calibrate, type CalibrationSample } from "../simulate/calibration.js";
 import { currentPart, inPart, runInParts, sendPart, type Part } from "../simulate/parts.js";
 import { chooseProbit } from "../simulate/users.js";
@@ -27,105 +27,79 @@ import {
   type HomeSimConfig,
   type Measured,
 } from "./baseline.js";
+import {
+  PICKS,
+  averageOutcome,
+  bestPerBuilding,
+  judgeFor,
+  outcomeOf,
+  savingOf,
+  savingText,
+  signOf,
+  type Judge,
+  type Outcome,
+} from "./judge.js";
 import { FRESH_SEEDS, measureRealCrowd, reportRealCrowd, type RealRow } from "./crowd-real.js";
 import { measureCrowd, reportCrowd } from "./crowd.js";
 import { measureRecall, reportRecall } from "./recall.js";
 import {
   KINDS,
+  alikeInTaste,
   drawPerson,
   drawSeeker,
   engineFor,
   inventoryFor,
   makePhotoCity,
   rankingIn,
-  worthOf,
+  tapPhotos,
+  wordFit,
   type Kind,
   type Person,
   type PhotoCity,
-  type Worth,
 } from "./users.js";
 
-const PROCESSES = 3;
+const PROCESSES = 4;
 const DEFAULTS: HomeSimConfig = {
   people: 21,
-  seeds: 3,
+  seeds: 8,
+  reacting: 7,
   seed: 20261226,
   houses: 1_500,
   unseenShare: 0.05,
   reactions: 4,
+  taps: 3,
+  glanceSd: 0.2,
 };
+const BIG = { people: 98, seeds: 16 };
+// How many people with the same taste judge each first answer.
+const JUDGES = 8;
 const AREAS = 300;
 // How many quick reactions each answer has had.
 const ALL_STEPS = [0, 1, 2, 4];
 const SHOWN_AT_ONCE = 5;
-const PICKS = 3;
-const FIRST_PAGE = 20;
 const AREAS_FIRST = 15;
 const NEAR_SHARE = 0.03;
 
+// A word captures a taste when it puts two photos in the person's own order at least this often.
+const CAPTURED = 2 / 3;
+
 const OURS = "Matchi";
-const WAYS = [OURS, "no taste", "best 15 areas, then homes", "filters, then cheapest"] as const;
+const WAYS = [OURS, "best 15 areas, then homes", "filters, then cheapest"] as const;
 type Way = (typeof WAYS)[number];
 
-interface Outcome {
-  // Yen a month behind the person's own best pickable home.
-  topPick: number;
-  bestOfPicks: number;
-  inPicks: boolean;
-  inFirstPage: boolean;
-}
+type Telling = "nothing" | "word" | "word and taps";
 
 interface PersonResult {
   kind: Kind;
-  saidWord: boolean;
+  // How often their word gets two photos in the right order. Null when they said none.
+  wordFit: number | null;
+  // The first answer to the same person, by what they told us about their taste.
+  first: Record<Telling, Outcome>;
   fitting: number;
   budgetYen: number;
+  // One entry for most people; those who go on to react to homes have one for every step.
   steps: Record<Way, Outcome>[];
   calibration: CalibrationSample[];
-}
-
-interface Judge {
-  ranking: Ranking;
-  worth: Worth;
-  // Per building, its best unit to this person.
-  ofBuilding: Float64Array;
-  bestPickable: Place;
-  best: Place;
-}
-
-function judgeFor(person: Person, city: PhotoCity, ranking: Ranking, unseen: number): Judge {
-  const worth = worthOf(person, city, ranking, unseen);
-  const ofBuilding = bestPerBuilding(ranking, worth.seen);
-  const better = (a: Place, b: Place): Place =>
-    ofBuilding[b.building]! > ofBuilding[a.building]! ? b : a;
-  const pickable = ranking.order.filter((place) => place.gate === null);
-  return {
-    ranking,
-    worth,
-    ofBuilding,
-    best: ranking.order.reduce(better),
-    bestPickable: pickable.reduce(better),
-  };
-}
-
-function bestPerBuilding({ scene }: Ranking, values: Float64Array): Float64Array {
-  const { start } = scene.units;
-  return Float64Array.from({ length: start.length - 1 }, (_, b) =>
-    values.subarray(start[b]!, start[b + 1]!).reduce((top, yen) => Math.max(top, yen), -Infinity),
-  );
-}
-
-// A home is judged by the room it is shown with, against the best room there is.
-function outcomeOf(judge: Judge, picks: readonly Place[], order: readonly Place[]): Outcome {
-  const { worth, ofBuilding, bestPickable, best } = judge;
-  const top = ofBuilding[bestPickable.building]!;
-  const behind = picks.map((place) => Math.max(0, top - worth.seen[place.unit]!));
-  return {
-    topPick: behind[0]!,
-    bestOfPicks: Math.min(...behind),
-    inPicks: picks.some((place) => place.building === bestPickable.building),
-    inFirstPage: order.slice(0, FIRST_PAGE).some((place) => place.building === best.building),
-  };
 }
 
 const firstPickable = (order: readonly Place[]): Place[] =>
@@ -210,12 +184,15 @@ function followPerson(
   city: PhotoCity,
   inventory: HomeInventory,
   seed: number,
-  { unseenShare: unseen, reactions: most }: HomeSimConfig,
+  config: HomeSimConfig,
+  isReacting: boolean,
 ): PersonResult | null {
+  const { unseenShare: unseen, taps, glanceSd } = config;
   const { seeker } = person;
-  const talkWith = (seesTaste: boolean): Talk => {
-    const engine = engineFor(city, seeker, seed, seesTaste);
-    if (seesTaste && person.word) {
+  const { budgetYen } = seeker;
+  const talkAfter = (telling: Telling): Talk => {
+    const engine = engineFor(city, seeker, seed, telling !== "nothing");
+    if (telling !== "nothing" && person.word) {
       engine.observe({
         ...person.word,
         type: "style_word",
@@ -224,43 +201,58 @@ function followPerson(
         source: "text",
       });
     }
+    if (telling === "word and taps" && taps > 0) {
+      engine.observe(tapPhotos(person, city, taps, glanceSd));
+    }
     return { engine, seen: new Set(), favourite: null, random: createRandom(seed) };
   };
-  const ours = talkWith(true);
-  const plain = talkWith(false);
+  const judges = [person, ...alikeInTaste(person, JUDGES - 1)];
+  // Friends are paired by what the engine believes, so every ranking has units of its own.
+  const rank = ({ engine }: Talk): Ranking => rankingIn(engine, inventory);
+  const judgedBy = (who: readonly Person[], ranking: Ranking): Judge[] =>
+    who.map((one) => judgeFor(one, city, ranking, unseen));
+  const outcomeFor = (judged: readonly Judge[], picks: Place[], order: readonly Place[]): Outcome =>
+    averageOutcome(judged.map((judge) => outcomeOf(judge, picks, order)));
+  const pickedBy = (judged: readonly Judge[]): Outcome => {
+    const { ranking } = judged[0]!;
+    return outcomeFor(judged, shortlistOf(ranking, PICKS), ranking.order);
+  };
+
+  const ours = talkAfter("word and taps");
+  let ranking = rank(ours);
+  if (firstPickable(ranking.order).length < PICKS) return null;
   const steps: PersonResult["steps"] = [];
   const calibration: CalibrationSample[] = [];
-  let fitting = 0;
-  for (let reactions = 0; reactions <= most; reactions++) {
-    const ranking = rankingIn(ours.engine, inventory);
-    if (firstPickable(ranking.order).length < PICKS) return null;
-    fitting = ranking.order.length;
-    const judge = judgeFor(person, city, ranking, unseen);
-    const plainRanking = rankingIn(plain.engine, inventory);
-    // Friends are paired by what the engine believes, so its units are its own.
-    const plainJudge = judgeFor(person, city, plainRanking, unseen);
-    if (ALL_STEPS.includes(reactions)) {
-      const picks = shortlistOf(ranking, PICKS);
-      const cheapest = cheapestFirst(ranking);
-      const byArea = areasFirst(ours.engine, ranking, cheapest);
-      steps.push({
-        [OURS]: outcomeOf(judge, picks, ranking.order),
-        "no taste": outcomeOf(plainJudge, shortlistOf(plainRanking, PICKS), plainRanking.order),
-        "best 15 areas, then homes": outcomeOf(judge, firstPickable(byArea), byArea),
-        "filters, then cheapest": outcomeOf(judge, firstPickable(cheapest), cheapest),
-      });
-      calibration.push(calibrationOf(judge, picks[0]!, seeker.budgetYen));
-    }
-    if (reactions < most) {
-      react(ours, judge, seeker.budgetYen);
-      react(plain, plainJudge, seeker.budgetYen);
-    }
+  const note = (judged: readonly Judge[]): void => {
+    const cheapest = cheapestFirst(ranking);
+    const byArea = areasFirst(ours.engine, ranking, cheapest);
+    steps.push({
+      [OURS]: pickedBy(judged),
+      "best 15 areas, then homes": outcomeFor(judged, firstPickable(byArea), byArea),
+      "filters, then cheapest": outcomeFor(judged, firstPickable(cheapest), cheapest),
+    });
+    const top = shortlistOf(ranking, 1)[0]!;
+    calibration.push(calibrationOf(judged[0]!, top, budgetYen));
+  };
+  let judged = judgedBy(judges, ranking);
+  note(judged);
+  const first: PersonResult["first"] = {
+    nothing: pickedBy(judgedBy(judges, rank(talkAfter("nothing")))),
+    word: pickedBy(judgedBy(judges, rank(talkAfter("word")))),
+    "word and taps": pickedBy(judged),
+  };
+  for (let reactions = 1; isReacting && reactions <= config.reactions; reactions++) {
+    react(ours, judged[0]!, budgetYen);
+    ranking = rank(ours);
+    judged = judgedBy([person], ranking);
+    if (ALL_STEPS.includes(reactions)) note(judged);
   }
   return {
     kind: seeker.kind,
-    saidWord: person.word !== null,
-    fitting,
-    budgetYen: seeker.budgetYen,
+    wordFit: wordFit(person, city),
+    first,
+    fitting: ranking.order.length,
+    budgetYen,
     steps,
     calibration,
   };
@@ -274,14 +266,62 @@ function simulateSeed(config: HomeSimConfig, seed: number): PersonResult[] {
     const seeker = drawSeeker(random, city, KINDS[p % KINDS.length]!);
     const person = drawPerson(random, city, seeker);
     const inventory = inventoryFor(city, seeker);
-    const result = followPerson(person, city, inventory, seed + 10 * p, config);
+    const result = followPerson(
+      person,
+      city,
+      inventory,
+      seed + 10 * p,
+      config,
+      p < config.reacting,
+    );
     if (result) results.push(result);
   }
   return results;
 }
 
 const percent = (share: number): string => `${(100 * share).toFixed(0)}%`;
-const share = (values: readonly boolean[]): number => mean(values.map(Number));
+
+function reportTaste(people: readonly PersonResult[], seed: number): void {
+  const isCaptured = ({ wordFit: fit }: PersonResult): boolean => fit !== null && fit >= CAPTURED;
+  const groups: [string, readonly PersonResult[]][] = [
+    ["everyone", people],
+    ["the word captures it", people.filter(isCaptured)],
+    ["the word misses it", people.filter((p) => p.wordFit !== null && !isCaptured(p))],
+    ["had no word for it", people.filter((p) => p.wordFit === null)],
+    ["missed or no word", people.filter((p) => !isCaptured(p))],
+  ];
+  const measures: [string, (outcome: Outcome) => number][] = [
+    ["best of 3", (outcome) => outcome.bestOfPicks],
+    ["top pick", (outcome) => outcome.topPick],
+    ["average of first 10", (outcome) => outcome.firstTen],
+    ["looks liked, points", (outcome) => -100 * outcome.liking],
+  ];
+  const comparisons: [string, Telling, Telling][] = [
+    ["A word, against nothing", "nothing", "word"],
+    ["Photo taps, against the word alone", "word", "word and taps"],
+    ["Word and taps, against nothing", "nothing", "word and taps"],
+  ];
+  console.log(
+    "\nWhat knowing their taste saves on the first answer, yen a month (90% interval)." +
+      `\nA word captures a taste when it orders at least ${percent(CAPTURED)} of photo pairs as they would.` +
+      "\nThe last column is how many more reference photos they'd like less than the first ten homes, out of 100." +
+      "\n+ better, - worse, blank: this many people can't tell.",
+  );
+  const width = 26;
+  for (const [name, before, after] of comparisons) {
+    const titles = measures.map(([measure]) => measure.padEnd(width)).join("");
+    console.log(`\n${name.padEnd(36)}people  ${titles}`);
+    for (const [group, of] of groups) {
+      if (of.length === 0) continue;
+      const cells = measures.map(([, value]) => {
+        const gaps = of.map(({ first }) => value(first[before]) - value(first[after]));
+        const saving = savingOf(gaps, seed);
+        return `${savingText(saving)} ${signOf(saving)}`.padEnd(width);
+      });
+      console.log(`  ${group.padEnd(34)}${String(of.length).padStart(6)}  ${cells.join("")}`);
+    }
+  }
+}
 
 function report(seeds: readonly PersonResult[][], config: HomeSimConfig) {
   const people = seeds.flat();
@@ -293,48 +333,50 @@ function report(seeds: readonly PersonResult[][], config: HomeSimConfig) {
       `Homes that fit: ${quantile(
         people.map((p) => p.fitting),
         0.5,
-      ).toFixed(0)} (middle person).`,
+      ).toFixed(0)} (middle person). ` +
+      `Each says a word about style if they have one and taps ${String(config.taps)} of 12 photos.`,
   );
+  const at = (s: number, from: readonly PersonResult[] = people): PersonResult[] =>
+    from.filter((person) => person.steps.length > s);
   const regretAt = (step: number, way: Way, of: readonly PersonResult[]): number =>
-    mean(of.map((person) => person.steps[step]![way].bestOfPicks));
+    mean(at(step, of).map((person) => person.steps[step]![way].bestOfPicks));
   steps.forEach((reactions, s) => {
-    console.log(`\nAfter ${String(reactions)} reactions, yen a month behind their own best home`);
-    console.log(`${"".padEnd(28)}best of 3 (by city)            top pick   in top 3  in first 20`);
+    console.log(
+      `\nAfter ${String(reactions)} reactions, yen a month behind their own best home (${String(at(s).length)} people)`,
+    );
+    console.log(`${"".padEnd(28)}best of 3   top pick   in top 3  in first 20`);
     for (const way of WAYS) {
-      const of = people.map((person) => person.steps[s]![way]);
-      const byCity = seeds.map((seed) => regretAt(s, way, seed).toFixed(0)).join(" ");
+      const of = at(s).map((person) => person.steps[s]![way]);
       console.log(
         way.padEnd(28) +
-          mean(of.map((o) => o.bestOfPicks))
-            .toFixed(0)
-            .padStart(6) +
-          `  (${byCity})`.padEnd(25) +
+          regretAt(s, way, people).toFixed(0).padStart(9) +
           mean(of.map((o) => o.topPick))
             .toFixed(0)
-            .padStart(8) +
-          percent(share(of.map((o) => o.inPicks))).padStart(11) +
-          percent(share(of.map((o) => o.inFirstPage))).padStart(13),
+            .padStart(11) +
+          percent(mean(of.map((o) => o.inPicks))).padStart(11) +
+          percent(mean(of.map((o) => o.inFirstPage))).padStart(13),
       );
     }
   });
   const last = steps.length - 1;
-  console.log("\nWhat Matchi saves each person against the other ways, yen a month (95% interval)");
-  const savedLine = (name: string, way: Way, of: readonly PersonResult[]): void => {
-    let isShown = false;
-    const saved = steps.map((reactions, s) => {
-      const gaps = of.map(({ steps: at }) => at[s]![way].bestOfPicks - at[s]![OURS].bestOfPicks);
-      const { low, high } = interval95(bootstrapMeans([gaps], config.seed).map(([gap]) => gap!));
-      isShown = low > 0;
-      return `${String(reactions)}: ${mean(gaps).toFixed(0)} (${low.toFixed(0)} to ${high.toFixed(0)})`;
-    });
-    console.log(
-      `${name.padEnd(28)}${saved.join("   ")}${isShown ? "" : "   NOT SHOWN TO BE BETTER"}`,
+  console.log("\nWhat Matchi saves each person against the other ways, yen a month (90% interval)");
+  for (const way of WAYS) {
+    if (way === OURS) continue;
+    const saved = steps.map((_, s) =>
+      savingOf(
+        at(s).map(({ steps: all }) => all[s]![way].bestOfPicks - all[s]![OURS].bestOfPicks),
+        config.seed,
+      ),
     );
-  };
-  for (const way of WAYS) if (way !== OURS) savedLine(way, way, people);
-  const talkers = people.filter((person) => person.saidWord);
-  savedLine(`no taste, ${String(talkers.length)} said a word`, "no taste", talkers);
-  console.log("\nBy kind of person: best of 3 at first, and after the last reaction");
+    const cells = saved.map((saving, s) => `${String(steps[s]!)}: ${savingText(saving)}`);
+    console.log(
+      `${way.padEnd(28)}${cells.join("   ")}   ${signOf(saved[last]!) === "+" ? "" : "NOT SHOWN TO BE BETTER"}`,
+    );
+  }
+  reportTaste(people, config.seed);
+  console.log(
+    "\nBy kind of person: best of 3 at first, and after the last reaction (fewer people)",
+  );
   for (const kind of KINDS) {
     const of = people.filter((person) => person.kind === kind);
     if (of.length === 0) continue;
@@ -343,20 +385,27 @@ function report(seeds: readonly PersonResult[][], config: HomeSimConfig) {
     );
   }
   const calibration = calibrate(people.flatMap((person) => person.calibration));
-  console.log(
-    `\n"Within 3% of the best": said against true, error ${calibration.ece.toFixed(3)} (by city ${seeds
-      .map((seed) => calibrate(seed.flatMap((person) => person.calibration)).ece.toFixed(3))
-      .join(" ")})`,
-  );
+  console.log(`\n"Within 3% of the best": said against true, error ${calibration.ece.toFixed(3)}`);
   for (const bin of calibration.pBestBins) {
     if (bin.n === 0) continue;
     console.log(
       `  said ${percent(bin.meanPBest).padStart(4)}  true ${percent(bin.hitRate).padStart(4)}  (${String(bin.n)})`,
     );
   }
-  const measured: Measured = { regretYen: regretAt(last, OURS, people), ece: calibration.ece };
+  const measured: Measured = {
+    firstYen: regretAt(0, OURS, people),
+    regretYen: regretAt(last, OURS, people),
+    ece: calibration.ece,
+    tasteGainLow: savingOf(
+      people.map(({ first }) => 100 * (first["word and taps"].liking - first.nothing.liking)),
+      config.seed,
+    ).low,
+  };
   const others = Object.fromEntries(
-    WAYS.filter((way) => way !== OURS).map((way) => [way, regretAt(last, way, people)]),
+    WAYS.filter((way) => way !== OURS).map((way) => [
+      way,
+      { firstYen: regretAt(0, way, people), regretYen: regretAt(last, way, people) },
+    ]),
   );
   return { measured, others };
 }
@@ -371,9 +420,13 @@ async function simulatePeople(argv: readonly string[], part: Part | null): Promi
   const baseline = argv.includes("--check-baseline") ? readBaseline() : null;
   const setting = (flag: string, usual: number): number =>
     Number(parseFlagValue(argv, flag) ?? usual);
+  const size = argv.includes("--big") ? BIG : DEFAULTS;
   const config: HomeSimConfig = baseline?.config ?? {
-    people: setting("--people", DEFAULTS.people),
-    seeds: setting("--seeds", DEFAULTS.seeds),
+    people: setting("--people", size.people),
+    seeds: setting("--seeds", size.seeds),
+    reacting: setting("--reacting", DEFAULTS.reacting),
+    taps: setting("--taps", DEFAULTS.taps),
+    glanceSd: setting("--glance", DEFAULTS.glanceSd),
     seed: setting("--seed", DEFAULTS.seed),
     houses: setting("--houses", DEFAULTS.houses),
     unseenShare: setting("--unseen", DEFAULTS.unseenShare),
