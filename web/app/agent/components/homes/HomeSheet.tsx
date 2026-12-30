@@ -23,6 +23,7 @@ import {
   HomeReasons,
   HomeTags,
   SourceLine,
+  useCameBack,
   WhyThisOne,
 } from "./HomeCard";
 import { HomePhoto, HomePhotos } from "./HomePhotos";
@@ -152,6 +153,7 @@ function SheetBody({
   const card = isLatest
     ? { ...loaded, status: latest.status, checking: latest.checking, confirmed: latest.confirmed }
     : loaded;
+  const visit = useCameBack(card.roomId);
   const home = detail?.ranked ?? open.home;
   const cards = { ...view.homes?.cards, [card.houseId]: card };
   const context = homeContext(view, cards, disabled, actions, Date.now());
@@ -173,7 +175,11 @@ function SheetBody({
           <HomeTags card={card} opensOn={home.opensOn} />
         </div>
       </header>
-      {detail ? <HomePhotos card={card} photos={detail.photos} /> : <HomePhoto card={card} />}
+      {detail ? (
+        <HomePhotos card={card} photos={detail.photos} onLeave={visit.leave} />
+      ) : (
+        <HomePhoto card={card} onLeave={visit.leave} />
+      )}
       <div className="space-y-3">
         <HomeMoney home={home} />
         <HomeReasons home={home} context={context} />
@@ -207,7 +213,7 @@ function SheetBody({
       <section>
         <h3 className={HEADING}>Source and history</h3>
         <div className="mt-2">
-          <SourceLine card={card} context={context} />
+          <SourceLine card={card} context={context} visit={visit} />
         </div>
         {card.operator && <p className="text-sm text-ink-muted">Run by {card.operator}.</p>}
         {detail?.planUrl && (

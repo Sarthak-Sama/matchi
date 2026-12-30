@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FACTS, type HomeKind, type HomeQuestion as Question, type Wish } from "@tokyo/shared";
+import { ExternalLinkIcon } from "../../../components/icons";
 import { describeEvidence, makeNameOf } from "../../lib/evidence";
 import { yen } from "../../lib/format";
 import { commutes, lowerFirst, moneyLines, placeLine, plural } from "../../lib/homes";
@@ -336,27 +337,40 @@ function HomePairQuestion({
       <p>Which would you rather live in?</p>
       <div className="grid grid-cols-2 gap-2">
         {pair.map(({ home, card }, i) => (
-          <button
-            key={home.houseId}
-            className={`${answerTile} flex-col items-start text-left wrap-anywhere`}
-            disabled={answers.disabled}
-            onClick={() =>
-              answers.onAnswer(`You picked ${card.name}`, () =>
-                homes.prefer(home.houseId, pair[1 - i]!.home.houseId),
-              )
-            }
-          >
-            <span className="text-base">{card.name}</span>
-            <span className="tnum text-[13px] font-medium">
-              {moneyLines(home.stay).monthly} a month
-            </span>
-            <span className="text-[13px] font-normal text-ink-muted">{placeLine(card)}</span>
-            {commutes(home.minutesByAnchor, view.profile.anchors).map((trip) => (
-              <span key={trip.id} className="tnum text-[13px] font-normal text-ink-muted">
-                {trip.label} {trip.minutes === null ? "not known" : `${trip.minutes} min`}
+          <div key={home.houseId} className="flex min-w-0 flex-col">
+            <button
+              className={`${answerTile} grow flex-col items-start justify-start text-left wrap-anywhere`}
+              disabled={answers.disabled}
+              onClick={() =>
+                answers.onAnswer(`You picked ${card.name}`, () =>
+                  homes.prefer(home.houseId, pair[1 - i]!.home.houseId),
+                )
+              }
+            >
+              <span className="text-base">{card.name}</span>
+              <span className="tnum text-[13px] font-medium">
+                {moneyLines(home.stay).monthly} a month
               </span>
-            ))}
-          </button>
+              <span className="text-[13px] font-normal text-ink-muted">{placeLine(card)}</span>
+              {commutes(home.minutesByAnchor, view.profile.anchors).map((trip) => (
+                <span key={trip.id} className="tnum text-[13px] font-normal text-ink-muted">
+                  {trip.label} {trip.minutes === null ? "not known" : `${trip.minutes} min`}
+                </span>
+              ))}
+            </button>
+            {card.sourceUrl && (
+              <a
+                href={card.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center gap-1 px-1 text-[13px] font-semibold text-moss underline decoration-line-strong underline-offset-[3px] hover:text-vermilion-deep"
+              >
+                Open on {card.sourceName}
+                <ExternalLinkIcon className="size-3" />
+                <span className="sr-only">({card.name}, opens in a new tab)</span>
+              </a>
+            )}
+          </div>
         ))}
       </div>
       <button className={`${linkBtn} min-h-11`} onClick={onSkip}>

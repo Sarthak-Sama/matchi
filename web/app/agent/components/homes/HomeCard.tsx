@@ -67,7 +67,7 @@ export function HomeTags({ card, opensOn }: { card: Card; opensOn: string | null
 const askedAbout = new Set<string>();
 
 // True once the person is back from the page they opened, whichever window it opened in.
-function useCameBack(roomId: string) {
+export function useCameBack(roomId: string) {
   const trip = useRef<"none" | "leaving" | "away">("none");
   const [isBack, setIsBack] = useState(false);
   useEffect(() => {
@@ -173,8 +173,16 @@ function SourceText({ card, now, onLeave }: { card: Card; now: number; onLeave: 
   );
 }
 
-export function SourceLine({ card, context }: { card: Card; context: HomeContext }) {
-  const { isBack, leave } = useCameBack(card.roomId);
+export function SourceLine({
+  card,
+  context,
+  visit,
+}: {
+  card: Card;
+  context: HomeContext;
+  visit: ReturnType<typeof useCameBack>;
+}) {
+  const { isBack, leave } = visit;
   return (
     <div>
       <SourceText card={card} now={context.now} onLeave={leave} />
@@ -468,11 +476,12 @@ export function HomeCard({
   onOpen: () => void;
 }) {
   const [why, setWhy] = useState(false);
+  const visit = useCameBack(card.roomId);
   const whyId = useId();
   const gate = gateLine(home);
   return (
     <article aria-label={`Pick ${place}: ${card.name}`} className="space-y-3">
-      <HomePhoto card={card} />
+      <HomePhoto card={card} onLeave={visit.leave} />
       <CardTitle home={home} card={card} place={place} />
       {card.status === "just_closed" && next && (
         <p className="border-l-2 border-brick pl-3 text-sm">
@@ -491,7 +500,7 @@ export function HomeCard({
         </p>
       )}
       {gate && <p className="text-[13px] font-semibold">{gate}.</p>}
-      <SourceLine card={card} context={context} />
+      <SourceLine card={card} context={context} visit={visit} />
       <OtherAdverts home={home} />
       <div className="border-t border-line pt-3">
         <HomeActionsBar home={home} card={card} context={context} />

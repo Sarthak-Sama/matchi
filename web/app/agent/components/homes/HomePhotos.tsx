@@ -29,15 +29,26 @@ function Picture({
   );
 }
 
-export function SourcePhotosLink({ url, site }: { url: string; site: string }) {
+export function SourcePhotosLink({
+  url,
+  site,
+  label = `See photos on ${site}`,
+  onLeave,
+}: {
+  url: string;
+  site: string;
+  label?: string;
+  onLeave?: () => void;
+}) {
   return (
     <a
       href={url}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={onLeave}
       className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-moss underline decoration-line-strong underline-offset-4 hover:text-vermilion-deep"
     >
-      See photos on {site}
+      {label}
       <ExternalLinkIcon className="size-3.5" />
       <span className="sr-only">(opens in a new tab)</span>
     </a>
@@ -53,7 +64,19 @@ function screenLine({ screenPhotos, looks }: HomeCard): string | null {
   return `${sentenceCase(looks.map((look) => look.word).join(", "))}, from ${from}`;
 }
 
-export function HomePhoto({ card }: { card: HomeCard }) {
+function ListingLink({ card, onLeave }: { card: HomeCard; onLeave?: () => void }) {
+  if (!card.sourceUrl) return null;
+  return (
+    <SourcePhotosLink
+      url={card.sourceUrl}
+      site={card.sourceName}
+      label={`More photos and the listing on ${card.sourceName}`}
+      onLeave={onLeave}
+    />
+  );
+}
+
+export function HomePhoto({ card, onLeave }: { card: HomeCard; onLeave?: () => void }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const photo = card.photoDisplay === "none" ? null : card.photo;
   if (!photo) {
@@ -62,7 +85,9 @@ export function HomePhoto({ card }: { card: HomeCard }) {
     return (
       <div className="rounded-xl border border-line px-4 py-1">
         {seen && <p className="pt-2 text-sm">{seen}</p>}
-        {card.sourceUrl && <SourcePhotosLink url={card.sourceUrl} site={card.sourceName} />}
+        {card.sourceUrl && (
+          <SourcePhotosLink url={card.sourceUrl} site={card.sourceName} onLeave={onLeave} />
+        )}
       </div>
     );
   }
@@ -70,7 +95,7 @@ export function HomePhoto({ card }: { card: HomeCard }) {
     return (
       <div className="grid aspect-[16/9] place-content-center justify-items-center rounded-xl border border-line bg-sage/50 p-4 text-center">
         <p className="text-sm text-ink-muted">The photo didn’t load.</p>
-        <SourcePhotosLink url={card.sourceUrl} site={card.sourceName} />
+        <SourcePhotosLink url={card.sourceUrl} site={card.sourceName} onLeave={onLeave} />
       </div>
     );
   return (
@@ -81,7 +106,12 @@ export function HomePhoto({ card }: { card: HomeCard }) {
         onFail={() => setFailedUrl(photo.url)}
         className="aspect-[16/9] w-full rounded-xl border border-line"
       />
-      <figcaption className="mt-1.5 text-xs text-ink-muted">Photo: {photo.credit}</figcaption>
+      <figcaption className="mt-1.5 text-xs text-ink-muted">
+        Photo: {photo.credit}
+        <span className="block">
+          <ListingLink card={card} onLeave={onLeave} />
+        </span>
+      </figcaption>
     </figure>
   );
 }
@@ -151,12 +181,20 @@ function missingRooms(card: HomeCard, photos: readonly Photo[]): string | null {
   return `The listing doesn’t show the ${missing.join(" or the ")}, so ask.`;
 }
 
-export function HomePhotos({ card, photos }: { card: HomeCard; photos: readonly Photo[] }) {
+export function HomePhotos({
+  card,
+  photos,
+  onLeave,
+}: {
+  card: HomeCard;
+  photos: readonly Photo[];
+  onLeave?: () => void;
+}) {
   const viewable = photos.filter((photo) => photo.url);
   const gap = missingRooms(card, photos);
   return (
     <section aria-label="Photos" className="space-y-4">
-      {viewable.length === 0 && <HomePhoto card={card} />}
+      {viewable.length === 0 && <HomePhoto card={card} onLeave={onLeave} />}
       {byRoom(viewable).map(([room, shots]) => (
         <div key={room}>
           <h3 className="mb-2 text-sm font-semibold">{room}</h3>
@@ -168,9 +206,12 @@ export function HomePhotos({ card, photos }: { card: HomeCard; photos: readonly 
         </div>
       ))}
       {viewable.length > 0 && (
-        <p className="text-xs text-ink-muted">
-          Photos: {[...new Set(viewable.map((photo) => photo.credit))].join(", ")}
-        </p>
+        <div>
+          <p className="text-xs text-ink-muted">
+            Photos: {[...new Set(viewable.map((photo) => photo.credit))].join(", ")}
+          </p>
+          <ListingLink card={card} onLeave={onLeave} />
+        </div>
       )}
       {gap && <p className="border-l-2 border-vermilion pl-3 text-sm">{gap}</p>}
     </section>
