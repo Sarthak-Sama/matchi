@@ -10,7 +10,7 @@ import type { ChatStatus } from "../lib/agentState";
 import type { SaveProfile } from "../lib/useEvidenceActions";
 import type { HomeActions } from "../lib/useHomes";
 import { GuideTurn } from "./GuideTurn";
-import { HomeQuestion } from "./homes/HomeQuestion";
+import { canAsk, HomeQuestion, questionId } from "./homes/HomeQuestion";
 import { FloorPlan, Glyph, planNames } from "./JourneyArt";
 import { answerTile, btnPrimary } from "./ui";
 
@@ -416,6 +416,8 @@ export function QuestionTurn({
     onReceipt,
   );
   const disabled = busy || streaming || pendingLabel !== null;
+  // A home question the person passed on.
+  const [skipped, setSkipped] = useState<string | null>(null);
 
   if (streaming) return null;
   if (!hasBrief(view?.profile) && chatStatus !== "off") return null;
@@ -423,6 +425,8 @@ export function QuestionTurn({
   if (view?.mode === "homes" && sessionId) {
     const homeQuestion = view.homes?.recommendation.nextQuestion;
     if (!homeQuestion || (homeQuestion.kind !== "home_fact" && hideAreaChoices)) return null;
+    const id = questionId(homeQuestion);
+    if (skipped === id || !canAsk(homeQuestion, view)) return null;
     return (
       <GuideTurn>
         <div className="space-y-3 font-sans [&>p:first-child]:font-serif [&>p:first-child]:text-2xl [&>p:first-child]:leading-tight [&>p:first-child]:font-medium [&>p:first-child]:tracking-tight">
@@ -431,6 +435,7 @@ export function QuestionTurn({
             sessionId={sessionId}
             view={view}
             homes={homes}
+            onSkip={() => setSkipped(id)}
             budgetAnswer={
               <BudgetAnswer
                 disabled={disabled}

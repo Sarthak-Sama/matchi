@@ -311,6 +311,17 @@ function NarrowQuestion({
   );
 }
 
+// The two homes of a question, as far as the page holds them.
+function pairOf(q: Asked<"home_pair">, view: AgentStateView) {
+  const shown = view.homes;
+  const known = [...(shown?.recommendation.shortlist ?? []), ...(shown?.rows ?? [])];
+  return [q.a, q.b].flatMap((id) => {
+    const home = known.find((row) => row.houseId === id);
+    const card = shown?.cards[id];
+    return home && card ? [{ home, card }] : [];
+  });
+}
+
 function HomePairQuestion({
   q,
   view,
@@ -324,14 +335,7 @@ function HomePairQuestion({
   answers: HomeAnswers;
   onSkip: () => void;
 }) {
-  const shown = view.homes;
-  const known = [...(shown?.recommendation.shortlist ?? []), ...(shown?.rows ?? [])];
-  const pair = [q.a, q.b].flatMap((id) => {
-    const home = known.find((row) => row.houseId === id);
-    const card = shown?.cards[id];
-    return home && card ? [{ home, card }] : [];
-  });
-  if (pair.length < 2) return null;
+  const pair = pairOf(q, view);
   return (
     <>
       <p>Which would you rather live in?</p>
@@ -477,8 +481,15 @@ function ConflictQuestion({
 }
 
 // What an answer is worth changes with every other answer, which doesn't make it a new question.
-function questionId(q: Question): string {
+export function questionId(q: Question): string {
   return q.kind === "style_pair" ? JSON.stringify([q.a, q.b]) : JSON.stringify(q);
+}
+
+// Whether there is anything to put on screen, so no empty turn is left behind.
+export function canAsk(q: Question, view: AgentStateView): boolean {
+  if (q.kind === "home_pair") return pairOf(q, view).length === 2;
+  if (q.kind === "style_pair") return !!view.homes?.stylePair;
+  return true;
 }
 
 export function HomeQuestion({
@@ -488,6 +499,7 @@ export function HomeQuestion({
   homes,
   answers,
   budgetAnswer,
+  onSkip,
 }: {
   q: Question;
   sessionId: string;
@@ -495,10 +507,8 @@ export function HomeQuestion({
   homes: HomeActions;
   answers: HomeAnswers;
   budgetAnswer: ReactNode;
+  onSkip: () => void;
 }) {
-  const [skipped, setSkipped] = useState<string | null>(null);
-  const id = questionId(q);
-  if (skipped === id) return null;
   switch (q.kind) {
     case "home_fact": {
       if (q.missing === "style_words")
@@ -508,7 +518,7 @@ export function HomeQuestion({
             view={view}
             answers={answers}
             homes={homes}
-            onSkip={() => setSkipped(id)}
+            onSkip={onSkip}
           />
         );
       if (q.missing === "budget")
@@ -552,24 +562,10 @@ export function HomeQuestion({
       );
     case "style_pair":
       return (
-        <StylePairQuestion
-          q={q}
-          view={view}
-          homes={homes}
-          answers={answers}
-          onSkip={() => setSkipped(id)}
-        />
+        <StylePairQuestion q={q} view={view} homes={homes} answers={answers} onSkip={onSkip} />
       );
     case "home_pair":
-      return (
-        <HomePairQuestion
-          q={q}
-          view={view}
-          homes={homes}
-          answers={answers}
-          onSkip={() => setSkipped(id)}
-        />
-      );
+      return <HomePairQuestion q={q} view={view} homes={homes} answers={answers} onSkip={onSkip} />;
     case "time_tradeoff":
       return <TradeQuestion q={q} answers={answers} />;
     case "clarify_conflict":
