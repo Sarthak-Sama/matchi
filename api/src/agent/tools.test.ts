@@ -314,6 +314,30 @@ describe("agent tools", () => {
     ]);
   });
 
+  it("set_profile never lets a stored amount change hands between one person and the household", async () => {
+    const homeTools = createAgentTools({ homesEnabled: true });
+    const { context, engine } = ctx();
+    const party = { people: 2, ownDoors: true, moneyIs: "each" as const, maxGapDays: 45 };
+    engine.setProfile({
+      ...engine.snapshot().profile,
+      budget: { value: 100_000, firm: true },
+      home: { types: [], party },
+    });
+    const refused = { ok: false, error: { code: "invalid_input" } };
+    const run = (args: object) => homeTools.run("set_profile", args, context);
+
+    // A new figure that doesn't say whose it is, and a new basis without the figure said again.
+    expect(await run({ budget: { value: 200_000, firm: true } })).toMatchObject(refused);
+    expect(await run({ home: { party: { moneyIs: "total" } } })).toMatchObject(refused);
+    expect(engine.snapshot().profile.budget?.value).toBe(100_000);
+
+    const budget = { value: 200_000, firm: true };
+    expect(await run({ budget, home: { party: { moneyIs: "total" } } })).toMatchObject({
+      ok: true,
+      result: { money_means: expect.stringContaining("100000 yen for each") },
+    });
+  });
+
   it("set_profile resolves a place by name and rejects a budget above the cap", async () => {
     const pool: DbPool = {
       query: vi.fn().mockResolvedValue({

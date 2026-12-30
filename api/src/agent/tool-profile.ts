@@ -6,6 +6,7 @@ import { omit } from "../lib/omit.js";
 import { resolveDestination } from "./destinations.js";
 import type { FoundDestination } from "./destinations.js";
 import { FirmLimitSchema, HomeInputSchema, mergeHomeWants, spreadTrips } from "./home-wants.js";
+import type { HomeInput } from "./home-wants.js";
 import { applyProfile, assignAnchorIds } from "./profile.js";
 import { formatProfile, optionalFields } from "./tool-format.js";
 import { formatHomeWants } from "./tool-format-homes.js";
@@ -230,6 +231,50 @@ function liftHomeFields(input: unknown): unknown {
   return { ...rest, home: { ...Object.fromEntries(lifted), ...(home as object | undefined) } };
 }
 
+// For several people an amount means nothing without saying whose it is. A new amount comes with
+// party.moneyIs, and a new basis comes with the amounts said again, so no stored number changes
+// meaning unnoticed.
+function assertMoneyBasis(
+  current: Profile,
+  budget: SetProfileInput["budget"],
+  home: HomeInput | undefined,
+): void {
+  const before = current.home?.party;
+  const people = home?.party?.people ?? before?.people ?? 1;
+  if (people < 2) return;
+  const said = home?.party?.moneyIs;
+  const isNewBasis =
+    (before?.people ?? 1) < 2 || (said !== undefined && said !== (before?.moneyIs ?? "total"));
+  const cleared = home?.clear ?? [];
+  const unsaid = [
+    current.budget && !budget && "budget",
+    current.home?.moveInBudget &&
+      !home?.moveInBudget &&
+      !cleared.includes("moveInBudget") &&
+      "home.moveInBudget",
+  ].filter((name) => typeof name === "string");
+  const restate = isNewBasis ? unsaid : [];
+  const hasAmount = budget !== undefined || home?.moveInBudget !== undefined;
+  if (restate.length === 0 && (said !== undefined || !hasAmount)) return;
+  throw new ToolFailure(
+    "invalid_input",
+    "With two or more people, send party.moneyIs together with budget and moveInBudget, in one call. " +
+      'With "each" the figures are what ONE person pays; with "total" what everyone pays together. ' +
+      "Use the person's latest words.",
+    { alsoSend: restate, people },
+  );
+}
+
+// Said back after storing, so a figure taken the wrong way round shows.
+function moneyMeans({ budget, home }: Profile): string | null {
+  const party = home?.party;
+  if (!budget || !party || party.people < 2) return null;
+  const isEach = party.moneyIs === "each";
+  const each = Math.round(isEach ? budget.value : budget.value / party.people);
+  const together = isEach ? budget.value * party.people : budget.value;
+  return `monthly limit: ${String(each)} yen for each of ${String(party.people)} people, ${String(together)} yen together`;
+}
+
 export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
   name: "set_profile",
   description:
@@ -238,6 +283,8 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
     "anchors: places they travel to, each with a label, a place (free text, looked up for you), an optional cap " +
     "(most one-way minutes), tripsPerWeek (5 unless said) and person (1, 2, …) when it is only one person's " +
     "destination; anchors replaces the list, add_anchors appends, remove_anchor_ids removes. budget: yen a month, with rather when they prefer to pay less than their most. " +
+    "For two or more people budget and moveInBudget are what one person pays when party.moneyIs is each, and what " +
+    "everyone pays together when it is total; send moneyIs with them, and both again when it changes. " +
     "Limits are firm unless the person says otherwise (firm: false).\n" +
     "home: types; layouts as said (1R, 1K, 2LDK); places: stations they want to live near, with maxWalk minutes, and withinKm to look further out; " +
     "areas: wards or neighbourhoods to live in; stayMonths; moveInBy (YYYY-MM-DD); moveInBudget; maxDeposit and " +
@@ -253,6 +300,7 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
     const isAboutHomes = homeInput !== undefined || current.home !== undefined;
     if (!isAboutHomes) assertKnownLayout(input.layout, ctx);
     assertBudgetWithinCap(input.budget);
+    assertMoneyBasis(current, input.budget, homeInput);
 
     const notFound: string[] = [];
     const rules = { max: MAX_HOME_ANCHORS, notFound };
@@ -289,6 +337,7 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
         ...optionalFields(result.profile.home, (home) => ({ home: formatHomeWants(home) })),
       },
       refused_anchors: result.refusedAnchors,
+      ...optionalFields(moneyMeans(result.profile), (means) => ({ money_means: means })),
       ...optionalFields(resolved.length > 0 && resolved, (places) => ({
         resolved: places.map(reportOf),
       })),
