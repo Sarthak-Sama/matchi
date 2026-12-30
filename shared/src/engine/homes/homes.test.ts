@@ -436,3 +436,21 @@ describe.each([
     }
   });
 });
+
+it("keeps share houses when two friends ask for two bedrooms", () => {
+  const stock = stockOf(700, 12);
+  const inventory = inventoryOf(
+    stock,
+    friends.anchors.map(({ id }) => id),
+  );
+  const sharesFor = (profile: Profile) =>
+    engineFor(profile)
+      .homes(inventory)
+      .list({ sort: "best", only: [], from: 0, count: 1_000 })
+      .rows.map((row) => row.houseId)
+      .filter((id) => stock.houses.find((h) => h.houseId === id)!.homeType === "share_house");
+  const wishes = [...wantsAutoLock, { fact: "bedrooms", min: 2, strength: "must" } as const];
+  const shares = sharesFor({ ...friends, home: { ...friends.home!, wishes } });
+  expect(shares.length).toBeGreaterThan(0);
+  expect(shares.sort()).toEqual(sharesFor(friends).sort());
+});

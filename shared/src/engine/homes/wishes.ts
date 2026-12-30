@@ -34,6 +34,9 @@ interface Asked {
   read: Read;
   // Whether an advert for this house that says nothing usually means no.
   silenceIsNo: (house: number) => boolean;
+  // A bedroom count, such as the one a 2LDK asks for, describes a flat or a house. In a share house
+  // each person takes a room, and the party rules say whether there are enough.
+  isBeside: (house: number) => boolean;
 }
 export interface Wishes {
   all: Asked[];
@@ -103,6 +106,7 @@ export function askedOf(catalog: Catalog, wish: Wish): Asked {
     wish,
     read: factReader(catalog, wish.fact),
     silenceIsNo: (house) => silenceIsNo(wish.fact, kind[house] === SHARE_HOUSE),
+    isBeside: (house) => wish.fact === "bedrooms" && kind[house] === SHARE_HOUSE,
   };
 }
 
@@ -149,6 +153,7 @@ function statedFit(value: number, isSilenceNo: boolean): Fit {
 
 export function fitOf(asked: Asked, house: number, room: number, thisYear: number): Fit {
   const { wish, read } = asked;
+  if (asked.isBeside(house)) return { p: 1, met: true };
   const value = read(house, room);
   const fit =
     FACTS[wish.fact].kind === "number"
