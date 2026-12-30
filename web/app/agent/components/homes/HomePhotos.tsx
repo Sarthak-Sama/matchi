@@ -1,24 +1,27 @@
 "use client";
 import { useState } from "react";
-import type { HomeCard, HomeDetail } from "@tokyo/shared";
+import { photoAt, type HomeCard, type HomeDetail } from "@tokyo/shared";
 import { ExternalLinkIcon } from "../../../components/icons";
 import { sentenceCase } from "../../../../lib/format";
 import { photoAlt, plural } from "../../lib/homes";
 
 function Picture({
   src,
+  width,
   alt,
   className,
   onFail,
 }: {
   src: string;
+  // Pixels wide the frame needs, on a sharp screen.
+  width: number;
   alt: string;
   className: string;
   onFail: () => void;
 }) {
   return (
     <img
-      src={src}
+      src={photoAt(src, width)}
       alt={alt}
       loading="lazy"
       decoding="async"
@@ -102,6 +105,7 @@ export function HomePhoto({ card, onLeave }: { card: HomeCard; onLeave?: () => v
     <figure>
       <Picture
         src={photo.url}
+        width={800}
         alt={photoAlt(card)}
         onFail={() => setFailedUrl(photo.url)}
         className="aspect-[16/9] w-full rounded-xl border border-line"
@@ -124,6 +128,7 @@ export function RowPhoto({ card }: { card: HomeCard }) {
     return (
       <Picture
         src={photo.url}
+        width={200}
         alt={photoAlt(card)}
         onFail={() => setFailed(true)}
         className={frame}
@@ -161,6 +166,7 @@ function RoomPhoto({ card, photo, room }: { card: HomeCard; photo: Photo; room: 
     <li>
       <Picture
         src={photo.url}
+        width={600}
         alt={[room, ...lookWords(card, photo.photoId)].join(", ")}
         onFail={() => setFailed(true)}
         className="aspect-[4/3] w-full rounded-lg border border-line"

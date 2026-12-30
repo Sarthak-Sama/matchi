@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import type { StylePicture } from "@tokyo/shared";
+import { photoAt, type StylePicture } from "@tokyo/shared";
 import { homesApi } from "../../lib/client";
 import { messageOf } from "../../lib/errors";
 import { plural } from "../../lib/homes";
@@ -26,7 +26,7 @@ export function StyleImage({
 }) {
   return (
     <img
-      src={picture.url}
+      src={photoAt(picture.url, 600)}
       alt={alt}
       decoding="async"
       referrerPolicy="no-referrer"
