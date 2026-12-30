@@ -346,7 +346,7 @@ function HomePairQuestion({
               className={`${answerTile} grow flex-col items-start justify-start text-left wrap-anywhere`}
               disabled={answers.disabled}
               onClick={() =>
-                answers.onAnswer(`You picked ${card.name}`, () =>
+                answers.onAnswer(`You picked ${card.name} over ${pair[1 - i]!.card.name}`, () =>
                   homes.prefer(home.houseId, pair[1 - i]!.home.houseId),
                 )
               }
