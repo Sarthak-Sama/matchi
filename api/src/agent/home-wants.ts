@@ -424,6 +424,17 @@ const isSameTrip = (a: Anchor, b: Anchor): boolean =>
   a.point?.lat === b.point?.lat &&
   a.point?.lon === b.point?.lon;
 
+const samePlace = (a: Anchor, b: Anchor): boolean =>
+  a.stationId === b.stationId && a.point?.lat === b.point?.lat && a.point?.lon === b.point?.lon;
+
+// A destination said again without its person is still that person's, not everyone's.
+function keepOwner(anchor: Anchor, known: readonly Anchor[]): Anchor {
+  if (anchor.person !== undefined) return anchor;
+  const owners = new Set(known.filter((k) => samePlace(k, anchor)).map((k) => k.person));
+  const [owner] = owners;
+  return owners.size === 1 && owner !== undefined ? { ...anchor, person: owner } : anchor;
+}
+
 const friendsIn = (party: Party | undefined): number =>
   party?.ownDoors === true && party.people > 1 ? party.people : 0;
 
@@ -432,14 +443,18 @@ export function spreadTrips(
   anchors: readonly Anchor[],
   before: Party | undefined,
   party: Party | undefined,
+  known: readonly Anchor[] = [],
 ): Anchor[] {
   const friends = friendsIn(party);
   const everyoneBefore = friendsIn(before);
   const trips: { trip: Anchor; copies: Anchor[] }[] = [];
-  for (const anchor of anchors) {
-    const known = trips.find(({ trip }) => isSameTrip(trip, anchor));
-    if (known) known.copies.push(anchor);
-    else trips.push({ trip: anchor, copies: [anchor] });
+  for (const said of anchors) {
+    const anchor = keepOwner(said, known);
+    const earlier = trips.find(({ trip }) => isSameTrip(trip, anchor));
+    // The same person's trip said twice is one trip.
+    if (!earlier) trips.push({ trip: anchor, copies: [anchor] });
+    else if (!earlier.copies.some((copy) => copy.person === anchor.person))
+      earlier.copies.push(anchor);
   }
   return trips.flatMap(({ trip, copies }) => {
     const isEveryones =

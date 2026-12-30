@@ -318,7 +318,12 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
       candidate.home = merged.home;
       candidate.layout = merged.layout;
       const before = current.home?.party;
-      candidate.anchors = spreadTrips(candidate.anchors, before, merged.home.party);
+      candidate.anchors = spreadTrips(
+        candidate.anchors,
+        before,
+        merged.home.party,
+        current.anchors,
+      );
     }
     const result = await storeProfile(ctx, candidate);
     if (homeInput) engine.setMode("homes");
