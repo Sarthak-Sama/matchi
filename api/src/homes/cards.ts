@@ -16,6 +16,7 @@ import {
   type RoomType,
   type SourceRecord,
   type StationAccess,
+  isNoPhoto,
 } from "@tokyo/shared";
 import type { Station } from "@tokyo/shared/server";
 
@@ -257,10 +258,12 @@ export function photosAllowed(
   return display === "preview" ? "preview" : "none";
 }
 
+const isPhoto = (url: string | null): url is string => isWebAddress(url) && !isNoPhoto(url);
+
 function photoOf(row: CardRow, cardPhotos: CardPhotos): HomeCard["photo"] {
   const allowed = photosAllowed(cardPhotos, row.source.photoDisplay);
   if (allowed === "none") return null;
-  const url = [row.previewUrl, allowed === "all" ? row.photoUrl : null].find(isWebAddress);
+  const url = [row.previewUrl, allowed === "all" ? row.photoUrl : null].find(isPhoto);
   return url ? { url, credit: row.photoCredit ?? row.source.name } : null;
 }
 
@@ -452,7 +455,7 @@ export async function storedDetail(deps: CardsDeps, card: HomeCard): Promise<Det
   return {
     fees: { ...UNKNOWN_FEES, ...own?.fees },
     photos: photos
-      .filter((photo) => photo.roomType !== PLAN)
+      .filter((photo) => photo.roomType !== PLAN && !isNoPhoto(photo.url))
       .map(({ photoId, url, roomType, credit }) => ({
         photoId,
         url: allowed === "all" && isWebAddress(url) ? url : null,

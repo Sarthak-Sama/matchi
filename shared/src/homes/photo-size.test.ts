@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { photoAt } from "./photo-size.js";
+import { isNoPhoto, photoAt } from "./photo-size.js";
 
 describe("pictures from a listing site", () => {
   it("asks Able for the width shown, and leaves other addresses alone", () => {
@@ -9,5 +9,10 @@ describe("pictures from a listing site", () => {
     );
     const other = "https://example.com/1.jpg?resize=133:*";
     expect(photoAt(other, 800)).toBe(other);
+  });
+
+  it("knows a placeholder from a photo", () => {
+    expect(isNoPhoto("https://www.able.co.jp/p/nowprinting_tsuujyou.jpg?resize=133:*")).toBe(true);
+    expect(isNoPhoto("https://img.able.co.jp/a/1.JPG")).toBe(false);
   });
 });
