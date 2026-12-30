@@ -227,6 +227,12 @@ export function matchesFilters(
         place.gate === null &&
         now - lastConfirmedAt(catalog, roomOfPlace(ranking, place)) <= DAY_MS;
     }
+    if ("share" in filter) {
+      return (place) => {
+        const house = catalog.roomHouse[roomOfPlace(ranking, place)]!;
+        return (catalog.houses.numbers.kind[house] === SHARE_HOUSE) === filter.share;
+      };
+    }
     const read = factReader(catalog, filter.fact);
     return (place) => {
       const room = roomOfPlace(ranking, place);

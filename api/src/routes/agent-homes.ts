@@ -151,6 +151,7 @@ const ListQuerySchema = z.object({
     .transform((text) => text.split(",").filter((part) => part !== ""))
     .pipe(FiltersSchema),
   from: z.coerce.number().int().nonnegative().max(1_000_000).default(0),
+  kind: z.enum(["houses", "share_houses"]).optional(),
 });
 const LookBodySchema = z.object({ more: z.boolean().default(false) }).strict();
 const MAX_SHOWN = 100;
@@ -338,10 +339,12 @@ export function registerAgentHomesRoute(app: FastifyInstance, deps: AgentHomesDe
   });
 
   app.get(`${path}/list`, async (request): Promise<HomesPage> => {
-    const { sort, only, from } = parseOrThrow(ListQuerySchema, request.query);
+    const { sort, only, from, kind } = parseOrThrow(ListQuerySchema, request.query);
     const { open } = await opened(request);
     const homes = await open();
-    return homes.list({ sort, only: only.map(homeFilter), from, count: HOMES_PER_PAGE });
+    const filters = only.map(homeFilter);
+    if (kind) filters.push({ share: kind === "share_houses" });
+    return homes.list({ sort, only: filters, from, count: HOMES_PER_PAGE });
   });
 
   app.get(`${path}/doors`, async (request): Promise<DoorsView> => {

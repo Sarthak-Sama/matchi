@@ -38,6 +38,7 @@ const MAX_COMPARED = 5;
 type ReadPage = Extract<PasteResult, { state: "read" }>;
 
 export type HomeFilterKey = FactKey | "confirmed_today";
+export type HomeKindTab = "houses" | "share_houses";
 
 type WordSign = 1 | -1 | 0;
 
@@ -527,6 +528,7 @@ function useHomePages({
   homes,
   sort,
   only,
+  kind,
   goal,
   frozen,
 }: {
@@ -534,13 +536,14 @@ function useHomePages({
   homes: HomesView;
   sort: HomeSort;
   only: readonly HomeFilterKey[];
+  kind?: HomeKindTab | undefined;
   goal: number;
   frozen: boolean;
 }) {
-  const plain = sort === "best" && only.length === 0;
+  const plain = sort === "best" && only.length === 0 && !kind;
   const order = homeOrder(homes).join("|");
   const filters = only.join(",");
-  const key = `${sessionId}/${order}/${sort}/${filters}`;
+  const key = `${sessionId}/${order}/${sort}/${filters}/${kind ?? ""}`;
   const start = useMemo(() => (plain ? firstPage(homes, key) : null), [plain, homes, key]);
   const [pages, setPages] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
@@ -553,7 +556,12 @@ function useHomePages({
     if (!wanted || from === null) return;
     let active = true;
     homesApi
-      .list(sessionId, { sort, only: filters ? (filters.split(",") as HomeFilterKey[]) : [], from })
+      .list(sessionId, {
+        sort,
+        only: filters ? (filters.split(",") as HomeFilterKey[]) : [],
+        from,
+        kind,
+      })
       .then((page) => {
         if (active) setPages((old) => addPage(old?.key === key ? old : start, page, key));
       })
@@ -575,12 +583,13 @@ const MAX_DOTS = 200;
 export function useHomeList(sessionId: string, homes: HomesView, orderChanged: boolean) {
   const [sort, setSort] = useState<HomeSort>("best");
   const [only, setOnly] = useState<HomeFilterKey[]>([]);
+  const [kind, setKind] = useState<HomeKindTab>();
   const [mapOpen, setMapOpen] = useState(false);
   const [shown, setShown] = useState({ key: "", count: HOMES_PER_PAGE });
 
   const picks = homes.recommendation.shortlist;
-  const plain = sort === "best" && only.length === 0;
-  const listKey = `${homeOrder(homes).join("|")}/${sort}/${only.join(",")}`;
+  const plain = sort === "best" && only.length === 0 && !kind;
+  const listKey = `${homeOrder(homes).join("|")}/${sort}/${only.join(",")}/${kind ?? ""}`;
   const count = shown.key === listKey ? shown.count : HOMES_PER_PAGE;
   const picksAbove = plain ? picks.length : 0;
 
@@ -597,7 +606,8 @@ export function useHomeList(sessionId: string, homes: HomesView, orderChanged: b
     homes,
     sort,
     only,
-    goal: plain ? 0 : count,
+    kind,
+    goal: plain ? 0 : Math.max(count, kind && mapOpen ? MAX_DOTS : 0),
     frozen: false,
   });
   const source = plain ? everything : sorted;
@@ -616,6 +626,8 @@ export function useHomeList(sessionId: string, homes: HomesView, orderChanged: b
     [sorted.cards, everything.cards],
   );
   return {
+    kind,
+    setKind,
     sort,
     setSort,
     only,
@@ -626,7 +638,8 @@ export function useHomeList(sessionId: string, homes: HomesView, orderChanged: b
     rows: rows.slice(0, count),
     total,
     cards,
-    dots: everything.current?.rows ?? [],
+    // The map shows the tab's homes only.
+    dots: (kind ? sorted : everything).current?.rows ?? [],
     pending: !source.current,
     loading: source.loading && rows.length < count,
     error: source.error,

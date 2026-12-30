@@ -87,6 +87,7 @@ export interface HomeListQuery {
   sort: HomeSort;
   only: readonly (FactKey | "confirmed_today")[];
   from: number;
+  kind?: "houses" | "share_houses" | undefined;
 }
 
 export interface ShownHome {
@@ -117,10 +118,10 @@ const homesPath = (id: string) => `/v1/agent/session/${encodeURIComponent(id)}/h
 export const homesApi = {
   addEvidence: (id: string, item: HomeEvidence) =>
     send<ViewResponse>("POST", `${homesPath(id)}/evidence`, item),
-  list: (id: string, { sort, only, from }: HomeListQuery) =>
+  list: (id: string, { sort, only, from, kind }: HomeListQuery) =>
     send<HomeListPage>(
       "GET",
-      `${homesPath(id)}/list?${new URLSearchParams({ sort, only: only.join(","), from: String(from) })}`,
+      `${homesPath(id)}/list?${new URLSearchParams({ sort, only: only.join(","), from: String(from), ...(kind && { kind }) })}`,
     ),
   stylePictures: (id: string) =>
     send<{ pictures: StylePicture[] }>("GET", `${homesPath(id)}/style`),

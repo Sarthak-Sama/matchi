@@ -20,7 +20,9 @@ function heading(list: HomeListState, hasPicks: boolean): string {
   }
   if (list.pending) return "Sorting…";
   const sorted = list.sort === "best" ? "" : `, by ${lowerFirst(SORT_LABELS[list.sort])}`;
-  return `${plural(list.total, "home")}${sorted}`;
+  const noun =
+    list.kind === "houses" ? "house" : list.kind === "share_houses" ? "share house" : "home";
+  return `${plural(list.total, noun)}${sorted}`;
 }
 
 function MoreButton({
@@ -100,7 +102,7 @@ export function HomeList({
   onUpdateOrder: () => void;
 }) {
   const reduced = useReducedMotion();
-  const listRef = useFocusOnNewRows(list.rows.length, `${list.sort}/${list.only.join(",")}`);
+  const listRef = useFocusOnNewRows(list.rows.length, `${list.sort}/${list.only.join(",")}/${list.kind ?? ""}`);
   if (list.plain && list.total <= 0) return null;
   return (
     <section aria-label="Every other home that fits" className="mt-8">
@@ -110,7 +112,12 @@ export function HomeList({
       <div className="mt-3">
         <ListControls list={list} wishes={wishes} />
       </div>
-      {!list.pending && list.rows.length === 0 && (
+      {!list.pending && list.rows.length === 0 && list.only.length === 0 && (
+        <p className="mt-4 text-sm">
+          No {list.kind === "share_houses" ? "share houses" : "houses"} fit what you’ve told me.
+        </p>
+      )}
+      {!list.pending && list.rows.length === 0 && list.only.length > 0 && (
         <div className="mt-4 text-sm">
           <p>None of the homes that fit has all of that stated.</p>
           <button className={`${linkBtn} min-h-11`} onClick={list.clearOnly}>

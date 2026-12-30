@@ -6,8 +6,14 @@ import type { HomeCard as Card, HomeRanked, HomesView } from "@tokyo/shared";
 import { clockTime, filterableWishes, plural } from "../../lib/homes";
 import { scrollInPane } from "../../lib/scroll";
 import type { AgentStateView, LoggedEvidence } from "../../lib/types";
-import { useHomeList, useHomeOrderNews, type HomeActions } from "../../lib/useHomes";
+import {
+  useHomeList,
+  useHomeOrderNews,
+  type HomeActions,
+  type HomeKindTab,
+} from "../../lib/useHomes";
 import { useMediaQuery } from "../../lib/useMediaQuery";
+import { Tabs } from "../Tabs";
 import { linkBtn } from "../ui";
 import { LookStatus } from "./Doors";
 import { HomeCard, type HomeContext } from "./HomeCard";
@@ -20,6 +26,11 @@ import { Watching, WhatCameUp } from "./Watching";
 import { WhereILooked } from "./WhereILooked";
 
 const NO_EVIDENCE: LoggedEvidence[] = [];
+const KIND_TABS: { id: HomeKindTab | "all"; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "houses", label: "Houses" },
+  { id: "share_houses", label: "Share houses" },
+];
 const FACTS_AGE_MS = 60_000;
 
 function useNow(): number {
@@ -114,7 +125,8 @@ export function HomesPane({
   useEffect(() => setMapOpen(desktop), [desktop, setMapOpen]);
   const news = useHomeOrderNews(sessionId, homes);
 
-  const picks = homes.recommendation.shortlist;
+  // The picks compare every kind of home, so a tab for one kind lists that kind from the top.
+  const picks = list.kind ? [] : homes.recommendation.shortlist;
   const onPage = [...picks, ...list.rows].filter((home) => list.cards[home.houseId]);
   const onPageIds = [...new Set(onPage.map((home) => home.houseId))].join(",");
   useEffect(() => onShown(onPageIds === "" ? [] : onPageIds.split(",")), [onPageIds, onShown]);
@@ -159,6 +171,14 @@ export function HomesPane({
         actions={actions}
       />
       <LookStatus look={look} fitting={fitting} onReadMore={readMore} />
+      {(list.kind !== undefined || homes.rows.length > 0) && (
+        <Tabs
+          label="Show houses or share houses"
+          tabs={KIND_TABS}
+          tab={list.kind ?? "all"}
+          onTab={(tab) => list.setKind(tab === "all" ? undefined : tab)}
+        />
+      )}
       {orderChanged && (
         <OrderChanged newHomes={newHomes} disabled={disabled} onUpdate={() => void updateOrder()} />
       )}
@@ -177,7 +197,7 @@ export function HomesPane({
           <HomesMap
             homes={list.dots}
             cards={list.cards}
-            total={homes.recommendation.total}
+            total={list.kind ? list.total : homes.recommendation.total}
             anchors={context.anchors}
             activeId={activeId}
             onActive={setActiveId}
@@ -237,7 +257,7 @@ export function HomesPane({
           {plural(homes.coverage.sites, "site")}.
         </p>
       )}
-      <NearMisses homes={homes} profile={view.profile} onAsk={onAsk} />
+      {!list.kind && <NearMisses homes={homes} profile={view.profile} onAsk={onAsk} />}
       <HomeList
         list={list}
         hasPicks={picks.length > 0}

@@ -20,6 +20,7 @@ import { HomesPane } from "./homes/HomesPane";
 import type { OpenHome } from "./homes/HomeSheet";
 import { ShareOutcome, TookOneOfThese, useSharedOutcome } from "./ShareOutcome";
 import { ShortlistBody, type ShortlistActions } from "./ShortlistBody";
+import { Tabs } from "./Tabs";
 import { YourBrief } from "./YourBrief";
 
 const NO_ITEMS: ShortlistItem[] = [];
@@ -98,21 +99,8 @@ const TABS: { id: ShortlistTab; label: string }[] = [
 
 function TabSwitch({ tab, onTab }: { tab: ShortlistTab; onTab: (tab: ShortlistTab) => void }) {
   return (
-    <div
-      role="group"
-      aria-label="Show areas or homes"
-      className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-line/70 p-1"
-    >
-      {TABS.map(({ id, label }) => (
-        <button
-          key={id}
-          aria-pressed={tab === id}
-          className={`min-h-11 rounded-lg text-sm font-semibold ${tab === id ? "bg-ink text-paper" : "hover:bg-sage/70"}`}
-          onClick={() => onTab(id)}
-        >
-          {label}
-        </button>
-      ))}
+    <div className="mb-5">
+      <Tabs label="Show areas or homes" tabs={TABS} tab={tab} onTab={onTab} />
     </div>
   );
 }

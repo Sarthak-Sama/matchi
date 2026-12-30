@@ -45,7 +45,7 @@ export interface HomeInventory {
 }
 
 export type HomeSort = "best" | "monthly" | "move_in" | "commute" | "size" | "newest";
-export type HomeFilter = { fact: FactKey } | { confirmedToday: true };
+export type HomeFilter = { fact: FactKey } | { confirmedToday: true } | { share: boolean };
 
 export const HOME_EXCLUSIONS = [
   "home_type",
