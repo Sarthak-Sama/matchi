@@ -240,6 +240,20 @@ function takeNames(
   return { rest, mentions: mentions.sort((a, b) => a.from - b.from) };
 }
 
+// Names are taken out before number words become digits: 三軒茶屋 in a name is not three houses.
+// That can move what follows, so each name is found again.
+function readPiece(raw: string, patterns: readonly NamePattern[]): ReturnType<typeof takeNames> {
+  const { rest: unread, mentions } = takeNames(raw, patterns);
+  const rest = readable(unread);
+  let at = 0;
+  const moved = mentions.map(({ ids, from, to }) => {
+    const start = rest.indexOf("\u0001", at);
+    at = start + to - from;
+    return { ids, from: start, to: at };
+  });
+  return { rest, mentions: moved };
+}
+
 // Everyone: what is said must hold for each of them.
 interface Scope {
   ids: string[];
@@ -256,6 +270,10 @@ const ORDINAL: readonly [RegExp, number][] = [
 ];
 const EVERYONE =
   /\b(?:all|every|both|they|these|none|neither|each (?:of|one|home|place|flat|house|room|advert|was|is|has))\b|すべて|全て|全部|どれも|いずれも|どちらも|両方|とも/i;
+// The people, not the homes.
+const PEOPLE =
+  /\b(?:each|both|all|every one) of (?:you|us)\b|\byou (?:both|all)\b|\beach person\b|\bboth (?:people|rooms)\b|[二三四2-4]人とも/gi;
+const saysEveryone = (text: string): boolean => EVERYONE.test(text.replace(PEOPLE, " "));
 const LEADS_IN = /^\W*(?:at|for|with|by|in|under|just|only|on)\b/i;
 const JOINS_NAMES = /^[\s,、&・/]*(?:and|or|と|や|both)?[\s,、*]*$/i;
 
@@ -310,7 +328,7 @@ const NOTHING_BEFORE = /(?:\bno|\bzero|\bwithout(?: any)?|\bfree of|\bfree|¥0|0
 const NOTHING_AFTER =
   /^[\s,:：はがも]*(?:(?:is|are|fee is|=)\s*)?(?:free\b|zero\b|none\b|nothing\b|waived|¥0(?![\d,])|0円|0\s*yen\b|なし|無し|無料|ゼロ|不要|かかりません)/i;
 const UNKNOWN_AFTER =
-  /^[\s:：はがも代]*(?:不明|未定|記載|(?:is|are)?(?:n['’]t| not)\s+(?:stated|known|given|listed))/i;
+  /^[\s:：はがも代]*(?:不明|未定|記載|含ま|別|(?:is|are)?(?:n['’]t| not)\s+(?:stated|known|given|listed|included)|(?:is |are )?(?:extra|separate))/i;
 const saysNone = ({ from, to }: FeeSaid, text: string): boolean =>
   NOTHING_BEFORE.test(text.slice(0, from)) || NOTHING_AFTER.test(text.slice(to));
 const UNSURE =
@@ -331,6 +349,7 @@ const RULES_OUT_MOST =
   /\b(?:rul|knock|cut|filter|screen|exclud|leav|left)\w*\b.*\bmost\b|\bmost\b.*\b(?:ruled|left|cut|knocked|filtered|screened|excluded)\b|\bbiggest (?:limit|filter|obstacle|reason)|(?:最も|一番)(?:多|絞)/i;
 const REASONS: readonly [said: RegExp, why: RegExp][] = [
   [/travel|commut|trip|minutes|distance|\bfar\b|通勤|移動|時間/i, /travel/],
+  [/distance|\bplaces?\b|\bareas?\b|neighbou?rhood|\bnear|\bwalk|場所|エリア|地域|駅/i, /places/],
   [/budget|\brent|monthly|予算|家賃/i, /budget/],
   [/\bsmall|\bsize|m2|広さ|面積/i, /small/],
   [/bedroom|free rooms|寝室|部屋数/i, /bedroom/],
@@ -389,8 +408,12 @@ const AT_MOST =
 const AT_LEAST =
   /\b(?:at least|or more|or larger|or higher|minimum|over|above|more than)\b|以上|超/i;
 const ASKED =
-  /\byou (?:asked|wanted|said|gave|set|need)|\byour (?:¥|\d)|希望|条件|ご指定|おっしゃ/i;
-const CONTRAST = /\bnot (?:an?|the|your)\b|\brather than\b|\binstead of\b|ではな|ではあり/i;
+  /\byou (?:asked|wanted|said|gave|set|need|had)|\byour (?:¥|\d)|希望|条件|ご指定|おっしゃ/i;
+// "Nothing fits ¥60,000": the limit, said of no home at all.
+const NOTHING =
+  /\b(?:nothing|none)\b|\bno (?:[a-z-]+ ){0,3}(?:homes?|flats?|apartments?|houses?|rooms?|places?|studios?|one)\b|ありません|見つかりません|(?:は|が)な(?:い|く|かった)/i;
+const CONTRAST =
+  /\b(?:small|tight|short|far|big|large)\w*\b[^,]*\b(?:than|from|for|of) an?\b|\bnot (?:an?|the|your)\b|\brather than\b|\binstead of\b|ではな|ではあり/i;
 const LIMIT_FIELDS: Partial<Record<HomeUnit, RegExp>> = {
   yen: /^monthly_yen$|^monthly_together_yen$|^move_in_cash_yen$/,
   minutes: /^minutes$|^station_walk_minutes$/,
@@ -415,6 +438,7 @@ function isTheirLimit(
   wanted: readonly Fact[],
 ): boolean {
   if (!wanted.some((fact) => agrees(figure, fact))) return false;
+  if (piece.mentions.length === 0 && NOTHING.test(piece.text)) return true;
   const isUpper = AT_MOST.test(piece.text);
   if (isUpper || AT_LEAST.test(piece.text)) {
     return about.every((known) => holdsFor(figure, known, isUpper));
@@ -437,6 +461,8 @@ interface Best {
   field: string;
   pick: "min" | "max";
 }
+const AMONG_PICKS =
+  /\bof (?:the|these|those)\b(?! whole)|\bpicks?\b|\b(?:the|these) (?:two|three|four)\b|[二三四2-4](?:件|つ)の(?:中|うち)/i;
 const BEST: readonly Best[] = [
   {
     pattern: /\bcheapest|lowest (?:rent|monthly|cost)|least expensive|最安|(?:一番|最も)安/i,
@@ -516,6 +542,8 @@ const STATED_WISH = (known: Known, label: string, value: boolean): boolean => {
 class HomeChecker {
   private readonly patterns: NamePattern[];
   private readonly areaPatterns: NamePattern[];
+  // The homes this reply names, which "both" and "all three" are about.
+  private named: string[] = [];
 
   constructor(private readonly source: Source) {
     this.patterns = namePatterns(source.homes);
@@ -524,6 +552,7 @@ class HomeChecker {
 
   check(reply: string): GroundingIssue[] {
     const issues: GroundingIssue[] = [];
+    this.named = [...new Set(this.homesIn(reply))];
     let current: Scope | null = null;
     let columns: (string[] | null)[] = [];
     for (const line of reply.split("\n")) {
@@ -569,7 +598,7 @@ class HomeChecker {
   }
 
   private piece(raw: string, scope: Scope | null): Piece {
-    const { rest, mentions } = takeNames(readable(raw), this.patterns);
+    const { rest, mentions } = readPiece(raw, this.patterns);
     return { raw: raw.trim(), text: rest, mentions, scope };
   }
 
@@ -597,13 +626,13 @@ class HomeChecker {
       return { piece, next: current };
     }
     if (ofRank.length > 0) piece.scope = { ids: ofRank, isEach: false };
-    else if (EVERYONE.test(text) && everyone.length > 0)
-      piece.scope = { ids: everyone, isEach: true };
+    else if (saysEveryone(text) && everyone.length > 0)
+      piece.scope = { ids: this.named.length > 1 ? this.named : everyone, isEach: true };
     else if (current === null && everyone.length === 1)
       piece.scope = { ids: everyone, isEach: true };
     else piece.scope = current;
     // "All three" speaks for one piece; the next one is still about the home before it.
-    const isPassing = piece.scope !== null && EVERYONE.test(text) && ofRank.length === 0;
+    const isPassing = piece.scope !== null && saysEveryone(text) && ofRank.length === 0;
     return { piece, next: isPassing ? current : piece.scope };
   }
 
@@ -730,6 +759,12 @@ class HomeChecker {
     return `what left out the most homes is "${top}"`;
   }
 
+  private picks(): Known[] {
+    return [...this.source.homes.values()].filter(({ facts }) =>
+      facts.some((fact) => fact.field === "rank"),
+    );
+  }
+
   private wrongBest(piece: Piece): string | null {
     for (const { pattern, field, pick } of BEST) {
       const found = pattern.exec(piece.text);
@@ -738,7 +773,8 @@ class HomeChecker {
         [...homes].flatMap(({ facts }) =>
           facts.flatMap((f) => (f.field === field && typeof f.value === "number" ? [f.value] : [])),
         );
-      const all = valuesOf(this.source.homes.values());
+      const among = AMONG_PICKS.test(piece.text) ? this.picks() : [];
+      const all = valuesOf(among.length > 1 ? among : this.source.homes.values());
       const mine = valuesOf(this.homesAt(piece, found.index).known);
       if (all.length < 2 || mine.length === 0) continue;
       const best = pick === "min" ? Math.min(...all) : Math.max(...all);

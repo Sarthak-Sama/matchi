@@ -26,7 +26,8 @@ export interface HomeFigure {
   isRounded: boolean;
 }
 
-const NUMBER = String.raw`\d[\d,]*(?:\.\d+)?`;
+// "¥99,000,2020年" is two numbers: a comma only joins groups of three digits.
+const NUMBER = String.raw`(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?`;
 const NUM = `(${NUMBER})`;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 // Whole names only: "2 separate flats" is not a day in September.
@@ -91,7 +92,8 @@ export function withDigits(text: string): string {
     )
     .replace(/\bground floor\b/gi, "floor 1")
     .replace(
-      /[一二三四五六七八九十百千]+(?=万|円|分|階|年|件|人|名|[かヶカヵケ]月|平米|部屋|軒|サイト)/g,
+      // 三軒茶屋 and 百人町 are places.
+      /[一二三四五六七八九十百千]+(?=万|円|分|階|年|件|人(?!町)|名|[かヶカヵケ]月|平米|部屋|軒(?!茶屋)|サイト)/g,
       (text) => String(kanjiValue(text)),
     );
 }
@@ -198,6 +200,14 @@ const PATTERNS: Pattern[] = [
   { unit: "floor", match: /(\d+)階/g, read: first },
   { unit: "rank", match: /(?:#|\bno\.?\s?)(\d+)/gi, read: first },
   { unit: "rank", match: /(\d+)位/g, read: first },
+  // "A 1971 building" is its age; "1971 buildings" are many.
+  {
+    unit: "year",
+    match:
+      /(?<![\d,.¥])((?:19|20)\d\d)(?=[\s-]+(?:[a-z-]+\s+)?(?:building|build|house|flat|apartment|home|block)\b)/gi,
+    read: first,
+  },
+  { unit: "count", match: new RegExp(`${NUM}\\s+of (?:them|these|those)\\b`, "gi"), read: first },
   {
     unit: "count",
     match: new RegExp(`${NUM}\\s+(?:[a-z'-]+\\s+){0,2}(?:${COUNTED})\\b`, "gi"),

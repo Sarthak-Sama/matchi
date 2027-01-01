@@ -257,6 +257,8 @@ export function withHomeNotes(
 interface Lead {
   names: { name_en: string; name_ja: string | null };
   yen: number;
+  // The yen is one person's share of it.
+  isEach: boolean;
   isPick: boolean;
 }
 
@@ -265,7 +267,12 @@ function leadOf(homes: HomesView, toolResults: readonly unknown[]): Lead | null 
   const [top] = homes.recommendation.shortlist;
   if (top) {
     const names = namesOf(homes.cards).get(top.houseId)!;
-    return { names, yen: Math.round(top.stay.monthlyYen), isPick: true };
+    return {
+      names,
+      yen: Math.round(top.stay.monthlyYen),
+      isEach: top.stay.sharedBy > 1,
+      isPick: true,
+    };
   }
   const search = toolResults
     .filter(isRecord)
@@ -275,7 +282,21 @@ function leadOf(homes: HomesView, toolResults: readonly unknown[]): Lead | null 
   const row: unknown = Array.isArray(rows) ? rows[0] : null;
   if (!isRecord(row) || typeof row["monthly_yen"] !== "number") return null;
   const { untrusted_text } = row["name"] as { untrusted_text: Lead["names"] };
-  return { names: untrusted_text, yen: row["monthly_yen"], isPick: false };
+  return { names: untrusted_text, yen: row["monthly_yen"], isEach: false, isPick: false };
+}
+
+function headlineOf({ names: { name_en, name_ja }, yen, isEach }: Lead): [string, string] {
+  const cost = `¥${yen.toLocaleString("en-US")}`;
+  return [
+    `**${name_en} is the best match so far, at ${cost} a month${isEach ? " for each of you" : ""}.**`,
+    `**今のところ一番合うのは${name_ja ?? name_en}で、${isEach ? "一人あたり" : ""}月${cost}です。**`,
+  ];
+}
+
+// For a reply whose own opening had to go.
+export function homeHeadline(homes: HomesView, reply: string): string | null {
+  const lead = leadOf(homes, []);
+  return lead && headlineOf(lead)[isJapanese(reply) ? 1 : 0];
 }
 
 // The page asks the next question itself, so this doesn't.
@@ -309,12 +330,7 @@ export function homeFallback(
         );
     return { text, figures };
   }
-  const cost = `¥${lead.yen.toLocaleString("en-US")}`;
-  const { name_en, name_ja } = lead.names;
-  const best = say(
-    `**${name_en} is the best match so far, at ${cost} a month.**`,
-    `**今のところ一番合うのは${name_ja ?? name_en}で、月${cost}です。**`,
-  );
+  const best = say(...headlineOf(lead));
   const rest = lead.isPick
     ? say("The cards show the rest.", "詳しくはカードをご覧ください。")
     : say(

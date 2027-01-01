@@ -6,7 +6,8 @@ import { TOOL_MARKUP } from "./reply-safety.js";
 export const EMPTY_REPLY = "The cards show the details.";
 
 // Closing bold marks belong to the sentence they end.
-const SENTENCE_END = /(?<=[.!?。！？](?:\*\*)?)(?!\*\*)\s*/;
+// "16.4" holds no end of a sentence.
+const SENTENCE_END = /(?<=[.!?](?:\*\*)?)(?!\*\*)\s+|(?<=[。！？](?:\*\*)?)(?!\*\*)\s*/;
 const CLAUSE_END = /(?<=[,;]\s+)|(?<=[，、；])/;
 const TRAILING_PUNCTUATION = /[\s,;，、；]+$/;
 const LEADING_CONJUNCTION = /^(?:and|but|while|so|or|though|whereas)\s+/i;

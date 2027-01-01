@@ -92,6 +92,10 @@ describe("what a reply may say about homes", () => {
     "Maple Court doesn't say whether pets are allowed. Not stated for Harbour House: lift, balcony.",
     "Maple Court is ¥78,000 a month. Allowing 45 minutes opens 9 more homes.",
     "メープルコートは月78,000円で、上野まで22分です。礼金はなしです。",
+    "Maple Court is a 2012 building, and the most space of the two.",
+    "**No flat here fits at ¥80,000 a month.**",
+    "Maple Court: ¥78,000,2012年建成.",
+    "Maple Court is ¥78,000 a month for both of you.",
   ])("passes what the tools said: %s", (reply) => {
     expect(passes(reply)).toBe(true);
   });
@@ -109,6 +113,7 @@ describe("what a reply may say about homes", () => {
     ["a fact the advert is silent on", "Maple Court allows pets, with pets allowed."],
     ["another home's travel time", "Harbour House is 22 minutes from Ueno."],
     ["a wrong size", "Maple Court is 30 m²."],
+    ["a wrong year", "Maple Court is a 1971 building."],
     ["a wrong date", "Maple Court is free from 1 March."],
     ["a wrong count", "I compared 900 homes."],
     ["the wrong reason for few homes", "Travel time rules out most homes."],
@@ -140,4 +145,18 @@ describe("what a reply may say about homes", () => {
     expect(check("It has no key money.")).toBe(false);
     expect(check("It's guaranteed.")).toBe(false);
   });
+});
+
+it("knows a home by a name with a number word in it", () => {
+  const check = (reply: string): boolean =>
+    checkHomeGrounding({
+      reply,
+      toolResults: [
+        { picks: [{ rank: 1, home_id: "4", name: named("見本三軒茶屋", ""), monthly_yen: 83000 }] },
+        search,
+      ],
+      profile: { anchors: [], enoughMultipliers: {} },
+    }).pass;
+  expect(check("見本三軒茶屋は月¥83,000で、三軒茶屋駅の近くです。")).toBe(true);
+  expect(check("見本三軒茶屋は月¥78,000です。")).toBe(false);
 });
