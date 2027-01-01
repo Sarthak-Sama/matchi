@@ -193,7 +193,13 @@ function inJapanese(said: Said): (string | null)[] {
 // A reply in English may still carry a home's Japanese name.
 function isJapanese(text: string): boolean {
   const count = (pattern: RegExp): number => text.match(pattern)?.length ?? 0;
-  return count(/[\u3040-\u30ff\u4e00-\u9fff]/g) > count(/[a-z]/gi) / 2;
+  const letters = count(/[\u3040-\u30ff\u4e00-\u9fff]/g);
+  // Chinese shares the characters, but a sentence of Japanese is never without hiragana. A few words
+  // can be, so there it takes one that Japanese doesn't use.
+  const isChinese =
+    count(/[\u3040-\u309f]/g) < letters / 8 &&
+    (letters > 30 || /[吗嗎们們这這您么麼请請呢个租找]|我想|我要/.test(text));
+  return !isChinese && letters > count(/[a-z]/gi) / 2;
 }
 const isQuestion = (line: string): boolean => /[?？]\s*$/.test(line);
 
