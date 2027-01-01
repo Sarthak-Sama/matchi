@@ -323,7 +323,12 @@ const FEE_PATTERNS: Record<FeeKey, RegExp> = {
 };
 // A total that has the fee inside it is not the fee.
 const HAS_INSIDE = /includ|incl\.|\bwith\b|\bplus\b|込|含/i;
+const HAS_INSIDE_ALREADY = /includ|incl\.|込|含/i;
 const NEAR_FEE_CHARS = 30;
+// The monthly cost a home is given with already has its monthly fees inside.
+const IN_THE_MONTHLY: ReadonlySet<string> = new Set([FEE_WORDS.common, FEE_WORDS.utilities]);
+const ON_TOP =
+  /\b(?:plus|on top|extra|adds?|added|additional|another)\b|別途|に加え|プラス|さらに|另[收加付]|外加/i;
 const NOTHING_BEFORE = /(?:\bno|\bzero|\bwithout(?: any)?|\bfree of|\bfree|¥0|0円の?)[\s-]*$/i;
 const NOTHING_AFTER =
   /^[\s,:：はがも]*(?:(?:is|are|fee is|=)\s*)?(?:free\b|zero\b|none\b|nothing\b|waived|¥0(?![\d,])|0円|0\s*yen\b|なし|無し|無料|ゼロ|不要|かかりません)/i;
@@ -676,6 +681,12 @@ class HomeChecker {
           ? home.facts.some((fact) => agrees(figure, fact))
           : agreesWithFee(figure, home.fees.get(fee)),
       );
+      const isCountedTwice =
+        fee !== null &&
+        IN_THE_MONTHLY.has(fee) &&
+        ON_TOP.test(text) &&
+        !HAS_INSIDE_ALREADY.test(text);
+      if (isCountedTwice) return `the monthly cost already includes the ${fee}`;
       if (isOfHome) continue;
       if (isTheirLimit(figure, piece, known, this.source.wanted)) continue;
       const isAboutLeftOut = RULES_OUT_MOST.test(text) && piece.mentions.length === 0;

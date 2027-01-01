@@ -204,8 +204,10 @@ function feesOfStay(stay: StayCost): Record<string, unknown> {
   const fees: Record<string, unknown> = {};
   for (const key of FEE_KEYS) {
     const line = stay.lines.find((l) => l.item === key && !l.estimated);
-    if (line) fees[FEE_WORDS[key]] = { yen: roundYen(line.yen) };
-    else if (stay.unknown.includes(key)) fees[FEE_WORDS[key]] = NOT_STATED;
+    if (line) {
+      const inside = MONTHLY_FEES.has(key) ? { label: "already inside monthly_yen" } : {};
+      fees[FEE_WORDS[key]] = { yen: roundYen(line.yen), ...inside };
+    } else if (stay.unknown.includes(key)) fees[FEE_WORDS[key]] = NOT_STATED;
     // A renewal that never falls due in this stay is not the same as no renewal fee.
     else if (key !== "renewal") fees[FEE_WORDS[key]] = NONE;
   }

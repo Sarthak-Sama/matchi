@@ -160,3 +160,15 @@ it("knows a home by a name with a number word in it", () => {
   expect(check("見本三軒茶屋は月¥83,000で、三軒茶屋駅の近くです。")).toBe(true);
   expect(check("見本三軒茶屋は月¥78,000です。")).toBe(false);
 });
+
+it("never lets a fee inside the monthly cost be added to it again", () => {
+  const home = { rank: 1, home_id: "5", name: named("Cedar Hall", ""), monthly_yen: 80000 };
+  const check = (reply: string): boolean =>
+    checkHomeGrounding({
+      reply,
+      toolResults: [{ picks: [{ ...home, fees: { "common fee": { yen: 15000 } } }] }],
+      profile: { anchors: [], enoughMultipliers: {} },
+    }).pass;
+  expect(check("Cedar Hall is ¥80,000 a month, with the ¥15,000 common fee included.")).toBe(true);
+  expect(check("Cedar Hall is ¥80,000 a month plus a ¥15,000 common fee.")).toBe(false);
+});
