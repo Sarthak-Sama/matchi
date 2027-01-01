@@ -10,16 +10,19 @@ import {
   shortReason,
   verdictOn,
 } from "../../lib/homes";
-import { Commutes, HomeTags, type HomeContext } from "./HomeCard";
+import { Commutes, HomeTags, OverBudget, type HomeContext } from "./HomeCard";
 import { RowPhoto } from "./HomePhotos";
 
 export function HomeRow({
   home,
+  place,
   card,
   context,
   onOpen,
 }: {
   home: HomeRanked;
+  // Counted down this list, after the picks above it.
+  place: number;
   card: HomeCard;
   context: HomeContext;
   onOpen: () => void;
@@ -40,14 +43,15 @@ export function HomeRow({
         <span className="flex items-baseline justify-between gap-3">
           <span className="min-w-0 text-[15px] font-semibold wrap-anywhere">
             <span className="tnum mr-1.5 font-mono text-xs font-medium text-ink-muted">
-              <span className="sr-only">Rank </span>
-              {home.rank}
+              <span className="sr-only">Number </span>
+              {place}
             </span>
             <JaText text={card.name} />
           </span>
           <span className="tnum shrink-0 text-right text-[15px] font-bold">
             {money.monthly}
-            <span className="text-xs font-normal text-ink-muted"> a month</span>
+            <span className="text-xs font-normal text-ink-muted"> {money.per}</span>
+            <OverBudget home={home} context={context} />
           </span>
         </span>
         <span className="mt-0.5 flex items-baseline justify-between gap-3 text-ink-muted">

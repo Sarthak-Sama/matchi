@@ -164,14 +164,21 @@ function budgetLine({ budgetYen, party }: HuntBrief): Line[] {
 
 const stationJa = (nameJa: string): string => (/(駅|駅前)$/.test(nameJa) ? nameJa : `${nameJa}駅`);
 
+// "Work, Shibuya" is how the page tells trips apart; an agent needs the place.
+const placeIn = (label: string): string =>
+  label.replace(
+    /^[^,]*\b(?:work|office|job|school|class(?:es)?|gym|family|partner|friend)\b[^,]*,\s*/i,
+    "",
+  );
+
 function commuteLine(brief: HuntBrief): Line[] {
   const trips = brief.anchors.map(({ to, maxMinutes }) => {
-    const name = to.nameJa === undefined ? to.label : stationJa(to.nameJa);
+    const name = to.nameJa === undefined ? placeIn(to.label) : stationJa(to.nameJa);
     if (maxMinutes === null)
-      return { ja: `${name}へ通いやすい場所`, en: `easy to reach ${to.label}` };
+      return { ja: `${name}へ通いやすい場所`, en: `easy to reach ${placeIn(to.label)}` };
     return {
       ja: `${name}まで${maxMinutes}分以内`,
-      en: `within ${maxMinutes} minutes of ${to.label}`,
+      en: `within ${maxMinutes} minutes of ${placeIn(to.label)}`,
     };
   });
   if (trips.length === 0) return [];

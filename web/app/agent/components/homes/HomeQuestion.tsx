@@ -353,7 +353,7 @@ function HomePairQuestion({
             >
               <span className="text-base">{card.name}</span>
               <span className="tnum text-[13px] font-medium">
-                {moneyLines(home.stay).monthly} a month
+                {moneyLines(home.stay).monthly} {moneyLines(home.stay).per}
               </span>
               <span className="text-[13px] font-normal text-ink-muted">{placeLine(card)}</span>
               {commutes(home.minutesByAnchor, view.profile.anchors).map((trip) => (

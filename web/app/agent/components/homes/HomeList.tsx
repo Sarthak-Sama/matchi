@@ -84,7 +84,7 @@ function useFocusOnNewRows(count: number, order: string) {
 
 export function HomeList({
   list,
-  hasPicks,
+  picks,
   wishes,
   context,
   activeId,
@@ -93,7 +93,8 @@ export function HomeList({
   onUpdateOrder,
 }: {
   list: HomeListState;
-  hasPicks: boolean;
+  // How many picks stand above the list.
+  picks: number;
   wishes: readonly Wish[];
   context: HomeContext;
   activeId: string | null;
@@ -102,12 +103,15 @@ export function HomeList({
   onUpdateOrder: () => void;
 }) {
   const reduced = useReducedMotion();
-  const listRef = useFocusOnNewRows(list.rows.length, `${list.sort}/${list.only.join(",")}/${list.kind ?? ""}`);
+  const listRef = useFocusOnNewRows(
+    list.rows.length,
+    `${list.sort}/${list.only.join(",")}/${list.kind ?? ""}`,
+  );
   if (list.plain && list.total <= 0) return null;
   return (
     <section aria-label="Every other home that fits" className="mt-8">
       <h3 className="tnum text-xl font-semibold tracking-tight" aria-live="polite">
-        {heading(list, hasPicks)}
+        {heading(list, picks > 0)}
       </h3>
       <div className="mt-3">
         <ListControls list={list} wishes={wishes} />
@@ -131,7 +135,7 @@ export function HomeList({
           aria-busy={list.pending}
           className={`mt-4 divide-y divide-line border-y border-line empty:hidden ${list.pending ? "opacity-60" : ""}`}
         >
-          {list.rows.map((home) => {
+          {list.rows.map((home, i) => {
             const card = list.cards[home.houseId];
             if (!card) return null;
             return (
@@ -148,6 +152,7 @@ export function HomeList({
               >
                 <HomeRow
                   home={home}
+                  place={(list.plain ? picks : 0) + i + 1}
                   card={card}
                   context={context}
                   onOpen={() => onOpen(home, card)}

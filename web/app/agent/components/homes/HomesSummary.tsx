@@ -1,15 +1,17 @@
 import type { HomeCard, HomeRanked, HomesView } from "@tokyo/shared";
 import { JaText } from "../../../components/JaText";
 import { moneyLines, placeLine } from "../../lib/homes";
+import type { Profile } from "../../lib/types";
 import type { HomeActions } from "../../lib/useHomes";
 import { linkBtn } from "../ui";
 import { LookStatus } from "./Doors";
-import { HomeTags } from "./HomeCard";
+import { HomeTags, OverBudget } from "./HomeCard";
 import { OrderChanged } from "./HomesNotice";
 
 /** The picks, in the conversation on a phone, where the list itself is closed most of the time. */
 export function HomesSummary({
   homes,
+  profile,
   actions,
   orderChanged,
   disabled,
@@ -17,6 +19,7 @@ export function HomesSummary({
   onSeeAll,
 }: {
   homes: HomesView;
+  profile: Profile;
   actions: HomeActions;
   orderChanged: boolean;
   disabled: boolean;
@@ -60,9 +63,12 @@ export function HomesSummary({
                     </span>
                   )}
                 </span>
-                <span className="text-sm font-semibold">
+                <span className="tnum shrink-0 text-right text-sm font-semibold">
                   {moneyLines(home.stay).monthly}
-                  <span className="block text-xs font-normal text-ink-muted">a month</span>
+                  <span className="block text-xs font-normal text-ink-muted">
+                    {moneyLines(home.stay).per}
+                  </span>
+                  <OverBudget home={home} context={{ profile }} />
                 </span>
               </button>
             </li>

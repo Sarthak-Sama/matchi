@@ -29,7 +29,7 @@ export function plural(count: number, one: string, many = `${one}s`): string {
 
 export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-function joinWords(words: readonly string[]): string {
+export function joinWords(words: readonly string[]): string {
   if (words.length < 2) return words.join("");
   return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }
@@ -157,11 +157,14 @@ export const CONFIRMED_MARKS: Record<HomeCard["confirmed"]["how"], string> = {
   stale: "Not checked today",
 };
 
+const PICKS = 3;
+
 export function gateLine(home: HomeRanked): string | null {
   switch (home.gate) {
     case "portal_only":
     case "unchecked":
-      return `If it’s still free, this would be your #${home.rank}`;
+      if (home.rank > PICKS) return null;
+      return `If it’s still free, it would be ${home.rank === 1 ? "my first pick" : "one of my picks"}`;
     case "bait":
       return "The rent is unusually low. Ask why before you go";
     case "reported_gone":
@@ -190,7 +193,7 @@ function doubtLine(home: HomeRanked, card: HomeCard, now: number): string {
 export function rowGateLine(home: HomeRanked, card: HomeCard, now: number): string | null {
   const line = gateLine(home);
   if (home.gate !== "portal_only" && home.gate !== "unchecked") return line;
-  return `${doubtLine(home, card, now)}. ${line}`;
+  return [doubtLine(home, card, now), line].filter(Boolean).join(". ");
 }
 
 // The home itself
@@ -235,10 +238,14 @@ export function commutes(
   minutes: Record<string, number | null>,
   anchors: readonly Anchor[],
 ): { id: string; label: string; minutes: number | null }[] {
-  return anchors.map(({ id, label }) => {
+  const trips = anchors.map(({ id, label }) => {
     const known = minutes[id];
     return { id, label, minutes: known === undefined || known === null ? null : Math.round(known) };
   });
+  // Two people with one destination make one trip to read.
+  return trips.filter(
+    (trip, i) => trips.findIndex((t) => t.label === trip.label && t.minutes === trip.minutes) === i,
+  );
 }
 
 // Money
@@ -275,6 +282,8 @@ function unknownNames(keys: readonly FeeKey[]): string {
 
 export interface MoneyLines {
   monthly: string;
+  // "a month", and whose month when people share.
+  per: string;
   monthlyGap: string | null;
   moveIn: string | null;
   moveInUnknown: number;
@@ -289,6 +298,7 @@ export function moneyLines(stay: StayCost): MoneyLines {
   const nothingKnown = stay.cashKnownYen === 0 && moveInGaps.length > 0;
   return {
     monthly: yen(stay.monthlyYen),
+    per: stay.sharedBy > 1 ? "a month each" : "a month",
     monthlyGap: monthlyGaps.length > 0 ? `+ ${unknownNames(monthlyGaps)}, not stated` : null,
     moveIn: nothingKnown ? null : yen(stay.cashKnownYen),
     moveInUnknown: moveInGaps.length,

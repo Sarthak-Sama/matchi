@@ -229,8 +229,8 @@ export function HomesMap({
               tabIndex={i === tabStop ? 0 : -1}
               style={{ ...place(dot), zIndex: on ? 40 : undefined }}
               aria-label={[
-                `Rank ${home.rank}: ${card.name}`,
-                `${moneyLines(home.stay).monthly} a month`,
+                card.name,
+                `${moneyLines(home.stay).monthly} ${moneyLines(home.stay).per}`,
                 ...trips,
               ].join(", ")}
               onMouseEnter={() => onActive(home.houseId)}
@@ -255,11 +255,11 @@ export function HomesMap({
             aria-hidden
             className={`pointer-events-none absolute inset-x-2 z-50 mx-auto w-fit max-w-[calc(100%-1rem)] rounded-md bg-ink px-2.5 py-1.5 text-xs text-paper ${(active.y - frame.y) / frame.height > 0.55 ? "top-2" : "bottom-2"}`}
           >
-            <b className="font-semibold">
-              {active.home.rank}. {active.card.name}
-            </b>{" "}
-            · <span className="tnum">{moneyLines(active.home.stay).monthly} a month</span> ·{" "}
-            {placeLine(active.card)}
+            <b className="font-semibold">{active.card.name}</b> ·{" "}
+            <span className="tnum">
+              {moneyLines(active.home.stay).monthly} {moneyLines(active.home.stay).per}
+            </span>{" "}
+            · {placeLine(active.card)}
           </p>
         )}
       </div>

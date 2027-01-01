@@ -265,6 +265,7 @@ export default function AgentPage() {
   const summary = homes ? (
     <HomesSummary
       homes={homes}
+      profile={agent.view!.profile}
       actions={agent.homes}
       orderChanged={agent.homesOrderChanged}
       disabled={agent.busy || agent.chat.streaming}

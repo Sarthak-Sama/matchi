@@ -1,9 +1,10 @@
-import type { HomeCard, HomeNearMiss, HomesView } from "@tokyo/shared";
+import type { HomeCard, HomeNearMiss, HomeRanked, HomesView } from "@tokyo/shared";
 import { ExternalLinkIcon } from "../../../components/icons";
 import { JaText } from "../../../components/JaText";
 import {
   biggestExclusions,
   changeWords,
+  joinWords,
   moneyLines,
   placeLine,
   plural,
@@ -34,7 +35,7 @@ function CostLine({ stay, label }: { stay: HomeNearMiss["best"]["stays"][number]
   return (
     <span className="tnum block">
       {label}
-      <b className="font-semibold">{money.monthly}</b> a month
+      <b className="font-semibold">{money.monthly}</b> {money.per}
       {money.monthlyGap && ` (${money.monthlyGap})`},{" "}
       {money.moveIn ? `${money.moveIn} to move in` : "move-in cost not stated"}
       {money.moveIn && money.moveInUnknown > 0 && ` (${money.moveInGap} not stated)`}
@@ -161,6 +162,48 @@ export function NearMisses({
       </ul>
     </section>
   );
+}
+
+const ONE_SEX = [
+  { rule: "women_only", who: "women", leaveOut: "Leave out women-only homes." },
+  { rule: "men_only", who: "men", leaveOut: "Leave out men-only homes." },
+] as const;
+
+/** Picks only one sex may rent, while the person hasn't said whether that suits them. */
+export function ForOneSexOnly({
+  picks,
+  cards,
+  onAsk,
+}: {
+  picks: readonly HomeRanked[];
+  cards: Record<string, HomeCard>;
+  onAsk: Ask;
+}) {
+  return ONE_SEX.map(({ rule, who, leaveOut }) => {
+    const names = picks
+      .filter((home) => home.asks.includes(rule))
+      .flatMap((home) => cards[home.houseId]?.name ?? []);
+    if (names.length === 0) return null;
+    const isAll = names.length > 1 && names.length === picks.length;
+    const whom = isAll
+      ? "These are all"
+      : `${joinWords(names)} ${names.length === 1 ? "is" : "are"}`;
+    return (
+      <div
+        key={rule}
+        className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-y border-line py-2 text-sm"
+      >
+        <p>
+          {whom} for {who} only.
+        </p>
+        {onAsk && (
+          <button className={btn} onClick={() => onAsk(leaveOut)}>
+            Leave {names.length === 1 ? "it" : "them"} out
+          </button>
+        )}
+      </div>
+    );
+  });
 }
 
 export function NothingFits({

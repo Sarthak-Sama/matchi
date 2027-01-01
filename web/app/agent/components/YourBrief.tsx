@@ -1,50 +1,10 @@
 "use client";
-import type { Wish } from "@tokyo/shared";
+import { briefFacts } from "../lib/brief";
 import { groupEvidence } from "../lib/derive";
 import { describeEvidence, type NameOf } from "../lib/evidence";
-import { yen } from "../lib/format";
-import { HOME_TYPES, wishLabel } from "../lib/homes";
 import type { LoggedEvidence, Profile, Strength } from "../lib/types";
 import { linkBtn } from "./ui";
 const STRENGTHS: Strength[] = ["weak", "normal", "strong"];
-
-const STRENGTH_NOTE = { must: "", want: " (nice to have)", want_a_lot: " (wanted a lot)" } as const;
-
-function wishFact(wish: Wish): string {
-  return wish.strength === "avoid"
-    ? `Not: ${wishLabel(wish).toLowerCase()}`
-    : wishLabel(wish) + STRENGTH_NOTE[wish.strength];
-}
-
-function homeFacts(home: NonNullable<Profile["home"]>): (string | null)[] {
-  const people = home.party?.people ?? 1;
-  // A layout says how many bedrooms by itself.
-  const wishes = (home.wishes ?? []).filter((w) => !(home.layouts && w.fact === "bedrooms"));
-  const types = home.types ?? [];
-  const isAnyType = types.length === Object.keys(HOME_TYPES).length;
-  return [
-    isAnyType ? null : types.map((type) => HOME_TYPES[type]).join(" or "),
-    ...(home.places ?? []).map((place) => `Near ${place.name}`),
-    ...(home.areas ?? []),
-    home.layouts?.join(" or ") ?? null,
-    people > 1 ? `${people} people` : null,
-    home.stayMonths ? `${home.stayMonths} months` : null,
-    ...wishes.map(wishFact),
-  ];
-}
-
-function briefFacts(profile: Profile | undefined): string[] {
-  if (!profile) return [];
-  const { anchors, commuteCap, budget, home, layout } = profile;
-  const facts = [
-    ...anchors.map(({ label, cap }) => (cap ? `${label} ≤ ${cap.value} min` : label)),
-    commuteCap ? `≤ ${commuteCap.value} min` : null,
-    budget?.rather ? `${yen(budget.rather)} to ${yen(budget.value)}` : budget && yen(budget.value),
-    ...(home ? homeFacts(home) : []),
-    home?.layouts ? null : layout,
-  ];
-  return facts.filter((fact): fact is string => Boolean(fact));
-}
 
 function StrengthPicker({
   item,
@@ -150,7 +110,7 @@ export function YourBrief({
           Edit details
         </button>
       </div>
-      <div className="flex flex-wrap gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         {briefFacts(profile).map((fact, i) => (
           <span key={i} className="border border-line bg-paper px-2 py-2">
             {fact}

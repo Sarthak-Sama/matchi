@@ -21,7 +21,8 @@ import {
   wishLabel,
 } from "../../lib/homes";
 import type { HomeReport } from "../../lib/client";
-import type { Anchor, LoggedEvidence } from "../../lib/types";
+import { overBudget } from "../../lib/brief";
+import type { Anchor, LoggedEvidence, Profile } from "../../lib/types";
 import { yen } from "../../lib/format";
 import type { HomeActions } from "../../lib/useHomes";
 import { btn, linkBtn } from "../ui";
@@ -31,6 +32,7 @@ import { WatchButton } from "./WatchButton";
 
 export interface HomeContext {
   now: number;
+  profile: Profile;
   anchors: readonly Anchor[];
   evidence: readonly LoggedEvidence[];
   learning: boolean;
@@ -197,7 +199,19 @@ export function SourceLine({
   );
 }
 
-export function HomeMoney({ home }: { home: HomeRanked }) {
+export function OverBudget({
+  home,
+  context: { profile },
+}: {
+  home: HomeRanked;
+  context: Pick<HomeContext, "profile">;
+}) {
+  const over = overBudget(home.stay, profile);
+  if (over === 0) return null;
+  return <span className="block text-xs font-normal text-brick">{yen(over)} over your budget</span>;
+}
+
+export function HomeMoney({ home, context }: { home: HomeRanked; context: HomeContext }) {
   const money = moneyLines(home.stay);
   const rooms = home.roomIds.length;
   return (
@@ -213,7 +227,8 @@ export function HomeMoney({ home }: { home: HomeRanked }) {
           <dt className="sr-only">Monthly cost</dt>
           <dd>
             <span className="block text-xl font-bold tracking-tight">{money.monthly}</span>
-            <span className="text-xs text-ink-muted">a month</span>
+            <span className="text-xs text-ink-muted">{money.per}</span>
+            <OverBudget home={home} context={context} />
             {money.monthlyGap && (
               <span className="block text-xs text-brick">{money.monthlyGap}</span>
             )}
@@ -492,7 +507,7 @@ export function HomeCard({
           .
         </p>
       )}
-      <HomeMoney home={home} />
+      <HomeMoney home={home} context={context} />
       <HomeReasons home={home} context={context} />
       {context.anchors.length > 0 && (
         <p className="text-[13px] text-ink-muted">

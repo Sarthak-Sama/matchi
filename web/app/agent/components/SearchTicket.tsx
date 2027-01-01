@@ -1,15 +1,15 @@
 import { LAYOUTS, LAYOUT_IDS } from "@tokyo/shared";
-import { yen } from "../lib/format";
+import { budgetWords, whereWords } from "../lib/brief";
 import type { Profile } from "../lib/types";
 import { Glyph } from "./JourneyArt";
 
 export function SearchTicket({ profile, onDetails }: { profile: Profile; onDetails: () => void }) {
-  const [anchor, ...others] = profile.anchors;
+  const where = whereWords(profile);
   const layout = LAYOUT_IDS.find((id) => id === profile.layout);
   const homeLayouts = profile.home?.layouts?.join(" / ");
   const facts = [
-    ["Destination", anchor ? anchor.label + (others.length ? ` +${others.length}` : "") : null],
-    ["Rent / mo", profile.budget ? yen(profile.budget.value) : null],
+    [where.title, where.text],
+    ["Rent / mo", budgetWords(profile)?.replace(/^up to | a month/g, "") ?? null],
     ["Layout", homeLayouts ?? (layout ? LAYOUTS[layout].label : profile.layout)],
   ] as const;
   return (

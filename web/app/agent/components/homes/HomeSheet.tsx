@@ -181,7 +181,7 @@ function SheetBody({
         <HomePhoto card={card} onLeave={visit.leave} />
       )}
       <div className="space-y-3">
-        <HomeMoney home={home} />
+        <HomeMoney home={home} context={context} />
         <HomeReasons home={home} context={context} />
         {gate && <p className="text-sm font-semibold">{gate}.</p>}
       </div>

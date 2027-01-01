@@ -19,7 +19,7 @@ import { LookStatus } from "./Doors";
 import { HomeCard, type HomeContext } from "./HomeCard";
 import { HomeList, REORDER } from "./HomeList";
 import { HomesMap } from "./HomesMap";
-import { LeftOut, NearMisses, NothingFits, OrderChanged } from "./HomesNotice";
+import { ForOneSexOnly, LeftOut, NearMisses, NothingFits, OrderChanged } from "./HomesNotice";
 import { TasteMemo } from "./TasteMemo";
 import { WaitingList } from "./WaitingList";
 import { Watching, WhatCameUp } from "./Watching";
@@ -51,6 +51,7 @@ export function homeContext(
 ): HomeContext {
   return {
     now,
+    profile: view.profile,
     anchors: view.profile.anchors,
     evidence: view.evidence ?? NO_EVIDENCE,
     learning: view.homes?.recommendation.taste.learning ?? false,
@@ -214,6 +215,7 @@ export function HomesPane({
           >
             {picks.length === 1 ? "My pick" : `My ${picks.length === 2 ? "two" : "three"} picks`}
           </h3>
+          <ForOneSexOnly picks={picks} cards={list.cards} onAsk={onAsk} />
           <LayoutGroup>
             <ol className="space-y-4">
               {picks.map((home, i) => {
@@ -260,7 +262,7 @@ export function HomesPane({
       {!list.kind && <NearMisses homes={homes} profile={view.profile} onAsk={onAsk} />}
       <HomeList
         list={list}
-        hasPicks={picks.length > 0}
+        picks={picks.length}
         wishes={filterableWishes(view.profile)}
         context={context}
         activeId={activeId}
