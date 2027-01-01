@@ -327,7 +327,7 @@ export const agentApi = {
       k === undefined ? {} : { k },
     ),
   whyNot: (id: string, localityId: string) =>
-    send<{ result: WhyNot; view?: AgentStateView }>(
+    send<{ result: WhyNot; name?: string; view?: AgentStateView }>(
       "POST",
       `/v1/agent/session/${encodeURIComponent(id)}/why-not`,
       { localityId },

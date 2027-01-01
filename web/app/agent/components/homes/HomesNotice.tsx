@@ -240,20 +240,40 @@ export function NothingFits({
           ` ${ofKind.toLocaleString("en-US")} ${ofKind === 1 ? "is" : "are"} the kind you asked for.`}
         {left.length > 0 && " Most of those were left out for these reasons:"}
       </p>
-      <dl className="tnum mt-3 divide-y divide-line border-y border-line text-sm">
-        {left.map(({ why, homes: count }) => (
-          <div key={why} className="flex justify-between gap-4 py-2">
-            <dt className="first-letter:uppercase">{why}</dt>
-            <dd className="font-semibold">{count.toLocaleString("en-US")}</dd>
-          </div>
-        ))}
-      </dl>
+      <ReasonList reasons={left} />
       <div className="mt-4 flex flex-wrap gap-2">
         {!homes.nearMisses?.length && <AskWhatOpens onAsk={onAsk} />}
         <button className={btn} onClick={onDetails}>
           Edit details
         </button>
       </div>
+    </div>
+  );
+}
+
+function ReasonList({ reasons }: { reasons: ReturnType<typeof biggestExclusions> }) {
+  return (
+    <dl className="tnum mt-3 divide-y divide-line border-y border-line text-sm">
+      {reasons.map(({ why, homes }) => (
+        <div key={why} className="flex justify-between gap-4 py-2">
+          <dt className="first-letter:uppercase">{why}</dt>
+          <dd className="font-semibold">{homes.toLocaleString("en-US")}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Every reason homes were left out, for the search controls. */
+export function HomesLeftOut({ homes }: { homes: HomesView }) {
+  const reasons = biggestExclusions({ ...homes.recommendation.excluded, closed: 0 }, Infinity);
+  const total = reasons.reduce((sum, reason) => sum + reason.homes, 0);
+  if (total === 0) return <p>No homes were left out.</p>;
+  return (
+    <div className="mt-2" data-testid="excluded">
+      <p className="tnum text-xl font-semibold tracking-tight">{plural(total, "home")} left out</p>
+      <p className="mt-1 text-ink-muted">Each is counted once, under the first reason it met.</p>
+      <ReasonList reasons={reasons} />
     </div>
   );
 }

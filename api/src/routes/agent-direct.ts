@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import type { AgentRuntime } from "../agent/agent-runtime.js";
+import { searchAreas } from "../agent/area-name-match.js";
 import { applyProfile } from "../agent/profile.js";
 import { viewerOf } from "../agent/session-guard.js";
 import { enforceDailyLimit } from "../agent/usage.js";
@@ -131,9 +132,17 @@ function registerQueryRoutes(app: FastifyInstance, sessions: DirectSessions): vo
   });
 
   app.post("/v1/agent/session/:id/why-not", async (request) => {
-    const { session } = await sessions.sessionFor(request);
+    const { session, runtime } = await sessions.sessionFor(request);
     const { localityId } = parseOrThrow(WhyNotBodySchema, request.body);
-    return { result: session.engine.whyNot(localityId) };
+    const result = session.engine.whyNot(localityId);
+    if (result.kind !== "unknown_area") return { result };
+    // People type a name.
+    const [area] = searchAreas(runtime.features.areas, localityId.trim(), 1);
+    if (!area) return { result };
+    return {
+      result: session.engine.whyNot(area.locality_id),
+      name: area.name_en ?? area.name_ja,
+    };
   });
 
   app.post("/v1/agent/session/:id/compare", async (request) => {

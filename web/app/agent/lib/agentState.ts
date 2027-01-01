@@ -23,7 +23,7 @@ export interface ChatMessage {
 }
 
 export type Explanation =
-  | { kind: "why_not"; result: WhyNot }
+  | { kind: "why_not"; result: WhyNot; name?: string }
   | { kind: "compare"; result: Comparison }
   | { kind: "relax"; result: RelaxOption[] };
 
