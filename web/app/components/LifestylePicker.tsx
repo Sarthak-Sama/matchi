@@ -46,7 +46,7 @@ export function LifestylePicker({ preferences, onChange }: LifestylePickerProps)
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p className="text-[13px] text-ink-muted">
-          Choose {MAX_SELECTED_LIFESTYLE_AXES > 1 ? `up to ${MAX_SELECTED_LIFESTYLE_AXES}` : "one"}{" "}
+          Choose 1 to {MAX_SELECTED_LIFESTYLE_AXES}
           things everyday life depends on, then weigh each one.
         </p>
         <p className="label-utility text-[10px] text-ink-muted" aria-live="polite">
@@ -102,7 +102,9 @@ function AxisToggleButton({
           : "border-line-strong text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
       }`}
     >
-      {isSelected && <CheckIcon className="size-3.5 motion-safe:animate-[arrive_.2s_var(--ease-rail)]" />}
+      {isSelected && (
+        <CheckIcon className="size-3.5 motion-safe:animate-[arrive_.2s_var(--ease-rail)]" />
+      )}
       {LIFESTYLE_AXES[id].label}
     </motion.button>
   );

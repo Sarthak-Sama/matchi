@@ -6,6 +6,9 @@ import { bindLikelihood, memoizeLikelihood, validateEvidence } from "./evidence.
 import { explainCompare, explainWhyNot } from "./explain.js";
 import { buildAreaContext, hasTimes, profileLayoutSqm } from "./features.js";
 import { withAnchors } from "./firm-limits.js";
+import { SAVING_MEAN_CHEAP, savingMeanSaid } from "./home-priors.js";
+import { createHomeSession } from "./homes/index.js";
+import { tasteSurprise } from "./homes/taste-learn.js";
 import { samplePrior } from "./prior.js";
 import { attachNoisy, missingFacts, recommend } from "./recommend.js";
 import { rejuvenate } from "./rejuvenate.js";
@@ -18,9 +21,12 @@ import {
   type AreaContext,
   type AreaFeatures,
   type Belief,
+  type BeliefSummary,
   type BoundLikelihood,
   type Engine,
   type Evidence,
+  type HomeInventory,
+  type HomeSession,
   type LoggedEvidence,
   type ModelParams,
   type ObserveResult,
@@ -28,7 +34,9 @@ import {
   type Recommendation,
   type RefusedAnchor,
   type RelaxOption,
+  type SessionMode,
   type SessionState,
+  type TasteSpace,
   type UtilityMatrix,
 } from "./types.js";
 
@@ -41,6 +49,11 @@ const LEGACY_ANSWER_TYPES: ReadonlySet<Evidence["type"]> = new Set([
   "reject_area",
   "time_tradeoff",
 ]);
+
+const saysLooks = (item: Evidence | undefined): boolean =>
+  item?.type === "pick_style" ||
+  item?.type === "style_word" ||
+  (item?.type === "reject_home" && item.reason === "looks");
 
 interface Model {
   ctx: AreaContext;
@@ -64,6 +77,9 @@ type Built = Model &
 interface Derived {
   noisy?: { k: number; util: UtilityMatrix };
   recommendation?: { k: number; rec: Recommendation };
+  summary?: BeliefSummary;
+  // By inventory: a search that reaches further out asks about two at once.
+  homes?: WeakMap<HomeInventory, HomeSession>;
 }
 
 function engineError(code: "unknown_area" | "unknown_evidence_id", message: string): Error {
@@ -80,6 +96,8 @@ class EngineSession implements Engine {
   private conflict: Conflict | null = null;
   private model: Built | null = null;
   private derived: Derived = {};
+  private mode: SessionMode = "areas";
+  private tasteSpace: TasteSpace | null = null;
 
   constructor(
     private readonly areas: AreaFeatures[],
@@ -149,6 +167,7 @@ class EngineSession implements Engine {
     });
     if (rec.feasibleCount < k) rec.relax = this.explainRelaxation(model, k);
     this.derived.recommendation = { k, rec: structuredClone(rec) };
+    if (this.mode === "homes") this.releaseAreas(model);
     return rec;
   }
 
@@ -175,7 +194,39 @@ class EngineSession implements Engine {
   }
 
   beliefSummary() {
-    return summarizeBelief(this.built().belief, DEFAULTS.essFloor);
+    const { belief } = this.built();
+    return (this.derived.summary ??= summarizeBelief(belief, DEFAULTS.essFloor));
+  }
+
+  setTasteSpace(space: TasteSpace | null): void {
+    this.tasteSpace = space;
+    // A restored session learns only now whether its last word on looks went against the others.
+    if (saysLooks(this.log.at(-1))) this.conflict = this.deriveConflict();
+    delete this.derived.homes;
+  }
+
+  homes(inventory: HomeInventory): HomeSession {
+    const { ctx, belief } = this.built();
+    const sessions = (this.derived.homes ??= new WeakMap());
+    const kept = sessions.get(inventory);
+    if (kept) return kept;
+    const session = createHomeSession({
+      inventory,
+      belief,
+      ctx,
+      profile: this.profile,
+      seed: this.seed,
+      space: this.tasteSpace,
+      log: this.log,
+      conflict: this.conflict,
+      questionsAsked: this.questionsAsked(),
+    });
+    sessions.set(inventory, session);
+    return session;
+  }
+
+  setMode(mode: SessionMode): void {
+    this.mode = mode;
   }
 
   snapshot(): SessionState {
@@ -184,16 +235,25 @@ class EngineSession implements Engine {
       evidence: this.log.map((logged) => ({ ...logged })),
       seed: this.seed,
       questionsAsked: this.questionsAsked(),
+      mode: this.mode,
     };
   }
 
   restore(state: SessionState, anchorTimes: AnchorTimes): void {
     this.seed = state.seed;
+    this.mode = state.mode ?? "areas";
     this.log = state.evidence.map((stored) => ({ ...stored, id: stored.id ?? "" }));
     for (const logged of this.log) if (!logged.id) logged.id = this.newId();
     this.applyProfile(state.profile, anchorTimes);
     this.conflict = this.deriveConflict();
     this.derived = {};
+  }
+
+  // Kept in memory for a conversation about homes, the areas' values would only take up room.
+  private releaseAreas(model: Built): void {
+    delete this.derived.noisy;
+    model.util.release?.();
+    model.beliefUtil.release?.();
   }
 
   private explainRelaxation(model: Built, k: number | undefined): RelaxOption[] {
@@ -264,6 +324,7 @@ class EngineSession implements Engine {
       n: DEFAULTS.samples,
       layoutSqm: profileLayoutSqm(this.profile, this.params),
       fitted: this.params.fittedPriors,
+      savingMean: this.savingMean(),
     });
     const util = noiseFreeUtilities(prior, ctx, this.profile);
     const memo = memoizeLikelihood(bindLikelihood(util, ctx, this.profile));
@@ -278,7 +339,16 @@ class EngineSession implements Engine {
     return this.model;
   }
 
+  // "As cheap as possible" is the most one can say.
+  private savingMean(): number | undefined {
+    return this.profile.home?.asCheapAsPossible ? SAVING_MEAN_CHEAP : savingMeanSaid(this.log);
+  }
+
   private replayLog(built: Built): void {
+    if (built.prior.savingMean !== this.savingMean()) {
+      this.rebuild();
+      return;
+    }
     this.model = { ...built, ...this.posterior(built) };
   }
 
@@ -317,11 +387,17 @@ class EngineSession implements Engine {
   }
 
   private surpriseOf(model: Built, item: LoggedEvidence, others: readonly LoggedEvidence[]) {
+    const ofLooks = tasteSurprise(this.tasteSpace, item, others);
+    if (item.type === "pick_style" || item.type === "style_word") {
+      return ofLooks ?? { p: 1, surprising: false };
+    }
     const before =
       others.length === this.log.length
         ? model.replayed
         : replay(model.prior, others, model.likelihood);
-    return checkSurprise(item, others, before, model.prior, model.likelihood);
+    const usual = checkSurprise(item, others, before, model.prior, model.likelihood);
+    const isAboutLooks = usual.conflictsWith === undefined && ofLooks?.conflictsWith !== undefined;
+    return isAboutLooks ? { ...ofLooks, p: usual.p } : usual;
   }
 
   private deriveConflict(): Conflict | null {

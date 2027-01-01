@@ -10,8 +10,8 @@ import {
   type WhyNot,
 } from "./types";
 
-export function describeWhyNot(w: WhyNot, names: NameOf): string {
-  const name = names(w.localityId);
+export function describeWhyNot(w: WhyNot, names: NameOf, known?: string): string {
+  const name = known ?? names(w.localityId);
   switch (w.kind) {
     case "unknown_area":
       return `${w.localityId} is outside the areas Matchi Agent covers.`;

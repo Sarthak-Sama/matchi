@@ -1,7 +1,7 @@
 import { TOOL_FAILED_MESSAGE } from "./errors.js";
 import type { ChatMessage, ModelResponse, ModelToolCall } from "./model-client.js";
-import { buildView } from "./state-view.js";
-import type { ToolResult } from "./tool-types.js";
+import { buildSessionView } from "./state-view.js";
+import type { ToolContext, ToolResult } from "./tool-types.js";
 import { MUTATING_TOOLS } from "./tools.js";
 import { MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN, turnTokens } from "./turn.js";
 import type { Turn } from "./turn.js";
@@ -81,22 +81,27 @@ async function runToolRound(turn: Turn, phase: ToolPhase, response: ModelRespons
     results.push(...(await Promise.all(batch.map((call) => runModelCall(turn, phase, call)))));
   }
   const toolMessages = calls.map((call, i) => toolMessage(call, results[i]!));
-  const { changed, stale } = stateChange(calls, results);
+  const { session, homes, onError } = input.toolContext;
+  const isAboutHomes = homes !== undefined && session.engine.snapshot().mode === "homes";
+  const ranking = isAboutHomes ? "search_homes" : "recommend";
+  const { changed, stale } = stateChange(calls, results, ranking);
   if (stale) {
     const call: ModelToolCall = {
-      id: `harness_recommend_${String(++phase.harnessCalls)}`,
-      name: "recommend",
+      id: `harness_${ranking}_${String(++phase.harnessCalls)}`,
+      name: ranking,
       arguments: "{}",
     };
-    const result = await runHarnessRecommend(turn, phase, call);
+    const result = await runHarnessCall(turn, phase, call);
     assistantCalls.push(call);
     toolMessages.push(toolMessage(call, result));
   }
   // The cards can update while the model is still writing; only the prose waits for grounding.
   if (changed) {
-    input.emit({ type: "state", state: buildView(input.toolContext.session.engine) });
-    phase.stateSent = true;
-    await input.onMutated?.();
+    turn.meanwhile = async () => {
+      input.emit({ type: "state", state: await buildSessionView(session, homes, onError) });
+      phase.stateSent = true;
+      await input.onMutated?.();
+    };
   }
   messages.push(assistant, ...toolMessages);
 }
@@ -122,6 +127,7 @@ function batchCalls(calls: readonly ModelToolCall[]): ModelToolCall[][] {
 function stateChange(
   calls: readonly ModelToolCall[],
   results: readonly ToolResult[],
+  ranking: string,
 ): { changed: boolean; stale: boolean } {
   let changed = false;
   let stale = false;
@@ -131,7 +137,7 @@ function stateChange(
       changed = true;
       stale = true;
     }
-    if (call.name === "recommend") stale = false;
+    if (call.name === ranking) stale = false;
   }
   return { changed, stale };
 }
@@ -150,17 +156,23 @@ async function runModelCall(
     return finishCall(turn, phase, call, BUDGET_EXCEEDED, startedAt);
   }
   phase.callsUsed++;
-  const result = await turn.input.tools.run(call.name, call.arguments, turn.input.toolContext);
+  const result = await turn.input.tools.run(call.name, call.arguments, contextOf(turn));
   return finishCall(turn, phase, call, result, startedAt);
 }
 
-async function runHarnessRecommend(
+// The tools check what the model says the person said against their own words.
+const contextOf = ({ input }: Turn): ToolContext => ({
+  ...input.toolContext,
+  message: input.message,
+});
+
+async function runHarnessCall(
   turn: Turn,
   phase: ToolPhase,
   call: ModelToolCall,
 ): Promise<ToolResult> {
   const startedAt = startCall(turn, call);
-  const result = await turn.input.tools.run(call.name, call.arguments, turn.input.toolContext);
+  const result = await turn.input.tools.run(call.name, call.arguments, contextOf(turn));
   return finishCall(turn, phase, call, result, startedAt);
 }
 

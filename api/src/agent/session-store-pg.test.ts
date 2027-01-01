@@ -24,6 +24,7 @@ const STATE: SessionState = {
   evidence: [],
   seed: 42,
   questionsAsked: 0,
+  mode: "areas",
 };
 const ID = "6f1c2a4e-1b2c-4d3e-8f90-123456789abc";
 const ROW = {

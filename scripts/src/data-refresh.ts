@@ -66,11 +66,9 @@ export async function runDataRefresh(source: RefreshSource): Promise<void> {
       "--a55-source-date",
       sourceDate("a55-13101"),
     ]);
-    await runPnpm("import:transit", [
-      ...(await transitInputArgs()),
-      "--source-date",
-      sourceDate("n02"),
-    ]);
+    const transitArgs = [...(await transitInputArgs()), "--source-date", sourceDate("n02")];
+    await runPnpm("import:transit", transitArgs);
+    await runPnpm("import:wider-rail", transitArgs);
   }
   if (source === "all" || source === "rent") await runPnpm("import:rent");
   if (source === "all" || source === "osm") await runPnpm("import:osm", ["--download"]);

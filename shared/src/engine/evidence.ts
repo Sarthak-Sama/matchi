@@ -14,7 +14,10 @@ import {
   tradeoffTrips,
   type KernelScope,
 } from "./evidence-kernels.js";
+import { chooseHome, rejectHome } from "./home-kernels.js";
+import { saysHowMuchSaving } from "./home-priors.js";
 import {
+  RejectReasonSchema,
   SOURCE_EPSILON,
   type AreaContext,
   type Belief,
@@ -107,6 +110,14 @@ function validateShape(evidence: Evidence, profile: Profile): EngineError | null
         evidence.kids === undefined && evidence.pets === undefined && evidence.car === undefined;
       return statesNothing ? invalid("household needs at least one of kids, pets, car") : null;
     }
+    case "pick_style": {
+      const shown = [...evidence.chosen, ...evidence.rejected];
+      if (new Set(shown.map(({ photo }) => photo)).size !== shown.length) {
+        return invalid("each photo can be chosen or rejected once");
+      }
+      const isEven = shown.every(({ z }) => z.length === shown[0]!.z.length);
+      return isEven ? null : invalid("photos must be described in the same style numbers");
+    }
     case "viewed_area":
       return evidence.source === "implicit"
         ? null
@@ -138,6 +149,8 @@ export function likelihood(
   const scope: KernelScope = { belief, util, ctx, profile, beta, tau, out };
   // Kernels return early without writing when the item cannot be scored: it stays uninformative.
   out.fill(UNINFORMATIVE_LIKELIHOOD);
+  // Already in the prior the belief starts from.
+  if (saysHowMuchSaving(evidence)) return;
   switch (evidence.type) {
     case "prefer_area":
       return preferArea(evidence, scope);
@@ -165,6 +178,15 @@ export function likelihood(
     case "dislike_area":
     case "viewed_area":
       return areaReaction(evidence, scope);
+    case "choose_home":
+      return chooseHome(evidence, scope);
+    case "reject_home":
+      return rejectHome(evidence, scope);
+    // engine/homes fits taste from these and finds their conflicts. They say nothing about how much
+    // looks matter.
+    case "pick_style":
+    case "style_word":
+      return;
   }
 }
 
@@ -230,8 +252,17 @@ export function surpriseThreshold(evidence: Evidence): number {
       return SURPRISE_AREA_REACTION;
     case "magnitude":
       return SURPRISE_MAGNITUDE;
+    case "choose_home":
+      return 0.5 / (evidence.over.length + 1);
+    case "reject_home": {
+      const options = evidence.set.length + 1;
+      const reasons = evidence.reason === undefined ? 1 : RejectReasonSchema.options.length;
+      return (0.5 * (options - 1)) / (options * reasons);
+    }
     case "no_preference":
     case "viewed_area":
+    case "pick_style":
+    case "style_word":
       return 0;
     default:
       return SURPRISE_TWO_OUTCOME;

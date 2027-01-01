@@ -1,0 +1,37 @@
+{
+  "kind": "matchi-homes-baseline",
+  "config": {
+    "people": 21,
+    "seeds": 8,
+    "reacting": 7,
+    "taps": 3,
+    "glanceSd": 0.2,
+    "seed": 20261226,
+    "houses": 1500,
+    "unseenShare": 0.05,
+    "reactions": 4
+  },
+  "firstYen": 10172.72660383089,
+  "regretYen": 7501.275240855153,
+  "ece": 0.03360380329470773,
+  "tasteGainLow": 2.93169642857143,
+  "others": {
+    "best 15 areas, then homes": {
+      "firstYen": 41916.207426524765,
+      "regretYen": 37415.3513343006
+    },
+    "filters, then cheapest": {
+      "firstYen": 70282.5161655411,
+      "regretYen": 70019.25744124768
+    }
+  },
+  "recordedAt": {
+    "gitSha": "0d18b22a6a5304f8bd5c005e12ce32ff6f90ee72",
+    "timestamp": "2026-12-27T19:36:53.110Z"
+  },
+  "gate": {
+    "regretFactor": 1.1,
+    "eceTolerance": 0.03,
+    "note": "CI fails if regret exceeds regretYen x regretFactor, or ECE exceeds ece + eceTolerance, or choosing by areas first or by price does as well, or knowing a person's taste stops helping. Rerecord with: pnpm eval:homes --write-baseline"
+  }
+}

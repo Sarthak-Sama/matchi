@@ -2,12 +2,17 @@ import type { AgentStateView } from "@tokyo/shared";
 
 import { fallbackReply } from "./fallback-reply.js";
 import { checkGrounding, knownAreaNames } from "./grounding.js";
+import { checkHomeGrounding, saysHomes } from "./grounding-homes.js";
 import type { GroundingIssue, GroundingResult } from "./grounding.js";
+import { homeHeadline } from "./home-notes.js";
 import { EMPTY_REPLY, correctionMessage, dropClauses, sanitizeReply } from "./reply-repair.js";
 import { systemPromptLeak } from "./reply-safety.js";
 import type { ToolPhase } from "./tool-phase.js";
+import { namesOf } from "./tool-format-homes.js";
 import { groundingRecord } from "./turn.js";
 import type { Turn } from "./turn.js";
+
+const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s/;
 
 interface Reply {
   text: string;
@@ -28,7 +33,10 @@ export async function finalizeReply(
   const { record } = turn;
   const systemPrompt = turn.messages[0]?.role === "system" ? turn.messages[0].content : undefined;
   const ground = groundingCheck(turn, phase, view, systemPrompt);
-  const fallback = fallbackReply(view, turn.input.toolContext);
+  const fallback = fallbackReply(view, turn.input.toolContext, {
+    toolResults: phase.toolResults,
+    message: turn.input.message,
+  });
   const useFallback = (): Reply => {
     record.fallbackUsed = true;
     return fallback;
@@ -44,10 +52,14 @@ export async function finalizeReply(
   }
   if (check.pass) return { text: reply.text, checkedText: reply.text, check };
 
-  const text = dropClauses(reply.text, check.unmatched);
-  // A leak split across clauses can survive the cut; nothing of it may be sent.
-  const leaks = systemPrompt !== undefined && systemPromptLeak(text, systemPrompt) !== null;
-  if (text !== "" && !leaks) return { text, checkedText: reply.text, check };
+  const cut = dropClauses(reply.text, check.unmatched);
+  for (const text of new Set([withOpening(cut, reply.text, view), cut])) {
+    // A leak split across clauses can survive the cut; nothing of it may be sent.
+    const leaks = systemPrompt !== undefined && systemPromptLeak(text, systemPrompt) !== null;
+    // Cutting a home's name can leave its figures beside another home.
+    const isSound = view.homes === null || ground({ ...reply, text }).pass;
+    if (text !== "" && !leaks && isSound) return { text, checkedText: reply.text, check };
+  }
 
   if (reply.figures.length === 0) {
     const state = useFallback();
@@ -56,6 +68,18 @@ export async function finalizeReply(
     if (stateText !== "") return { text: stateText, checkedText: state.text, check: stateCheck };
   }
   return { text: EMPTY_REPLY, checkedText: EMPTY_REPLY, check: { pass: true, markup: false } };
+}
+
+// A reply opens with its answer. When part of that was cut, what is left no longer says one.
+function withOpening(text: string, written: string, { homes }: AgentStateView): string {
+  const plain = (words: string): string => words.replaceAll("**", "").trim();
+  const [opening] = plain(written).split(/\n|(?<=[.!?])\s|(?<=[。！？])/);
+  if (homes === null || text === "" || plain(text).startsWith(opening!)) return text;
+  const headline = homeHeadline(homes, written);
+  if (headline === null) return text;
+  const [first, ...rest] = text.split("\n");
+  const kept = LIST_ITEM.test(first!) ? text : rest.join("\n").trim();
+  return `${headline}\n\n${kept}`.trim();
 }
 
 function firstReply(turn: Turn, phase: ToolPhase, useFallback: () => Reply): Reply {
@@ -101,14 +125,26 @@ function groundingCheck(
     ...(view.recommendation?.shortlist.map((s) => s.localityId) ?? []),
     ...view.evidence.flatMap((e) => ("area" in e && typeof e.area === "string" ? [e.area] : [])),
   ];
-  return (reply) =>
-    checkGrounding({
+  const shownNames = new Map(
+    [...namesOf(view.homes?.cards ?? {})].map(([id, { name_en, name_ja }]) => [
+      id,
+      name_ja === null ? [name_en] : [name_en, name_ja],
+    ]),
+  );
+  return (reply) => {
+    const claims = {
       systemPrompt,
       reply: reply.text,
       toolResults: [...phase.toolResults, ...reply.figures],
       profile: session.engine.snapshot().profile,
       knownAreas,
-      shortlist,
       userMessage: input.message,
-    });
+    };
+    const isAboutHomes =
+      input.toolContext.homes !== undefined &&
+      (view.mode === "homes" || saysHomes(claims.toolResults));
+    return isAboutHomes
+      ? checkHomeGrounding({ ...claims, shownNames })
+      : checkGrounding({ ...claims, shortlist });
+  };
 }

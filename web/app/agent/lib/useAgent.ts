@@ -5,11 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { INITIAL_AGENT_STATE, agentReducer, type AgentAction, type AgentStore } from "./agentState";
 import { writeBrief } from "./storage";
 import type { TraceEntry } from "./trace";
-import type { AgentStateView } from "./types";
+import type { AgentStateView, Profile } from "./types";
 import { useCardPrefs } from "./useCardPrefs";
 import { useChatTurn } from "./useChatTurn";
 import { useEvidenceActions } from "./useEvidenceActions";
 import { useExplanations } from "./useExplanations";
+import { useHomes } from "./useHomes";
 import { useSession } from "./useSession";
 import type { Notify } from "./useToasts";
 
@@ -75,6 +76,13 @@ export function useAgent(notify: Notify) {
     hide,
     togglePin,
   });
+  const homes = useHomes({ store, run: session.run, log, notify });
+  const { saveProfile: save } = evidence;
+  // The details form only knows the neighbourhood fields. Saving it must not lose the home search.
+  const saveProfile = useCallback(
+    (profile: Profile) => save({ home: store.getState().view?.profile.home, ...profile }),
+    [save, store],
+  );
   const explanations = useExplanations({ store, run: session.run, applyView, log });
 
   return {
@@ -97,7 +105,10 @@ export function useAgent(notify: Notify) {
     continueInNewChat: session.continueInNewChat,
     deleteConversation: session.deleteConversation,
     shareLink: session.shareLink,
+    homes,
+    homesOrderChanged: state.homesOrderChanged,
     ...evidence,
+    saveProfile,
     ...explanations,
     retryChat,
     addReceipt,

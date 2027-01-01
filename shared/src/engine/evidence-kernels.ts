@@ -1,4 +1,5 @@
 import { monthlyHours } from "./area-terms.js";
+import { weightScale } from "./home-priors.js";
 import { C_T_DIVISOR } from "./prior.js";
 import {
   ARCHETYPES,
@@ -15,6 +16,7 @@ import {
   type FeatureKey,
   type Profile,
   type UtilityMatrix,
+  type WeightKey,
 } from "./types.js";
 
 const MAGNITUDE_LOG_SD = 0.6;
@@ -22,7 +24,6 @@ const NO_PREFERENCE_SHARE = 0.005;
 const HOUSEHOLD_KIDS_OTHER = 0.25;
 const FAMILY = ARCHETYPES.indexOf("family");
 const TRADEOFF_WIDTH_SHARE = 0.25;
-const AMENITY_SATURATION_SHARE = 0.5;
 
 type Item<T extends EvidenceType> = Extract<Evidence, { type: T }>;
 
@@ -96,8 +97,9 @@ export function preferArea(evidence: Item<"prefer_area">, scope: KernelScope): v
   const a = ctx.index.get(evidence.a);
   const b = ctx.index.get(evidence.b);
   if (scorable.length < 2 || a === undefined || b === undefined) return;
+  const { u } = util;
   for (let i = 0; i < belief.n; i++) {
-    out[i] = sigmoid((util.u[i * util.nAreas + a]! - util.u[i * util.nAreas + b]!) / beta);
+    out[i] = sigmoid((u[i * util.nAreas + a]! - u[i * util.nAreas + b]!) / beta);
   }
 }
 
@@ -110,8 +112,9 @@ function fillChoiceProbability(
   const members = scorableIndices(set, ctx, util);
   const pick = ctx.index.get(pickId);
   if (pick === undefined || !members.includes(pick) || members.length < 2) return false;
+  const { u } = util;
   for (let i = 0; i < belief.n; i++) {
-    out[i] = Math.exp(logChoice(util.u, i * util.nAreas, pick, members, beta));
+    out[i] = Math.exp(logChoice(u, i * util.nAreas, pick, members, beta));
   }
   return true;
 }
@@ -127,39 +130,45 @@ export function rejectArea(evidence: Item<"reject_area">, scope: KernelScope): v
 
 export function direction(evidence: Item<"direction">, scope: KernelScope): void {
   const { belief, tau, out } = scope;
-  const param = featureParam(evidence.feature);
+  const { param, yenPerUnit, size } = weightScale(evidence.feature);
+  const unit = yenPerUnit(belief.scale);
   for (let i = 0; i < belief.n; i++) {
-    out[i] = sigmoid((evidence.sign * belief.theta[i * PARAM_COUNT + param]!) / tau);
+    const weight = belief.theta[i * PARAM_COUNT + param]! * unit;
+    out[i] = sigmoid((evidence.sign * weight) / (tau * size));
   }
 }
 
-function logSpaceKernel(param: number, share: number, scope: KernelScope): void {
+// A share is read against how large that weight usually is, so "a lot" means a lot for every key.
+function logSpaceKernel(key: WeightKey, share: number, scope: KernelScope): void {
   const { belief, out } = scope;
   const scale = belief.scale;
-  const target = Math.log(scale * share);
+  const { param, yenPerUnit, size } = weightScale(key);
+  const unit = yenPerUnit(scale);
+  const target = Math.log(scale * (share * size));
   const floor = 1e-9 * scale;
   const denominator = 2 * MAGNITUDE_LOG_SD * MAGNITUDE_LOG_SD;
   for (let i = 0; i < belief.n; i++) {
     const distance =
-      Math.log(Math.max(Math.abs(belief.theta[i * PARAM_COUNT + param]!), floor)) - target;
+      Math.log(Math.max(Math.abs(belief.theta[i * PARAM_COUNT + param]! * unit), floor)) - target;
     out[i] = Math.exp(-(distance * distance) / denominator);
   }
 }
 
 export function magnitude(evidence: Item<"magnitude">, scope: KernelScope): void {
-  logSpaceKernel(featureParam(evidence.feature), MAGNITUDE_TIER_SHARE[evidence.tier], scope);
+  logSpaceKernel(evidence.feature, MAGNITUDE_TIER_SHARE[evidence.tier], scope);
 }
 
 export function noPreference(evidence: Item<"no_preference">, scope: KernelScope): void {
-  logSpaceKernel(featureParam(evidence.feature), NO_PREFERENCE_SHARE, scope);
+  logSpaceKernel(evidence.feature, NO_PREFERENCE_SHARE, scope);
 }
 
 export function amenityTradeoff(evidence: Item<"amenity_tradeoff">, scope: KernelScope): void {
   const { belief, out } = scope;
-  const param = featureParam(evidence.feature);
+  const { param, yenPerUnit, plenty } = weightScale(evidence.feature);
+  const unit = yenPerUnit(belief.scale);
   const sign = evidence.accept ? 1 : -1;
   for (let i = 0; i < belief.n; i++) {
-    const worth = AMENITY_SATURATION_SHARE * belief.theta[i * PARAM_COUNT + param]! - evidence.yen;
+    const worth = plenty * belief.theta[i * PARAM_COUNT + param]! * unit - evidence.yen;
     out[i] = sigmoid((sign * worth) / (TRADEOFF_WIDTH_SHARE * evidence.yen));
   }
 }
@@ -187,10 +196,11 @@ export function rankAreas(evidence: Item<"rank_areas">, scope: KernelScope): voi
   const { belief, util, ctx, beta, out } = scope;
   const order = scorableIndices(evidence.ranked, ctx, util);
   if (order.length < 2) return;
+  const { u } = util;
   for (let i = 0; i < belief.n; i++) {
     let logP = 0;
     for (let place = 0; place < order.length - 1; place++) {
-      logP += logChoice(util.u, i * util.nAreas, order[place]!, order.slice(place), beta);
+      logP += logChoice(u, i * util.nAreas, order[place]!, order.slice(place), beta);
     }
     out[i] = Math.exp(logP);
   }
@@ -198,11 +208,16 @@ export function rankAreas(evidence: Item<"rank_areas">, scope: KernelScope): voi
 
 export function compareImportance(evidence: Item<"compare_importance">, scope: KernelScope): void {
   const { belief, tau, out } = scope;
-  const moreParam = featureParam(evidence.more);
-  const lessParam = featureParam(evidence.less);
+  const more = weightScale(evidence.more);
+  const less = weightScale(evidence.less);
+  // Each against its own usual size: some weights are large only because homes differ little in them.
+  const moreUnit = more.yenPerUnit(belief.scale) / more.size;
+  const lessUnit = less.yenPerUnit(belief.scale) / less.size;
   for (let i = 0; i < belief.n; i++) {
     const row = i * PARAM_COUNT;
-    const gap = Math.abs(belief.theta[row + moreParam]!) - Math.abs(belief.theta[row + lessParam]!);
+    const gap =
+      Math.abs(belief.theta[row + more.param]! * moreUnit) -
+      Math.abs(belief.theta[row + less.param]! * lessUnit);
     out[i] = sigmoid(gap / tau);
   }
 }
@@ -239,16 +254,17 @@ export function areaReaction(
     memberOverBudget[k] = overBudget(rent, budget);
   }
   const ownPosition = members.indexOf(area);
+  const { u } = util;
   for (let i = 0; i < util.nSamples; i++) {
     const row = i * areaCount;
     const lambda = belief.theta[i * PARAM_COUNT + LAMBDA_B_INDEX]!;
     const ownValue =
-      util.u[row + area]! + ctx.rent[area]! + lambda * overBudget(ctx.rent[area]!, budget);
+      u[row + area]! + ctx.rent[area]! + lambda * overBudget(ctx.rent[area]!, budget);
     let below = 0;
     let ties = 0;
     for (let k = 0; k < members.length; k++) {
       if (k === ownPosition) continue;
-      const value = util.u[row + members[k]!]! + memberRent[k]! + lambda * memberOverBudget[k]!;
+      const value = u[row + members[k]!]! + memberRent[k]! + lambda * memberOverBudget[k]!;
       if (value < ownValue) below++;
       else if (value === ownValue) ties++;
     }

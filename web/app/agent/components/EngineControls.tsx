@@ -136,26 +136,32 @@ function PreferenceControls({ off, onAddEvidence }: { off: boolean; onAddEvidenc
   );
 }
 
-function WhyNotForm({ off, onWhyNot }: { off: boolean; onWhyNot: (id: string) => Promise<void> }) {
-  const [whyId, setWhyId] = useState("");
+function WhyNotForm({
+  off,
+  onWhyNot,
+}: {
+  off: boolean;
+  onWhyNot: (area: string) => Promise<void>;
+}) {
+  const [area, setArea] = useState("");
 
   return (
     <form
       className="mt-3 flex flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (whyId.trim()) void onWhyNot(whyId.trim());
+        if (area.trim()) void onWhyNot(area.trim());
       }}
     >
       <input
-        aria-label="Locality id for why-not"
-        value={whyId}
-        onChange={(e) => setWhyId(e.target.value)}
-        placeholder="Locality id"
-        className="field-control min-h-11 w-40 px-2 text-[12px]"
+        aria-label="Neighborhood"
+        value={area}
+        onChange={(e) => setArea(e.target.value)}
+        placeholder="Such as Nakano"
+        className="field-control min-h-11 min-w-0 flex-1 basis-40 px-3 text-base sm:text-sm"
       />
-      <button type="submit" disabled={off || whyId.trim() === ""} className={btn}>
-        Why not this area?
+      <button type="submit" disabled={off || area.trim() === ""} className={btn}>
+        Ask
       </button>
     </form>
   );
@@ -283,7 +289,7 @@ function ExplanationResult({ ex, names }: { ex: Explanation; names: NameOf }) {
       data-testid="explanation"
       aria-live="polite"
     >
-      {ex.kind === "why_not" && <p>{describeWhyNot(ex.result, names)}</p>}
+      {ex.kind === "why_not" && <p>{describeWhyNot(ex.result, names, ex.name)}</p>}
       {ex.kind === "relax" && <RelaxResult options={ex.result} />}
       {ex.kind === "compare" && <ComparisonResult result={ex.result} names={names} />}
     </div>
@@ -327,7 +333,7 @@ export function EngineControls({
         )}
         <details className="open:pb-4">
           <summary className="cursor-pointer py-4 font-semibold hover:text-moss">
-            Check an area by ID
+            Why isn’t a neighborhood on my list?
           </summary>
           <WhyNotForm off={disabled} onWhyNot={onWhyNot} />
         </details>

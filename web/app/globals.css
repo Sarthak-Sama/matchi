@@ -735,3 +735,55 @@
   color: var(--color-vermilion-deep);
   transition: none;
 }
+
+/* Keep a generous drag target around the narrow ink mark. */
+@media (forced-colors: none) {
+  .agent-workspace {
+    --scroll-thumb: color-mix(in srgb, var(--color-moss) 68%, transparent);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .agent-workspace * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scroll-thumb) transparent;
+    }
+  }
+
+  .agent-workspace *::-webkit-scrollbar {
+    width: 14px;
+    height: 14px;
+  }
+
+  .agent-workspace *::-webkit-scrollbar-track,
+  .agent-workspace *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  .agent-workspace *::-webkit-scrollbar-thumb {
+    min-height: 36px;
+    border: 4px solid transparent;
+    border-radius: 999px;
+    background: var(--scroll-thumb) padding-box;
+  }
+
+  .agent-workspace *::-webkit-scrollbar-thumb:hover {
+    border-width: 3px;
+    background-color: var(--color-moss);
+  }
+
+  .agent-workspace *::-webkit-scrollbar-thumb:active {
+    background-color: var(--color-vermilion-deep);
+  }
+}
+
+/* The homes map stays in view while the list scrolls beneath it, so a home and its dot meet. */
+@media (min-height: 700px) {
+  .homes-map-dock {
+    position: sticky;
+    top: -2rem;
+    z-index: 5;
+    margin-inline: -2rem;
+    padding: 0.75rem 2rem;
+    background: color-mix(in srgb, var(--color-sage) 35%, var(--color-paper));
+  }
+}

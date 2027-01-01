@@ -15,6 +15,8 @@ export interface TurnRecordPayload {
   finalGrounding: GroundingRecord | null;
   fallbackUsed: boolean;
   markupLeaked: boolean;
+  // Null, or missing in older records, where the server knows no price.
+  costYen?: number | null;
 }
 
 export async function fetchTurnRecords(

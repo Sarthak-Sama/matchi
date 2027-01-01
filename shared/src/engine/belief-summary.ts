@@ -5,9 +5,11 @@ import {
   BARS_INDEX,
   C_T_INDEX,
   GAMMA_INDEX,
+  HOME_OFFSET,
   LAMBDA_B_INDEX,
   PARAM_COUNT,
   PARAM_KEYS,
+  SAVING_INDEX,
   type Belief,
   type BeliefSummary,
   type ParamKey,
@@ -43,9 +45,10 @@ function fastQuantiles(
   const count = values.length;
   const sorted = Float64Array.from(values).sort();
   const weightAtRank = new Float64Array(count);
+  const rankOf = rankerOf(sorted);
   let total = 0;
   for (let i = 0; i < count; i++) {
-    const rank = lowerBound(sorted, values[i]!);
+    const rank = rankOf(values[i]!);
     weightAtRank[rank] = weightAtRank[rank]! + weights[i]!;
     total += weights[i]!;
   }
@@ -61,9 +64,30 @@ function fastQuantiles(
   return quantiles;
 }
 
-function lowerBound(sorted: Float64Array, value: number): number {
-  let low = 0;
-  let high = sorted.length;
+// The first place a value has among the sorted ones. The range is cut into as many equal steps as
+// there are values, so that little is left to search within one.
+function rankerOf(sorted: Float64Array): (value: number) => number {
+  const count = sorted.length;
+  const min = sorted[0]!;
+  const range = sorted[count - 1]! - min;
+  const stepsPerUnit = count / range;
+  if (!(range > 0 && Number.isFinite(range) && Number.isFinite(stepsPerUnit))) {
+    return (value) => lowerBound(sorted, value, 0, count);
+  }
+  const stepOf = (value: number): number => Math.floor((value - min) * stepsPerUnit);
+  // Step s: from firstIn[s] up to firstIn[s + 1].
+  const firstIn = new Int32Array(count + 3).fill(count);
+  for (let rank = count - 1; rank >= 0; rank--) firstIn[stepOf(sorted[rank]!)] = rank;
+  for (let s = count + 1; s >= 0; s--) firstIn[s] = Math.min(firstIn[s]!, firstIn[s + 1]!);
+  return (value) => {
+    const step = stepOf(value);
+    return lowerBound(sorted, value, firstIn[step]!, firstIn[step + 1]!);
+  };
+}
+
+function lowerBound(sorted: Float64Array, value: number, from: number, to: number): number {
+  let low = from;
+  let high = to;
   while (low < high) {
     const mid = (low + high) >>> 1;
     if (sorted[mid]! < value) low = mid + 1;
@@ -108,7 +132,7 @@ function summarizeParam(belief: Belief, param: ParamKey, index: number): ParamSu
   const p10 = quantiles[0]!;
   const median = quantiles[1]!;
   const p90 = quantiles[2]!;
-  const isYenParam = index < LAMBDA_B_INDEX;
+  const isYenParam = index < LAMBDA_B_INDEX || (index >= HOME_OFFSET && index < SAVING_INDEX);
   const shareOfBudget = isYenParam
     ? { median: median / belief.scale, p10: p10 / belief.scale, p90: p90 / belief.scale }
     : null;

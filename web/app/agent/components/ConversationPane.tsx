@@ -53,10 +53,15 @@ export function ConversationPane({
       onRetryChat={agent.retryChat}
       onContinueInNewChat={agent.continueInNewChat}
       onDetails={onDetails}
+      onReadPage={
+        agent.view?.mode === "homes" ? (html) => void agent.homes.readPage(html) : undefined
+      }
+      pictures={agent.view?.mode === "homes" && agent.view.homes ? agent.homes.pictures : undefined}
       mobileShortlist={mobileShortlist}
       mobileSummary={mobileSummary}
     >
       <QuestionTurn
+        sessionId={agent.sessionId}
         view={agent.view}
         busy={agent.busy}
         streaming={agent.chat.streaming}
@@ -66,6 +71,7 @@ export function ConversationPane({
         onResolveConflict={agent.resolveConflict}
         onReceipt={agent.addReceipt}
         onDetails={onDetails}
+        homes={agent.homes}
         hideAreaChoices={replyHasChoices}
       />
     </Chat>

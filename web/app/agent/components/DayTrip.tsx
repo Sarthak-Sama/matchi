@@ -1,6 +1,6 @@
 import { areaName } from "../lib/evidence";
 import type { ShortlistItem } from "../lib/types";
-import { Glyph } from "./JourneyArt";
+import Image from "next/image";
 
 export function DayTrip({
   area,
@@ -16,19 +16,19 @@ export function DayTrip({
     {
       time: "08:00",
       label: "Morning rush",
-      icon: "case",
+      src: "/crossing.webp",
       text: `If I lived in ${name}, what would my weekday commute look like? What do you know about crowding?`,
     },
     {
       time: "18:30",
       label: "Dinner nearby",
-      icon: "dinner",
+      src: "/walk/4.webp",
       text: `Imagine I'm walking home hungry in ${name}. How easy is it to eat out or pick up groceries compared with my other matches?`,
     },
     {
       time: "23:45",
       label: "Last train",
-      icon: "moon",
+      src: "/lane-night.webp",
       text: `I’m out late. What do you know about getting back to ${name} at night, and what should I check myself?`,
     },
   ] as const;
@@ -40,19 +40,25 @@ export function DayTrip({
           ? "Finish your message to try a different question."
           : "Pick a moment. You can edit the question before sending."}
       </p>
-      <div className="relative mt-4 grid grid-cols-3 gap-2 before:absolute before:inset-x-[16%] before:top-5 before:h-1 before:bg-moss">
-        {prompts.map(({ time, label, icon, text }) => (
+      <div className="relative mt-4 grid grid-cols-3 gap-2">
+        {prompts.map(({ time, label, src, text }) => (
           <button
             key={time}
             disabled={disabled}
-            className="group relative flex min-h-11 flex-col items-center gap-1 rounded-xl text-sm font-medium disabled:opacity-60"
+            className="group relative flex min-w-0 flex-col items-start gap-1 overflow-hidden rounded-xl bg-paper-soft pb-3 text-left text-sm font-semibold transition-[background-color,transform] duration-150 enabled:hover:bg-sage motion-safe:enabled:hover:-translate-y-0.5 motion-safe:enabled:active:scale-[.97] disabled:opacity-60"
             onClick={() => onDraft(text)}
           >
-            <span className="mb-1 grid size-11 place-items-center rounded-full border-[3px] border-moss bg-paper-soft text-moss transition-[background-color,color,transform] group-enabled:group-hover:bg-moss group-enabled:group-hover:text-paper motion-safe:group-active:scale-95">
-              <Glyph name={icon} />
+            <span className="relative mb-1 h-[clamp(64px,11dvh,112px)] w-full overflow-hidden">
+              <Image
+                src={src}
+                fill
+                unoptimized
+                alt=""
+                className="object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-enabled:group-hover:scale-[1.03]"
+              />
             </span>
-            <span className="font-mono text-xs text-vermilion-deep">{time}</span>
-            {label}
+            <span className="px-2 font-mono text-xs text-vermilion-deep sm:px-3">{time}</span>
+            <span className="px-2 sm:px-3">{label}</span>
           </button>
         ))}
       </div>

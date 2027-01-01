@@ -1,0 +1,613 @@
+{
+  "houses": [
+    {
+      "id": "nagi-nakano",
+      "kind": "share_house",
+      "name": "なぎの家 中野",
+      "address": "東京都中野区中央4丁目2-1",
+      "stops": [
+        ["中野", 9],
+        ["新中野", 6]
+      ],
+      "builtYear": 1998,
+      "changedAt": "2026-12-01T00:00:00Z",
+      "photos": 4,
+      "rooms": [
+        {
+          "no": "101",
+          "state": "open",
+          "rentYen": 48000,
+          "feeYen": 12000,
+          "totalYen": 60000,
+          "sqm": 7.2,
+          "depositYen": 30000
+        },
+        {
+          "no": "102",
+          "state": "open",
+          "rentYen": 55000,
+          "feeYen": 13000,
+          "totalYen": 68000,
+          "sqm": 8.1,
+          "depositYen": 30000
+        },
+        {
+          "no": "103",
+          "state": "open",
+          "rentYen": 53000,
+          "feeYen": 14000,
+          "totalYen": 67000,
+          "sqm": 9,
+          "depositYen": 0
+        },
+        {
+          "no": "104",
+          "state": "full",
+          "rentYen": 51000,
+          "feeYen": 12000,
+          "totalYen": 63000,
+          "sqm": 9.9,
+          "depositYen": 30000
+        },
+        {
+          "no": "105",
+          "state": "open",
+          "rentYen": 49000,
+          "feeYen": 13000,
+          "totalYen": 62000,
+          "sqm": 10.8
+        },
+        {
+          "no": "201",
+          "state": "open",
+          "rentYen": 56000,
+          "feeYen": 14000,
+          "totalYen": 70000,
+          "sqm": 11.7,
+          "depositYen": 0
+        },
+        {
+          "no": "202",
+          "state": "soon",
+          "opensOn": "2027-02-15",
+          "rentYen": 54000,
+          "feeYen": 12000,
+          "totalYen": 66000,
+          "sqm": 7.2,
+          "depositYen": 30000
+        },
+        {
+          "no": "203",
+          "state": "full",
+          "rentYen": 52000,
+          "feeYen": 13000,
+          "totalYen": 65000,
+          "sqm": 8.1,
+          "depositYen": 30000
+        },
+        {
+          "no": "204",
+          "state": "open",
+          "rentYen": 50000,
+          "feeYen": 14000,
+          "totalYen": 64000,
+          "sqm": 9,
+          "depositYen": 0
+        },
+        {
+          "no": "205",
+          "state": "open",
+          "rentYen": 48000,
+          "feeYen": 12000,
+          "totalYen": 60000,
+          "sqm": 9.9
+        },
+        {
+          "no": "301",
+          "state": "open",
+          "rentYen": 55000,
+          "feeYen": 13000,
+          "totalYen": 68000,
+          "sqm": 10.8,
+          "depositYen": 30000
+        },
+        {
+          "no": "302",
+          "state": "full",
+          "rentYen": 53000,
+          "feeYen": 14000,
+          "totalYen": 67000,
+          "sqm": 11.7,
+          "depositYen": 0
+        }
+      ]
+    },
+    {
+      "id": "komorebi-koenji",
+      "kind": "share_house",
+      "name": "こもれび荘 高円寺",
+      "address": "東京都杉並区高円寺南3丁目5-2",
+      "stops": [["高円寺", 7]],
+      "builtYear": 1989,
+      "changedAt": "2026-12-01T00:00:00Z",
+      "photos": 4,
+      "rooms": [
+        {
+          "no": "101",
+          "state": "open",
+          "rentYen": 52000,
+          "feeYen": 12000,
+          "totalYen": 64000,
+          "sqm": 7.2,
+          "depositYen": 30000
+        },
+        {
+          "no": "102",
+          "state": "soon",
+          "opensOn": "2027-02-15",
+          "rentYen": 59000,
+          "feeYen": 13000,
+          "totalYen": 72000,
+          "sqm": 8.1,
+          "depositYen": 30000
+        },
+        {
+          "no": "103",
+          "state": "open",
+          "rentYen": 57000,
+          "feeYen": 14000,
+          "totalYen": 71000,
+          "sqm": 9
+        },
+        {
+          "no": "104",
+          "state": "full",
+          "rentYen": 55000,
+          "feeYen": 12000,
+          "totalYen": 67000,
+          "sqm": 9.9,
+          "depositYen": 30000
+        },
+        {
+          "no": "105",
+          "state": "open",
+          "rentYen": 53000,
+          "feeYen": 13000,
+          "totalYen": 66000,
+          "sqm": 10.8,
+          "depositYen": 30000
+        },
+        {
+          "no": "201",
+          "state": "open",
+          "rentYen": 60000,
+          "feeYen": 14000,
+          "totalYen": 74000,
+          "sqm": 11.7,
+          "depositYen": 0
+        },
+        {
+          "no": "202",
+          "state": "open",
+          "rentYen": 58000,
+          "feeYen": 12000,
+          "totalYen": 70000,
+          "sqm": 7.2,
+          "depositYen": 30000
+        },
+        {
+          "no": "203",
+          "state": "full",
+          "rentYen": 56000,
+          "feeYen": 13000,
+          "totalYen": 69000,
+          "sqm": 8.1
+        },
+        {
+          "no": "204",
+          "state": "soon",
+          "opensOn": "2027-02-15",
+          "rentYen": 54000,
+          "feeYen": 14000,
+          "totalYen": 68000,
+          "sqm": 9,
+          "depositYen": 0
+        },
+        {
+          "no": "205",
+          "state": "open",
+          "rentYen": 52000,
+          "feeYen": 12000,
+          "totalYen": 64000,
+          "sqm": 9.9,
+          "depositYen": 30000
+        },
+        {
+          "no": "301",
+          "state": "open",
+          "rentYen": 59000,
+          "feeYen": 13000,
+          "totalYen": 72000,
+          "sqm": 10.8,
+          "depositYen": 30000
+        }
+      ]
+    },
+    {
+      "id": "hidamari-ikebukuro",
+      "kind": "share_house",
+      "name": "ひだまりハウス 池袋",
+      "address": "東京都豊島区池袋2丁目10-3",
+      "stops": [["池袋", 8]],
+      "builtYear": 2004,
+      "changedAt": "2026-12-01T00:00:00Z",
+      "photos": 4,
+      "rooms": [
+        {
+          "no": "101",
+          "state": "full",
+          "rentYen": 56000,
+          "feeYen": 12000,
+          "totalYen": 68000,
+          "sqm": 7.2,
+          "depositYen": 0
+        },
+        {
+          "no": "102",
+          "state": "open",
+          "rentYen": 63000,
+          "feeYen": 13000,
+          "totalYen": 76000,
+          "sqm": 8.1
+        },
+        {
+          "no": "103",
+          "state": "open",
+          "rentYen": 61000,
+          "feeYen": 14000,
+          "totalYen": 75000,
+          "sqm": 9,
+          "depositYen": 30000
+        },
+        {
+          "no": "104",
+          "state": "open",
+          "rentYen": 59000,
+          "feeYen": 12000,
+          "totalYen": 71000,
+          "sqm": 9.9,
+          "depositYen": 0
+        },
+        {
+          "no": "105",
+          "state": "full",
+          "rentYen": 57000,
+          "feeYen": 13000,
+          "totalYen": 70000,
+          "sqm": 10.8,
+          "depositYen": 30000
+        },
+        {
+          "no": "201",
+          "state": "open",
+          "rentYen": 64000,
+          "feeYen": 14000,
+          "totalYen": 78000,
+          "sqm": 11.7,
+          "depositYen": 30000
+        },
+        {
+          "no": "202",
+          "state": "open",
+          "rentYen": 62000,
+          "feeYen": 12000,
+          "totalYen": 74000,
+          "sqm": 7.2
+        },
+        {
+          "no": "203",
+          "state": "open",
+          "rentYen": 60000,
+          "feeYen": 13000,
+          "totalYen": 73000,
+          "sqm": 8.1,
+          "depositYen": 30000
+        },
+        {
+          "no": "204",
+          "state": "full",
+          "rentYen": 58000,
+          "feeYen": 14000,
+          "totalYen": 72000,
+          "sqm": 9,
+          "depositYen": 30000
+        },
+        {
+          "no": "205",
+          "state": "open",
+          "rentYen": 56000,
+          "feeYen": 12000,
+          "totalYen": 68000,
+          "sqm": 9.9,
+          "depositYen": 0
+        },
+        {
+          "no": "301",
+          "state": "open",
+          "rentYen": 63000,
+          "feeYen": 13000,
+          "totalYen": 76000,
+          "sqm": 10.8,
+          "depositYen": 30000
+        }
+      ]
+    },
+    {
+      "id": "asagiri-kitasenju",
+      "kind": "share_house",
+      "name": "あさぎりの家 北千住",
+      "address": "東京都足立区千住3丁目20-1",
+      "stops": [["北千住", 5]],
+      "builtYear": 2011,
+      "changedAt": "2026-12-01T00:00:00Z",
+      "photos": 4,
+      "rooms": [
+        {
+          "no": "101",
+          "state": "soon",
+          "opensOn": "2027-02-15",
+          "rentYen": 45000,
+          "feeYen": 12000,
+          "totalYen": 57000,
+          "sqm": 7.2
+        },
+        {
+          "no": "102",
+          "state": "full",
+          "rentYen": 52000,
+          "feeYen": 13000,
+          "totalYen": 65000,
+          "sqm": 8.1,
+          "depositYen": 0
+        },
+        {
+          "no": "103",
+          "state": "open",
+          "rentYen": 50000,
+          "feeYen": 14000,
+          "totalYen": 64000,
+          "sqm": 9,
+          "depositYen": 30000
+        },
+        {
+          "no": "104",
+          "state": "open",
+          "rentYen": 48000,
+          "feeYen": 12000,
+          "totalYen": 60000,
+          "sqm": 9.9,
+          "depositYen": 30000
+        },
+        {
+          "no": "105",
+          "state": "open",
+          "rentYen": 46000,
+          "feeYen": 13000,
+          "totalYen": 59000,
+          "sqm": 10.8,
+          "depositYen": 0
+        },
+        {
+          "no": "201",
+          "state": "full",
+          "rentYen": 53000,
+          "feeYen": 14000,
+          "totalYen": 67000,
+          "sqm": 11.7
+        },
+        {
+          "no": "202",
+          "state": "open",
+          "rentYen": 51000,
+          "feeYen": 12000,
+          "totalYen": 63000,
+          "sqm": 7.2,
+          "depositYen": 30000
+        },
+        {
+          "no": "203",
+          "state": "soon",
+          "opensOn": "2027-02-15",
+          "rentYen": 49000,
+          "feeYen": 13000,
+          "totalYen": 62000,
+          "sqm": 8.1,
+          "depositYen": 0
+        },
+        {
+          "no": "204",
+          "state": "open",
+          "rentYen": 47000,
+          "feeYen": 14000,
+          "totalYen": 61000,
+          "sqm": 9,
+          "depositYen": 30000
+        },
+        {
+          "no": "205",
+          "state": "full",
+          "rentYen": 45000,
+          "feeYen": 12000,
+          "totalYen": 57000,
+          "sqm": 9.9,
+          "depositYen": 30000
+        },
+        {
+          "no": "301",
+          "state": "open",
+          "rentYen": 52000,
+          "feeYen": 13000,
+          "totalYen": 65000,
+          "sqm": 10.8
+        }
+      ]
+    },
+    {
+      "id": "yuunagi-kamata",
+      "kind": "share_house",
+      "name": "ゆうなぎ荘 蒲田",
+      "address": "東京都大田区蒲田4丁目12-6",
+      "stops": [["蒲田", 6]],
+      "builtYear": 1995,
+      "changedAt": "2026-12-01T00:00:00Z",
+      "photos": 4,
+      "rooms": [
+        {
+          "no": "101",
+          "state": "open",
+          "rentYen": 43000,
+          "feeYen": 12000,
+          "totalYen": 55000,
+          "sqm": 7.2,
+          "depositYen": 30000
+        },
+        {
+          "no": "102",
+          "state": "open",
+          "rentYen": 50000,
+          "feeYen": 13000,
+          "totalYen": 63000,
+          "sqm": 8.1,
+          "depositYen": 30000
+        },
+        {
+          "no": "103",
+          "state": "full",
+          "rentYen": 48000,
+          "feeYen": 14000,
+          "totalYen": 62000,
+          "sqm": 9,
+          "depositYen": 0
+        },
+        {
+          "no": "104",
+          "state": "soon",
+          "opensOn": "2027-02-15",
+          "rentYen": 46000,
+          "feeYen": 12000,
+          "totalYen": 58000,
+          "sqm": 9.9,
+          "depositYen": 30000
+        },
+        {
+          "no": "105",
+          "state": "open",
+          "rentYen": 44000,
+          "feeYen": 13000,
+          "totalYen": 57000,
+          "sqm": 10.8
+        },
+        {
+          "no": "201",
+          "state": "open",
+          "rentYen": 51000,
+          "feeYen": 14000,
+          "totalYen": 65000,
+          "sqm": 11.7,
+          "depositYen": 0
+        },
+        {
+          "no": "202",
+          "state": "full",
+          "rentYen": 49000,
+          "feeYen": 12000,
+          "totalYen": 61000,
+          "sqm": 7.2,
+          "depositYen": 30000
+        },
+        {
+          "no": "203",
+          "state": "open",
+          "rentYen": 47000,
+          "feeYen": 13000,
+          "totalYen": 60000,
+          "sqm": 8.1,
+          "depositYen": 30000
+        },
+        {
+          "no": "204",
+          "state": "open",
+          "rentYen": 45000,
+          "feeYen": 14000,
+          "totalYen": 59000,
+          "sqm": 9,
+          "depositYen": 0
+        },
+        {
+          "no": "205",
+          "state": "open",
+          "rentYen": 43000,
+          "feeYen": 12000,
+          "totalYen": 55000,
+          "sqm": 9.9
+        },
+        {
+          "no": "301",
+          "state": "full",
+          "rentYen": 50000,
+          "feeYen": 13000,
+          "totalYen": 63000,
+          "sqm": 10.8,
+          "depositYen": 30000
+        }
+      ]
+    },
+    {
+      "id": "tsukimi-court",
+      "kind": "apartment",
+      "name": "月見コート",
+      "address": "東京都世田谷区太子堂4丁目8-9",
+      "stops": [["三軒茶屋", 4]],
+      "builtYear": 2008,
+      "changedAt": "2026-12-01T00:00:00Z",
+      "photos": 4,
+      "rooms": [
+        {
+          "no": "101",
+          "state": "open",
+          "rentYen": 98000,
+          "feeYen": 6000,
+          "totalYen": 104000,
+          "sqm": 28.5,
+          "depositYen": 0
+        },
+        {
+          "no": "102",
+          "state": "open",
+          "rentYen": 105000,
+          "feeYen": 6000,
+          "totalYen": 111000,
+          "sqm": 29.5,
+          "depositYen": 105000
+        },
+        {
+          "no": "103",
+          "state": "open",
+          "rentYen": 103000,
+          "feeYen": 6000,
+          "totalYen": 109000,
+          "sqm": 30.5,
+          "depositYen": 103000
+        },
+        {
+          "no": "104",
+          "state": "full",
+          "rentYen": 101000,
+          "feeYen": 6000,
+          "totalYen": 107000,
+          "sqm": 31.5
+        }
+      ]
+    }
+  ]
+}

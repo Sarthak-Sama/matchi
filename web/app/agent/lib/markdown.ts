@@ -217,6 +217,20 @@ export function plainText(nodes: readonly Inline[]): string {
     .join("");
 }
 
+// A reply as a screen reader should say it: the words without the marks.
+export function spokenText(source: string): string {
+  const say = (block: Block): string => {
+    if (block.kind === "rule") return "";
+    if (block.kind === "list") return block.items.map(plainText).join("\n");
+    if (block.kind === "table")
+      return [block.header, ...block.rows]
+        .map((row) => row.map((cell) => plainText(parseInline(cell))).join(", "))
+        .join("\n");
+    return plainText(block.children);
+  };
+  return parseBlocks(source).map(say).filter(Boolean).join("\n");
+}
+
 export type CellUnit = "yen" | "minutes" | "percent" | "hours";
 
 export interface CellFigure {

@@ -1,4 +1,10 @@
-import type { AgentStateView, AgentStreamEvent, ShortlistItem } from "@tokyo/shared";
+import type {
+  AgentStateView,
+  AgentStreamEvent,
+  HomeCard,
+  HomeRanked,
+  ShortlistItem,
+} from "@tokyo/shared";
 
 import type { Probes, Transcript, Turn } from "./transcript.js";
 
@@ -98,3 +104,55 @@ export const tr = (turns: Turn[], probes: Probes = {}): Transcript => ({
   turns,
   probes,
 });
+
+export interface StandInHome {
+  id: string;
+  yen?: number;
+  minutes?: number;
+  unknown?: HomeRanked["unknown"];
+  card?: Partial<HomeCard>;
+}
+
+// A home search as the server streams it, with invented homes marked as samples.
+export function homeState(
+  homes: readonly StandInHome[],
+  over: { sample?: boolean; total?: number; musts?: string[]; picks?: number } = {},
+): AgentStateView {
+  const rows = homes.map(({ id, yen = 90_000, minutes = 20, unknown = [] }) => ({
+    houseId: id,
+    stay: { monthlyYen: yen },
+    minutesByAnchor: { a1: minutes },
+    unknown,
+  }));
+  const cards = homes.map(({ id, card }) => ({
+    houseId: id,
+    sample: true,
+    name: `Sample ${id}`,
+    nameJa: `見本${id}`,
+    homeType: "apartment",
+    sizeSqm: 30,
+    stationName: id,
+    operator: "Sample Rooms",
+    sourceUrl: `https://sample.invalid/${id}`,
+    facts: {},
+    ...card,
+  }));
+  return {
+    ...state({
+      profile: {
+        anchors: [{ id: "a1", label: "Work, Shinbashi", stationId: "mlit-新橋" }],
+        home: { types: [], wishes: over.musts?.map((fact) => ({ fact, strength: "must" })) },
+      },
+    }),
+    mode: "homes",
+    homes: {
+      recommendation: {
+        shortlist: rows.slice(0, over.picks ?? 3),
+        total: over.total ?? rows.length,
+      },
+      rows,
+      cards: Object.fromEntries(cards.map((one) => [one.houseId, one])),
+      sample: over.sample ?? true,
+    },
+  } as unknown as AgentStateView;
+}

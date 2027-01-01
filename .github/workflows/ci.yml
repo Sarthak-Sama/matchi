@@ -8,10 +8,29 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Nothing here needs a secret, and no job calls a paid model or a real listing site.
+permissions:
+  contents: read
+
 jobs:
-  check:
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm build:extension
+
+  # In two halves, each with a database of its own. Files that share one cannot run side by side.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
     services:
       postgres:
         image: postgis/postgis:16-3.4
@@ -33,11 +52,71 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - run: pnpm typecheck
-      - run: pnpm lint
       # The POSTGRES_USER is a superuser, so 0001 can create postgis and pg_trgm.
       # The matchi_agent_ro role is not needed: the migrations skip it when absent.
       - run: pnpm db:migrate
-      - run: pnpm test
-      # Fails if mean regret at q=6 or ECE regresses against scripts/src/eval/baseline.json.
-      - run: pnpm eval:sim --check-baseline
+      - run: pnpm test --shard=${{ matrix.shard }}
+
+  # On invented cities and people. They need no database.
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        eval:
+          # Fails if mean regret at q=6 or ECE regresses against scripts/src/eval/baseline.json.
+          - eval:sim --check-baseline
+          # The same for homes, against scripts/src/eval/homes/baseline.json.
+          - eval:homes --check-baseline
+          # Fails if the ranking looks closely at too few of the homes that turn out best.
+          - eval:homes --recall
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm ${{ matrix.eval }}
+
+  # The website, with scripted answers in place of the API. The homes path also loads the extension.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @tokyo/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @tokyo/web test:e2e --workers=2
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser
+          path: |
+            web/playwright-report/
+            web/test-results/
+          if-no-files-found: ignore
+
+  # Nothing is deployed. This proves that the worker's image builds, starts and drains the queue.
+  worker-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: tokyo
+          POSTGRES_PASSWORD: tokyo
+          POSTGRES_DB: tokyo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tokyo -d tokyo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://tokyo:tokyo@localhost:5432/tokyo_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm db:migrate
+      - run: docker build -f worker/Dockerfile -t matchi-worker .
+      - run: docker run --rm --network host -e DATABASE_URL matchi-worker node dist/main.js --once

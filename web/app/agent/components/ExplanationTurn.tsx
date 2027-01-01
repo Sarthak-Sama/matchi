@@ -13,7 +13,7 @@ function RelaxBody({ options }: { options: RelaxOption[] }) {
 export function ExplanationBody({ ex, names }: { ex: Explanation; names: NameOf }) {
   return (
     <div data-testid="explanation">
-      {ex.kind === "why_not" && <p>{describeWhyNot(ex.result, names)}</p>}
+      {ex.kind === "why_not" && <p>{describeWhyNot(ex.result, names, ex.name)}</p>}
       {ex.kind === "relax" && <RelaxBody options={ex.result} />}
       {ex.kind === "compare" && (
         <>

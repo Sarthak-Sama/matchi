@@ -21,6 +21,7 @@ export default defineConfig({
       project("shared", ["src/**/*.test.ts"]),
       project("api", ["src/**/*.test.ts"]),
       project("scripts", ["src/**/*.test.ts"]),
+      project("worker", ["src/**/*.test.ts"]),
       project("web", ["lib/**/*.test.ts", "app/agent/**/*.test.ts"]),
     ],
   },

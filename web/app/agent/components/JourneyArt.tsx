@@ -1,25 +1,5 @@
 import type { LAYOUT_IDS } from "@tokyo/shared";
 
-export function TrainFace({ className = "size-9" }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 48 48" className={className} fill="#102d40">
-      <path d="M8 46l8-11h16l8 11h-5l-2-3H15l-2 3zM17 4V1h14v3" />
-      <rect x="4" y="4" width="40" height="37" rx="11" />
-      <rect x="6" y="6" width="36" height="32" rx="9" fill="#ec572d" />
-      <rect x="9" y="12" width="30" height="17" rx="5" fill="#fff3da" />
-      <rect x="18" y="7" width="12" height="3" rx="1.5" />
-      <path
-        d="M16 18v4m16-4v4m-11 1q3 4 6 0"
-        stroke="#102d40"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        fill="none"
-      />
-      <path d="M11 33h5m16 0h5" stroke="#ffebc5" strokeWidth="4" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 const symbols = {
   dinner: <path d="M3 11h18a9 9 0 0 1-18 0ZM9 21h6M7 8l13-5M6 6l13-5" />,
   calm: (

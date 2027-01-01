@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { worthAsking } from "./conflict.js";
 import { createEngine } from "./index.js";
 import { buildAreaContext } from "./features.js";
 import {
@@ -8,6 +9,7 @@ import {
   syntheticProfile,
   syntheticTimes,
 } from "./synthetic-fixtures.js";
+import type { HomeVector, LoggedEvidence } from "./types.js";
 
 const areas = syntheticAreas(60);
 const times = syntheticTimes(areas);
@@ -290,6 +292,34 @@ describe("conflicts that act", () => {
     expect(f.recommend().nextQuestion).toEqual(expected);
     e.removeEvidence(expected.conflictsWith);
     expect(e.recommend().nextQuestion?.kind).not.toBe("clarify_conflict");
+  });
+});
+
+describe("asking about several homes", () => {
+  const vector = (house: string): HomeVector => ({
+    v: 1,
+    house,
+    room: `${house}-room`,
+    savedYen: 0,
+    overBudgetYen: 0,
+    onceYen: 0,
+    oddYen: 0,
+    hours: 10,
+    overCapHours: 0,
+    sat: Array.from({ length: 20 }, () => 0),
+  });
+  const likes = (id: string, house: string, over: string[]): LoggedEvidence => ({
+    id,
+    type: "choose_home",
+    strength: "normal",
+    chosen: vector(house),
+    over: over.map(vector),
+  });
+
+  it("clashes only when one was picked over the other", () => {
+    const first = likes("e1", "a", ["b", "c"]);
+    expect(worthAsking(likes("e2", "d", ["c"]), [first], "e1")).toBe(false);
+    expect(worthAsking(likes("e2", "b", ["a"]), [first], "e1")).toBe(true);
   });
 });
 

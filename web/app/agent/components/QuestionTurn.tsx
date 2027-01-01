@@ -8,7 +8,9 @@ import { aboutYen, yen } from "../lib/format";
 import type { AgentStateView, Evidence, NextQuestion, Recommendation } from "../lib/types";
 import type { ChatStatus } from "../lib/agentState";
 import type { SaveProfile } from "../lib/useEvidenceActions";
+import type { HomeActions } from "../lib/useHomes";
 import { GuideTurn } from "./GuideTurn";
+import { canAsk, HomeQuestion, questionId } from "./homes/HomeQuestion";
 import { FloorPlan, Glyph, planNames } from "./JourneyArt";
 import { answerTile, btnPrimary } from "./ui";
 
@@ -379,6 +381,7 @@ function useQuestionAnswers(
 }
 
 export function QuestionTurn({
+  sessionId,
   view,
   busy,
   streaming,
@@ -388,8 +391,10 @@ export function QuestionTurn({
   onResolveConflict,
   onReceipt,
   onDetails,
+  homes,
   hideAreaChoices = false,
 }: {
+  sessionId: string | null;
   view: AgentStateView | null;
   busy: boolean;
   streaming: boolean;
@@ -399,6 +404,7 @@ export function QuestionTurn({
   onResolveConflict: (keepId: string, dropId: string) => Promise<void>;
   onReceipt: (label: string) => void;
   onDetails: () => void;
+  homes: HomeActions;
   hideAreaChoices?: boolean;
 }) {
   const rec = view?.recommendation;
@@ -410,9 +416,57 @@ export function QuestionTurn({
     onReceipt,
   );
   const disabled = busy || streaming || pendingLabel !== null;
+  // A home question the person passed on.
+  const [skipped, setSkipped] = useState<string | null>(null);
 
   if (streaming) return null;
   if (!hasBrief(view?.profile) && chatStatus !== "off") return null;
+
+  if (view?.mode === "homes" && sessionId) {
+    const homeQuestion = view.homes?.recommendation.nextQuestion;
+    if (!homeQuestion || (homeQuestion.kind !== "home_fact" && hideAreaChoices)) return null;
+    const id = questionId(homeQuestion);
+    if (skipped === id || !canAsk(homeQuestion, view)) return null;
+    return (
+      <GuideTurn>
+        <div className="space-y-3 font-sans [&>p:first-child]:font-serif [&>p:first-child]:text-2xl [&>p:first-child]:leading-tight [&>p:first-child]:font-medium [&>p:first-child]:tracking-tight">
+          <HomeQuestion
+            q={homeQuestion}
+            sessionId={sessionId}
+            view={view}
+            homes={homes}
+            onSkip={() => setSkipped(id)}
+            budgetAnswer={
+              <BudgetAnswer
+                disabled={disabled}
+                pendingLabel={pendingLabel}
+                onSave={saveProfilePatch}
+                onDetails={onDetails}
+              />
+            }
+            answers={{
+              disabled,
+              onDetails,
+              onAnswer: (receipt, command) => void answer(receipt, command),
+              onAddEvidence: (evidence, receipt) =>
+                void answer(receipt, () => onAddEvidence([evidence])),
+              onSaveWants: (wants, receipt) =>
+                void answer(receipt, async () => {
+                  const home = { types: [], ...view.profile.home, ...wants };
+                  return (await onSaveProfile({ ...view.profile, home })) !== null;
+                }),
+              onResolveConflict: (keepId, dropId) => void onResolveConflict(keepId, dropId),
+            }}
+          />
+          {error && (
+            <p role="alert" className="text-sm text-brick">
+              {error}
+            </p>
+          )}
+        </div>
+      </GuideTurn>
+    );
+  }
 
   if (rec && isFinished(rec)) return <ClosingNote rec={rec} />;
   if (!rec || !q) return null;

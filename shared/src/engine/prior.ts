@@ -1,4 +1,5 @@
 import { ARCHETYPE_PERCENT_OF_BUDGET, ARCHETYPE_TIME_MULTIPLIER } from "./archetype-priors.js";
+import { fillHomePrior } from "./home-priors.js";
 import { DEFAULTS } from "./defaults.js";
 import { HAND_SET_PRIORS, layoutClassOf } from "./priors.js";
 import { createRng } from "./rng.js";
@@ -131,7 +132,7 @@ function drawSignedWeight(
 export function samplePrior(
   scale: number,
   seed: number,
-  { n = DEFAULTS.samples, layoutSqm, fitted }: SamplePriorOptions = {},
+  { n = DEFAULTS.samples, layoutSqm, fitted, savingMean }: SamplePriorOptions = {},
 ): Belief {
   const streams = createStreams(seed);
   const rng = streams.main;
@@ -167,7 +168,8 @@ export function samplePrior(
     theta[row + AFFLUENCE_INDEX] = affluence;
     theta[row + APPETITE_INDEX] = appetite;
   }
-  return { n, theta, archetype, weights, scale, priors: fitted };
+  fillHomePrior(theta, n, scale, seed, savingMean, fitted?.homeShift);
+  return { n, theta, archetype, weights, scale, priors: fitted, savingMean };
 }
 
 function logLognormal(x: number, median: number, sigma: number): number {

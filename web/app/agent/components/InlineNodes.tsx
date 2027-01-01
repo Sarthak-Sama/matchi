@@ -1,19 +1,36 @@
+import { createContext, useContext } from "react";
+
 import type { Inline } from "../lib/markdown";
 import { aboutFigures, splitProseFigures } from "../lib/reply";
 import { JaText } from "../../components/JaText";
 
-function ProsePart({ part }: { part: ReturnType<typeof splitProseFigures>[number] }) {
+// Area rents are estimates, so replies about them round. A home's costs are exact: rounding them
+// would make the chat disagree with the card.
+export const ExactFigures = createContext(false);
+
+const JAPANESE = /[\u3040-\u30ff]/;
+
+function ProsePart({
+  part,
+  exact,
+}: {
+  part: ReturnType<typeof splitProseFigures>[number];
+  exact: boolean;
+}) {
   if (!part.figure) return <JaText text={part.text} />;
   return (
-    <span className="tnum font-semibold whitespace-nowrap text-ink">{aboutFigures(part.text)}</span>
+    <span className="tnum font-semibold whitespace-nowrap text-ink">
+      {exact ? part.text : aboutFigures(part.text)}
+    </span>
   );
 }
 
 function ProseText({ text, k }: { text: string; k: string }) {
+  const isExact = useContext(ExactFigures) || JAPANESE.test(text);
   return (
     <>
       {splitProseFigures(text).map((part, i) => (
-        <ProsePart key={`${k}-${i}`} part={part} />
+        <ProsePart key={`${k}-${i}`} part={part} exact={isExact} />
       ))}
     </>
   );

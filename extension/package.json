@@ -1,0 +1,18 @@
+{
+  "name": "@tokyo/extension",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tokyo/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.24",
+    "esbuild": "0.28.2",
+    "typescript": "^6.0.3"
+  }
+}

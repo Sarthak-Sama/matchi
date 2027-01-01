@@ -88,7 +88,7 @@ function pairProbes(
   return probes;
 }
 
-function timeTradeoffProbe(belief: Belief, profile: Profile): Probe | null {
+export function timeTradeoffProbe(belief: Belief, profile: Profile): Probe | null {
   const trips = profile.anchors[0]?.tripsPerWeek;
   if (trips === undefined || !(trips > 0)) return null;
   const minutes = TRADEOFF_PROBE_MINUTES;
@@ -125,7 +125,7 @@ function candidateQuestions(
 }
 
 // Answer probabilities are normalised: with the lapse floor, complementary predictives sum to 1 + eps, which would make EVOI negative.
-function valueAfterAnswer(
+export function valueAfterAnswer(
   answers: readonly Evidence[],
   belief: Belief,
   util: UtilityMatrix,

@@ -1,12 +1,16 @@
 "use client";
 import { SkipLink } from "../../components/SkipLink";
 import { Brand } from "../../components/Masthead";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { SESSION_TTL_DAYS } from "@tokyo/shared";
+import { SESSION_TTL_DAYS, WATCH_KEEP_DAYS } from "@tokyo/shared";
+import { AccountLink } from "./account/AccountLink";
+import { useAccount } from "./account/AccountProvider";
 import { Glyph } from "./JourneyArt";
 import { linkBtn } from "./ui";
 
-const RETENTION_NOTE = `Chats are kept for ${SESSION_TTL_DAYS} days after your last message, then deleted.`;
+const RETENTION_NOTE = `Chats are kept for ${SESSION_TTL_DAYS} days after your last message, or up to ${WATCH_KEEP_DAYS} days while I watch for homes, then deleted.`;
+const ACCOUNT_NOTE = `What Matchi remembers from it stays in your account until you forget it there. Chats in your account are kept until you delete them, others for ${SESSION_TTL_DAYS} days after your last message.`;
 /** The delete step carries a sentence to read, so it stays open longer than the start-over step. */
 const CONFIRM_MS = { restart: 4000, delete: 10_000 };
 
@@ -19,11 +23,13 @@ function DeleteConfirm({
   onDelete: () => void;
   onCancel: () => void;
 }) {
+  const signedIn = useAccount().status === "signed_in";
   return (
     <div role="group" aria-label="Delete this conversation" className="p-3 leading-relaxed">
       <p className="font-medium text-ink">Delete this conversation?</p>
       <p className="mt-1 text-ink-muted">
-        It is removed from our server now and cannot be restored. {RETENTION_NOTE}
+        It is removed from our server now and cannot be restored.{" "}
+        {signedIn ? ACCOUNT_NOTE : RETENTION_NOTE}
       </p>
       <div className="mt-2 flex items-center gap-2">
         <button disabled={busy} className={`${linkBtn} min-h-11`} onClick={onDelete}>
@@ -98,6 +104,7 @@ export function AgentHeader({
             <Glyph name="tune" />
             <span className="hidden sm:inline">Search controls</span>
           </button>
+          <AccountLink className="hidden min-h-11 items-center rounded-full px-3 hover:bg-sage sm:inline-flex" />
           <button
             disabled={busy}
             className="min-h-11 rounded-full bg-ink px-4 text-paper hover:bg-moss disabled:opacity-60 sm:px-6"
@@ -163,6 +170,13 @@ export function AgentHeader({
                 </div>
               ) : (
                 <>
+                  <AccountLink className="flex min-h-11 items-center rounded-xl px-3 hover:bg-sage sm:hidden" />
+                  <Link
+                    href="/saved"
+                    className="flex min-h-11 items-center rounded-xl px-3 hover:bg-sage"
+                  >
+                    Saved homes
+                  </Link>
                   <button
                     className="min-h-11 rounded-xl px-3 text-left hover:bg-sage"
                     onClick={() => {

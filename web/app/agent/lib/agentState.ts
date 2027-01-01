@@ -1,4 +1,6 @@
+import type { HomeCardPatch } from "@tokyo/shared";
 import type { StoredTurn } from "./client";
+import { keepHomeOrder, patchCards, sameHomeOrder } from "./homes";
 import { describeChatError, type ChatErrorInfo } from "./errors";
 import { makeNameOf, type NameOf } from "./evidence";
 import { choicesFor, type QuickChoice } from "./reply";
@@ -21,7 +23,7 @@ export interface ChatMessage {
 }
 
 export type Explanation =
-  | { kind: "why_not"; result: WhyNot }
+  | { kind: "why_not"; result: WhyNot; name?: string }
   | { kind: "compare"; result: Comparison }
   | { kind: "relax"; result: RelaxOption[] };
 
@@ -46,6 +48,7 @@ export interface AgentState {
   trace: TraceEntry[];
   chatStatus: ChatStatus;
   chatError: ChatErrorInfo | null;
+  homesOrderChanged: boolean;
 }
 
 export type AgentAction =
@@ -56,7 +59,8 @@ export type AgentAction =
       turns: StoredTurn[];
       trace: TraceEntry;
     }
-  | { type: "viewChanged"; view: AgentStateView }
+  | { type: "viewChanged"; view: AgentStateView; keepHomeOrder?: boolean }
+  | { type: "homesUpdated"; cards: readonly HomeCardPatch[]; orderChanged: boolean }
   | { type: "turnStarted"; echo?: string }
   | { type: "assistantDelta"; delta: string }
   | { type: "groundingChecked"; grounding: NonNullable<ChatMessage["grounding"]> }
@@ -87,6 +91,7 @@ export const INITIAL_AGENT_STATE: AgentState = {
   trace: [],
   chatStatus: "unknown",
   chatError: null,
+  homesOrderChanged: false,
 };
 
 function appendItem(state: AgentState, make: (seq: number) => TimelineItem): AgentState {
@@ -115,12 +120,28 @@ function patchMessage(
   return { ...state, timeline };
 }
 
+// Area questions wait while the person is choosing between homes.
+function areaChoices(view: AgentStateView | null) {
+  return view?.mode === "homes" ? [] : choicesFor(view);
+}
+
+function changeView(
+  state: AgentState,
+  { view, keepHomeOrder: keep }: Extract<AgentAction, { type: "viewChanged" }>,
+): AgentState {
+  const shown = state.view?.homes;
+  if (!keep || !shown || !view.homes || sameHomeOrder(shown, view.homes))
+    return { ...state, view, homesOrderChanged: false };
+  const homes = keepHomeOrder(shown, view.homes);
+  return { ...state, view: { ...view, homes }, homesOrderChanged: true };
+}
+
 function adopt(action: Extract<AgentAction, { type: "adopted" }>): AgentState {
   const lastTurn = action.turns.length - 1;
   const timeline = action.turns.map((turn, i): MessageItem => {
     const item = messageItem(i + 1, turn.role, turn.content);
     if (turn.role !== "assistant" || i !== lastTurn) return item;
-    return { ...item, message: { ...item.message, choices: choicesFor(action.view) } };
+    return { ...item, message: { ...item.message, choices: areaChoices(action.view) } };
   });
   return {
     ...INITIAL_AGENT_STATE,
@@ -137,7 +158,13 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
     case "adopted":
       return adopt(action);
     case "viewChanged":
-      return { ...state, view: action.view };
+      return changeView(state, action);
+    case "homesUpdated": {
+      const { view } = state;
+      if (!view?.homes) return state;
+      const homes = patchCards(view.homes, action.cards);
+      return { ...state, view: { ...view, homes }, homesOrderChanged: action.orderChanged };
+    }
     case "turnStarted": {
       const started = { ...state, streamingMessageId: null, chatError: null };
       const echo = action.echo;
@@ -164,7 +191,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         grounding: action.grounding,
       }));
     case "turnDone": {
-      const choices = choicesFor(state.view);
+      const choices = areaChoices(state.view);
       const done = patchMessage(state, state.streamingMessageId, (m) => ({ ...m, choices }));
       return state.chatError === null ? { ...done, chatStatus: "on" } : done;
     }

@@ -9,6 +9,7 @@ import type { TraceEntry } from "../lib/trace";
 import type { AgentStateView, Evidence, LoggedEvidence, Recommendation } from "../lib/types";
 import { BeliefPanel } from "./BeliefPanel";
 import { EngineControls } from "./EngineControls";
+import { HomesLeftOut } from "./homes/HomesNotice";
 import { Excluded } from "./Excluded";
 import { RemovedChips } from "./RemovedChips";
 import { Sheet } from "./Sheet";
@@ -61,6 +62,8 @@ function FineTunePanel({
   actions: FineTuneActions;
 }) {
   const shortlist = view?.recommendation?.shortlist ?? [];
+  // How sure it is about neighborhoods says nothing about the homes they are looking at.
+  const isAboutHomes = view?.mode === "homes" && view.homes !== null;
   return (
     <>
       <EngineControls
@@ -71,7 +74,7 @@ function FineTunePanel({
         onWhyNot={actions.onWhyNot}
         onCompare={actions.onCompare}
       />
-      <RiskLine rec={view?.recommendation} />
+      {isAboutHomes ? <div className="h-5" /> : <RiskLine rec={view?.recommendation} />}
       <div className="flex flex-wrap gap-2">
         <button className={btnPrimary} disabled={busy} onClick={() => void actions.onRecommend()}>
           Refresh shortlist
@@ -211,7 +214,9 @@ export function WorkingDrawer({
     {
       label: "Left out",
       panel:
-        view?.excluded || view?.recommendation?.excluded ? (
+        view?.mode === "homes" && view.homes ? (
+          <HomesLeftOut homes={view.homes} />
+        ) : view?.excluded || view?.recommendation?.excluded ? (
           <Excluded excluded={view.excluded ?? view.recommendation!.excluded} />
         ) : (
           <p>Run a search to see which areas fell outside your limits.</p>

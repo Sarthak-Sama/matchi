@@ -1,8 +1,10 @@
 import type { ComputeAnchorTimes, CreateEngine, TransitGraphs } from "@tokyo/shared";
 
 import type { DbPool } from "../db.js";
+import type { HomesService } from "../homes/service.js";
 import { createComputeAnchorTimes } from "./anchor-times.js";
 import type { FeatureStore } from "./feature-store.js";
+import type { Memories } from "./memories.js";
 import { loadFeatureStore, loadLatestRelease } from "./feature-store.js";
 import type { SessionStore } from "./session.js";
 import { PgSessionStore } from "./session-store-pg.js";
@@ -14,6 +16,10 @@ export interface AgentRuntime {
   sessions: SessionStore;
   computeAnchorTimes: ComputeAnchorTimes;
   computeRouteFacts: ComputeRouteFacts;
+  // Missing while home search is off.
+  homes?: HomesService;
+  // Missing while accounts are off.
+  memories?: Memories;
 }
 
 const RELEASE_CHECK_MS = 60_000;
@@ -22,6 +28,9 @@ export interface RuntimeOptions {
   log?: { info(obj: object, msg: string): void };
   graphMs?: number;
   now?: () => number;
+  // Homes point into this list of areas, so they are made again with each release.
+  createHomes?: (features: FeatureStore) => HomesService;
+  memories?: Memories;
 }
 
 export function createAgentRuntimeGetter(
@@ -60,7 +69,11 @@ export function createAgentRuntimeGetter(
       reportColdStartOnce("anchor_times", { first_anchor_times_ms: Date.now() - computeStarted });
       return result;
     };
+    const homes = options.createHomes?.(features);
+    homes?.warm();
     return {
+      ...(homes === undefined ? {} : { homes }),
+      ...(options.memories && { memories: options.memories }),
       features,
       sessions: new PgSessionStore(deps.pool, createEngine, features, { computeAnchorTimes }),
       computeAnchorTimes,

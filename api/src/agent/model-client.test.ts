@@ -45,7 +45,7 @@ describe("model client", () => {
     await createOpenAiCompatibleModel({ ...base, maxTokens: 8_000, temperature: 0 }).complete(
       request,
     );
-    expect(bodies[0]).toMatchObject({ max_tokens: 1_500 });
+    expect(bodies[0]).toMatchObject({ max_tokens: 4_000 });
     expect(bodies[0]).not.toHaveProperty("temperature");
     expect(bodies[1]).toMatchObject({ max_tokens: 8_000, temperature: 0 });
   });

@@ -1,19 +1,10 @@
 "use client";
+import { briefFacts } from "../lib/brief";
 import { groupEvidence } from "../lib/derive";
 import { describeEvidence, type NameOf } from "../lib/evidence";
-import { yen } from "../lib/format";
 import type { LoggedEvidence, Profile, Strength } from "../lib/types";
 import { linkBtn } from "./ui";
 const STRENGTHS: Strength[] = ["weak", "normal", "strong"];
-
-function briefFacts(profile: Profile | undefined) {
-  return [
-    profile?.anchors[0]?.label,
-    profile?.commuteCap ? `≤ ${profile.commuteCap.value} min` : null,
-    profile?.budget ? yen(profile.budget.value) : null,
-    profile?.layout,
-  ].filter(Boolean);
-}
 
 function StrengthPicker({
   item,
@@ -119,13 +110,13 @@ export function YourBrief({
           Edit details
         </button>
       </div>
-      <div className="flex flex-wrap gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         {briefFacts(profile).map((fact, i) => (
           <span key={i} className="border border-line bg-paper px-2 py-2">
             {fact}
           </span>
         ))}
-        {!profile?.layout && (
+        {!profile?.layout && !profile?.home?.layouts && (
           <button
             className="min-h-11 border border-dashed border-line-strong px-2"
             onClick={onDetails}

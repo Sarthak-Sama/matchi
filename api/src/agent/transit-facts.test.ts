@@ -90,7 +90,7 @@ describe("createComputeRouteFacts", () => {
   it("counts the transfer between two lines and names the busiest one", async () => {
     const graphs = buildGraphs([...both("o", "hub", "L1", 10), ...both("hub", "dest", "L2", 10)]);
     const pool = fakePool({
-      "FROM public.station_groups": [{ lat: 35.68, lon: 139.76 }],
+      "FROM public.destination_stations": [{ lat: 35.68, lon: 139.76 }],
       locality_samples: [
         {
           localityId: "x",

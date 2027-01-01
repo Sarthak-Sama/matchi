@@ -137,7 +137,7 @@ export function computeStationAccess(
   }));
 }
 
-async function loadEdges(client: PoolClient): Promise<RailEdgeRow[]> {
+export async function loadEdges(client: PoolClient): Promise<RailEdgeRow[]> {
   const { rows } = await client.query<RailEdgeRow>(`
     SELECT re.from_station_group_id AS "fromStationGroupId",
       re.to_station_group_id AS "toStationGroupId",
@@ -154,7 +154,7 @@ async function loadEdges(client: PoolClient): Promise<RailEdgeRow[]> {
   return rows;
 }
 
-async function loadTransferPenalty(client: PoolClient): Promise<number> {
+export async function loadTransferPenalty(client: PoolClient): Promise<number> {
   const { rows } = await client.query<{ value: number }>(
     `SELECT value FROM transit_params WHERE key = 'transfer_penalty_minutes'`,
   );

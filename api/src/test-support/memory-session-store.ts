@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { CreateEngine } from "@tokyo/shared";
 
+import { mayUse } from "../agent/session-guard.js";
 import { newSession, randomSeed } from "../agent/session.js";
 import type {
   AgentSession,
@@ -28,9 +29,12 @@ export class MemorySessionStore implements SessionStore {
     this.makeId = options.makeId ?? randomUUID;
   }
 
-  create(): Promise<AgentSession> {
+  create(accountId: string | null = null): Promise<AgentSession> {
     const seed = this.makeSeed();
-    const session = newSession(this.createEngine, this.features, seed, this.makeId());
+    const session = {
+      ...newSession(this.createEngine, this.features, seed, this.makeId()),
+      accountId,
+    };
     this.sessions.set(session.id, session);
     return Promise.resolve(session);
   }
@@ -39,9 +43,10 @@ export class MemorySessionStore implements SessionStore {
     return Promise.resolve(this.sessions.get(id));
   }
 
-  acquire(id: string, ttlMs: number): Promise<Lease | null> {
+  acquire(id: string, ttlMs: number, viewer?: string | null): Promise<Lease | null> {
     const session = this.sessions.get(id);
-    if (session === undefined || (this.leases.get(id) ?? 0) > Date.now())
+    const isForeign = viewer !== undefined && !mayUse(session?.accountId, viewer);
+    if (session === undefined || isForeign || (this.leases.get(id) ?? 0) > Date.now())
       return Promise.resolve(null);
     const expiry = Math.max(Date.now() + ttlMs, (this.leases.get(id) ?? 0) + 1);
     this.leases.set(id, expiry);

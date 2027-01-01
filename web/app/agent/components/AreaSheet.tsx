@@ -1,6 +1,7 @@
 "use client";
 import { StationStamps } from "./StationStamps";
 import { useEffect } from "react";
+import { ExternalLinkIcon } from "../../components/icons";
 import { GoogleMapsLink } from "../../components/GoogleMapsLink";
 import { trackArea, trackAreaOnce } from "../lib/areaEvents";
 import { areaName, makeNameOf, preferOverNeighbour } from "../lib/evidence";
@@ -18,6 +19,36 @@ import { BreakdownBars } from "./BreakdownBars";
 import { ConfidenceNotes } from "./ConfidenceNotes";
 import { ExplanationBody } from "./ExplanationTurn";
 import { Sheet } from "./Sheet";
+
+function AreaStreetView({ area }: { area: ShortlistItem }) {
+  const key = process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY?.trim();
+  const location = [area.lat, area.lon].join(",");
+  const name = areaName(area);
+  return (
+    <div className="mt-2 mb-2">
+      {key && (
+        <iframe
+          title={`Street View near ${name}`}
+          src={`https://www.google.com/maps/embed/v1/streetview?${new URLSearchParams({ key, location, radius: "250", source: "outdoor" })}`}
+          className="aspect-video min-h-[200px] w-full rounded-2xl border-0 bg-sage"
+          loading="lazy"
+          referrerPolicy="strict-origin-when-cross-origin"
+          allowFullScreen
+        />
+      )}
+      <a
+        href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${encodeURIComponent(location)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Open Street View near ${name} in a new tab`}
+        className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-moss underline decoration-line-strong underline-offset-4 hover:text-vermilion-deep"
+      >
+        Explore nearby streets
+        <ExternalLinkIcon className="size-3.5" />
+      </a>
+    </div>
+  );
+}
 
 function AreaSummary({
   current,
@@ -51,6 +82,7 @@ function AreaSummary({
           {current.nameJa}
         </p>
       )}
+      <AreaStreetView area={current} />
       <AreaFacts item={current} />
       <SafetyChips safety={current.safety} />
       <p className="mt-3 text-sm leading-relaxed">{whyLine(current, list)}</p>

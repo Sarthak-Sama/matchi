@@ -64,7 +64,7 @@ function BriefHeader({
         <ol className="flex gap-4" aria-label="Search brief progress">
           <BriefStatus index="1" label="Place" complete={placeComplete} />
           <BriefStatus index="2" label="Home" complete={homeComplete} />
-          <BriefStatus index="3" label="Life" complete={lifeComplete} optional />
+          <BriefStatus index="3" label="Life" complete={lifeComplete} />
         </ol>
       </div>
     </div>
@@ -77,7 +77,9 @@ function JourneyFieldset({ search }: { search: OptimizeSearch }) {
   return (
     <fieldset id="search">
       <legend className="flex flex-wrap items-center gap-3">
-        <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">01</span>
+        <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">
+          01
+        </span>
         <span className="font-serif text-2xl font-medium tracking-editorial">The journey</span>
       </legend>
       <div className="mt-4">
@@ -144,7 +146,9 @@ function HomeFieldset({ search }: { search: OptimizeSearch }) {
   return (
     <fieldset className="mt-8">
       <legend className="flex flex-wrap items-center gap-3">
-        <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">02</span>
+        <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">
+          02
+        </span>
         <span className="font-serif text-2xl font-medium tracking-editorial">The home</span>
       </legend>
       <div className="mt-4">
@@ -216,7 +220,9 @@ function PrioritiesSection({
           className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
         >
           <span className="flex flex-wrap items-center gap-3">
-            <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">03</span>
+            <span className="grid size-7 place-items-center self-center rounded-full border border-vermilion/45 font-mono text-xs text-vermilion-deep">
+              03
+            </span>
             <span className="font-serif text-2xl font-medium tracking-editorial">
               Everyday priorities
             </span>
@@ -278,21 +284,14 @@ function SubmitButton({ isLoading }: { readonly isLoading: boolean }) {
   );
 }
 
-function briefStatusText(complete: boolean, optional: boolean): string {
-  if (complete) return "— complete";
-  return optional ? "— optional" : "— incomplete";
-}
-
 function BriefStatus({
   index,
   label,
   complete,
-  optional = false,
 }: {
   readonly index: string;
   readonly label: string;
   readonly complete: boolean;
-  readonly optional?: boolean;
 }) {
   const reducedMotion = usePrefersReducedMotion();
 
@@ -306,7 +305,7 @@ function BriefStatus({
       />
       <span className="font-mono">{index}</span>
       <span>{label}</span>
-      <span className="sr-only">{briefStatusText(complete, optional)}</span>
+      <span className="sr-only">{complete ? "— complete" : "— incomplete"}</span>
     </li>
   );
 }

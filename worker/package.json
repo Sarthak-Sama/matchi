@@ -1,0 +1,28 @@
+{
+  "name": "@tokyo/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "@tokyo/shared": "workspace:*",
+    "graphile-worker": "0.18.1",
+    "pg": "^8.23.0",
+    "web-push": "4.0.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "@types/pg": "^8.23.1",
+    "@types/web-push": "3.6.4",
+    "typescript": "^6.0.3"
+  }
+}

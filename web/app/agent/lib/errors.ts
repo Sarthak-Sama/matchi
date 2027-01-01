@@ -72,16 +72,22 @@ const CHAT_ERRORS = new Map<string, ErrorTemplate>([
     "DATABASE_UNAVAILABLE",
     resend("The area data is unavailable right now. Your message wasn’t lost."),
   ],
+  [
+    "BUSY",
+    resend(
+      "Many people are asking Matchi Agent something right now. Your message wasn’t lost. Try again in a few seconds.",
+    ),
+  ],
   ["SESSION_BUSY", resend("The previous message is still being processed.")],
   [
     "SESSION_NOT_FOUND",
     {
-      message: "This chat expired on the server. Use Start over to begin a new one.",
+      message: "This chat is no longer available. Use Start over to begin a new one.",
       action: "none",
       disablesChat: false,
     },
   ],
-  ["NETWORK_ERROR", resend("Could not reach the server.")],
+  ["NETWORK_ERROR", resend("I couldn’t send that. Check your connection, then send it again.")],
   ["STREAM_INTERRUPTED", resend("The reply was cut off.")],
 ]);
 
@@ -105,10 +111,10 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
 export function messageOf(err: unknown): string {
   if (err instanceof ApiClientError) {
     if (err.code === "ENGINE_UNAVAILABLE" || err.code === "GRAPH_UNAVAILABLE") {
-      return `The recommendation engine is not available on the server yet (${err.code}). ${err.message}`;
+      return "I can’t work out matches right now. Try again in a few minutes.";
     }
     if (err.code === "SESSION_NOT_FOUND")
-      return "The session expired on the server. Use Start over.";
+      return "This chat is no longer available. Use Start over to begin a new one.";
     if (err.code === "SESSION_OUTDATED") return OUTDATED_NOTICE;
     if (err.code === "DAILY_LIMIT" || err.code === "BUDGET_EXHAUSTED") {
       return describeChatError(err.code).message;

@@ -19,16 +19,16 @@ export function useExplanations({ store, run, applyView, log }: ExplanationDeps)
   const { dispatch } = store;
 
   const explain = useCallback(
-    async <T>(
+    async <R extends { result: unknown; view?: AgentStateView }>(
       label: string,
-      call: (sessionId: string) => Promise<{ result: T; view?: AgentStateView }>,
-      toExplanation: (result: T) => Explanation,
-      summary: (result: T) => string,
+      call: (sessionId: string) => Promise<R>,
+      toExplanation: (answer: R) => Explanation,
+      summary: (result: R["result"]) => string,
     ) => {
       const res = await run(label, call);
       if (!res) return;
       if (res.view) applyView(res.view);
-      dispatch({ type: "explanationShown", explanation: toExplanation(res.result) });
+      dispatch({ type: "explanationShown", explanation: toExplanation(res) });
       log(engineEntry(summary(res.result), res.result));
     },
     [run, applyView, dispatch, log],
@@ -39,7 +39,7 @@ export function useExplanations({ store, run, applyView, log }: ExplanationDeps)
       explain(
         "Why not",
         (id) => agentApi.whyNot(id, localityId),
-        (result) => ({ kind: "why_not", result }),
+        ({ result, name }) => ({ kind: "why_not", result, name }),
         (result) => `why-not ${localityId}: ${result.kind}`,
       ),
     [explain],
@@ -50,7 +50,7 @@ export function useExplanations({ store, run, applyView, log }: ExplanationDeps)
       explain(
         "Compare",
         (id) => agentApi.compare(id, a, b),
-        (result) => ({ kind: "compare", result }),
+        ({ result }) => ({ kind: "compare", result }),
         () => `compare ${a} vs ${b}`,
       ),
     [explain],
@@ -61,7 +61,7 @@ export function useExplanations({ store, run, applyView, log }: ExplanationDeps)
       explain(
         "Relax",
         (id) => agentApi.relax(id),
-        (result) => ({ kind: "relax", result }),
+        ({ result }) => ({ kind: "relax", result }),
         (result) => `relax: ${result.length} option${result.length === 1 ? "" : "s"}`,
       ),
     [explain],

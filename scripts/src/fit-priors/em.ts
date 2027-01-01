@@ -4,11 +4,25 @@ import {
   ARCHETYPES,
   C_T_SIGMA,
   HAND_SET_PRIORS,
+  HOME_FEATURE_KEYS,
+  HOME_WEIGHT_SIGMA,
   LAYOUT_CLASSES,
   MAX_LOG_SHIFT,
   MIN_ARCHETYPE_PROB,
+  moveProposal,
 } from "@tokyo/shared";
-import type { FittedPriors, LayoutClass, ProposalStats, SessionPosterior } from "@tokyo/shared";
+import type {
+  FittedPriors,
+  HomeFeatureKey,
+  HomeProposal,
+  HomeShift,
+  LayoutClass,
+  MovedProposal,
+  ProposalStats,
+  SessionPosterior,
+} from "@tokyo/shared";
+
+import { mean } from "../lib/stats.js";
 
 export interface FitOptions {
   minSessions: number;
@@ -324,4 +338,201 @@ export function meanLogLikelihoodGain(
     }
   }
   return used > 0 ? total / used : 0;
+}
+
+const HOME_WEIGHTS = HOME_FEATURE_KEYS.length;
+// Low on purpose: leaving out the people with the strongest tastes would flatten the average.
+const HOME_MIN_ESS = 5;
+// A few choices tell little about one person, so even ten of these would pull the average of 500
+// people well back towards the current set.
+const HOME_PSEUDO_COUNT = 1;
+// Of the log of a typical value: about 11% either way. In simulated sessions, weights known less
+// well than this came out wrong by more than their error said, so they stay as they are.
+const HOME_MAX_STANDARD_ERROR = 0.11;
+const HELD_OUT_EVERY = 5;
+const HOME_MAX_ITERATIONS = 100;
+// Far below what 500 sessions can tell apart.
+const HOME_TOLERANCE = 1e-3;
+
+export interface HomePosterior {
+  weights: Float32Array;
+  ess: number;
+  block: number;
+}
+
+export interface HomeWeightReport {
+  // Against the hand-set value: 1.2 is a fifth more.
+  timesHandSet: number;
+  // Of the log of the value. Null when the choices say nothing about it.
+  standardError: number | null;
+  learned: boolean;
+}
+
+export interface HomeFitReport {
+  result: "too_few_sessions" | "predicts_no_better" | "nothing_identified" | "learned";
+  sessions: number;
+  needed: number;
+  skippedLowEss: number;
+  weights?: Record<HomeFeatureKey, HomeWeightReport>;
+  // How much likelier the held-out sessions' choices are under the new set, as a mean log ratio.
+  heldOut?: { sessions: number; gain: number; standardError: number };
+}
+
+function expectedCentres(session: HomePosterior, block: MovedProposal): number[] {
+  const sums = new Array<number>(HOME_WEIGHTS).fill(0);
+  let total = 0;
+  for (let i = 0; i < session.weights.length; i++) {
+    const mass = session.weights[i]! * block.density[i]!;
+    total += mass;
+    for (let j = 0; j < HOME_WEIGHTS; j++) sums[j]! += mass * block.centre[i * HOME_WEIGHTS + j]!;
+  }
+  return sums.map((sum) => sum / total);
+}
+
+function centresOf(
+  sessions: readonly HomePosterior[],
+  proposals: readonly HomeProposal[],
+  shift: readonly number[],
+): number[][] {
+  const blocks = proposals.map((proposal) => moveProposal(proposal, shift));
+  return sessions.map((session) => expectedCentres(session, blocks[session.block]!));
+}
+
+interface HomeEmInput {
+  sessions: readonly HomePosterior[];
+  proposals: readonly HomeProposal[];
+  // The current set, as logs against the hand-set one.
+  current: readonly number[];
+  isFree: readonly boolean[];
+}
+
+function runHomeEm({ sessions, proposals, current, isFree }: HomeEmInput): number[] {
+  let shift = new Array<number>(HOME_WEIGHTS).fill(0);
+  for (let iteration = 0; iteration < HOME_MAX_ITERATIONS; iteration++) {
+    const centres = centresOf(sessions, proposals, shift);
+    const next = shift.map((_, j) => {
+      if (!isFree[j]) return 0;
+      const sum = centres.reduce((total, row) => total + row[j]!, 0);
+      const moved = sum / (sessions.length + HOME_PSEUDO_COUNT);
+      // One sigma at most from the samples it was judged with, as for areas.
+      const near = Math.max(-HOME_WEIGHT_SIGMA, Math.min(HOME_WEIGHT_SIGMA, moved));
+      const total = Math.max(-MAX_LOG_SHIFT, Math.min(MAX_LOG_SHIFT, current[j]! + near));
+      return total - current[j]!;
+    });
+    const change = Math.max(...next.map((value, j) => Math.abs(value - shift[j]!)));
+    shift = next;
+    if (change < HOME_TOLERANCE) break;
+  }
+  return shift;
+}
+
+function invert(matrix: readonly (readonly number[])[]): number[][] | null {
+  const size = matrix.length;
+  const rows = matrix.map((row, i) => [...row, ...row.map((_, j) => (i === j ? 1 : 0))]);
+  for (let column = 0; column < size; column++) {
+    let pivot = column;
+    for (let i = column + 1; i < size; i++) {
+      if (Math.abs(rows[i]![column]!) > Math.abs(rows[pivot]![column]!)) pivot = i;
+    }
+    [rows[column], rows[pivot]] = [rows[pivot]!, rows[column]!];
+    const lead = rows[column]![column]!;
+    if (Math.abs(lead) < 1e-9) return null;
+    rows[column] = rows[column]!.map((value) => value / lead);
+    for (let i = 0; i < size; i++) {
+      const factor = rows[i]![column]!;
+      if (i === column || factor === 0) continue;
+      rows[i] = rows[i]!.map((value, j) => value - factor * rows[column]![j]!);
+    }
+  }
+  return rows.map((row) => row.slice(size));
+}
+
+// From how much the sessions disagree about each centre. A weight the choices are silent on has
+// the same centre in every session, so it carries no information.
+function standardErrors(centres: readonly number[][]): (number | null)[] {
+  const variance = HOME_WEIGHT_SIGMA * HOME_WEIGHT_SIGMA;
+  const middle = HOME_FEATURE_KEYS.map((_, j) => mean(centres.map((row) => row[j]!)));
+  const scores = centres.map((row) => row.map((value, j) => (value - middle[j]!) / variance));
+  const information = (a: number, b: number): number =>
+    scores.reduce((sum, row) => sum + row[a]! * row[b]!, 0);
+  const told = middle.map((_, j) => j).filter((j) => information(j, j) > 1);
+  const covariance = invert(told.map((a) => told.map((b) => information(a, b))));
+  return middle.map((_, j) => {
+    const at = told.indexOf(j);
+    const found = at < 0 ? undefined : covariance?.[at]?.[at];
+    return found !== undefined && found > 0 ? Math.sqrt(found) : null;
+  });
+}
+
+function heldOutGain(
+  sessions: readonly HomePosterior[],
+  proposals: readonly HomeProposal[],
+  shift: readonly number[],
+): { sessions: number; gain: number; standardError: number } {
+  const blocks = proposals.map((proposal) => moveProposal(proposal, shift));
+  const gains = sessions.map(({ weights, block }) => {
+    const { density } = blocks[block]!;
+    return Math.log(weights.reduce((sum, weight, i) => sum + weight * density[i]!, 0));
+  });
+  const gain = mean(gains);
+  const spread = mean(gains.map((one) => (one - gain) ** 2));
+  return { sessions: gains.length, gain, standardError: Math.sqrt(spread / gains.length) };
+}
+
+const NO_SHIFT = Object.fromEntries(HOME_FEATURE_KEYS.map((key) => [key, 0])) as HomeShift;
+
+// The typical yen value of each home weight. The result is null, and nothing changes, below the
+// session gate and when choices it was not fitted on are not clearly likelier than under `base`.
+export function fitHomeWeights(
+  proposals: readonly HomeProposal[],
+  posteriors: readonly HomePosterior[],
+  { minSessions = DEFAULT_FIT_OPTIONS.minSessions, base = HAND_SET_PRIORS }: Partial<FitOptions>,
+): { homeShift: HomeShift | null; report: HomeFitReport } {
+  const isUsable = (posterior: HomePosterior): boolean => posterior.ess >= HOME_MIN_ESS;
+  const report = {
+    sessions: posteriors.length,
+    needed: minSessions,
+    skippedLowEss: posteriors.filter((posterior) => !isUsable(posterior)).length,
+  };
+  if (posteriors.length < minSessions) {
+    return { homeShift: null, report: { result: "too_few_sessions", ...report } };
+  }
+  // Who is held out is settled before anyone is left out, so it never depends on the fit.
+  const training = posteriors.filter((one, i) => i % HELD_OUT_EVERY !== 0 && isUsable(one));
+  const heldOut = posteriors.filter((one, i) => i % HELD_OUT_EVERY === 0 && isUsable(one));
+  const currentShift = base.homeShift ?? NO_SHIFT;
+  const current = HOME_FEATURE_KEYS.map((key) => currentShift[key]);
+
+  const all = { sessions: training, proposals, current, isFree: current.map(() => true) };
+  const errors = standardErrors(centresOf(training, proposals, runHomeEm(all)));
+  const isFree = errors.map((error) => error !== null && error <= HOME_MAX_STANDARD_ERROR);
+  const moved = runHomeEm({ ...all, isFree });
+  const homeShift = Object.fromEntries(
+    HOME_FEATURE_KEYS.map((key, j) => [key, current[j]! + moved[j]!]),
+  ) as HomeShift;
+  const weights = Object.fromEntries(
+    HOME_FEATURE_KEYS.map((key, j) => [
+      key,
+      {
+        timesHandSet: Math.exp(homeShift[key]),
+        standardError: errors[j]!,
+        learned: isFree[j]!,
+      },
+    ]),
+  ) as Record<HomeFeatureKey, HomeWeightReport>;
+  if (!isFree.includes(true)) {
+    return { homeShift: null, report: { result: "nothing_identified", ...report, weights } };
+  }
+  const gain = heldOutGain(heldOut, proposals, moved);
+  // More than chance alone would often give.
+  const isBetter = gain.gain > gain.standardError;
+  return {
+    homeShift: isBetter ? homeShift : null,
+    report: {
+      result: isBetter ? "learned" : "predicts_no_better",
+      ...report,
+      weights,
+      heldOut: gain,
+    },
+  };
 }

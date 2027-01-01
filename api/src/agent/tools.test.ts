@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DbPool } from "../db.js";
 import { RECOMMENDATION, stubEngine, stubToolContext } from "../test-support/engine-stub.js";
 import { roundRent } from "./tool-format.js";
+import { spreadTrips } from "./home-wants.js";
 import type { ToolContext } from "./tool-types.js";
 import { createAgentTools } from "./tools.js";
 
@@ -314,10 +315,69 @@ describe("agent tools", () => {
     ]);
   });
 
+  it("keeps one friend's destination theirs when it is said again", () => {
+    const party = { people: 2, ownDoors: true, moneyIs: "each" as const, maxGapDays: 45 };
+    const trip = { label: "School", tripsPerWeek: 5, period: "peak" as const };
+    const school = { ...trip, id: "school", stationId: "s1", person: 1 };
+    const other = { ...trip, id: "other", stationId: "s2", person: 2 };
+    const owners = (anchors: Parameters<typeof spreadTrips>[0]) =>
+      spreadTrips(anchors, party, party, [school, other]).map((a) => [a.stationId, a.person]);
+    const unowned = { label: "School", tripsPerWeek: 5, period: "peak" as const, stationId: "s1" };
+
+    // Added again, and sent again as a whole list without saying whose it is.
+    for (const again of [
+      [school, other, { ...unowned, id: "school_2" }],
+      [{ ...unowned, id: "school" }, other],
+    ]) {
+      expect(owners(again)).toEqual([
+        ["s1", 1],
+        ["s2", 2],
+      ]);
+    }
+  });
+
+  it("set_profile refuses a one-room layout for friends who want a room each", async () => {
+    const homeTools = createAgentTools({ homesEnabled: true });
+    const { context, engine } = ctx();
+    const party = { people: 2, ownDoors: true, moneyIs: "each" };
+    const run = (layouts: string[]) =>
+      homeTools.run("set_profile", { home: { layouts, party } }, context);
+
+    expect(await run(["1K", "1R"])).toMatchObject({ ok: false });
+    expect(engine.snapshot().profile.home).toBeUndefined();
+    expect(await run(["1LDK", "2DK"])).toMatchObject({ ok: true });
+  });
+
+  it("set_profile never lets a stored amount change hands between one person and the household", async () => {
+    const homeTools = createAgentTools({ homesEnabled: true });
+    const { context, engine } = ctx();
+    const party = { people: 2, ownDoors: true, moneyIs: "each" as const, maxGapDays: 45 };
+    engine.setProfile({
+      ...engine.snapshot().profile,
+      budget: { value: 100_000, firm: true },
+      home: { types: [], party },
+    });
+    const refused = { ok: false, error: { code: "invalid_input" } };
+    const run = (args: object) => homeTools.run("set_profile", args, context);
+
+    // A new figure that doesn't say whose it is, and a new basis without the figure said again.
+    expect(await run({ budget: { value: 200_000, firm: true } })).toMatchObject(refused);
+    expect(await run({ home: { party: { moneyIs: "total" } } })).toMatchObject(refused);
+    expect(engine.snapshot().profile.budget?.value).toBe(100_000);
+
+    const budget = { value: 200_000, firm: true };
+    expect(await run({ budget, home: { party: { moneyIs: "total" } } })).toMatchObject({
+      ok: true,
+      result: { money_means: expect.stringContaining("100000 yen for each") },
+    });
+  });
+
   it("set_profile resolves a place by name and rejects a budget above the cap", async () => {
     const pool: DbPool = {
       query: vi.fn().mockResolvedValue({
-        rows: [{ id: "S9", nameEn: "Shinjuku", nameJa: "新宿", lat: 35.69, lon: 139.7 }],
+        rows: [
+          { id: "S9", nameEn: "Shinjuku", nameJa: "新宿", lat: 35.69, lon: 139.7, aliases: [] },
+        ],
       }),
     };
     const { context, engine } = ctx({ pool });

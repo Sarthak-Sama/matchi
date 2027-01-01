@@ -1,14 +1,30 @@
 "use client";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { MAX_SHOWN_HOMES } from "@tokyo/shared";
 import { confidenceMeter, hasBrief } from "../lib/derive";
-import type { AgentStateView, Profile, Recommendation, ShortlistItem } from "../lib/types";
+import { makeNameOf } from "../lib/evidence";
+import type {
+  AgentStateView,
+  LoggedEvidence,
+  Profile,
+  Recommendation,
+  ShortlistItem,
+} from "../lib/types";
+import { isHomeEvidence } from "../lib/homes";
 import { useCompare } from "../lib/useCompare";
+import type { HomeActions } from "../lib/useHomes";
 import { ConfidenceMeter } from "./ConfidenceMeter";
 import { DataSources } from "./DataSources";
-import { ShareOutcome } from "./ShareOutcome";
+import { HomesLoading } from "./homes/HomesNotice";
+import { HomesPane } from "./homes/HomesPane";
+import type { OpenHome } from "./homes/HomeSheet";
+import { ShareOutcome, TookOneOfThese, useSharedOutcome } from "./ShareOutcome";
 import { ShortlistBody, type ShortlistActions } from "./ShortlistBody";
+import { Tabs } from "./Tabs";
+import { YourBrief } from "./YourBrief";
 
 const NO_ITEMS: ShortlistItem[] = [];
+const NO_EVIDENCE: LoggedEvidence[] = [];
 
 function useCompareRetention(
   shortlist: ShortlistItem[],
@@ -74,6 +90,92 @@ function ShortlistSkeleton() {
   );
 }
 
+export type ShortlistTab = "areas" | "homes";
+
+const TABS: { id: ShortlistTab; label: string }[] = [
+  { id: "areas", label: "Areas" },
+  { id: "homes", label: "Homes" },
+];
+
+function TabSwitch({ tab, onTab }: { tab: ShortlistTab; onTab: (tab: ShortlistTab) => void }) {
+  return (
+    <div className="mb-5">
+      <Tabs label="Show areas or homes" tabs={TABS} tab={tab} onTab={onTab} />
+    </div>
+  );
+}
+
+export interface HomesProps {
+  actions: HomeActions;
+  orderChanged: boolean;
+  step: string | null;
+  onOpen: (open: OpenHome) => void;
+  onOpenToAsk: (houseId: string) => void;
+  onAsk: ((text: string) => void) | null;
+}
+
+function HomesTab({
+  view,
+  sessionId,
+  busy,
+  streaming,
+  areaActions,
+  homes,
+  onDetails,
+  onShown,
+}: {
+  view: AgentStateView;
+  sessionId: string;
+  busy: boolean;
+  streaming: boolean;
+  areaActions: ShortlistActions;
+  homes: HomesProps;
+  onDetails: () => void;
+  onShown: (houseIds: string[]) => void;
+}) {
+  const disabled = busy || streaming;
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-2xl font-bold tracking-editorial">Homes for you</h2>
+        {view.homes && (
+          <p className="tnum text-xs text-ink-muted">
+            {view.homes.recommendation.total.toLocaleString("en-US")} fit
+          </p>
+        )}
+      </div>
+      {hasBrief(view.profile) && (
+        <YourBrief
+          profile={view.profile}
+          evidence={view.evidence.filter((item) => !isHomeEvidence(item))}
+          names={makeNameOf(view.recommendation?.shortlist ?? [])}
+          locked={disabled}
+          onRemove={(item) => void areaActions.onRemoveEvidence(item)}
+          onSetStrength={(id, strength) => void areaActions.onSetStrength(id, strength)}
+          onDetails={onDetails}
+        />
+      )}
+      {view.homes ? (
+        <HomesPane
+          view={view}
+          homes={view.homes}
+          sessionId={sessionId}
+          orderChanged={homes.orderChanged}
+          disabled={disabled}
+          actions={homes.actions}
+          onOpen={(home, card) => homes.onOpen({ home, card })}
+          onAsk={homes.onAsk}
+          onOpenToAsk={homes.onOpenToAsk}
+          onDetails={onDetails}
+          onShown={onShown}
+        />
+      ) : (
+        <HomesLoading step={homes.step} />
+      )}
+    </>
+  );
+}
+
 export function ShortlistPane({
   view,
   sessionId,
@@ -86,6 +188,9 @@ export function ShortlistPane({
   onArea,
   deltas,
   summary,
+  tab,
+  onTab,
+  homes,
 }: {
   view: AgentStateView | null;
   sessionId: string | null;
@@ -98,18 +203,55 @@ export function ShortlistPane({
   onArea: (id: string) => void;
   deltas: Record<string, number | "New">;
   summary: string;
+  tab: ShortlistTab | null;
+  onTab: (tab: ShortlistTab) => void;
+  homes: HomesProps;
 }) {
   const rec = view?.recommendation;
   const profile = view?.profile;
   const ready = hasBrief(profile);
   const shortlist = rec?.shortlist ?? NO_ITEMS;
   useCompareRetention(shortlist, pinned, sessionId);
+  const [shownHomes, setShownHomes] = useState<string[]>([]);
+  const areHomesShown = tab === "homes" && view?.homes != null;
+  const outcome = useSharedOutcome({
+    sessionId,
+    busy: engineBusy || streaming,
+    evidence: view?.evidence ?? NO_EVIDENCE,
+    shortlist,
+    pinned,
+    shownHomes: areHomesShown ? shownHomes.slice(0, MAX_SHOWN_HOMES) : null,
+  });
+
+  if (tab === "homes" && view && sessionId)
+    return (
+      <div
+        className={`transition-opacity motion-reduce:transition-none ${streaming && view.homes ? "opacity-60" : ""}`}
+        aria-busy={streaming}
+      >
+        <TabSwitch tab={tab} onTab={onTab} />
+        <TookOneOfThese outcome={outcome} />
+        <HomesTab
+          view={view}
+          sessionId={sessionId}
+          busy={engineBusy}
+          streaming={streaming}
+          areaActions={actions}
+          homes={homes}
+          onDetails={onDetails}
+          onShown={setShownHomes}
+        />
+        <ShareOutcome outcome={outcome} />
+      </div>
+    );
 
   return (
     <div
       className={`transition-opacity motion-reduce:transition-none ${streaming ? "opacity-60" : ""}`}
       aria-busy={streaming}
     >
+      {tab && <TabSwitch tab={tab} onTab={onTab} />}
+      <TookOneOfThese outcome={outcome} />
       <ShortlistStatus rec={rec} profile={profile} engineBusy={engineBusy} summary={summary} />
       {sessionId && (
         <ShortlistBody
@@ -126,16 +268,7 @@ export function ShortlistPane({
         />
       )}
       {!sessionId && <ShortlistSkeleton />}
-      {ready && rec && (
-        <ShareOutcome
-          key={sessionId}
-          sessionId={sessionId}
-          busy={engineBusy}
-          evidence={view?.evidence ?? []}
-          shortlist={shortlist}
-          pinned={pinned}
-        />
-      )}
+      {ready && rec && <ShareOutcome outcome={outcome} />}
       <DataSources />
     </div>
   );

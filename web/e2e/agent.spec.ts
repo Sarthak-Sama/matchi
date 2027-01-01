@@ -108,6 +108,8 @@ const SHORTLIST = [
 ];
 
 const EMPTY_VIEW: AgentStateView = {
+  mode: "areas",
+  homes: null,
   profile: { anchors: [], enoughMultipliers: {} },
   evidence: [],
   belief: { params: [], ess: 4000, lowConfidence: false, scale: 100_000 },
@@ -117,6 +119,8 @@ const EMPTY_VIEW: AgentStateView = {
 };
 
 const RESULT_VIEW: AgentStateView = {
+  mode: "areas",
+  homes: null,
   profile: {
     anchors: [
       { id: "work", label: "Shinjuku", stationId: "st-shinjuku", tripsPerWeek: 5, period: "peak" },
@@ -183,6 +187,8 @@ async function handle(route: Route) {
   if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
   if (request.method() === "GET" && pathname === `/v1/agent/session/${SESSION_ID}`)
     return route.fulfill({ json: { turns: [], view: EMPTY_VIEW }, headers: CORS });
+  if (request.method() === "GET" && pathname === `/v1/agent/session/${SESSION_ID}/outcome`)
+    return route.fulfill({ json: { stored: false, tookOneOf: null }, headers: CORS });
   if (request.method() === "POST" && pathname === "/v1/agent/session")
     return route.fulfill({ json: { sessionId: SESSION_ID, view: EMPTY_VIEW }, headers: CORS });
   if (request.method() === "POST" && pathname === "/v1/agent/turn")
@@ -268,6 +274,10 @@ test("sending a message shows the reply and shortlist cards, and a card opens it
   const sheet = page.getByRole("dialog", { name: "Nakano" });
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText("about ¥83–101k");
+  await expect(sheet.getByRole("link", { name: /Open Street View near Nakano/ })).toHaveAttribute(
+    "href",
+    "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=35.7%2C139.7",
+  );
   await expect(sheet).toContainText("Daycare 3");
   await sheet.getByRole("button", { name: "Save on this device" }).click();
   await expect(sheet.getByText("Saved places on this device (1)")).toBeVisible();
@@ -497,4 +507,21 @@ test("build a personal brief from the illustrated street and railway", async ({ 
   await expect(page.locator("#agent-message")).toHaveValue(
     "I work near Ueno. I’d like a grocery store and a park nearby. I’d travel 20 extra minutes each way to save ¥20,000 a month.",
   );
+});
+
+test("neighborhood suggestions preserve the draft and wait for send", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/agent");
+  const input = page.getByRole("textbox", { name: "Message to Matchi Agent" });
+  await input.fill("I study in Ueno.");
+  const trigger = page.getByLabel("Add a neighborhood preference");
+  await trigger.click();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await page.getByRole("button", { name: "Parks", exact: true }).click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("I study in Ueno.\nI’d love to live near a park.");
+  await page.getByRole("button", { name: "I work near…" }).click();
+  await expect(input).toHaveValue(/near a park\.\nI work near $/);
 });
