@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { UNKNOWN_FEES, type Fee, type FeeKey, type Fees } from "../../contracts/fees.js";
 import type { HouseRecord, RoomRecord, SourceRecord } from "../../contracts/homes.js";
+import { ProfileSchema } from "../contract/profile.js";
 import { createEngine } from "../index.js";
 import { SYNTHETIC_PARAMS, syntheticAreas } from "../synthetic-fixtures.js";
 import type { HomeInventory, Profile } from "../types.js";
@@ -277,5 +278,26 @@ describe("a flat each in one building", () => {
   ])("does not pair a flat with %s", (_, room, facts, name) => {
     const houses = [flat("a", "見本ハイツ"), flat("b", name, { auto_lock: true, ...facts })];
     expect(missesOf(houses, [studio("a1", "a"), studio("b1", "b", room)])).toEqual([]);
+  });
+});
+
+describe("a layout nobody stated", () => {
+  const flat = (id: string, sizeSqm: number): [HouseRecord, RoomRecord] => [
+    houseOf(id, { homeType: "apartment" }),
+    roomOf(`${id} room`, id, { roomType: "unit", bedrooms: [], sizeSqm }),
+  ];
+
+  it("counts a flat as the one asked for only when it is big enough to be one", () => {
+    const flats = [flat("tiny", 14), flat("roomy", 41)];
+    const session = sessionOf(
+      ProfileSchema.parse({
+        budget: { value: 90_000, firm: true },
+        home: { types: ["apartment"], layouts: ["1LDK"], stayMonths: 12 },
+      }),
+      flats.map(([house]) => house),
+      flats.map(([, room]) => room),
+    );
+    expect(session.recommend().shortlist.map((home) => home.houseId)).toEqual(["roomy"]);
+    expect(session.whyNot("tiny")).toMatchObject({ kind: "excluded", why: "layout" });
   });
 });

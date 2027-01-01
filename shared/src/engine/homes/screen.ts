@@ -15,7 +15,7 @@ import {
   type StayTerms,
   type UnknownCost,
 } from "../../domain/stay-cost.js";
-import { meetsLayout } from "../../domain/layout.js";
+import { isTooSmallFor, meetsLayout } from "../../domain/layout.js";
 import { quantile } from "../../domain/stats.js";
 import { monthlyHours } from "../area-terms.js";
 import { FIRM_LIMIT_CONFIDENCE, anchorCaps, firmCapMet, travelNoiseSd } from "../firm-limits.js";
@@ -367,7 +367,7 @@ function accepted(party: Party, rules: Rules, kind: number, house: number, room:
 
 function roomFailure(search: Search, kind: number, room: number, odds: number): number {
   const { party, catalog } = search;
-  const { type, bedrooms } = catalog.rooms.numbers;
+  const { type, bedrooms, sizeSqm } = catalog.rooms.numbers;
   if (kind === SHARE_HOUSE) {
     const own = type[room] === PRIVATE_ROOM || type[room] === WHOLE_UNIT;
     const enough = party.ownDoors || (party.people <= 2 && party.bedrooms === 1);
@@ -376,7 +376,9 @@ function roomFailure(search: Search, kind: number, room: number, odds: number): 
   const isEnough = bedrooms[room]! >= party.bedrooms || party.bedrooms === 1;
   if (!isEnough) return BIT.not_enough_rooms;
   const { layouts } = search.profile.home ?? {};
-  const isOther = layouts && meetsLayout(catalog.rooms.info[room]!.layout, layouts) === false;
+  // An advert silent about its layout still gives itself away by its size.
+  const fits = layouts && meetsLayout(catalog.rooms.info[room]!.layout, layouts);
+  const isOther = fits === null ? isTooSmallFor(sizeSqm[room]!, layouts!) : fits === false;
   return (isOther ? BIT.layout : 0) | (odds === 0 ? BIT.walk_through : 0);
 }
 
