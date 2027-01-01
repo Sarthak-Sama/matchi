@@ -17,15 +17,13 @@ import { homeDb } from "../db.js";
 import { omit } from "../lib/omit.js";
 import { searchAreas } from "./area-name-match.js";
 import { areaById } from "./feature-store.js";
+import { LimitInputSchema, limitOf, settleLimit } from "./limits.js";
 import { ToolFailure } from "./tool-types.js";
 import type { ToolContext } from "./tool-types.js";
 
 const DEFAULT_WALK_MINUTES = 15;
 const MAX_OPEN_WISHES = 10;
 const OLDEST_YEAR = 1850;
-
-const limitOf = (value: z.ZodNumber) => z.object({ value, firm: z.boolean().default(true) });
-export const FirmLimitSchema = limitOf(z.number().positive());
 
 const CLEARABLE = [
   "types",
@@ -46,7 +44,7 @@ export const HomeInputSchema = z
     types: z.array(HomeKindSchema).max(3).optional(),
     layouts: z.array(z.string().min(2).max(12)).min(1).max(8).optional(),
     stayMonths: z.number().int().min(1).max(120).optional(),
-    moveInBudget: FirmLimitSchema.optional(),
+    moveInBudget: LimitInputSchema.optional(),
     moveInBy: z.iso.date().optional(),
     areas: z.array(z.string().min(1).max(100)).max(20).optional(),
     places: z
@@ -400,6 +398,13 @@ export async function placeNames(ctx: ToolContext): Promise<ReadonlyMap<string, 
 
 // People
 
+// An amount said for everyone, as each one's share, or the other way round.
+export function inBasisOf(yen: number, before: Party | undefined, now: Party | undefined): number {
+  const isEach = (party: Party | undefined): boolean => party?.moneyIs === "each";
+  const together = isEach(before) ? yen * before!.people : yen;
+  return isEach(now) ? together / now!.people : together;
+}
+
 function mergeParty(
   current: Party | undefined,
   input: HomeInput["party"],
@@ -471,10 +476,30 @@ export function spreadTrips(
 
 // All together
 
-// The fields the person's new words replace as they are.
-function stated(input: HomeInput): Partial<HomeWants> {
-  const { stayMonths, moveInBudget, moveInBy, asCheapAsPossible, maxDeposit, maxKeyMoney } = input;
-  const fields = { stayMonths, moveInBudget, moveInBy, asCheapAsPossible, maxDeposit, maxKeyMoney };
+// The fields the person's new words replace.
+function stated(
+  input: HomeInput,
+  before: HomeWants,
+  party: Party | undefined,
+  message: string,
+): Partial<HomeWants> {
+  const { stayMonths, moveInBy, asCheapAsPossible } = input;
+  const settled = (key: "moveInBudget" | "maxDeposit" | "maxKeyMoney") =>
+    input[key] &&
+    settleLimit(
+      input[key],
+      before[key],
+      message,
+      before[key] && inBasisOf(before[key].value, before.party, party),
+    );
+  const fields = {
+    stayMonths,
+    moveInBy,
+    asCheapAsPossible,
+    moveInBudget: settled("moveInBudget"),
+    maxDeposit: settled("maxDeposit"),
+    maxKeyMoney: settled("maxKeyMoney"),
+  };
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 }
 
@@ -511,7 +536,7 @@ export async function mergeHomeWants(
     layouts && kept.types.length === 0 ? ["apartment", "house"] : kept.types;
   const home: HomeWants = {
     ...kept,
-    ...stated(input),
+    ...stated(input, current, party, ctx.message ?? ""),
     types: input.types ?? usualTypes,
     ...(layouts ? { layouts: layouts.names } : {}),
     places,

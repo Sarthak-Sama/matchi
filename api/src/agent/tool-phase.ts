@@ -1,7 +1,7 @@
 import { TOOL_FAILED_MESSAGE } from "./errors.js";
 import type { ChatMessage, ModelResponse, ModelToolCall } from "./model-client.js";
 import { buildSessionView } from "./state-view.js";
-import type { ToolResult } from "./tool-types.js";
+import type { ToolContext, ToolResult } from "./tool-types.js";
 import { MUTATING_TOOLS } from "./tools.js";
 import { MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN, turnTokens } from "./turn.js";
 import type { Turn } from "./turn.js";
@@ -156,9 +156,15 @@ async function runModelCall(
     return finishCall(turn, phase, call, BUDGET_EXCEEDED, startedAt);
   }
   phase.callsUsed++;
-  const result = await turn.input.tools.run(call.name, call.arguments, turn.input.toolContext);
+  const result = await turn.input.tools.run(call.name, call.arguments, contextOf(turn));
   return finishCall(turn, phase, call, result, startedAt);
 }
+
+// The tools check what the model says the person said against their own words.
+const contextOf = ({ input }: Turn): ToolContext => ({
+  ...input.toolContext,
+  message: input.message,
+});
 
 async function runHarnessCall(
   turn: Turn,
@@ -166,7 +172,7 @@ async function runHarnessCall(
   call: ModelToolCall,
 ): Promise<ToolResult> {
   const startedAt = startCall(turn, call);
-  const result = await turn.input.tools.run(call.name, call.arguments, turn.input.toolContext);
+  const result = await turn.input.tools.run(call.name, call.arguments, contextOf(turn));
   return finishCall(turn, phase, call, result, startedAt);
 }
 

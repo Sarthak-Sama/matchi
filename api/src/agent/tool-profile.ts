@@ -1,12 +1,13 @@
 import { AnchorSchema, FeatureKeySchema, LimitSchema, ProfileSchema } from "@tokyo/shared";
-import type { Anchor, Profile, ProfileResult } from "@tokyo/shared";
+import type { Anchor, Party, Profile, ProfileResult } from "@tokyo/shared";
 import { z } from "zod";
 
 import { omit } from "../lib/omit.js";
 import { resolveDestination } from "./destinations.js";
 import type { FoundDestination } from "./destinations.js";
-import { FirmLimitSchema, HomeInputSchema, mergeHomeWants, spreadTrips } from "./home-wants.js";
+import { HomeInputSchema, inBasisOf, mergeHomeWants, spreadTrips } from "./home-wants.js";
 import type { HomeInput } from "./home-wants.js";
+import { LimitInputSchema, settleLimit } from "./limits.js";
 import { applyProfile, assignAnchorIds } from "./profile.js";
 import { formatProfile, optionalFields } from "./tool-format.js";
 import { formatHomeWants } from "./tool-format-homes.js";
@@ -204,7 +205,7 @@ const DEFAULT_TRIPS_PER_WEEK = 5;
 
 const HomeAnchorInputSchema = ProfileAnchorInputSchema.extend({
   tripsPerWeek: z.number().positive().default(DEFAULT_TRIPS_PER_WEEK),
-  cap: FirmLimitSchema.optional(),
+  cap: LimitInputSchema.optional(),
 });
 
 const SetHomeProfileInputSchema = z
@@ -213,8 +214,8 @@ const SetHomeProfileInputSchema = z
     anchors: z.array(HomeAnchorInputSchema).max(MAX_HOME_ANCHORS).optional(),
     add_anchors: z.array(HomeAnchorInputSchema).max(MAX_HOME_ANCHORS).optional(),
     remove_anchor_ids: z.array(z.string().min(1)).max(MAX_HOME_ANCHORS).optional(),
-    budget: FirmLimitSchema.extend({ rather: z.number().positive().optional() }).optional(),
-    commuteCap: FirmLimitSchema.optional(),
+    budget: LimitInputSchema.extend({ rather: z.number().positive().optional() }).optional(),
+    commuteCap: LimitInputSchema.optional(),
     home: HomeInputSchema.optional(),
   })
   .strict();
@@ -265,6 +266,40 @@ function assertMoneyBasis(
   );
 }
 
+type HomeProfileInput = Omit<z.output<typeof SetHomeProfileInputSchema>, "home">;
+
+function withSettledLimits(
+  input: HomeProfileInput,
+  home: HomeInput | undefined,
+  current: Profile,
+  message: string,
+): SetProfileInput & { budget?: NonNullable<Profile["budget"]> } {
+  const { budget, commuteCap, anchors, add_anchors, ...rest } = input;
+  const withCaps = (list: typeof anchors) =>
+    list?.map(({ cap, ...anchor }) => {
+      if (!cap) return anchor;
+      const known = current.anchors.find((a) => a.id === anchor.id || a.label === anchor.label);
+      return { ...anchor, cap: settleLimit(cap, known?.cap, message) };
+    });
+  const before = current.home?.party;
+  const party = { people: 1, moneyIs: "total", ...before, ...home?.party } as Party;
+  const sameYen = current.budget && inBasisOf(current.budget.value, before, party);
+  return {
+    ...rest,
+    ...(anchors ? { anchors: withCaps(anchors) } : {}),
+    ...(add_anchors ? { add_anchors: withCaps(add_anchors) } : {}),
+    ...(commuteCap ? { commuteCap: settleLimit(commuteCap, current.commuteCap, message) } : {}),
+    ...(budget
+      ? {
+          budget: {
+            ...settleLimit(budget, current.budget, message, sameYen),
+            ...(budget.rather === undefined ? {} : { rather: budget.rather }),
+          },
+        }
+      : {}),
+  };
+}
+
 // Said back after storing, so a figure taken the wrong way round shows.
 function moneyMeans({ budget, home }: Profile): string | null {
   const party = home?.party;
@@ -285,7 +320,8 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
     "destination; anchors replaces the list, add_anchors appends, remove_anchor_ids removes. budget: yen a month, with rather when they prefer to pay less than their most. " +
     "For two or more people budget and moveInBudget are what one person pays when party.moneyIs is each, and what " +
     "everyone pays together when it is total; send moneyIs with them, and both again when it changes. " +
-    "Limits are firm unless the person says otherwise (firm: false).\n" +
+    "Every limit is firm. Only when this message itself softens one, send softWords with it: the person's softening " +
+    'words copied exactly, without the number, such as "around" or "くらい". A plain new number has none.\n' +
     "home: types; layouts as said (1R, 1K, 2LDK); places: stations they want to live near, with maxWalk minutes, and withinKm to look further out; " +
     "areas: wards or neighbourhoods to live in; stayMonths; moveInBy (YYYY-MM-DD); moveInBudget; maxDeposit and " +
     "maxKeyMoney (0 for none); asCheapAsPossible; maxAgeYears for the building's age; party {people, ownDoors, " +
@@ -294,9 +330,10 @@ export const setHomeProfile: ToolDef<typeof SetHomeProfileInputSchema> = {
     "clear take things back.",
   schema: SetHomeProfileInputSchema,
   tidy: liftHomeFields,
-  async run({ home: homeInput, ...input }, ctx) {
+  async run({ home: homeInput, ...said }, ctx) {
     const { engine } = ctx.session;
     const current = engine.snapshot().profile;
+    const input = withSettledLimits(said, homeInput, current, ctx.message ?? "");
     const isAboutHomes = homeInput !== undefined || current.home !== undefined;
     if (!isAboutHomes) assertKnownLayout(input.layout, ctx);
     assertBudgetWithinCap(input.budget);

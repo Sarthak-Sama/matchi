@@ -19,6 +19,8 @@ export interface ToolContext {
   // Missing while home search is off.
   homes?: HomesService;
   onError?: (err: unknown) => void;
+  // The person's words this turn, to check what the model says they said.
+  message?: string;
 }
 
 export type ToolErrorCode =
