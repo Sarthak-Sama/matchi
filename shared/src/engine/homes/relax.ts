@@ -11,6 +11,7 @@ import {
   BIT,
   limitsOf,
   moneyFailure,
+  mustBit,
   mustFacts,
   newPricer,
   payerYen,
@@ -166,14 +167,17 @@ function placeLimit({ scene }: Ranking): Limit {
 
 function otherLimits(ranking: Ranking): Limit[] {
   const { search, screened } = ranking.scene;
+  // Naming a layout asks for its bedrooms too, so giving it up gives up both.
+  const hasLayouts = search.profile.home?.layouts !== undefined;
   return [
     placeLimit(ranking),
-    givenUp("layout", BIT.layout),
+    ...(hasLayouts ? [givenUp("layout", BIT.layout)] : []),
     givenUp("deposit", BIT.deposit),
     givenUp("key_money", BIT.key_money),
-    ...search.wishes.musts.map(({ wish }, m) => {
+    ...search.wishes.musts.flatMap(({ wish }, m) => {
+      if (hasLayouts && wish.fact === "bedrooms") return [];
       const isUnmet = (p: number): boolean => ((screened.failedMusts[p]! >>> m) & 1) === 1;
-      return givenUp("must", BIT.must | BIT.too_small, isUnmet, wish.fact);
+      return [givenUp("must", mustBit(wish.fact), isUnmet, wish.fact)];
     }),
   ];
 }

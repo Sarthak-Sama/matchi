@@ -540,9 +540,15 @@ function failedMusts(search: Search, house: number, room: number) {
     if (fit.met !== false && !isSilent) return;
     out.failed |= 1 << m;
     if (isSilent) out.silent |= 1 << m;
-    out.bits |= must.wish.fact === "size_sqm" ? BIT.too_small : BIT.must;
+    out.bits |= mustBit(must.wish.fact);
   });
   return out;
+}
+
+// The reason a home is left out for that must. How many bedrooms is a question of layout.
+export function mustBit(fact: FactKey): number {
+  if (fact === "size_sqm") return BIT.too_small;
+  return fact === "bedrooms" ? BIT.layout : BIT.must;
 }
 
 // Below the odds of a fact that adverts often leave out: silence about these usually means no.

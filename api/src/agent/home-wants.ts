@@ -435,6 +435,22 @@ function mergeParty(
   return party;
 }
 
+// One home with a room for each of them can't be a 1K. Kept together, the two would fit nothing.
+function assertRoomForAll(party: Party | undefined, layouts: readonly string[]): void {
+  if (!party?.ownDoors || layouts.length === 0) return;
+  // The S in 1SLDK is a room that often serves as a bedroom.
+  const roomsIn = (name: string): number =>
+    (readLayout(name)?.bedrooms ?? Infinity) + (name.includes("S") ? 1 : 0);
+  const most = Math.max(...layouts.map(roomsIn));
+  if (most >= party.people) return;
+  throw new ToolFailure(
+    "invalid_input",
+    `${layouts.join(" or ")} has no room for each of ${String(party.people)} people (ownDoors). ` +
+      "Layouts are for the whole home they share: send bigger ones, or none (clear layouts). " +
+      "If they will share a bedroom, send ownDoors false.",
+  );
+}
+
 const isSameTrip = (a: Anchor, b: Anchor): boolean =>
   a.label === b.label &&
   a.stationId === b.stationId &&
@@ -542,6 +558,7 @@ export async function mergeHomeWants(
   const kept: HomeWants = { types: [], ...omit(current, cleared) };
   const layouts = input.layouts ? wantsFromLayouts(input.layouts, ctx) : null;
   const party = mergeParty(kept.party, input.party, layouts?.fewestBedrooms ?? 0);
+  assertRoomForAll(party, layouts?.names ?? kept.layouts ?? []);
   const { places, areas, takenAs } = await mergeWhere(ctx, kept, input);
   // A layout such as 1K is a home of one's own, never a room in a share house.
   const usualTypes: HomeKind[] =

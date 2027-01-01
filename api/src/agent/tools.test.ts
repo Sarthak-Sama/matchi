@@ -336,6 +336,18 @@ describe("agent tools", () => {
     }
   });
 
+  it("set_profile refuses a one-room layout for friends who want a room each", async () => {
+    const homeTools = createAgentTools({ homesEnabled: true });
+    const { context, engine } = ctx();
+    const party = { people: 2, ownDoors: true, moneyIs: "each" };
+    const run = (layouts: string[]) =>
+      homeTools.run("set_profile", { home: { layouts, party } }, context);
+
+    expect(await run(["1K", "1R"])).toMatchObject({ ok: false });
+    expect(engine.snapshot().profile.home).toBeUndefined();
+    expect(await run(["1LDK", "2DK"])).toMatchObject({ ok: true });
+  });
+
   it("set_profile never lets a stored amount change hands between one person and the household", async () => {
     const homeTools = createAgentTools({ homesEnabled: true });
     const { context, engine } = ctx();
