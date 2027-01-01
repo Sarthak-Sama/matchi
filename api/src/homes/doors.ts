@@ -1,5 +1,6 @@
 import {
   agentMessage,
+  areasNamed,
   briefFromProfile,
   SITES,
   stationsNamed,
@@ -65,6 +66,18 @@ export async function resolveDestinations(
   return resolved;
 }
 
+// The wards of the neighbourhoods they want to live in.
+async function wardsNamed(db: DbPool, areas: readonly string[]): Promise<string[]> {
+  if (areas.length === 0) return [];
+  const known = await rowsOf<Parameters<ReturnType<typeof areasNamed>>[0]>(
+    db,
+    `SELECT l.locality_id, l.name_en, l.name_ja, l.ward_code,
+       w.name_en AS ward_name_en, w.name_ja AS ward_name_ja
+     FROM public.localities l JOIN public.wards w USING (ward_code) ORDER BY l.locality_id`,
+  );
+  return [...new Set(known.filter(areasNamed(areas)).map((area) => area.ward_code))];
+}
+
 // The whole of step 1: the brief from the profile, with the wards to search and why.
 export async function briefWithWards(
   db: DbPool,
@@ -73,15 +86,16 @@ export async function briefWithWards(
 ): Promise<{ brief: HuntBrief; choice: WardChoice }> {
   const brief = briefFromProfile(profile, await resolveDestinations(db, profile));
   const destinations = brief.anchors.flatMap((a) => a.to.stationGroupId ?? []);
-  const [stations, times] = await Promise.all([
+  const [stations, times, named] = await Promise.all([
     stationPlaces(homeDb(db)),
     loadStationTimes(db, destinations),
+    wardsNamed(db, profile.home?.areas ?? []),
   ]);
   const places = brief.places.map((place) => {
     const [station] = stationsNamed(place.name, stations);
     return station ? { ...place, nameJa: station.nameJa } : place;
   });
-  const choice = wardsFor(brief, stations, times, likedWards);
+  const choice = wardsFor(brief, stations, times, likedWards, named);
   return { brief: { ...brief, places, wards: choice.wards }, choice };
 }
 

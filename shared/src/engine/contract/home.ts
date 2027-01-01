@@ -42,6 +42,8 @@ export interface HomeInventory {
   // The stations within some distance of those places, nearest distance first, to say what looking
   // a little further out would add.
   placeRings?: readonly PlaceRing[];
+  // Stations that count as being at the named places and areas, once nothing fits at those.
+  nearby?: readonly string[];
 }
 
 export type HomeSort = "best" | "monthly" | "move_in" | "commute" | "size" | "newest";

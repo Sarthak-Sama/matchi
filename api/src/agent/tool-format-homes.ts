@@ -587,7 +587,14 @@ function contextOf(view: HomesView, profile: Profile, places: PlaceNames): HomeC
 // The nearest station can be another one, so the walk they asked for is said here.
 function whereAsked(profile: Profile, unused: readonly string[], widenedKm?: number) {
   const places = (profile.home?.places ?? []).filter(({ name }) => !unused.includes(name));
-  if (places.length === 0 || profile.home?.areas?.length) return null;
+  const areas = profile.home?.areas ?? [];
+  if (areas.length > 0 && widenedKm) {
+    return [...areas, ...places.map(({ name }) => name)].map((name) => ({
+      place: { untrusted_text: name },
+      nothing_fits_there_so_these_homes_are_within_km: widenedKm,
+    }));
+  }
+  if (places.length === 0 || areas.length > 0) return null;
   return places.map(({ name, maxWalk, withinKm }) => ({
     station: { untrusted_text: name },
     ...(widenedKm

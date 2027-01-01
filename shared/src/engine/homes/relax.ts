@@ -15,6 +15,7 @@ import {
   newPricer,
   payerYen,
   priceRoom,
+  walkToPlace,
   type Search,
 } from "./screen.js";
 import { averageLikedShare } from "./taste.js";
@@ -144,7 +145,7 @@ function placeLimit({ scene }: Ranking): Limit {
   const { search, screened } = scene;
   const rings = search.inventory.placeRings ?? [];
   if (rings.length === 0) return givenUp("place", BIT.place);
-  const walk = Math.max(0, ...(search.profile.home?.places ?? []).map((place) => place.maxWalk));
+  const walk = walkToPlace(search.profile);
   const stations = rings.map((ring) => new Set(ring.stations));
   const { catalog } = search;
   return {

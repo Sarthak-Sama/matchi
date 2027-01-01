@@ -15,6 +15,7 @@ import {
   type StayTerms,
   type UnknownCost,
 } from "../../domain/stay-cost.js";
+import { areasNamed } from "../../domain/area-names.js";
 import { isTooSmallFor, meetsLayout } from "../../domain/layout.js";
 import { quantile } from "../../domain/stats.js";
 import { monthlyHours } from "../area-terms.js";
@@ -269,6 +270,14 @@ export function isRoomGone(catalog: HomeCatalog, roomId: string, now: number): b
   return room === undefined || isGone(catalog as Catalog, room, now);
 }
 
+const WALK_IN_AREA = 15;
+
+// The walk to a station that still counts as being there. Areas are named without one.
+export function walkToPlace({ home }: Profile): number {
+  const walks = (home?.places ?? []).map((place) => place.maxWalk);
+  return walks.length > 0 ? Math.max(...walks) : WALK_IN_AREA;
+}
+
 function placeTest(search: Search): (house: number) => boolean {
   const { profile, ctx, catalog, inventory } = search;
   const areas = wantedLocalities(ctx, profile.home?.areas ?? []);
@@ -283,28 +292,18 @@ function placeTest(search: Search): (house: number) => boolean {
     }
   }
   if (areas === null && walks.size === 0) return () => true;
+  for (const station of inventory.nearby ?? []) {
+    walks.set(station, Math.max(walkToPlace(profile), walks.get(station) ?? 0));
+  }
   const { info, numbers } = catalog.houses;
   return (house) =>
     areas?.[numbers.locality[house]!] === 1 ||
     info[house]!.access.some((stop) => stop.walkMinutes <= (walks.get(stop.stationGroupId) ?? -1));
 }
 
-// Areas can be named by id, ward code, or name. Names that match nothing are not a limit.
 function wantedLocalities(ctx: AreaContext, names: readonly string[]): Uint8Array | null {
-  if (names.length === 0) return null;
-  const wanted = new Set(names.map((name) => name.trim().toLowerCase()));
-  const mask = Uint8Array.from(ctx.areas, (area) =>
-    Number(
-      [
-        area.locality_id,
-        area.ward_code,
-        area.name_en,
-        area.name_ja,
-        area.ward_name_en,
-        area.ward_name_ja,
-      ].some((name) => name !== null && wanted.has(name.toLowerCase())),
-    ),
-  );
+  const isWanted = areasNamed(names);
+  const mask = Uint8Array.from(ctx.areas, (area) => Number(isWanted(area)));
   return mask.includes(1) ? mask : null;
 }
 

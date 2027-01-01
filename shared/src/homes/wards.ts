@@ -93,11 +93,12 @@ export function stationsNamed(name: string, stations: readonly StationPlace[]): 
   );
 }
 
+type Point = Pick<StationPlace, "lat" | "lon">;
 type WantedPlace = Pick<HuntBrief["places"][number], "name" | "withinKm">;
 
 function stationsWithin(
   km: number,
-  middles: readonly StationPlace[],
+  middles: readonly Point[],
   stations: readonly StationPlace[],
 ): StationPlace[] {
   const metresTo = ({ lat, lon }: StationPlace): number =>
@@ -129,12 +130,13 @@ export const placeStationsOf = (
 
 const RING_KM = [2, 4, 7, 10] as const;
 
-// The stations a little further out than the named places, in growing rings.
+// The stations a little further out than the named places and areas, in growing rings.
 export function placeRingsOf(
   places: readonly WantedPlace[],
   stations: readonly StationPlace[],
+  areas: readonly Point[] = [],
 ): { km: number; stations: string[] }[] {
-  const middles = places.flatMap(({ name }) => stationsNamed(name, stations));
+  const middles = [...places.flatMap(({ name }) => stationsNamed(name, stations)), ...areas];
   if (middles.length === 0) return [];
   const reached = Math.max(0, ...places.map((place) => place.withinKm ?? 0));
   return RING_KM.filter((km) => km > reached).map((km) => ({
@@ -217,16 +219,35 @@ function withoutCommute(
   return choice("anywhere", byCount(stations.map((s) => s.wardCode)), stations.map(withoutMinutes));
 }
 
+// Neighbourhoods they named, with the places they named beside them.
+function inWards(
+  wards: readonly string[],
+  places: WardChoice | null,
+  stations: readonly StationPlace[],
+  commutes: readonly Commute[],
+): WardChoice {
+  const there = stations
+    .filter((s) => s.wardCode !== null && wards.includes(s.wardCode))
+    .map((s) => reach(s, commutes) ?? withoutMinutes(s));
+  const own = choice("places", [...new Set([...wards, ...(places?.wards ?? [])])], there);
+  const known = new Set(own.stations.map((s) => s.stationGroupId));
+  const beside = (places?.stations ?? []).filter((s) => !known.has(s.stationGroupId));
+  return { ...own, stations: [...own.stations, ...beside] };
+}
+
 // times: destination station group id to train minutes per station group id.
 export function wardsFor(
   brief: HuntBrief,
   stations: readonly StationPlace[],
   times: Times,
   likedWards: readonly string[],
+  // Those of the neighbourhoods they want to live in.
+  namedWards: readonly string[] = [],
 ): WardChoice {
   const commutes = commutesOf(brief, times);
   const places = atPlaces(brief.places, stations, commutes);
   const chosen =
+    (namedWards.length > 0 ? inWards(namedWards, places.found, stations, commutes) : null) ??
     places.found ??
     (commutes.length > 0 ? byCommute(stations, commutes) : null) ??
     withoutCommute(stations, likedWards);

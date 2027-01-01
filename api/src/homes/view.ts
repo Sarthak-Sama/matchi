@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  areasNamed,
   briefFromProfile,
   isRoomGone,
   placeRingsOf,
@@ -251,10 +252,12 @@ export function createHomesService(deps: HomesDeps): HomesService {
     book: StationBook,
   ): Promise<Opened> => {
     const wanted = profile.home?.places ?? [];
+    const wantedAreas = profile.home?.areas ?? [];
     const mineKey = JSON.stringify(found);
     const asked = JSON.stringify([
       profile.anchors.map(({ id, period, stationId, point }) => [id, period, stationId, point]),
       wanted.map((place) => [place.name, place.withinKm]),
+      wantedAreas,
     ]);
     const before = opened.get(session.engine);
     const isSame = before?.sessionId === session.id && before.stored === stored;
@@ -290,7 +293,7 @@ export function createHomesService(deps: HomesDeps): HomesService {
         ],
         now,
         placeStations: placeStationsOf(wanted, stations),
-        placeRings: placeRingsOf(wanted, stations),
+        placeRings: placeRingsOf(wanted, stations, areas.filter(areasNamed(wantedAreas))),
       },
       wider: new Map(),
       until: Math.min(now + SAME_NOW_MS, stored.endsAt, ...pickEnds.map((endsAt) => endsAt + 1)),
@@ -311,10 +314,8 @@ export function createHomesService(deps: HomesDeps): HomesService {
     for (const { km, stations } of rings) {
       let reaching = wider.get(km);
       if (!reaching) {
-        const names = Object.keys(inventory.placeStations ?? {});
-        const placeStations = Object.fromEntries(names.map((name) => [name, stations]));
         const placeRings = rings.filter((ring) => ring.km > km);
-        reaching = { ...inventory, placeStations, placeRings };
+        reaching = { ...inventory, nearby: stations, placeRings };
         wider.set(km, reaching);
       }
       const next = engine.homes(reaching);

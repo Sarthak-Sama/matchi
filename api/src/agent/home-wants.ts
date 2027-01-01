@@ -250,29 +250,36 @@ function wardCalled(ctx: ToolContext, name: string): string | undefined {
   return ward && (ward.ward_name_en ?? ward.ward_name_ja ?? undefined);
 }
 
-// The name the ranking knows this ward or neighbourhood by.
-function areaCalled(ctx: ToolContext, name: string): string | undefined {
+const storedName = (area: { name_en: string | null; name_ja: string }): string =>
+  area.name_en ?? area.name_ja;
+
+// The names the ranking knows this ward or neighbourhood by. People say "Koenji" for both
+// Koenjikita and Koenjiminami, so one name can be several.
+function areasCalled(ctx: ToolContext, name: string): string[] {
   const wanted = plainArea(name);
-  if (wanted === "") return undefined;
+  if (wanted === "") return [];
   const { areas, aliases } = ctx.features;
   const isNamed = (known: string | null): boolean => known !== null && plainArea(known) === wanted;
+  const byId = areaById(ctx.features, name.trim());
+  if (byId) return [storedName(byId)];
   const ward = wardCalled(ctx, name);
-  if (ward !== undefined) return ward;
-  const alias = (aliases ?? []).find((a) => a.aliasKey === aliasKey(name));
+  if (ward !== undefined) return [ward];
   const exact = areas.find((a) => isNamed(a.name_en) || isNamed(a.name_ja));
-  const area = exact ?? (alias && areaById(ctx.features, alias.localityId));
-  return area && (area.name_en ?? area.name_ja);
+  const others = (aliases ?? [])
+    .filter((a) => a.aliasKey === aliasKey(name))
+    .flatMap((a) => areaById(ctx.features, a.localityId) ?? []);
+  return [...new Set([...(exact ? [exact] : []), ...others].map(storedName))];
 }
 
 // "Daikanyama" is stored as "Daikanyamacho".
-function areaStarting(ctx: ToolContext, name: string): string | undefined {
+function areasStarting(ctx: ToolContext, name: string): string[] {
   const [area] = searchAreas(ctx.features.areas, name, 1);
-  if (!area) return undefined;
+  if (!area) return [];
   const key = romanizedKey(name);
   const isStart =
     (key !== "" && romanizedKey(area.name_en ?? "").startsWith(key)) ||
     area.name_ja.startsWith(name.trim());
-  return isStart ? (area.name_en ?? area.name_ja) : undefined;
+  return isStart ? [storedName(area)] : [];
 }
 
 type WantedPlace = NonNullable<HomeWants["places"]>[number];
@@ -308,12 +315,14 @@ async function findWhere(ctx: ToolContext, input: HomeInput): Promise<Where> {
     where.places.push({ name: isShared ? station.nameJa : station.nameEn, ...reach });
     return true;
   };
-  const areaAt = (said: string, area: string | undefined): boolean => {
-    if (area === undefined) return false;
-    where.areas.push(area);
+  const areaAt = (said: string, areas: readonly string[]): boolean => {
+    if (areas.length === 0) return false;
+    where.areas.push(...areas);
     // A Japanese name can't be compared with an English one; it matched exactly.
     const isJapanese = /[^\p{ASCII}]/u.test(said);
-    if (!isJapanese && !isSameName(said, area)) where.takenAs.push({ said, used: area });
+    if (!isJapanese && !areas.every((area) => isSameName(said, area))) {
+      where.takenAs.push({ said, used: areas.join(", ") });
+    }
     return true;
   };
   // A name nothing matches stays, so the search can go on saying that it doesn't count.
@@ -322,21 +331,24 @@ async function findWhere(ctx: ToolContext, input: HomeInput): Promise<Where> {
     const found =
       placeAt(name, reach) ||
       ((await isOutsideTheWards(ctx, name)) && where.places.push({ name, ...reach }) > 0) ||
-      areaAt(name, areaCalled(ctx, name)) ||
-      areaAt(name, areaStarting(ctx, name));
+      areaAt(name, areasCalled(ctx, name)) ||
+      areaAt(name, areasStarting(ctx, name));
     if (!found) where.places.push({ name, ...reach });
   }
   for (const name of input.areas ?? []) {
-    const town = areaCalled(ctx, name);
-    if (town !== undefined && (await isOutsideTheWards(ctx, name))) {
-      where.areas.push(town);
-      where.takenAs.push({ said: name, used: `${town} inside the 23 wards, not the one outside` });
+    const towns = areasCalled(ctx, name);
+    if (towns.length > 0 && (await isOutsideTheWards(ctx, name))) {
+      where.areas.push(...towns);
+      where.takenAs.push({
+        said: name,
+        used: `${towns.join(", ")} inside the 23 wards, not the one outside`,
+      });
       continue;
     }
     const found =
-      areaAt(name, town) ||
+      areaAt(name, towns) ||
       placeAt(name, { maxWalk: DEFAULT_WALK_MINUTES }) ||
-      areaAt(name, areaStarting(ctx, name));
+      areaAt(name, areasStarting(ctx, name));
     if (!found) where.places.push({ name, maxWalk: DEFAULT_WALK_MINUTES });
   }
   return where;

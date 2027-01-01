@@ -174,7 +174,7 @@ async function unreadHouses(db: Db, sourceId: string): Promise<UnreadHouse[]> {
 
 function reachable(plan: HuntPlan, book: StationBook, stations: readonly string[]): boolean {
   const near = new Set(plan.choice.stations.map((s) => s.stationGroupId));
-  if (near.size > 0) return stations.some((id) => near.has(id));
+  if (near.size > 0 && plan.choice.why !== "anywhere") return stations.some((id) => near.has(id));
   return stations.some((id) => plan.brief.wards.includes(book.byId.get(id)?.wardCode ?? ""));
 }
 

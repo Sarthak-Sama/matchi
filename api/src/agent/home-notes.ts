@@ -229,7 +229,10 @@ export function withHomeNotes(
     widened: homes.widenedKm
       ? {
           km: homes.widenedKm,
-          places: (profile.home?.places ?? []).map(({ name }) => tidyName(name)),
+          places: [
+            ...(profile.home?.places ?? []).map(({ name }) => name),
+            ...(profile.home?.areas ?? []),
+          ].map(tidyName),
         }
       : null,
     homes: homes.coverage.homes,
