@@ -1,4 +1,10 @@
-import type { AgentStateView, Engine, LoggedEvidence, Recommendation } from "@tokyo/shared";
+import type {
+  AgentStateView,
+  Engine,
+  HomesView,
+  LoggedEvidence,
+  Recommendation,
+} from "@tokyo/shared";
 
 import type { HomesService } from "../homes/service.js";
 import type { ContextInput } from "./prompt.js";
@@ -44,6 +50,16 @@ export async function buildContextView(
   }
 }
 
+export const pickIds = (homes: HomesView): string[] =>
+  homes.recommendation.shortlist.map((home) => home.houseId);
+
+// The list can move on after a message: homes are added, or a button changes the brief.
+function withPicksTold(homes: HomesView, told: readonly string[] | undefined): HomesView {
+  const now = pickIds(homes);
+  if (!told || (told.length === now.length && told.every((id, i) => id === now[i]))) return homes;
+  return { ...homes, picksTold: [...told] };
+}
+
 // The view with the homes in it. If home search fails, everything about areas still arrives.
 export async function buildSessionView(
   session: AgentSession,
@@ -56,7 +72,7 @@ export async function buildSessionView(
   if (view.mode !== "homes") return view;
   try {
     const open = await homes.open(session);
-    return { ...view, homes: await open.view() };
+    return { ...view, homes: withPicksTold(await open.view(), session.told) };
   } catch (err) {
     onError?.(err);
     return view;

@@ -409,6 +409,8 @@ export interface HomesView {
   sample: boolean;
   // Nothing fits by the named places themselves, so these homes are within this far of them.
   widenedKm?: number;
+  // The picks when the last message was written, if they are others now. That message talks of these.
+  picksTold?: string[];
   nearMisses?: HomeNearMiss[];
   // Set exactly when the next question is a style_pair: its two pictures, a and b.
   stylePair?: { a: StylePicture; b: StylePicture };

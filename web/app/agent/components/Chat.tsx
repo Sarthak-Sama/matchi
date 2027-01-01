@@ -17,6 +17,7 @@ import { Composer } from "./Composer";
 import { ExplanationBody } from "./ExplanationTurn";
 import { GroundingNote, GuideTurn } from "./GuideTurn";
 import { GuideReply } from "./GuideReply";
+import { PicksMoved } from "./homes/HomesNotice";
 import { ExactFigures } from "./InlineNodes";
 import { StreamingIndicator } from "./StreamingIndicator";
 import { Welcome } from "./Welcome";
@@ -392,7 +393,12 @@ export function Chat({
           onChoose={send}
           onDetails={onDetails}
           onNewChat={() => void onContinueInNewChat()}
-          mobileSummary={openQuestion ? null : mobileSummary}
+          mobileSummary={
+            <>
+              {homesMode && view.homes && <PicksMoved homes={view.homes} />}
+              {!openQuestion && mobileSummary}
+            </>
+          }
         >
           {briefed && view && !turn.streaming && (
             <SearchTicket profile={view.profile} onDetails={onDetails} />

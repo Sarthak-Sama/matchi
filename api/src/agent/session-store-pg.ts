@@ -9,6 +9,8 @@ import type {
   SessionState,
 } from "@tokyo/shared";
 
+import { z } from "zod";
+
 import { inTransaction, type Db } from "@tokyo/shared/server";
 
 import type { DbPool } from "../db.js";
@@ -243,6 +245,8 @@ export interface PgSessionStoreOptions extends SessionStoreOptions {
   computeAnchorTimes?: ComputeAnchorTimes;
 }
 
+const ToldSchema = z.array(z.string());
+
 export class PgSessionStore implements SessionStore {
   private readonly makeSeed: () => number;
   private readonly makeId: () => string;
@@ -301,7 +305,11 @@ export class PgSessionStore implements SessionStore {
     // Claiming does not move the version, so the owner always comes from the row.
     const accountId = row.account_id ?? null;
     const lastShown = LastShownSchema.safeParse((row.state as { shown?: unknown }).shown);
-    const shown = lastShown.success ? { shown: lastShown.data } : {};
+    const lastTold = ToldSchema.safeParse((row.state as { told?: unknown }).told);
+    const shown = {
+      shown: lastShown.success ? lastShown.data : undefined,
+      told: lastTold.success ? lastTold.data : undefined,
+    };
     if (cached !== undefined) return { ...cached, ...shown, accountId };
 
     // Never restore the cached engine in place: a request in flight may still be using it.
@@ -388,7 +396,7 @@ export class PgSessionStore implements SessionStore {
        WHERE id = $1::uuid AND version = $5::int`,
       [
         session.id,
-        JSON.stringify({ ...session.engine.snapshot(), shown: session.shown }),
+        JSON.stringify({ ...session.engine.snapshot(), shown: session.shown, told: session.told }),
         JSON.stringify(encodeAnchorTimes(session.anchorTimes)),
         JSON.stringify(turns),
         session.version,

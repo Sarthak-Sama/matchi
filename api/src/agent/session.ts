@@ -20,6 +20,8 @@ export interface AgentSession {
   tokensUsed: number;
   version: number;
   shown?: LastShown;
+  // The picks the last message was about, best first.
+  told?: string[];
 }
 
 export class SessionConflictError extends Error {

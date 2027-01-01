@@ -311,6 +311,20 @@ export function LeftOut({
   );
 }
 
+/** Under the last message, when the list beside it has moved on and no longer leads with what it says. */
+export function PicksMoved({ homes }: { homes: HomesView }) {
+  const [first] = homes.recommendation.shortlist;
+  const card = first && homes.cards[first.houseId];
+  if (!homes.picksTold || !first || !card) return null;
+  const isStillFirst = homes.picksTold[0] === first.houseId;
+  return (
+    <p role="status" className="border-l-2 border-line-strong pl-3 text-sm">
+      My picks changed after this message. <JaText text={card.name} />{" "}
+      {isStillFirst ? "is still first." : "comes first now."}
+    </p>
+  );
+}
+
 export function OrderChanged({
   newHomes,
   disabled,

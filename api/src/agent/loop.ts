@@ -13,7 +13,7 @@ import { buildContextMessages } from "./prompt.js";
 import { toFailures } from "./reply-repair.js";
 import { hasToolMarkup } from "./reply-safety.js";
 import type { AgentSession } from "./session.js";
-import { buildContextView, buildSessionView } from "./state-view.js";
+import { buildContextView, buildSessionView, pickIds } from "./state-view.js";
 import { runToolPhase } from "./tool-phase.js";
 import {
   DEFAULT_LIMITS,
@@ -85,11 +85,13 @@ export async function runTurn(input: RunTurnInput): Promise<TurnRecord> {
     }
 
     const messages = await contextMessages(input);
+    session.told = undefined;
     const parts = { input, record, messages, meanwhile: null, limits };
     const turn: Turn = Object.assign(parts, { complete: completeFor(parts) });
     const phase = await runToolPhase(turn);
     const view = await viewNow(input);
     const reply = await finalizeReply(turn, phase, view);
+    if (view.homes) session.told = pickIds(view.homes);
     const text = withHomeNotes(reply.text, view, phase.toolResults, session.turns);
     record.finalGrounding = groundingRecord(reply.check);
     record.markupLeaked ||= reply.check.markup;
