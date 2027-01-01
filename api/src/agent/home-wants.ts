@@ -192,7 +192,8 @@ function mergeWishes(
     byFact.set("built_year", {
       fact: "built_year",
       strength: "must",
-      min: thisYear() - input.maxAgeYears,
+      // Adverts give a year, so a new building in January still says last year.
+      min: thisYear() - Math.max(1, input.maxAgeYears),
     });
   }
   for (const wish of input.wishes ?? []) {
