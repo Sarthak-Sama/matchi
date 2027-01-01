@@ -18,7 +18,7 @@ import {
 import { isTooSmallFor, meetsLayout } from "../../domain/layout.js";
 import { quantile } from "../../domain/stats.js";
 import { monthlyHours } from "../area-terms.js";
-import { FIRM_LIMIT_CONFIDENCE, anchorCaps, firmCapMet, travelNoiseSd } from "../firm-limits.js";
+import { FIRM_LIMIT_CONFIDENCE, anchorCaps, travelNoiseSd } from "../firm-limits.js";
 import type {
   AreaContext,
   Belief,
@@ -309,7 +309,7 @@ function wantedLocalities(ctx: AreaContext, names: readonly string[]): Uint8Arra
 }
 
 function screenHouses(search: Search): Int32Array {
-  const { catalog, profile, travel } = search;
+  const { catalog, profile } = search;
   const { count, numbers } = catalog.houses;
   const types = new Set((profile.home?.types ?? []).map((type) => HOME_KINDS.indexOf(type)));
   const inPlace = placeTest(search);
@@ -318,24 +318,18 @@ function screenHouses(search: Search): Int32Array {
   for (let h = 0; h < count; h++) {
     if (types.size > 0 && !types.has(numbers.kind[h]!)) failed[h] = failed[h]! | BIT.home_type;
     if (!inPlace(h)) failed[h] = failed[h]! | BIT.place;
-    if (!withinCaps(search, travel, caps, h)) failed[h] = failed[h]! | BIT.commute_cap;
+    if (!withinCaps(search, caps, h)) failed[h] = failed[h]! | BIT.commute_cap;
   }
   return failed;
 }
 
-// A home whose own travel time is unknown is never dropped for it.
-function withinCaps(
-  search: Search,
-  travel: Travel,
-  caps: ReturnType<typeof anchorCaps>,
-  house: number,
-): boolean {
+// Tested on the minutes the page shows, without a margin: someone who said 40 must see the home at
+// 39. One whose own travel time is unknown is never dropped for it.
+function withinCaps(search: Search, caps: ReturnType<typeof anchorCaps>, house: number): boolean {
   return caps.every((cap, m) => {
     if (!cap?.firm) return true;
     const own = search.minutes[search.profile.anchors[m]!.id]?.[house] ?? NaN;
-    return (
-      !(own >= 0) || firmCapMet(own, cap.value, minutesSd(search, house, travel.used[m]![house]!))
-    );
+    return !(own >= 0) || own <= cap.value;
   });
 }
 

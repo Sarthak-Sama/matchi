@@ -832,9 +832,7 @@ const MISSED_IN: Partial<Record<HomeExclusion, string>> = {
 function missedBy(why: HomeExclusion, by: number | null): Record<string, unknown> {
   const key = MISSED_IN[why];
   if (key === undefined || by === null) return {};
-  // Travel times carry a margin, so the gap can be larger than the plain difference.
-  const margin = why === "commute_cap" ? { label: "with a margin for uncertain times" } : {};
-  return { [key]: Math.round(by), ...margin };
+  return { [key]: Math.round(by) };
 }
 
 // What the person asked for

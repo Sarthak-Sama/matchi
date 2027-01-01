@@ -11,14 +11,13 @@ import {
   BIT,
   bitCount,
   firstReason,
-  minutesSd,
   mustFacts,
   payerYen,
   type Screened,
   type Search,
 } from "./screen.js";
 import { DAY_MS } from "./party.js";
-import { FIRM_LIMIT_Z, anchorCaps } from "../firm-limits.js";
+import { anchorCaps } from "../firm-limits.js";
 import { breakdownOf, subtractHome } from "./utility.js";
 
 export const breakdownAt = (ranking: Ranking, place: Place): HomeBreakdown =>
@@ -114,8 +113,7 @@ function shortfall(search: Search, screened: Screened, p: number): number | null
     case "commute_cap": {
       const gaps = anchorCaps(profile).flatMap((cap, m) => {
         const minutes = travel.used[m]![house]!;
-        const sure = minutes + FIRM_LIMIT_Z * minutesSd(search, house, minutes);
-        return cap?.firm ? (over(sure, cap.value) ?? []) : [];
+        return cap?.firm ? (over(minutes, cap.value) ?? []) : [];
       });
       return gaps.length > 0 ? Math.max(...gaps) : null;
     }

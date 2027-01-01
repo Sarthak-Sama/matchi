@@ -1,5 +1,5 @@
 import type { FactKey } from "../../contracts/facts.js";
-import { anchorCaps, firmCapMet } from "../firm-limits.js";
+import { anchorCaps } from "../firm-limits.js";
 import type { HomeChange, HomeGate, HomeNearMiss, HomeRelaxOption } from "../types.js";
 import { gateOf } from "./gate.js";
 import { SHARE_HOUSE, YES } from "./inventory.js";
@@ -10,7 +10,6 @@ import { oddYen } from "./rent-fit.js";
 import {
   BIT,
   limitsOf,
-  minutesSd,
   moneyFailure,
   mustFacts,
   newPricer,
@@ -128,7 +127,7 @@ function commuteLimits({ scene }: Ranking): Limit[] {
     const within = (p: number, limit: number): boolean => {
       const house = search.catalog.roomHouse[screened.rooms[p]!]!;
       const minutes = search.minutes[anchor.id]?.[house] ?? NaN;
-      return !(minutes >= 0) || firmCapMet(minutes, limit, minutesSd(search, house, minutes));
+      return !(minutes >= 0) || minutes <= limit;
     };
     return [
       {
