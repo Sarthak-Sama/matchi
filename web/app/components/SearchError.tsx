@@ -2,7 +2,7 @@ import { ApiClientError } from "../../lib/api";
 
 interface ErrorCopy {
   readonly message: string;
-  readonly recovery: string;
+  readonly recovery?: string;
 }
 
 const UNCHANGED_RECOVERY = "Your answers are unchanged — try again.";
@@ -11,7 +11,7 @@ const API_ERROR_COPY = new Map<string, ErrorCopy>([
   [
     "NETWORK_ERROR",
     {
-      message: "The recommendation service could not be reached.",
+      message: "I can’t reach Matchi right now.",
       recovery: "Your answers are unchanged. Check your connection, then try again.",
     },
   ],
@@ -42,7 +42,7 @@ const API_ERROR_COPY = new Map<string, ErrorCopy>([
 
 function describeError(error: Error): ErrorCopy {
   if (!(error instanceof ApiClientError)) {
-    return { message: error.message, recovery: UNCHANGED_RECOVERY };
+    return { message: error.message };
   }
   return API_ERROR_COPY.get(error.code) ?? { message: error.message, recovery: UNCHANGED_RECOVERY };
 }
@@ -53,7 +53,9 @@ export function SearchError({ error }: { readonly error: Error }) {
   return (
     <div role="alert" className="mt-6 border border-brick/40 bg-warning px-4 py-3">
       <p className="text-[14px] leading-relaxed font-medium text-brick">{message}</p>
-      <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-muted">{recovery}</p>
+      {recovery && (
+        <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-muted">{recovery}</p>
+      )}
     </div>
   );
 }
