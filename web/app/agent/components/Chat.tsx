@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import type { ChatErrorInfo } from "../lib/errors";
 import type { ChatMessage, ChatStatus, TimelineItem } from "../lib/agentState";
 import { hasBrief } from "../lib/derive";
+import { spokenText } from "../lib/markdown";
 import type { AgentStateView, Evidence } from "../lib/types";
 import type { PictureActions } from "../lib/useHomes";
 import type { ChatTurn } from "../lib/useChatTurn";
@@ -16,6 +17,7 @@ import { Composer } from "./Composer";
 import { ExplanationBody } from "./ExplanationTurn";
 import { GroundingNote, GuideTurn } from "./GuideTurn";
 import { GuideReply } from "./GuideReply";
+import { ExactFigures } from "./InlineNodes";
 import { StreamingIndicator } from "./StreamingIndicator";
 import { Welcome } from "./Welcome";
 import { btn } from "./ui";
@@ -171,7 +173,7 @@ function useFinishedReplyAnnouncement(streaming: boolean, messages: ChatMessage[
   const wasStreaming = useRef(false);
 
   useEffect(() => {
-    if (wasStreaming.current && !streaming) setAnnouncement(lastGuideText);
+    if (wasStreaming.current && !streaming) setAnnouncement(spokenText(lastGuideText));
     wasStreaming.current = streaming;
   }, [streaming, lastGuideText]);
 
@@ -370,69 +372,73 @@ export function Chat({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <h2 className="sr-only">Conversation</h2>
-      <p aria-live="polite" className="sr-only">
-        {announcement}
-      </p>
-      <ChatLog
-        scroll={scroll}
-        fresh={fresh}
-        sessionId={sessionId}
-        disabled={disabled}
-        chatOff={chatOff}
-        chatError={chatError}
-        timeline={timeline}
-        replyStates={replyStates}
-        turn={turn}
-        onStarter={fillDraft}
-        onChoose={send}
-        onDetails={onDetails}
-        onNewChat={() => void onContinueInNewChat()}
-        mobileSummary={openQuestion ? null : mobileSummary}
-      >
-        {briefed && view && !turn.streaming && (
-          <SearchTicket profile={view.profile} onDetails={onDetails} />
-        )}
-        {children}
-        {!turn.streaming &&
-          !chatOff &&
-          recommendation?.shortlist[0] &&
-          (recommendation.shouldStop || !recommendation.nextQuestion) && (
-            <DayTrip
-              area={recommendation.shortlist[0]}
-              onDraft={fillDraft}
-              disabled={disabled || !!draft.trim()}
-            />
-          )}
-      </ChatLog>
-      {scroll.newReply && (
-        <button className={`${btn} mx-auto mb-2`} onClick={scroll.scrollToBottom}>
-          ↓ New reply
-        </button>
-      )}
-      <ComposerDock mobileShortlist={mobileShortlist}>
-        <Composer
-          draft={draft}
-          onDraftChange={setDraft}
-          onReadPage={onReadPage}
-          pictures={pictures}
-          inputRef={inputRef}
-          onSubmit={submitDraft}
+    <ExactFigures value={homesMode}>
+      <div className="flex h-full min-h-0 flex-col">
+        <h2 className="sr-only">Conversation</h2>
+        <p aria-live="polite" className="sr-only">
+          {announcement}
+        </p>
+        <ChatLog
+          scroll={scroll}
+          fresh={fresh}
+          sessionId={sessionId}
           disabled={disabled}
-          connecting={!sessionId}
-          streaming={turn.streaming}
-          showAdjustments={briefed && !!(homesMode ? view.homes : recommendation?.shortlist.length)}
-          onAdjust={(evidence) => {
-            scroll.pinToBottom();
-            void onAddEvidence([evidence]);
-          }}
           chatOff={chatOff}
-          chatOffMessage={chatError?.message}
+          chatError={chatError}
+          timeline={timeline}
+          replyStates={replyStates}
+          turn={turn}
+          onStarter={fillDraft}
+          onChoose={send}
           onDetails={onDetails}
-          onRetryChat={onRetryChat}
-        />
-      </ComposerDock>
-    </div>
+          onNewChat={() => void onContinueInNewChat()}
+          mobileSummary={openQuestion ? null : mobileSummary}
+        >
+          {briefed && view && !turn.streaming && (
+            <SearchTicket profile={view.profile} onDetails={onDetails} />
+          )}
+          {children}
+          {!turn.streaming &&
+            !chatOff &&
+            recommendation?.shortlist[0] &&
+            (recommendation.shouldStop || !recommendation.nextQuestion) && (
+              <DayTrip
+                area={recommendation.shortlist[0]}
+                onDraft={fillDraft}
+                disabled={disabled || !!draft.trim()}
+              />
+            )}
+        </ChatLog>
+        {scroll.newReply && (
+          <button className={`${btn} mx-auto mb-2`} onClick={scroll.scrollToBottom}>
+            ↓ New reply
+          </button>
+        )}
+        <ComposerDock mobileShortlist={mobileShortlist}>
+          <Composer
+            draft={draft}
+            onDraftChange={setDraft}
+            onReadPage={onReadPage}
+            pictures={pictures}
+            inputRef={inputRef}
+            onSubmit={submitDraft}
+            disabled={disabled}
+            connecting={!sessionId}
+            streaming={turn.streaming}
+            showAdjustments={
+              briefed && !!(homesMode ? view.homes : recommendation?.shortlist.length)
+            }
+            onAdjust={(evidence) => {
+              scroll.pinToBottom();
+              void onAddEvidence([evidence]);
+            }}
+            chatOff={chatOff}
+            chatOffMessage={chatError?.message}
+            onDetails={onDetails}
+            onRetryChat={onRetryChat}
+          />
+        </ComposerDock>
+      </div>
+    </ExactFigures>
   );
 }

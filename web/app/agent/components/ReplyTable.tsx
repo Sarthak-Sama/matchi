@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 
 import {
   isLeadRow,
@@ -9,7 +9,7 @@ import {
   type NumericColumn,
 } from "../lib/markdown";
 import { aboutFigures } from "../lib/reply";
-import { InlineNodes } from "./InlineNodes";
+import { ExactFigures, InlineNodes } from "./InlineNodes";
 import { JaText } from "../../components/JaText";
 
 const UNIT_LABEL: Record<NumericColumn["unit"], string> = {
@@ -84,12 +84,14 @@ function FigureCell({
   column: NumericColumn;
   value: number;
 }) {
+  const isExact = useContext(ExactFigures);
+  const text = cell.replace(/\*\*/g, "");
   const isBest = column.max !== column.min && value === column.best;
   const width = column.max === 0 ? 0 : Math.max(6, (value / column.max) * 100);
   return (
     <td className="px-2 py-2 text-right align-top">
       <span className={`tnum whitespace-nowrap ${isBest ? "font-semibold text-moss" : "text-ink"}`}>
-        {aboutFigures(cell.replace(/\*\*/g, ""))}
+        {isExact ? text : aboutFigures(text)}
       </span>
       <span aria-hidden className="mt-1 ml-auto block h-[3px] w-full max-w-24 bg-line/70">
         <span
