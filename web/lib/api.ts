@@ -53,7 +53,7 @@ interface ErrorMessages {
 
 const DEFAULT_ERROR_MESSAGES: ErrorMessages = {
   timeout: "The API took too long to respond. Please try again.",
-  network: "Could not reach the API. Check your connection and that the API server is running.",
+  network: "I can’t reach Matchi right now. Check your connection and try again.",
 };
 
 export async function requestJson<T>(

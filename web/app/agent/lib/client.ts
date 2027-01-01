@@ -41,8 +41,7 @@ const SCREENSHOT_TIMEOUT_MS = 100_000;
 
 const AGENT_ERROR_MESSAGES = {
   timeout: "The API took too long to respond.",
-  network:
-    "Could not reach the API. Check that the API server is running (and that CORS allows this method).",
+  network: "I can’t reach Matchi right now. Check your connection and try again.",
 };
 
 function send<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -423,7 +422,7 @@ export async function* streamTurn(
       const stalled = guard.signal.aborted;
       yield {
         type: "error",
-        message: stalled ? "Matchi Agent stopped responding." : "Could not reach the API.",
+        message: stalled ? "Matchi Agent stopped responding." : "The connection dropped.",
         code: stalled ? "STREAM_INTERRUPTED" : "NETWORK_ERROR",
       };
       return;

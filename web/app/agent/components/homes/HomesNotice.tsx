@@ -339,7 +339,7 @@ export function PicksMoved({ homes }: { homes: HomesView }) {
   const isStillFirst = homes.picksTold[0] === first.houseId;
   return (
     <p role="status" className="border-l-2 border-line-strong pl-3 text-sm">
-      My picks changed after this message. <JaText text={card.name} />{" "}
+      My picks changed after my last message. <JaText text={card.name} />{" "}
       {isStillFirst ? "is still first." : "comes first now."}
     </p>
   );

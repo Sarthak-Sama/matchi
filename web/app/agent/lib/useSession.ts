@@ -31,6 +31,8 @@ export type RunEngine = <T>(
 const LOST_NOTICE =
   "That chat was from an older version and could not be restored, so I started a new one. Send your message again.";
 
+const GONE_NOTICE = "That conversation is no longer available, so I started a new one.";
+
 const ELSEWHERE_NOTICE =
   "I couldn’t open that conversation, so I started a new one. If it is saved in an account, sign in to that account to open it.";
 
@@ -151,10 +153,8 @@ function useSessionBootstrap({ store, notify, setBusy, setSessionError }: Bootst
       setBusy(false);
     }
     if (gone) {
-      if (accountsOn()) {
-        forgetSession(saved);
-        notify(ELSEWHERE_NOTICE);
-      }
+      forgetSession(saved);
+      notify(accountsOn() ? ELSEWHERE_NOTICE : GONE_NOTICE);
       await startSession();
     }
     if (outdated) await forkFromBrief();

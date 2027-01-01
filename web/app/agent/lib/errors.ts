@@ -82,12 +82,12 @@ const CHAT_ERRORS = new Map<string, ErrorTemplate>([
   [
     "SESSION_NOT_FOUND",
     {
-      message: "This chat expired on the server. Use Start over to begin a new one.",
+      message: "This chat is no longer available. Use Start over to begin a new one.",
       action: "none",
       disablesChat: false,
     },
   ],
-  ["NETWORK_ERROR", resend("Could not reach the server.")],
+  ["NETWORK_ERROR", resend("I couldn’t send that. Check your connection, then send it again.")],
   ["STREAM_INTERRUPTED", resend("The reply was cut off.")],
 ]);
 
@@ -111,10 +111,10 @@ export function describeChatError(code: string | undefined, serverMessage?: stri
 export function messageOf(err: unknown): string {
   if (err instanceof ApiClientError) {
     if (err.code === "ENGINE_UNAVAILABLE" || err.code === "GRAPH_UNAVAILABLE") {
-      return `The recommendation engine is not available on the server yet (${err.code}). ${err.message}`;
+      return "I can’t work out matches right now. Try again in a few minutes.";
     }
     if (err.code === "SESSION_NOT_FOUND")
-      return "The session expired on the server. Use Start over.";
+      return "This chat is no longer available. Use Start over to begin a new one.";
     if (err.code === "SESSION_OUTDATED") return OUTDATED_NOTICE;
     if (err.code === "DAILY_LIMIT" || err.code === "BUDGET_EXHAUSTED") {
       return describeChatError(err.code).message;
